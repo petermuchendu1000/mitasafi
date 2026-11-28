@@ -32,7 +32,7 @@ function SavedLink() {
   );
 }
 
-export function HomeNavbar({ activePage }: { activePage?: "rentals" | "services" } = {}) {
+export function HomeNavbar({ activePage, showBookings }: { activePage?: "rentals" | "services"; showBookings?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const activeHref = activePage === "rentals" ? "/properties" : activePage === "services" ? "/services" : undefined;
@@ -66,8 +66,14 @@ export function HomeNavbar({ activePage }: { activePage?: "rentals" | "services"
           <div className={styles.navActions}>
             <div className={styles.notifications}><NotificationCenter triggerIcon={<HomeIcon name="bell" size={22} />} /></div>
             <SavedLink />
-            <Link href="/login" className={styles.login}>Log in</Link>
-            <Link href="/signup" className={styles.signUp}>Sign up</Link>
+            {showBookings ? (
+              <Link href="/dashboard/bookings" className={styles.signUp}>My bookings</Link>
+            ) : (
+              <>
+                <Link href="/login" className={styles.login}>Log in</Link>
+                <Link href="/signup" className={styles.signUp}>Sign up</Link>
+              </>
+            )}
             <button
               ref={button}
               type="button"
@@ -87,7 +93,11 @@ export function HomeNavbar({ activePage }: { activePage?: "rentals" | "services"
                 {label}
               </Link>
             ))}
-            <div><Link href="/login" onClick={() => setOpen(false)}>Log in</Link><Link href="/signup" onClick={() => setOpen(false)}>Sign up</Link></div>
+            {showBookings ? (
+              <Link href="/dashboard/bookings" onClick={() => setOpen(false)}>My bookings</Link>
+            ) : (
+              <div><Link href="/login" onClick={() => setOpen(false)}>Log in</Link><Link href="/signup" onClick={() => setOpen(false)}>Sign up</Link></div>
+            )}
           </div>
         </nav>
       </div>
