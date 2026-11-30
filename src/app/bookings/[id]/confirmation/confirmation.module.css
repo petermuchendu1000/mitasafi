@@ -1,0 +1,161 @@
+.wrap {
+  width: min(100% - 2 * clamp(16px, 5vw, 38px), 600px);
+  margin-inline: auto;
+  padding-block: clamp(30px, 6vw, 76px);
+}
+
+.receipt {
+  display: grid;
+  gap: clamp(20px, 4vw, 28px);
+}
+
+.intro {
+  display: grid;
+  gap: 8px;
+  animation: arrive 0.32s ease-out both;
+}
+
+.intro h1 {
+  display: flex;
+  align-items: center;
+  gap: 11px;
+  color: var(--ink);
+  font-size: clamp(1.875rem, 6vw, 2.875rem);
+  line-height: 1.13;
+  letter-spacing: -0.045em;
+  font-weight: 690;
+}
+
+.intro svg {
+  flex: none;
+  color: var(--forest);
+}
+
+.status {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  color: var(--forest);
+  font-size: 0.95rem;
+  font-weight: 630;
+  line-height: 1.5;
+}
+
+.status svg {
+  margin-top: 2px;
+}
+
+.details {
+  border-top: 1px solid var(--line);
+}
+
+.details > div {
+  display: grid;
+  grid-template-columns: minmax(85px, 31%) minmax(0, 1fr);
+  gap: clamp(8px, 3vw, 20px);
+  padding-block: clamp(12px, 2.5vw, 16px);
+  border-bottom: 1px solid var(--line);
+}
+
+.details dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.55;
+}
+
+.details dd {
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 590;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+
+.reference {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.04em;
+}
+
+.note {
+  max-width: 50ch;
+  color: var(--muted);
+  font-size: 1rem;
+  line-height: 1.55;
+}
+
+.actions {
+  display: grid;
+  gap: 5px;
+}
+
+.primary,
+.textLink {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 44px;
+  text-align: center;
+  font-size: 0.95rem;
+  font-weight: 650;
+}
+
+.primary {
+  min-height: 48px;
+  padding-inline: 15px;
+  border-radius: 8px;
+  background: var(--forest);
+  color: white;
+}
+
+.primary:hover {
+  background: var(--green);
+}
+
+.textLink {
+  color: var(--forest);
+}
+
+.textLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.loading {
+  color: var(--muted);
+  font-size: 0.95rem;
+}
+
+.unavailable {
+  display: grid;
+  gap: 18px;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0.75;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (min-width: 600px) {
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px 22px;
+  }
+
+  .primary {
+    min-width: 165px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .intro {
+    animation: none;
+  }
+}
