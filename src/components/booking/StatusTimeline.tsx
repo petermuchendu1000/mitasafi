@@ -18,6 +18,7 @@ import {
   AlertTriangle,
   Shield,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import {
   getBookingStatusConfig,
   getBookingStatusLabel,
@@ -32,6 +33,7 @@ interface StatusTimelineProps {
   history: BookingStatusHistory[];
   /** Current status to highlight the latest step. */
   currentStatus?: BookingStatus;
+  renderTimestamp?: (iso: string) => ReactNode;
 }
 
 // =============================================================================
@@ -103,7 +105,11 @@ function getRoleLabel(role: string | null): string {
 // COMPONENT
 // =============================================================================
 
-export function StatusTimeline({ history, currentStatus }: StatusTimelineProps) {
+export function StatusTimeline({
+  history,
+  currentStatus,
+  renderTimestamp = formatDateTime,
+}: StatusTimelineProps) {
   if (history.length === 0) {
     return null;
   }
@@ -179,7 +185,7 @@ export function StatusTimeline({ history, currentStatus }: StatusTimelineProps) 
 
                 {/* Timestamp & actor */}
                 <p className="text-xs text-gray-400 mt-1">
-                  {formatDateTime(entry.created_at)}
+                  {renderTimestamp(entry.created_at)}
                   {entry.changed_by_role && (
                     <span className="ml-1">
                       · {getRoleLabel(entry.changed_by_role)}

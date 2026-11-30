@@ -1,385 +1,391 @@
-/**
- * Customer Booking Detail Page
- *
- * Full detail view for a single booking: provider info, service, status timeline,
- * location, scheduled time, notes, and action links.
- *
- * URL: /dashboard/bookings/[id]
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
-import Link from "next/link";
+import type { Metadata } from "next";
 import Image from "next/image";
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import {
   ArrowLeft,
-  Calendar,
-  ChevronRight,
-  Clock,
+  CalendarDays,
+  ChevronDown,
+  CircleCheck,
+  Clock3,
   FileText,
-  MapPin,
-  MessageSquare,
   Phone,
   Star,
   User,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { BookingChat } from "@/components/booking/BookingChat";
+import { DisputeStatusView } from "@/components/booking/DisputeStatus";
+import { JobPhotos } from "@/components/booking/JobPhotos";
+import { StatusTimeline } from "@/components/booking/StatusTimeline";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
+import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
 import { getReviewForBooking } from "@/lib/services/reviews";
-import {
-  getBookingStatusConfig,
-  getBookingStatusLabel,
-} from "@/lib/constants/booking";
-import type { BookingStatus, BookingStatusHistory } from "@/types/bookings";
-import { BookingChat } from "@/components/booking/BookingChat";
-import { StatusTimeline } from "@/components/booking/StatusTimeline";
-import { JobPhotos } from "@/components/booking/JobPhotos";
-import { DisputeStatusView } from "@/components/booking/DisputeStatus";
+import { createClient } from "@/lib/supabase/server";
+import type { BookingStatus } from "@/types/bookings";
 import { CustomerBookingActions } from "./CustomerBookingActions";
 import { getDisputeForBooking } from "./dispute/actions";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./booking-detail.module.css";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-// =============================================================================
-// METADATA
-// =============================================================================
+export const metadata: Metadata = {
+  title: "Booking details | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Booking ${id.slice(0, 8)} | MitaSafi`,
-    description: "View your booking details.",
-  };
+const bookingDate = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi",
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+
+const bookingTime = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+
+function BookingTime({ iso }: { iso: string }) {
+  const date = new Date(iso);
+  if (Number.isNaN(date.getTime())) return null;
+
+  return (
+    <time dateTime={iso}>
+      {bookingDate.format(date)},{" "}
+      <span className={styles.timeOfDay}>{bookingTime.format(date)} EAT</span>
+    </time>
+  );
 }
 
-// =============================================================================
-// HELPERS
-// =============================================================================
+const pendingStatuses: BookingStatus[] = [
+  "submitted",
+  "provider_viewed",
+  "quote_pending",
+];
+const quoteStatuses: BookingStatus[] = [
+  "quote_sent",
+  "quote_accepted",
+  "quote_rejected",
+];
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-KE", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function getBookingOverview(status: BookingStatus) {
+  if (pendingStatuses.includes(status)) {
+    return {
+      label:
+        status === "quote_pending"
+          ? "Awaiting a quote"
+          : "Waiting for the provider",
+      note: "The provider will reply here. You can send a message if you have anything to add.",
+      icon: Clock3,
+    };
+  }
+
+  switch (status) {
+    case "quote_sent":
+      return {
+        label: "Your quote is ready",
+        note: "Check the price and what’s included before you decide.",
+        icon: FileText,
+      };
+    case "quote_accepted":
+      return {
+        label: "Quote accepted",
+        note: "The provider still needs to confirm the booking.",
+        icon: CircleCheck,
+      };
+    case "quote_rejected":
+      return {
+        label: "Quote declined",
+        note: "The provider can send a revised quote.",
+        icon: FileText,
+      };
+    case "confirmed":
+      return {
+        label: "Booking confirmed",
+        note: "The provider still needs to schedule a time for your visit.",
+        icon: CircleCheck,
+      };
+    case "scheduled":
+      return {
+        label: "Visit scheduled",
+        note: "Check the agreed time and location below.",
+        icon: CalendarDays,
+      };
+    default: {
+      const config = getBookingStatusConfig(status);
+      return { label: config.label, note: config.description, icon: FileText };
+    }
+  }
 }
-
-// =============================================================================
-// PAGE
-// =============================================================================
 
 export default async function BookingDetailPage({ params }: PageProps) {
   const { id: bookingId } = await params;
-
-  // Authenticate
+  const bookingPath = `/dashboard/bookings/${bookingId}`;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect(
-      `/login?redirectTo=${encodeURIComponent(`/dashboard/bookings/${bookingId}`)}`
-    );
-  }
+  if (!user) redirect(`/login?redirectTo=${encodeURIComponent(bookingPath)}`);
 
-  // Fetch booking with details
   const { booking, error } = await getBookingById(bookingId, user.id);
+  if (error || !booking) notFound();
 
-  if (error || !booking) {
-    notFound();
-  }
-
-  const statusConfig = getBookingStatusConfig(booking.status as BookingStatus);
-  const meta = booking.metadata as Record<string, unknown> | null;
-  const locationSummary = (meta?.location_summary as string) || null;
-  const provider = booking.provider;
-  const service = booking.service;
+  const isCustomer = booking.customer_id === user.id;
+  const { status, provider, service, metadata: details } = booking;
   const history = booking.status_history ?? [];
   const media = booking.media ?? [];
+  const [reviewResult, disputeResult] = await Promise.all([
+    isCustomer ? getReviewForBooking(bookingId) : null,
+    status === "disputed" || status === "resolved"
+      ? getDisputeForBooking(bookingId)
+      : null,
+  ]);
 
-  // Check if customer has already reviewed (M7: for review prompt)
-  let hasReview = false;
-  if (booking.customer_id === user.id) {
-    const { review } = await getReviewForBooking(bookingId);
-    hasReview = review !== null;
-  }
-
-  // Fetch dispute if booking is disputed/resolved (SC-5)
-  const dispute =
-    booking.status === "disputed" || booking.status === "resolved"
-      ? (await getDisputeForBooking(bookingId)).dispute
-      : null;
+  const overview = getBookingOverview(status);
+  const OverviewIcon = overview.icon;
+  const latestEvent = history.at(-1);
+  const waitingForReply = pendingStatuses.includes(status);
+  const canViewQuote = isCustomer && quoteStatuses.includes(status);
+  const awaitingSchedule =
+    status === "draft" ||
+    status === "confirmed" ||
+    waitingForReply ||
+    quoteStatuses.includes(status);
+  const hasScheduledVisit =
+    status === "scheduled" ||
+    (!awaitingSchedule &&
+      history.some((entry) => entry.to_status === "scheduled"));
+  const cancelled =
+    status === "cancelled_customer" || status === "cancelled_provider";
+  const timingLabel = hasScheduledVisit
+    ? cancelled
+      ? "Original visit time"
+      : "Scheduled for"
+    : "Preferred timing";
+  const timing = hasScheduledVisit
+    ? booking.scheduled_start
+    : booking.booking_flow_type === "emergency" || details?.is_flexible
+      ? null
+      : booking.scheduled_start;
+  const timingFallback = hasScheduledVisit
+    ? "Time pending"
+    : booking.booking_flow_type === "emergency"
+      ? "Urgent request"
+      : details?.is_flexible
+        ? "Flexible"
+        : "To be arranged";
+  const price = booking.agreed_price ?? booking.quoted_price;
+  const priceLabel =
+    booking.agreed_price !== null ? "Agreed price" : "Quoted price";
+  const currency = booking.currency || "KES";
+  const requestedAt = booking.requested_at ?? booking.created_at;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href="/dashboard/bookings"
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Bookings</span>
-          </Link>
-          <span className="text-gray-200">|</span>
-          <div className="flex items-center gap-1.5 text-sm text-gray-400">
-            <Link
-              href="/dashboard/bookings"
-              className="hover:text-gray-600 transition-colors"
-            >
-              My Bookings
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-gray-600">{service?.name ?? "Booking"}</span>
-          </div>
-        </div>
-      </header>
+    <div className={`${homeFont.variable} ${homeStyles.home}`}>
+      <a href="#booking-detail" className={homeStyles.skipLink}>
+        Skip to booking details
+      </a>
+      <HomeNavbar showBookings />
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* ── Status Banner ── */}
-        <div
-          className={`rounded-xl px-5 py-4 ${statusConfig.bgColor}`}
-        >
-          <div className="flex items-center gap-2">
-            <span
-              className={`text-sm font-semibold ${statusConfig.color}`}
-            >
-              {statusConfig.label}
-            </span>
-          </div>
-          <p className={`text-sm mt-0.5 ${statusConfig.color} opacity-80`}>
-            {statusConfig.description}
+      <main id="booking-detail" tabIndex={-1} className={styles.wrap}>
+        <header className={styles.heading}>
+          <Link href="/dashboard/bookings" className={styles.back}>
+            <ArrowLeft size={17} aria-hidden="true" />
+            My bookings
+          </Link>
+          <h1>{service?.name || "Booking details"}</h1>
+          <p className={styles.reference}>
+            Booking {booking.id.slice(0, 8).toUpperCase()}
           </p>
-        </div>
+        </header>
 
-        {/* ── Customer Lifecycle Actions (M5: confirm completion, cancel; M7: review) ── */}
-        <CustomerBookingActions
-          bookingId={booking.id}
-          bookingStatus={booking.status}
-          hasReview={hasReview}
-        />
-
-        {/* ── Dispute Status (SC-5: shown when booking is disputed/resolved) ── */}
-        {dispute && (
-          <DisputeStatusView dispute={dispute} />
-        )}
-
-        {/* ── Quote CTA (when a quote is available) ── */}
-        {["quote_sent", "quote_accepted", "quote_rejected"].includes(
-          booking.status
-        ) && (
-          <Link
-            href={`/dashboard/bookings/${bookingId}/quote`}
-            className="flex items-center gap-3 bg-white rounded-xl border border-indigo-200 px-5 py-4 hover:bg-indigo-50 transition-colors group"
-          >
-            <FileText className="w-5 h-5 text-indigo-500 flex-shrink-0" />
-            <div className="flex-1 min-w-0">
-              <p className="text-sm font-medium text-gray-900">
-                {booking.status === "quote_sent"
-                  ? "You received a quote — review and respond"
-                  : booking.status === "quote_accepted"
-                    ? "Quote accepted — awaiting provider confirmation"
-                    : "Quote declined — provider may revise"}
-              </p>
-              {booking.quoted_price && (
-                <p className="text-sm text-indigo-600 font-semibold mt-0.5">
-                  KES {booking.quoted_price.toLocaleString()}
-                </p>
+        <div className={styles.layout}>
+          <div className={styles.primaryColumn}>
+            <section
+              className={styles.overview}
+              aria-labelledby="current-booking-status"
+            >
+              <div className={styles.statusLine}>
+                <OverviewIcon size={24} strokeWidth={1.65} aria-hidden="true" />
+                <h2 id="current-booking-status">{overview.label}</h2>
+              </div>
+              <p>{overview.note}</p>
+              {canViewQuote && (
+                <Link
+                  href={`${bookingPath}/quote`}
+                  className={
+                    status === "quote_sent"
+                      ? styles.primaryButton
+                      : styles.outlineButton
+                  }
+                >
+                  {status === "quote_sent" ? "Review quote" : "View quote"}
+                </Link>
               )}
-            </div>
-            <ChevronRight className="w-4 h-4 text-gray-400 group-hover:text-indigo-500 transition-colors flex-shrink-0" />
-          </Link>
-        )}
-
-        {/* ── Service & Provider Card ── */}
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {/* Service */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Service
-            </p>
-            <p className="text-base font-semibold text-gray-900">
-              {service?.name ?? "Service"}
-            </p>
-            {service?.description && (
-              <p className="text-sm text-gray-500 mt-0.5 line-clamp-2">
-                {service.description}
-              </p>
+              {isCustomer && waitingForReply && (
+                <a href="#booking-messages" className={styles.outlineButton}>
+                  Message provider
+                </a>
+              )}
+              {isCustomer && (
+                <CustomerBookingActions
+                  bookingId={booking.id}
+                  bookingStatus={status}
+                  hasReview={Boolean(reviewResult?.review)}
+                />
+              )}
+            </section>
+            {disputeResult?.dispute && (
+              <DisputeStatusView dispute={disputeResult.dispute} />
             )}
           </div>
 
-          {/* Provider */}
-          {provider && (
-            <div className="px-5 py-4">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">
-                Provider
-              </p>
-              <div className="flex items-center gap-4">
-                <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
-                  {provider.profile_photo_url ? (
-                    <Image
-                      src={provider.profile_photo_url}
-                      alt={provider.business_name}
-                      width={48}
-                      height={48}
-                      className="w-full h-full object-cover"
-                    />
-                  ) : (
-                    <User className="w-5 h-5 text-gray-400" />
-                  )}
-                </div>
-                <div className="flex-1 min-w-0">
-                  <Link
-                    href={`/services/provider/${provider.id}`}
-                    className="text-sm font-medium text-gray-900 hover:text-teal-700 transition-colors"
-                  >
-                    {provider.business_name}
-                  </Link>
-                  {provider.average_rating != null && (
-                    <div className="flex items-center gap-1 mt-0.5">
-                      <Star className="w-3.5 h-3.5 text-gray-900 fill-gray-900" />
-                      <span className="text-sm font-medium text-gray-900">
-                        {provider.average_rating.toFixed(1)}
+          <div className={styles.detailsColumn}>
+            <section className={styles.section} aria-labelledby="visit-details">
+              <h2 id="visit-details">Visit details</h2>
+              <dl className={styles.details}>
+                <div>
+                  <dt>{timingLabel}</dt>
+                  <dd>
+                    {timing ? <BookingTime iso={timing} /> : timingFallback}
+                    {hasScheduledVisit && booking.scheduled_end && (
+                      <span className={styles.endTime}>
+                        Ends <BookingTime iso={booking.scheduled_end} />
                       </span>
-                    </div>
+                    )}
+                  </dd>
+                </div>
+                {details?.location_summary && (
+                  <div>
+                    <dt>Location</dt>
+                    <dd>{details.location_summary}</dd>
+                  </div>
+                )}
+                {price != null && (
+                  <div>
+                    <dt>{priceLabel}</dt>
+                    <dd>
+                      {currency} {price.toLocaleString("en-KE")}
+                    </dd>
+                  </div>
+                )}
+                {booking.customer_notes && (
+                  <div>
+                    <dt>{isCustomer ? "Your notes" : "Customer notes"}</dt>
+                    <dd className={styles.notes}>{booking.customer_notes}</dd>
+                  </div>
+                )}
+              </dl>
+              {service?.description && (
+                <details className={styles.disclosure}>
+                  <summary>
+                    About the service{" "}
+                    <ChevronDown size={17} aria-hidden="true" />
+                  </summary>
+                  <p className={styles.description}>{service.description}</p>
+                </details>
+              )}
+            </section>
+
+            {provider && (
+              <section
+                className={styles.section}
+                aria-labelledby="booking-provider"
+              >
+                <h2 id="booking-provider">Provider</h2>
+                <div className={styles.provider}>
+                  <div className={styles.avatar} aria-hidden="true">
+                    {provider.profile_photo_url ? (
+                      <Image
+                        src={provider.profile_photo_url}
+                        alt=""
+                        width={44}
+                        height={44}
+                      />
+                    ) : (
+                      <User size={22} strokeWidth={1.6} />
+                    )}
+                  </div>
+                  <div className={styles.providerIdentity}>
+                    <Link href={`/services/provider/${provider.id}`}>
+                      {provider.business_name}
+                    </Link>
+                    {provider.average_rating != null && (
+                      <span className={styles.rating}>
+                        <Star size={14} aria-hidden="true" />
+                        {provider.average_rating.toFixed(1)} out of 5
+                      </span>
+                    )}
+                  </div>
+                  {provider.phone && (
+                    <a
+                      href={`tel:${provider.phone}`}
+                      className={styles.outlineButton}
+                    >
+                      <Phone size={15} aria-hidden="true" /> Call
+                    </a>
                   )}
                 </div>
-                {provider.phone && (
-                  <a
-                    href={`tel:${provider.phone}`}
-                    className="flex items-center gap-1.5 px-3 py-2 text-sm font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-                  >
-                    <Phone className="w-4 h-4" />
-                    <span className="hidden sm:inline">Call</span>
-                  </a>
-                )}
-              </div>
-            </div>
-          )}
-        </div>
-
-        {/* ── Details Grid ── */}
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {/* Location */}
-          {locationSummary && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <MapPin className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Location
-                </p>
-                <p className="text-sm text-gray-900">{locationSummary}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Schedule */}
-          {booking.scheduled_start && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <Calendar className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Scheduled
-                </p>
-                <p className="text-sm text-gray-900">
-                  {formatDateTime(booking.scheduled_start)}
-                  {booking.scheduled_end &&
-                    ` — ${formatDateTime(booking.scheduled_end)}`}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Customer notes */}
-          {booking.customer_notes && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <MessageSquare className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Your notes
-                </p>
-                <p className="text-sm text-gray-600 whitespace-pre-wrap">
-                  {booking.customer_notes}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Pricing */}
-          {(booking.quoted_price || booking.agreed_price) && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <Clock className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Price
-                </p>
-                {booking.agreed_price ? (
-                  <p className="text-sm font-semibold text-gray-900">
-                    KES {booking.agreed_price.toLocaleString()}
-                  </p>
-                ) : booking.quoted_price ? (
-                  <p className="text-sm text-gray-900">
-                    Quote: KES {booking.quoted_price.toLocaleString()}
-                  </p>
-                ) : null}
-              </div>
-            </div>
-          )}
-
-          {/* Submitted at */}
-          <div className="px-5 py-4 flex items-start gap-3">
-            <Clock className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-            <div>
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                Requested
-              </p>
-              <p className="text-sm text-gray-900">
-                {formatDateTime(booking.requested_at ?? booking.created_at)}
-              </p>
-            </div>
+              </section>
+            )}
           </div>
-        </div>
 
-        {/* ── Messages ── */}
-        <BookingChat
-          bookingId={booking.id}
-          currentUserId={user.id}
-          bookingStatus={booking.status as BookingStatus}
-        />
+          <section
+            className={`${styles.section} ${styles.activity}`}
+            aria-labelledby="booking-activity"
+          >
+            <h2 id="booking-activity">Activity</h2>
+            <p className={styles.activityDate}>
+              {latestEvent?.to_status === "submitted" ||
+              (!latestEvent && status !== "draft")
+                ? "Request sent"
+                : status === "draft"
+                  ? "Draft created"
+                  : "Last update"}
+              <BookingTime iso={latestEvent?.created_at ?? requestedAt} />
+            </p>
+            {history.length > 0 && (
+              <details className={styles.disclosure}>
+                <summary>
+                  View full history <ChevronDown size={17} aria-hidden="true" />
+                </summary>
+                <StatusTimeline
+                  history={history}
+                  currentStatus={status}
+                  renderTimestamp={(iso) => <BookingTime iso={iso} />}
+                />
+              </details>
+            )}
+          </section>
 
-        {/* ── Job Photos (M5) — read-only for customer ── */}
-        {media.length > 0 && (
-          <JobPhotos
-            bookingId={booking.id}
-            media={media}
-            canUpload={false}
-            bookingStatus={booking.status}
-          />
-        )}
-
-        {/* ── Status Timeline (replaces inline timeline) ── */}
-        <StatusTimeline
-          history={history}
-          currentStatus={booking.status as BookingStatus}
-        />
-
-        {/* ── Booking reference ── */}
-        <div className="text-center">
-          <p className="text-xs text-gray-400">
-            Booking ID: {booking.id.slice(0, 8)}…
-          </p>
+          <section
+            id="booking-messages"
+            className={styles.messages}
+            aria-label="Booking messages"
+          >
+            <BookingChat
+              bookingId={booking.id}
+              currentUserId={user.id}
+              bookingStatus={status}
+            />
+            {media.length > 0 && (
+              <JobPhotos
+                bookingId={booking.id}
+                media={media}
+                canUpload={false}
+                bookingStatus={status}
+              />
+            )}
+          </section>
         </div>
       </main>
     </div>
