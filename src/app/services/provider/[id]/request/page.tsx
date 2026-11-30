@@ -11,7 +11,7 @@
 import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/server";
 import { getProviderByIdCached } from "@/lib/services/providers";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
@@ -22,7 +22,10 @@ import {
   type ProviderInfo,
 } from "@/components/booking/BookingRequestForm";
 import type { SavedLocation } from "@/components/booking/LocationPicker";
-import type { BookingFlowType } from "@/types/bookings";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
+import styles from "@/components/booking/BookingRequestForm.module.css";
 
 // =============================================================================
 // TYPES
@@ -32,6 +35,10 @@ interface PageProps {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
+
+const dateKeyFormatter = new Intl.DateTimeFormat("sv-SE", {
+  timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit",
+});
 
 // =============================================================================
 // METADATA
@@ -46,6 +53,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
       ? `Request Service — ${provider.business_name} | MitaSafi`
       : "Request Service | MitaSafi",
     description: "Submit a service request to your chosen provider on MitaSafi.",
+    robots: { index: false, follow: true },
   };
 }
 
@@ -96,8 +104,7 @@ export default async function BookingRequestPage({
   }
 
   // Prevent self-booking
-  const providerAny = provider as unknown as Record<string, unknown>;
-  if (providerAny.user_id === user.id) {
+  if (provider.user_id === user.id) {
     redirect(`/services/provider/${providerId}`);
   }
 
@@ -117,30 +124,15 @@ export default async function BookingRequestPage({
     notFound();
   }
 
-  // Need service_type_id and booking_flow from the DB
   const { data: serviceRow } = await supabase
     .from("services")
-    .select(
-      `
-      id,
-      name,
-      service_type_id,
-      service_type:service_types!service_type_id (
-        id,
-        booking_flow
-      )
-    `
-    )
+    .select("id, name")
     .eq("id", selectedPs.service_id)
     .single();
 
   if (!serviceRow) {
     notFound();
   }
-
-  const serviceTypeData = Array.isArray(serviceRow.service_type)
-    ? serviceRow.service_type[0]
-    : serviceRow.service_type;
 
   // Build custom pricing info
   const pricing = getServiceListingPrice(selectedPs.custom_pricing);
@@ -151,70 +143,39 @@ export default async function BookingRequestPage({
 
   const serviceInfo: ServiceInfo = {
     providerServiceId: selectedPs.id,
-    serviceId: serviceRow.id,
-    serviceTypeId: serviceRow.service_type_id,
-    defaultBookingFlow: (serviceTypeData?.booking_flow ?? "standard") as BookingFlowType,
     name: selectedPs.service?.name || serviceRow.name || "Service",
-    category: selectedPs.service?.subcategory?.category?.name || "",
-    subcategory: selectedPs.service?.subcategory?.name || "",
     pricing,
   };
 
   const providerInfo: ProviderInfo = {
     id: provider.id,
     businessName: provider.business_name,
-    profilePhotoUrl: provider.profile_photo_url,
-    ratingAverage: provider.average_rating,
-    ratingCount: provider.total_reviews,
     isEmergencyAvailable: categoryConfig?.isEmergencyAvailable ?? false,
   };
 
   // ── 4. Map saved locations ──
-  const savedLocations: SavedLocation[] = (savedLocationsRaw ?? []).map(
-    (loc: Record<string, unknown>) => ({
-      id: loc.id as string,
-      label: (loc.label as string) || null,
-      address_line1: loc.address_line1 as string,
-      area: (loc.area as string) || null,
-      city: (loc.city as string) || "Nairobi",
-    })
-  );
+  const savedLocations: SavedLocation[] = savedLocationsRaw ?? [];
 
   // ── 5. Render ──
   return (
-    <div className="min-h-screen bg-white">
-      {/* Navigation */}
-      <nav className="border-b border-gray-100">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center">
-          <div className="flex items-center gap-3">
-            <Link
-              href={`/services/provider/${providerId}`}
-              className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4" />
-              <span className="hidden sm:inline">Back to profile</span>
-            </Link>
-            <span className="text-gray-200 hidden sm:inline">|</span>
-            <div className="hidden sm:flex items-center gap-1.5 text-sm text-gray-400">
-              <Link
-                href={`/services/provider/${providerId}`}
-                className="hover:text-gray-600 transition-colors"
-              >
-                {provider.business_name}
-              </Link>
-              <ChevronRight className="w-3.5 h-3.5" />
-              <span className="text-gray-600">Request service</span>
-            </div>
-          </div>
+    <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
+      <a className={homeStyles.skipLink} href="#request-form">Skip to request form</a>
+      <HomeNavbar activePage="services" showBookings />
+      <header className={styles.pageHead}>
+        <div className={styles.wrap}>
+          <Link href={`/services/provider/${provider.id}/service/${selectedPs.id}`} className={styles.link}>
+            <ArrowLeft size={17} aria-hidden="true" /> Back to service
+          </Link>
+          <h1>{pricing.type === "quote_only" ? "Request a quote" : "Request service"}</h1>
         </div>
-      </nav>
+      </header>
 
-      {/* Form */}
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
+      <main id="request-form" tabIndex={-1} className={styles.wrap}>
         <BookingRequestForm
           service={serviceInfo}
           provider={providerInfo}
           savedLocations={savedLocations}
+          dateToday={dateKeyFormatter.format(new Date())}
         />
       </main>
     </div>

@@ -1,64 +1,23 @@
 "use client";
 
-// =============================================================================
-// MITASAFI: BOOKING REQUEST FORM
-// =============================================================================
-// Multi-step client component for creating a booking request.
-//
-// Steps:
-// 1. Confirm service & provider
-// 2. Location (saved or new)
-// 3. Date & time preference
-// 4. Description & notes
-// 5. Review & submit
-//
-// Uses simple useState for form state (no heavy wizard infrastructure
-// needed for a 5-step linear flow).
-// =============================================================================
-
-import { useState, useTransition, useRef } from "react";
+import { useRef, useState, useTransition } from "react";
 import { useRouter } from "next/navigation";
-import {
-  ArrowLeft,
-  ArrowRight,
-  CalendarDays,
-  CheckCircle,
-  Clock,
-  Loader2,
-  MapPin,
-  Star,
-  AlertTriangle,
-} from "lucide-react";
+import Link from "next/link";
+import { ArrowLeft, ArrowRight, Loader2 } from "lucide-react";
 import { createBookingRequest } from "@/app/services/provider/[id]/request/actions";
-import {
-  LocationPicker,
-  type LocationData,
-  type SavedLocation,
-} from "@/components/booking/LocationPicker";
+import { LocationPicker, type LocationData, type SavedLocation } from "@/components/booking/LocationPicker";
 import type { getServiceListingPrice } from "@/lib/services/listing-price";
-import type { BookingFlowType, LocationType } from "@/types/bookings";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./BookingRequestForm.module.css";
 
 export interface ServiceInfo {
   providerServiceId: string;
-  serviceId: string;
-  serviceTypeId: string;
-  defaultBookingFlow: BookingFlowType;
   name: string;
-  category: string;
-  subcategory: string;
   pricing: ReturnType<typeof getServiceListingPrice>;
 }
 
 export interface ProviderInfo {
   id: string;
   businessName: string;
-  profilePhotoUrl: string | null;
-  ratingAverage: number | null;
-  ratingCount: number | null;
   isEmergencyAvailable: boolean;
 }
 
@@ -66,600 +25,259 @@ interface BookingRequestFormProps {
   service: ServiceInfo;
   provider: ProviderInfo;
   savedLocations: SavedLocation[];
+  dateToday: string;
 }
 
-// =============================================================================
-// STEPS
-// =============================================================================
-
-const STEPS = [
-  { id: 1, title: "Service", icon: CheckCircle },
-  { id: 2, title: "Location", icon: MapPin },
-  { id: 3, title: "Schedule", icon: CalendarDays },
-  { id: 4, title: "Details", icon: Clock },
-  { id: 5, title: "Review", icon: Star },
+const steps = [
+  { id: "location", label: "Location", heading: "Where do you need the service?" },
+  { id: "schedule", label: "Schedule", heading: "When do you need it?" },
+  { id: "details", label: "Details", heading: "What should the provider know?" },
+  { id: "review", label: "Review", heading: "Review your request" },
 ] as const;
 
-const TOTAL_STEPS = STEPS.length;
+const scheduleFormatter = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi", weekday: "short", day: "numeric", month: "short", year: "numeric",
+  hour: "numeric", minute: "2-digit", hour12: true,
+});
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
+function validateScheduledStart(start: string | undefined) {
+  if (!start) return "Choose a preferred date or select Flexible.";
+  if (new Date(start).getTime() < Date.now()) {
+    return "Choose a future date and time, or select Flexible.";
+  }
+  return null;
+}
 
-export function BookingRequestForm({
-  service,
-  provider,
-  savedLocations,
-}: BookingRequestFormProps) {
+export function BookingRequestForm({ service, provider, savedLocations, dateToday }: BookingRequestFormProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const submittingRef = useRef(false);
-
-  // Form state
-  const [step, setStep] = useState(1);
+  const submitting = useRef(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  const [step, setStep] = useState(0);
+  const [returnToReview, setReturnToReview] = useState(false);
   const [error, setError] = useState<string | null>(null);
-
-  // Step 2: Location
+  const [unconfirmed, setUnconfirmed] = useState(false);
   const [location, setLocation] = useState<LocationData>({
-    locationId: undefined,
-    addressLine1: "",
-    addressLine2: "",
-    area: "",
-    city: "",
-    accessNotes: "",
-    locationType: "",
-    saveLocation: false,
-    locationLabel: "",
+    addressLine1: "", addressLine2: "", area: "", city: "",
+    accessNotes: "", locationType: "", saveLocation: false, locationLabel: "",
   });
-
-  // Step 3: Scheduling
   const [scheduledDate, setScheduledDate] = useState("");
   const [scheduledTime, setScheduledTime] = useState("");
-  const [isFlexible, setIsFlexible] = useState(false);
-  const [isEmergency, setIsEmergency] = useState(false);
-
-  // Step 4: Details
+  const [timing, setTiming] = useState<"date" | "flexible" | "emergency">("date");
   const [customerNotes, setCustomerNotes] = useState("");
 
-  // ── Navigation ──
+  const current = steps[step];
+  const isReview = current.id === "review";
+  const isQuote = service.pricing.type === "quote_only";
 
-  function canProceed(): boolean {
-    switch (step) {
-      case 1:
-        return true; // Service is pre-selected
-      case 2:
-        return !!(location.locationId || (location.addressLine1.trim() && location.city.trim()));
-      case 3:
-        return isFlexible || isEmergency || !!scheduledDate;
-      case 4:
-        return true; // Notes are optional
-      case 5:
-        return true;
-      default:
-        return false;
-    }
-  }
-
-  function goNext() {
-    if (step < TOTAL_STEPS && canProceed()) {
-      setError(null);
-      setStep(step + 1);
-    }
-  }
-
-  function goBack() {
-    if (step > 1) {
-      setError(null);
-      setStep(step - 1);
-    }
-  }
-
-  // ── Submit ──
-
-  function handleSubmit() {
-    // Prevent duplicate submissions
-    if (isPending || submittingRef.current) return;
-    submittingRef.current = true;
+  function showStep(next: number, editing = false) {
     setError(null);
-
-    // Build scheduled_start from date + time
-    let scheduledStart: string | undefined;
-    if (scheduledDate) {
-      const dateStr = scheduledTime
-        ? `${scheduledDate}T${scheduledTime}:00`
-        : `${scheduledDate}T09:00:00`;
-      scheduledStart = new Date(dateStr).toISOString();
-    }
-
-    startTransition(async () => {
-      const result = await createBookingRequest({
-        providerServiceId: service.providerServiceId,
-        providerId: provider.id,
-        // Location
-        locationId: location.locationId,
-        addressLine1: location.addressLine1 || undefined,
-        addressLine2: location.addressLine2 || undefined,
-        area: location.area || undefined,
-        city: location.city.trim() || undefined,
-        accessNotes: location.accessNotes || undefined,
-        locationType: (location.locationType as LocationType) || undefined,
-        saveLocation: location.saveLocation,
-        locationLabel: location.locationLabel || undefined,
-        // Scheduling
-        scheduledStart,
-        isFlexible,
-        // Details
-        customerNotes: customerNotes || undefined,
-        isEmergency,
-      });
-
-      if (!result.success) {
-        setError(result.error ?? "Something went wrong.");
-        submittingRef.current = false;
-        return;
-      }
-
-      // Redirect to confirmation
-      router.push(`/bookings/${result.bookingId}/confirmation`);
+    setReturnToReview(editing);
+    setStep(next);
+    requestAnimationFrame(() => {
+      heading.current?.focus({ preventScroll: true });
+      heading.current?.scrollIntoView({ block: "start" });
     });
   }
 
-  // ── Render helpers ──
-
-  function renderStepIndicator() {
-    return (
-      <div className="flex items-center justify-between mb-8">
-        {STEPS.map((s, idx) => {
-          const isActive = s.id === step;
-          const isComplete = s.id < step;
-          return (
-            <div key={s.id} className="flex items-center flex-1 last:flex-initial">
-              <div className="flex flex-col items-center">
-                <div
-                  className={`w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium transition-colors ${
-                    isComplete
-                      ? "bg-teal-600 text-white"
-                      : isActive
-                        ? "bg-teal-600 text-white"
-                        : "bg-gray-100 text-gray-400"
-                  }`}
-                >
-                  {isComplete ? (
-                    <CheckCircle className="w-4 h-4" />
-                  ) : (
-                    s.id
-                  )}
-                </div>
-                <span
-                  className={`text-xs mt-1 hidden sm:block ${
-                    isActive ? "text-teal-700 font-medium" : "text-gray-400"
-                  }`}
-                >
-                  {s.title}
-                </span>
-              </div>
-              {idx < STEPS.length - 1 && (
-                <div
-                  className={`flex-1 h-0.5 mx-2 rounded ${
-                    isComplete ? "bg-teal-600" : "bg-gray-200"
-                  }`}
-                />
-              )}
-            </div>
-          );
-        })}
-      </div>
-    );
+  function showError(message: string) {
+    setError(message);
+    requestAnimationFrame(() => errorMessage.current?.focus());
   }
 
-  // ─── Step 1: Confirm Service ───
-
-  function renderStep1() {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
-            Confirm your service
-          </h2>
-          <p className="text-sm text-gray-500">
-            You&apos;re requesting this service from {provider.businessName}.
-          </p>
-        </div>
-
-        {/* Service card */}
-        <div className="rounded-xl border border-gray-200 p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <h3 className="text-base font-semibold text-gray-900">
-                {service.name}
-              </h3>
-              {(service.category || service.subcategory) && (
-                <p className="text-sm text-gray-400 mt-0.5">
-                  {service.category}
-                  {service.subcategory && ` · ${service.subcategory}`}
-                </p>
-              )}
-            </div>
-            <p className="text-right text-sm font-semibold text-gray-900">{service.pricing.label}</p>
-          </div>
-        </div>
-
-        {/* Provider card */}
-        <div className="rounded-xl border border-gray-200 p-5">
-          <div className="flex items-center gap-4">
-            <div className="w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center overflow-hidden flex-shrink-0">
-              {provider.profilePhotoUrl ? (
-                // eslint-disable-next-line @next/next/no-img-element
-                <img
-                  src={provider.profilePhotoUrl}
-                  alt={provider.businessName}
-                  className="w-full h-full object-cover"
-                />
-              ) : (
-                <span className="text-lg font-semibold text-teal-700">
-                  {provider.businessName.charAt(0)}
-                </span>
-              )}
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">
-                {provider.businessName}
-              </p>
-              {provider.ratingAverage != null && (
-                <div className="flex items-center gap-1 text-sm text-gray-500">
-                  <Star className="w-3.5 h-3.5 text-gray-900 fill-gray-900" />
-                  <span className="font-medium text-gray-900">
-                    {provider.ratingAverage.toFixed(1)}
-                  </span>
-                  {provider.ratingCount != null && (
-                    <span>({provider.ratingCount})</span>
-                  )}
-                </div>
-              )}
-            </div>
-          </div>
-        </div>
-      </div>
-    );
+  function getScheduledStart() {
+    if (timing !== "date" || !scheduledDate) return undefined;
+    // Requests use East Africa Time even when the customer's device uses another time zone.
+    const localTime = new Date(scheduledDate + "T" + (scheduledTime || "09:00") + ":00+03:00");
+    return Number.isNaN(localTime.getTime()) ? undefined : localTime.toISOString();
   }
 
-  // ─── Step 2: Location ───
-
-  function renderStep2() {
-    return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
-            Where do you need the service?
-          </h2>
-          <p className="text-sm text-gray-500">
-            Choose a saved address or enter a new one.
-          </p>
-        </div>
-
-        <LocationPicker
-          savedLocations={savedLocations}
-          value={location}
-          onChange={setLocation}
-        />
-      </div>
-    );
+  function goNext() {
+    if (current.id === "location" && !location.locationId && (!location.addressLine1.trim() || !location.city.trim())) {
+      showError("Choose a saved address, or enter an address and town.");
+      return;
+    }
+    if (current.id === "schedule" && timing === "date") {
+      const scheduleError = validateScheduledStart(getScheduledStart());
+      if (scheduleError) {
+        showError(scheduleError);
+        return;
+      }
+    }
+    showStep(returnToReview ? steps.length - 1 : step + 1);
   }
 
-  // ─── Step 3: Schedule ───
+  function handleSubmit() {
+    if (isPending || submitting.current) return;
+    const scheduledStart = getScheduledStart();
+    const scheduleError = timing === "date" ? validateScheduledStart(scheduledStart) : null;
+    if (scheduleError) {
+      showError(scheduleError);
+      return;
+    }
 
-  function renderStep3() {
-    return (
-      <div className="space-y-5">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
-            When do you need this done?
-          </h2>
-          <p className="text-sm text-gray-500">
-            Pick a preferred date and time, or mark as flexible.
-          </p>
-        </div>
+    submitting.current = true;
+    setError(null);
+    startTransition(async () => {
+      try {
+        const result = await createBookingRequest({
+          providerServiceId: service.providerServiceId,
+          providerId: provider.id,
+          locationId: location.locationId,
+          addressLine1: location.addressLine1.trim() || undefined,
+          addressLine2: location.addressLine2.trim() || undefined,
+          area: location.area.trim() || undefined,
+          city: location.city.trim() || undefined,
+          accessNotes: location.accessNotes.trim() || undefined,
+          locationType: location.locationType || undefined,
+          saveLocation: location.saveLocation,
+          locationLabel: location.locationLabel.trim() || undefined,
+          scheduledStart,
+          isFlexible: timing === "flexible",
+          isEmergency: timing === "emergency",
+          customerNotes: customerNotes.trim() || undefined,
+        });
 
-        {/* Emergency toggle (only if category supports it) */}
-        {provider.isEmergencyAvailable && (
-          <button
-            type="button"
-            onClick={() => {
-              setIsEmergency(!isEmergency);
-              if (!isEmergency) setIsFlexible(false);
-            }}
-            className={`w-full flex items-center gap-3 px-4 py-3 rounded-lg border transition-colors ${
-              isEmergency
-                ? "border-red-500 bg-red-50 text-red-700"
-                : "border-gray-200 text-gray-600 hover:border-gray-300"
-            }`}
-          >
-            <AlertTriangle
-              className={`w-5 h-5 ${isEmergency ? "text-red-500" : "text-gray-400"}`}
-            />
-            <div className="text-left">
-              <p className="text-sm font-medium">
-                {isEmergency ? "Emergency request" : "This is an emergency"}
-              </p>
-              <p className="text-xs text-gray-400">
-                Provider will be notified for urgent response
-              </p>
-            </div>
-          </button>
-        )}
+        if (result.success) {
+          router.push("/bookings/" + result.bookingId + "/confirmation");
+          return;
+        }
+        showError(result.error ?? "Your request could not be sent. Try again.");
+      } catch {
+        setUnconfirmed(true);
+        showError("We couldn’t confirm that your request was sent.");
+        return;
+      }
 
-        {/* Date */}
-        {!isEmergency && (
-          <>
-            <div>
-              <label
-                htmlFor="sched-date"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Preferred date
-              </label>
-              <input
-                id="sched-date"
-                type="date"
-                value={scheduledDate}
-                onChange={(e) => setScheduledDate(e.target.value)}
-                min={new Date().toISOString().split("T")[0]}
-                disabled={isFlexible}
-                className="w-full px-3 py-2.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 disabled:opacity-50 disabled:bg-gray-50"
-              />
-            </div>
-
-            {/* Time */}
-            <div>
-              <label
-                htmlFor="sched-time"
-                className="block text-sm font-medium text-gray-700 mb-1"
-              >
-                Preferred time (optional)
-              </label>
-              <input
-                id="sched-time"
-                type="time"
-                value={scheduledTime}
-                onChange={(e) => setScheduledTime(e.target.value)}
-                disabled={isFlexible}
-                className="w-full px-3 py-2.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 disabled:opacity-50 disabled:bg-gray-50"
-              />
-            </div>
-
-            {/* Flexible toggle */}
-            <label className="flex items-center gap-2 text-sm text-gray-600 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={isFlexible}
-                onChange={(e) => {
-                  setIsFlexible(e.target.checked);
-                  if (e.target.checked) {
-                    setScheduledDate("");
-                    setScheduledTime("");
-                  }
-                }}
-                className="w-4 h-4 rounded border-gray-300 text-teal-600 focus:ring-teal-500"
-              />
-              I&apos;m flexible — the provider can suggest a time
-            </label>
-          </>
-        )}
-      </div>
-    );
+      submitting.current = false;
+    });
   }
 
-  // ─── Step 4: Details ───
+  const address = [location.addressLine1, location.addressLine2, location.area, location.city]
+    .filter(Boolean).join(", ");
+  const scheduledStart = getScheduledStart();
+  const scheduleLabel = timing === "emergency" ? "Urgent request"
+    : timing === "flexible" ? "Flexible. The provider can suggest a time."
+      : scheduledStart ? scheduleFormatter.format(new Date(scheduledStart)) + " EAT" : "No date selected";
+  const reviewRows = [
+    { label: "Location", value: address, note: location.accessNotes },
+    { label: "Schedule", value: scheduleLabel },
+    { label: "Job details", value: customerNotes.trim() || "No notes added" },
+  ];
 
-  function renderStep4() {
-    return (
-      <div className="space-y-4">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
-            Any additional details?
-          </h2>
-          <p className="text-sm text-gray-500">
-            Help the provider understand what you need. The more detail, the
-            better the quote.
-          </p>
+  return (
+    <div className={styles.flow}>
+      <aside className={styles.summary} aria-label="Service summary">
+        <p>{provider.businessName}</p>
+        <h2>{service.name}</h2>
+        <strong>{service.pricing.label}</strong>
+      </aside>
+
+      <div className={styles.form}>
+        <div className={styles.progress}>
+          <p>Step {step + 1} of {steps.length}</p>
+          <ol aria-label="Request progress">
+            {steps.map((item, index) => (
+              <li key={item.id} aria-current={index === step ? "step" : undefined} data-reached={index <= step}>
+                <span>{item.label}</span>
+              </li>
+            ))}
+          </ol>
         </div>
 
-        <div>
-          <label
-            htmlFor="notes"
-            className="block text-sm font-medium text-gray-700 mb-1"
-          >
-            Description of work needed
-          </label>
-          <textarea
-            id="notes"
-            value={customerNotes}
-            onChange={(e) => setCustomerNotes(e.target.value.slice(0, 500))}
-            maxLength={500}
-            placeholder="e.g. I have a leaking kitchen pipe under the sink. The leak started 2 days ago. Easy access to the area."
-            rows={5}
-            className="w-full px-3 py-2.5 text-sm border border-gray-300 rounded-lg resize-none focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500"
-          />
-          <p className="text-xs text-gray-400 mt-1">
-            {customerNotes.length}/500 characters
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  // ─── Step 5: Review ───
-
-  function renderStep5() {
-    const locationDisplay =
-      location.locationId
-        ? savedLocations.find((l) => l.id === location.locationId)
-            ?.address_line1 || "Saved location"
-        : [location.addressLine1, location.area, location.city]
-            .filter(Boolean)
-            .join(", ");
-
-    const scheduleDisplay = isEmergency
-      ? "Emergency — ASAP"
-      : isFlexible
-        ? "Flexible — provider will suggest"
-        : scheduledDate
-          ? `${new Date(scheduledDate).toLocaleDateString("en-KE", {
-              weekday: "short",
-              month: "short",
-              day: "numeric",
-            })}${scheduledTime ? ` at ${scheduledTime}` : ""}`
-          : "Not specified";
-
-    return (
-      <div className="space-y-5">
-        <div>
-          <h2 className="text-lg font-semibold text-gray-900 mb-1">
-            Review your request
-          </h2>
-          <p className="text-sm text-gray-500">
-            Confirm everything looks right before submitting.
-          </p>
-        </div>
-
-        <div className="rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {/* Service */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Service
+        <section key={current.id} className={styles.step} aria-labelledby="request-step-title">
+          <h2 id="request-step-title" ref={heading} tabIndex={-1}>{current.heading}</h2>
+          {(error || unconfirmed) && (
+            <p className={styles.error} ref={errorMessage} tabIndex={-1} role="alert">
+              {unconfirmed
+                ? <>We couldn’t confirm that your request was sent. <Link href="/dashboard/bookings">Check your bookings</Link> before trying again.</>
+                : error}
             </p>
-            <p className="text-sm font-medium text-gray-900">{service.name}</p>
-            <p className="text-sm text-gray-500">by {provider.businessName}</p>
-          </div>
+          )}
 
-          {/* Location */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Location
-            </p>
-            <p className="text-sm text-gray-900">{locationDisplay}</p>
-            {location.accessNotes && (
-              <p className="text-xs text-gray-400 mt-0.5">
-                Access: {location.accessNotes}
-              </p>
-            )}
-          </div>
+          {current.id === "location" && (
+            <p className={styles.hint}>Choose a saved address or enter where the work will happen.</p>
+          )}
 
-          {/* Schedule */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Schedule
-            </p>
-            <p className="text-sm text-gray-900">{scheduleDisplay}</p>
-          </div>
+          {current.id === "schedule" && (
+            <>
+              <fieldset className={styles.options} onChange={() => setError(null)}>
+                <legend className={styles.label}>Timing</legend>
+                <label><input type="radio" name="request-timing" checked={timing === "date"} onChange={() => setTiming("date")} /> Pick a date</label>
+                <label><input type="radio" name="request-timing" checked={timing === "flexible"} onChange={() => setTiming("flexible")} /> Flexible</label>
+                {provider.isEmergencyAvailable && (
+                  <label><input type="radio" name="request-timing" checked={timing === "emergency"} onChange={() => setTiming("emergency")} /> Urgent request</label>
+                )}
+              </fieldset>
+              {timing === "date" && (
+                <>
+                  <div className={styles.dateFields} onChange={() => setError(null)}>
+                    <label>Preferred date
+                      <input type="date" value={scheduledDate} min={dateToday} onChange={(event) => setScheduledDate(event.target.value)} />
+                    </label>
+                    <label>Preferred time <span>(optional)</span>
+                      <input type="time" value={scheduledTime} onChange={(event) => setScheduledTime(event.target.value)} />
+                    </label>
+                  </div>
+                  <p className={styles.hint}>East Africa Time. Leave the time blank to request 9:00 AM.</p>
+                </>
+              )}
+              {timing === "flexible" && <p className={styles.hint}>The provider can suggest a time.</p>}
+              {timing === "emergency" && <p className={styles.hint}>The provider will be notified that your request is urgent.</p>}
+            </>
+          )}
 
-          {/* Notes */}
-          {customerNotes && (
-            <div className="px-5 py-4">
-              <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-                Notes
-              </p>
-              <p className="text-sm text-gray-600 whitespace-pre-wrap">
-                {customerNotes}
-              </p>
+          {current.id === "details" && (
+            <div className={styles.notes}>
+              <label htmlFor="request-notes">Job details <span>(optional)</span></label>
+              <textarea id="request-notes" rows={5} maxLength={500} value={customerNotes}
+                onChange={(event) => setCustomerNotes(event.target.value)} aria-describedby="notes-help" />
+              <p id="notes-help" className={styles.hint}>Describe the work and mention anything that might affect the time or price.</p>
+              <p className={styles.count}>{customerNotes.length}/500</p>
             </div>
           )}
 
-          {/* Price indication */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Estimated price
-            </p>
-            {service.pricing.type === "quote_only" ? (
-              <p className="text-sm text-gray-900">
-                Provider will send a quote
+          {isReview && (
+            <>
+              <dl className={styles.review}>
+                {reviewRows.map((row, index) => (
+                  <div key={row.label}>
+                    <div>
+                      <dt>{row.label}</dt>
+                      <dd>{row.value}</dd>
+                      {row.note && <dd className={styles.hint}>{row.note}</dd>}
+                    </div>
+                    <button type="button" aria-label={"Edit " + row.label.toLowerCase()} disabled={isPending} onClick={() => showStep(index, true)}>Edit</button>
+                  </div>
+                ))}
+              </dl>
+              <p className={styles.hint}>
+                {isQuote ? "The provider can send a quote for you to review." : "The provider will review your request before confirming."} No payment is taken here.
               </p>
-            ) : (
-              <p className="text-sm font-semibold text-gray-900">
-                {service.pricing.label}
-              </p>
-            )}
-          </div>
+            </>
+          )}
+        </section>
+
+        <div hidden={current.id !== "location"}>
+          <LocationPicker savedLocations={savedLocations} value={location} onChange={(address) => {
+            setLocation(address);
+            setError(null);
+          }} />
         </div>
 
-        {isEmergency && (
-          <div className="flex items-start gap-2 px-4 py-3 rounded-lg bg-red-50 border border-red-200">
-            <AlertTriangle className="w-4 h-4 text-red-500 mt-0.5 flex-shrink-0" />
-            <p className="text-sm text-red-700">
-              This is an <strong>emergency request</strong>. The provider will
-              be notified for an urgent response.
-            </p>
-          </div>
-        )}
-      </div>
-    );
-  }
-
-  // ── Main render ──
-
-  return (
-    <div>
-      {renderStepIndicator()}
-
-      {/* Error banner */}
-      {error && (
-        <div className="mb-6 px-4 py-3 rounded-lg bg-red-50 border border-red-200 text-sm text-red-700">
-          {error}
+        <div className={styles.actions} aria-busy={isPending}>
+          {step > 0 && (
+            <button type="button" className={styles.back} onClick={() => showStep(returnToReview ? steps.length - 1 : step - 1)} disabled={isPending}>
+              <ArrowLeft size={17} aria-hidden="true" /> Back
+            </button>
+          )}
+          <button type="button" className={styles.primary} onClick={isReview ? handleSubmit : goNext} disabled={isPending || (isReview && unconfirmed)}>
+            {isPending ? <><Loader2 size={17} className={styles.spinner} aria-hidden="true" /> Sending…</>
+              : isReview ? "Send request"
+                : <>{returnToReview ? "Back to review" : "Continue"} <ArrowRight size={17} aria-hidden="true" /></>}
+          </button>
         </div>
-      )}
-
-      {/* Step content */}
-      <div className="min-h-[320px]">
-        {step === 1 && renderStep1()}
-        {step === 2 && renderStep2()}
-        {step === 3 && renderStep3()}
-        {step === 4 && renderStep4()}
-        {step === 5 && renderStep5()}
-      </div>
-
-      {/* Navigation buttons */}
-      <div className="flex items-center justify-between mt-8 pt-6 border-t border-gray-100">
-        {step > 1 ? (
-          <button
-            type="button"
-            onClick={goBack}
-            disabled={isPending}
-            className="flex items-center gap-1.5 px-4 py-2.5 text-sm font-medium text-gray-600 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            Back
-          </button>
-        ) : (
-          <div />
-        )}
-
-        {step < TOTAL_STEPS ? (
-          <button
-            type="button"
-            onClick={goNext}
-            disabled={!canProceed()}
-            className="flex items-center gap-1.5 px-6 py-2.5 text-sm font-semibold text-white bg-teal-600 rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            Continue
-            <ArrowRight className="w-4 h-4" />
-          </button>
-        ) : (
-          <button
-            type="button"
-            onClick={handleSubmit}
-            disabled={isPending}
-            className="flex items-center gap-2 px-6 py-2.5 text-sm font-semibold text-white bg-teal-600 rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50"
-          >
-            {isPending ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Submitting…
-              </>
-            ) : (
-              "Submit request"
-            )}
-          </button>
-        )}
       </div>
     </div>
   );
