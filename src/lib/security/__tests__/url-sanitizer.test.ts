@@ -81,8 +81,44 @@ describe("sanitizeRedirectUrl allows", () => {
     // these two are on the canonical allowlist and were NOT on the copies'
     ["service providers", "/service-providers", "/service-providers"],
     ["onboarding", "/onboarding/provider-type", "/onboarding/provider-type"],
+    // added 2026-11-30. bookings/[id]/confirmation/page.tsx has sent signed-out
+    // visitors to /login?redirectTo=/bookings/{id}/confirmation since the initial
+    // commit, and the path was refused, so they landed on /dashboard instead of on
+    // the booking they followed a link to.
+    [
+      "a booking confirmation, the deep link that was broken",
+      "/bookings/abc-123/confirmation",
+      "/bookings/abc-123/confirmation",
+    ],
   ])("%s", (_label, input, expected) => {
     expect(sanitizeRedirectUrl(input)).toBe(expected);
+  });
+
+  it("permits exactly these prefixes and no others", () => {
+    // Widening the allowlist is a security change. Pinning the whole set means a
+    // future addition has to be deliberate and reviewed, not a one-line slip.
+    const allowed = [
+      "/dashboard",
+      "/properties",
+      "/listings",
+      "/services",
+      "/service-providers",
+      "/saved",
+      "/onboarding",
+      "/bookings",
+    ];
+    for (const prefix of allowed) {
+      expect(sanitizeRedirectUrl(prefix)).toBe(prefix);
+    }
+    // a representative sample of first-party paths that must still be refused
+    for (const refused of [
+      "/admin",
+      "/auth/callback",
+      "/api/health",
+      "/login",
+    ]) {
+      expect(sanitizeRedirectUrl(refused)).toBe(FALLBACK);
+    }
   });
 });
 

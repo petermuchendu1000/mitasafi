@@ -1,43 +1,55 @@
 /**
  * URL Sanitization Utilities
- * 
+ *
  * Prevents open redirect vulnerabilities by validating redirect URLs.
  * All redirectTo parameters should be sanitized before use.
  */
 
-// Allowed paths that can be redirected to
+// Allowed paths that can be redirected to.
+//
+// '/bookings' was missing until 2026-11-30, and that was a real broken link, not a
+// theoretical gap: bookings/[id]/confirmation/page.tsx sends a signed-out visitor to
+// /login?redirectTo=/bookings/{id}/confirmation, and it has done so since the initial
+// commit. The path was refused and the visitor landed on /dashboard after logging in
+// instead of on the booking they followed a link to. The two private copies of this
+// control that used to live in login and signup dropped it too, so consolidating them
+// did not cause this and did not fix it either.
+//
+// Adding a prefix here widens what a redirect may target, so it is a security change:
+// only ever add a first-party path, and never one that performs an action on GET.
+// BLOCKED_PATHS below still applies on top of this list.
 const ALLOWED_REDIRECT_PREFIXES = [
-  '/dashboard',
-  '/properties',
-  '/listings',
-  '/services',
-  '/service-providers',
-  '/saved',
-  '/onboarding',
+  "/dashboard",
+  "/properties",
+  "/listings",
+  "/services",
+  "/service-providers",
+  "/saved",
+  "/onboarding",
+  "/bookings",
 ];
 
 // Paths that should never be redirected to from untrusted input
-const BLOCKED_PATHS = [
-  '/api/',
-  '/auth/callback',
-  '/auth/signout',
-];
+const BLOCKED_PATHS = ["/api/", "/auth/callback", "/auth/signout"];
 
 /**
  * Sanitize a redirect URL to prevent open redirect attacks.
- * 
+ *
  * Rules:
  * 1. Must be a relative path (starts with /)
  * 2. Cannot contain protocol (http://, https://, //)
  * 3. Must start with an allowed prefix
  * 4. Cannot contain blocked paths
  * 5. Cannot contain encoded characters that could bypass checks
- * 
+ *
  * @param url - The URL to sanitize
  * @param fallback - Fallback URL if sanitization fails (default: /dashboard)
  * @returns Sanitized URL or fallback
  */
-export function sanitizeRedirectUrl(url: string | null | undefined, fallback: string = '/dashboard'): string {
+export function sanitizeRedirectUrl(
+  url: string | null | undefined,
+  fallback: string = "/dashboard",
+): string {
   // No URL provided
   if (!url) {
     return fallback;
@@ -46,27 +58,27 @@ export function sanitizeRedirectUrl(url: string | null | undefined, fallback: st
   try {
     // Decode URL to catch encoded bypass attempts
     const decoded = decodeURIComponent(url);
-    
+
     // Must start with single /
-    if (!decoded.startsWith('/') || decoded.startsWith('//')) {
+    if (!decoded.startsWith("/") || decoded.startsWith("//")) {
       console.warn(`[Security] Blocked redirect - invalid path start: ${url}`);
       return fallback;
     }
 
     // Block protocol handlers (javascript:, data:, etc.)
-    if (decoded.includes(':')) {
+    if (decoded.includes(":")) {
       console.warn(`[Security] Blocked redirect - contains protocol: ${url}`);
       return fallback;
     }
 
     // Block double-encoded paths
-    if (decoded.includes('%')) {
+    if (decoded.includes("%")) {
       console.warn(`[Security] Blocked redirect - double encoded: ${url}`);
       return fallback;
     }
 
     // Block path traversal
-    if (decoded.includes('..')) {
+    if (decoded.includes("..")) {
       console.warn(`[Security] Blocked redirect - path traversal: ${url}`);
       return fallback;
     }
@@ -80,8 +92,8 @@ export function sanitizeRedirectUrl(url: string | null | undefined, fallback: st
     }
 
     // Check against allowed prefixes
-    const isAllowed = ALLOWED_REDIRECT_PREFIXES.some(prefix => 
-      decoded.toLowerCase().startsWith(prefix.toLowerCase())
+    const isAllowed = ALLOWED_REDIRECT_PREFIXES.some((prefix) =>
+      decoded.toLowerCase().startsWith(prefix.toLowerCase()),
     );
 
     if (!isAllowed) {
@@ -90,21 +102,24 @@ export function sanitizeRedirectUrl(url: string | null | undefined, fallback: st
     }
 
     // Sanitize: remove any query params that look suspicious
-    const urlObj = new URL(decoded, 'http://localhost');
+    const urlObj = new URL(decoded, "http://localhost");
     const cleanPath = urlObj.pathname;
-    
+
     // Rebuild with only safe query params
     const safeParams = new URLSearchParams();
     urlObj.searchParams.forEach((value, key) => {
       // Only allow alphanumeric param names and simple values
-      if (/^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) && !value.includes('<') && !value.includes('>')) {
+      if (
+        /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) &&
+        !value.includes("<") &&
+        !value.includes(">")
+      ) {
         safeParams.set(key, value);
       }
     });
 
     const queryString = safeParams.toString();
     return queryString ? `${cleanPath}?${queryString}` : cleanPath;
-
   } catch (error) {
     console.warn(`[Security] Blocked redirect - parse error: ${url}`, error);
     return fallback;
@@ -117,10 +132,10 @@ export function sanitizeRedirectUrl(url: string | null | undefined, fallback: st
  */
 export function isValidRedirectUrl(url: string | null | undefined): boolean {
   if (!url) return false;
-  
+
   try {
-    const sanitized = sanitizeRedirectUrl(url, '__INVALID__');
-    return sanitized !== '__INVALID__';
+    const sanitized = sanitizeRedirectUrl(url, "__INVALID__");
+    return sanitized !== "__INVALID__";
   } catch {
     return false;
   }
@@ -132,23 +147,23 @@ export function isValidRedirectUrl(url: string | null | undefined): boolean {
  */
 export function buildSafeRedirectUrl(
   basePath: string,
-  params?: Record<string, string | undefined>
+  params?: Record<string, string | undefined>,
 ): string {
   // Validate base path
-  const safePath = sanitizeRedirectUrl(basePath, '/dashboard');
-  
+  const safePath = sanitizeRedirectUrl(basePath, "/dashboard");
+
   if (!params) return safePath;
 
   // Build query string with safe params only
   const searchParams = new URLSearchParams();
-  
+
   for (const [key, value] of Object.entries(params)) {
     if (value && /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key)) {
       // Sanitize value - no HTML, no protocols
       const safeValue = value
-        .replace(/[<>]/g, '')
-        .replace(/javascript:/gi, '')
-        .replace(/data:/gi, '');
+        .replace(/[<>]/g, "")
+        .replace(/javascript:/gi, "")
+        .replace(/data:/gi, "");
       searchParams.set(key, safeValue);
     }
   }
