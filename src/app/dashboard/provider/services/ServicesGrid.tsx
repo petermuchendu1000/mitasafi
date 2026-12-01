@@ -173,7 +173,7 @@ export function ServicesGrid({
         </div>
         <Link
           href="/dashboard/provider/services/new"
-          className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white text-sm font-semibold rounded-lg hover:bg-teal-700 transition-colors shadow-sm min-h-[44px]"
+          className="inline-flex items-center gap-2 px-5 py-2.5 action-primary text-sm font-semibold rounded-lg transition-colors shadow-sm min-h-[44px]"
         >
           <Plus className="w-4 h-4" />
           Add Services

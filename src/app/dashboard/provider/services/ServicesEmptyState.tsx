@@ -32,7 +32,7 @@ export function ServicesEmptyState() {
       {/* CTA Button */}
       <Link
         href="/dashboard/provider/services/new"
-        className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white font-medium rounded-lg hover:bg-teal-700 transition-colors min-h-[44px]"
+        className="inline-flex items-center gap-2 px-5 py-2.5 action-primary font-medium rounded-lg transition-colors min-h-[44px]"
       >
         <Plus className="w-4 h-4" />
         Add a Service

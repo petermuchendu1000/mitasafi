@@ -71,7 +71,7 @@ export function NotificationCenter({ triggerIcon }: { triggerIcon?: React.ReactN
       >
         {triggerIcon ?? <Bell className="h-5 w-5" />}
         {unreadCount > 0 && (
-          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 text-[10px] font-medium text-white bg-orange-500 rounded-full flex items-center justify-center px-1">
+          <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 text-[10px] font-medium text-gray-900 bg-orange-500 rounded-full flex items-center justify-center px-1">
             {unreadCount > 9 ? "9+" : unreadCount}
           </span>
         )}

@@ -288,7 +288,7 @@ export function ProfileEditForm({ profile }: ProfileEditFormProps) {
           type="button"
           onClick={handleSave}
           disabled={!hasChanges || isPending}
-          className="inline-flex items-center gap-2 px-6 min-h-[44px] bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="inline-flex items-center gap-2 px-6 min-h-[44px] action-primary text-sm font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isPending ? (
             <>

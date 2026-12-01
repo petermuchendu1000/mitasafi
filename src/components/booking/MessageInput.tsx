@@ -122,7 +122,7 @@ export function MessageInput({
             "flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center",
             "transition-all duration-150",
             canSend
-              ? "bg-brand-600 text-white hover:bg-brand-700 active:scale-95 shadow-sm"
+              ? "bg-brand-700 text-white hover:bg-brand-800 active:scale-95 shadow-sm"
               : "bg-gray-100 text-gray-400 cursor-not-allowed"
           )}
           aria-label="Send message"

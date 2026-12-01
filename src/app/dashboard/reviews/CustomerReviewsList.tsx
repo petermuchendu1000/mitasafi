@@ -89,7 +89,7 @@ export function CustomerReviewsList({
         </p>
         <Link
           href="/dashboard/bookings"
-          className="inline-flex items-center gap-2 px-4 min-h-[44px] bg-teal-600 text-white text-sm font-medium rounded-lg hover:bg-teal-700 transition-colors"
+          className="inline-flex items-center gap-2 px-4 min-h-[44px] action-primary text-sm font-medium rounded-lg transition-colors"
         >
           View My Bookings
         </Link>

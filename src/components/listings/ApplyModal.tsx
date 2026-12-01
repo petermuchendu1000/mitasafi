@@ -174,7 +174,7 @@ export function ApplyModal({
             <button
               type="button"
               onClick={onClose}
-              className="mt-6 px-4 min-h-11 rounded-lg bg-[#103f34] hover:bg-[#15604e] text-white text-sm font-medium"
+              className="mt-6 px-4 min-h-11 rounded-lg action-primary text-sm font-medium"
             >
               Done
             </button>
@@ -186,7 +186,7 @@ export function ApplyModal({
             </p>
             <a
               href={`/login?redirectTo=${encodeURIComponent(`/listings/${listingId}`)}`}
-              className="mt-6 inline-flex min-h-11 items-center px-4 rounded-lg bg-[#103f34] hover:bg-[#15604e] text-white text-sm font-medium"
+              className="mt-6 inline-flex min-h-11 items-center px-4 rounded-lg action-primary text-sm font-medium"
             >
               Sign in to apply
             </a>
@@ -320,7 +320,7 @@ export function ApplyModal({
               type="submit"
               disabled={pending}
               aria-describedby={error ? errorId : undefined}
-              className="w-full min-h-11 py-2.5 rounded-lg bg-[#103f34] hover:bg-[#15604e] text-white font-medium disabled:opacity-60"
+              className="w-full min-h-11 py-2.5 rounded-lg action-primary font-medium disabled:opacity-60"
             >
               {pending ? "Sending…" : "Send application"}
             </button>

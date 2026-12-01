@@ -300,7 +300,7 @@ export function PhoneVerificationForm({
             ${
               isLoading || !phone
                 ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                : "bg-teal-600 text-white hover:bg-teal-700"
+                : "action-primary"
             }
           `}
         >
@@ -387,7 +387,7 @@ export function PhoneVerificationForm({
             ${
               isLoading || otp.some((d) => !d)
                 ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                : "bg-teal-600 text-white hover:bg-teal-700"
+                : "action-primary"
             }
           `}
         >

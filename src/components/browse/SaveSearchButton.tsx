@@ -292,7 +292,7 @@ export function SaveSearchButton({
           "inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-lg transition-all",
           isSaved
             ? "bg-green-100 text-green-700 border border-green-200"
-            : "bg-cta-500 hover:bg-cta-600 text-white",
+            : "bg-cta-500 hover:bg-cta-600 text-gray-900",
           className,
         )}
       >

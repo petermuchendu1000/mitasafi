@@ -485,7 +485,7 @@ export function ListingCard({
           className={cn(
             "absolute top-2 right-2 min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full transition-all z-10",
             isSaved
-              ? "bg-orange-500 text-white shadow-md"
+              ? "bg-orange-500 text-gray-900 shadow-md"
               : "bg-white/90 text-gray-500 hover:bg-white hover:text-orange-500 shadow-sm",
           )}
           aria-pressed={isSaved}

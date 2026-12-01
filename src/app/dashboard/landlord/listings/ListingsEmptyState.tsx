@@ -57,8 +57,8 @@ export function ListingsEmptyState() {
           href="/dashboard/landlord/listings/new"
           className={cn(
             "inline-flex items-center gap-2 px-6 py-3 rounded-lg",
-            "text-white bg-cta-600",
-            "hover:bg-cta-700 transition-all",
+            "action-primary",
+            "transition-all",
             "text-base font-semibold",
             "focus:outline-none focus-visible:ring-2 focus-visible:ring-cta-500 focus-visible:ring-offset-2",
             "shadow-sm hover:shadow-md"

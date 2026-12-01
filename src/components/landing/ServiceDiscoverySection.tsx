@@ -88,7 +88,7 @@ function ServiceSearchBar() {
         <button
           onClick={() => handleSearch()}
           aria-label="Search services"
-          className="m-1.5 px-6 min-h-[44px] bg-brand-500 hover:bg-brand-600 text-white font-medium rounded-full transition-colors flex items-center gap-2"
+          className="m-1.5 px-6 min-h-[44px] action-primary font-medium rounded-full transition-colors flex items-center gap-2"
         >
           <span className="hidden sm:inline">Search</span>
           <ArrowRight className="w-4 h-4" />

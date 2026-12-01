@@ -129,7 +129,7 @@ export function ProfileSetupWizard({
         <div className="flex gap-3 justify-center">
           <button
             onClick={() => router.push("/dashboard/provider/services/new")}
-            className="px-6 py-3 bg-teal-600 text-white font-medium rounded-lg hover:bg-teal-700 transition-colors"
+            className="px-6 py-3 action-primary font-medium rounded-lg transition-colors"
           >
             Add Your Services
           </button>

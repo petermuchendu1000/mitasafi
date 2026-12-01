@@ -577,7 +577,7 @@ function InquiryModalContent({
               <button
                 type="submit"
                 disabled={isSubmitting}
-                className="w-full bg-[#103f34] hover:bg-[#15604e] disabled:opacity-60 text-white font-semibold min-h-11 py-3 rounded-lg flex items-center justify-center gap-2 transition-colors"
+                className="w-full action-primary disabled:opacity-60 font-semibold min-h-11 py-3 rounded-lg flex items-center justify-center gap-2 transition-colors"
               >
                 {isSubmitting ? (
                   <>

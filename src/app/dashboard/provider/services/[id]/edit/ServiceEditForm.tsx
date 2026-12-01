@@ -302,7 +302,7 @@ export function ServiceEditForm({
             "inline-flex items-center gap-2 px-5 min-h-[44px] text-sm font-semibold rounded-lg transition-colors",
             saved
               ? "bg-emerald-600 text-white"
-              : "bg-teal-600 text-white hover:bg-teal-700",
+              : "action-primary",
             (isPending || !hasChanges) && "opacity-50 cursor-not-allowed",
           )}
         >

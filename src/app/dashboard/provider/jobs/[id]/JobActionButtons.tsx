@@ -97,7 +97,7 @@ const LIFECYCLE_ICONS: Partial<Record<BookingStatus, React.ReactNode>> = {
 /** Map variant → Tailwind classes */
 const VARIANT_CLASSES = {
   primary:
-    "bg-teal-600 text-white hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed",
+    "action-primary disabled:opacity-50 disabled:cursor-not-allowed",
   secondary:
     "bg-white border border-gray-300 text-gray-700 hover:bg-gray-50 disabled:opacity-50 disabled:cursor-not-allowed",
   danger:
@@ -455,7 +455,7 @@ function NegotiationActions({
         <button
           onClick={onConfirmAfterQuote}
           disabled={isPending}
-          className="w-full flex items-center justify-center gap-2 px-4 py-3 bg-teal-600 text-white text-sm font-semibold rounded-xl hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isPending ? (
             <Loader2 className="w-4 h-4 animate-spin" />
@@ -464,7 +464,7 @@ function NegotiationActions({
           )}
           Confirm Booking
           {quotedPrice && (
-            <span className="text-teal-200 ml-1">
+            <span className="ml-1">
               · KES {quotedPrice.toLocaleString()}
             </span>
           )}
@@ -479,7 +479,7 @@ function NegotiationActions({
             <button
               onClick={onAccept}
               disabled={isPending}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-teal-600 text-white text-sm font-semibold rounded-xl hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin" />
@@ -494,7 +494,7 @@ function NegotiationActions({
           {canSendQuote && (
             <Link
               href={`/dashboard/provider/jobs/${bookingId}/quote`}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-indigo-600 text-white text-sm font-semibold rounded-xl hover:bg-indigo-700 transition-colors"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors"
             >
               <FileText className="w-4 h-4" />
               {hasActiveQuote ? "Revise Quote" : "Send Quote"}

@@ -634,7 +634,7 @@ export function Step6Pricing() {
                       className={cn(
                         "px-4 py-2 rounded-lg text-sm font-medium transition-colors",
                         newFeeName.trim() && newFeeAmount
-                          ? "bg-teal-600 text-white hover:bg-teal-700"
+                          ? "action-primary"
                           : "bg-gray-200 text-gray-400 cursor-not-allowed",
                       )}
                     >

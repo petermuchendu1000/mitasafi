@@ -562,7 +562,7 @@ function ReviewCard({
               <button
                 onClick={onSubmitResponse}
                 disabled={isSubmittingResponse || !responseText.trim()}
-                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
+                className="flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium action-primary rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
               >
                 {isSubmittingResponse ? (
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />

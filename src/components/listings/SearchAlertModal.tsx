@@ -416,7 +416,7 @@ function SearchAlertModalContent({
               disabled={isSubmitting}
               className={cn(
                 "w-full py-2.5 text-sm font-medium rounded-md transition-colors",
-                "bg-cta-500 hover:bg-cta-600 text-white",
+                "action-primary",
                 "disabled:bg-gray-300 disabled:cursor-not-allowed",
               )}
             >

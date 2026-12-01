@@ -194,7 +194,7 @@ export function SaveBar({
         type="button"
         onClick={onSave}
         disabled={!dirty || saving}
-        className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+        className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-50"
       >
         {saving ? "Saving…" : "Save changes"}
       </button>

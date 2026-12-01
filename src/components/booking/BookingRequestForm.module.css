@@ -33,7 +33,7 @@
   justify-content: center;
   gap: 6px;
   min-height: 44px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: .9rem;
   font-weight: 620;
 }
@@ -74,7 +74,7 @@
 
 .summary strong {
   margin-top: 3px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-weight: 660;
 }
 
@@ -107,7 +107,7 @@
 }
 
 .progress li[data-reached="true"] {
-  border-color: var(--forest);
+  border-color: var(--brand-link);
 }
 
 .progress li[aria-current="step"] {
@@ -188,8 +188,8 @@
 }
 
 .locationModes button[aria-pressed="true"] {
-  border-color: var(--forest);
-  color: var(--forest);
+  border-color: var(--brand-link);
+  color: var(--brand-link);
 }
 
 .savedAddress,
@@ -212,7 +212,7 @@
 }
 
 .savedAddress:has(input:checked) {
-  border-color: var(--forest);
+  border-color: var(--brand-link);
 }
 
 .savedAddress span span {
@@ -276,7 +276,7 @@
   flex: none;
   width: 17px;
   height: 17px;
-  accent-color: var(--forest);
+  accent-color: var(--brand-link);
 }
 
 .optionalAddress {
@@ -287,7 +287,7 @@
 .optionalAddress summary {
   padding-block: 10px;
   cursor: pointer;
-  color: var(--forest);
+  color: var(--brand-link);
 }
 
 .optionalAddress > div {
@@ -355,8 +355,8 @@
   margin-inline-start: auto;
   padding: 8px clamp(12px, 4vw, 22px);
   border-radius: 8px;
-  background: var(--forest);
-  color: white;
+  background: var(--action-bg);
+  color: var(--action-text);
   font-size: .92rem;
   line-height: 1.2;
   text-align: center;
@@ -364,7 +364,8 @@
 }
 
 .primary:not(:disabled):hover {
-  background: var(--green);
+  background: var(--action-hover-bg);
+  color: var(--action-hover-text);
 }
 
 .form button:disabled {

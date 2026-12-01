@@ -387,7 +387,7 @@ export function EditBuildingForm({
           <button
             type="submit"
             disabled={pending || !dirty}
-            className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+            className="inline-flex items-center gap-2 px-5 py-2.5 action-primary font-medium rounded-xl disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
           >
             {pending ? (
               <Loader2 className="w-4 h-4 animate-spin" />

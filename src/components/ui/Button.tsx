@@ -7,20 +7,18 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        primary: 
-          "bg-cta-600 text-white hover:bg-cta-700 focus-visible:ring-cta-500",
+        primary: "action-primary focus-visible:ring-brand-700",
         brand:
-          "bg-brand-600 text-white hover:bg-brand-700 focus-visible:ring-brand-500",
-        cta: 
-          "bg-gradient-to-r from-cta-500 to-cta-600 text-white hover:from-cta-600 hover:to-cta-700 focus-visible:ring-cta-500",
+          "bg-brand-700 text-white hover:bg-brand-800 focus-visible:ring-brand-700",
+        cta: "action-primary focus-visible:ring-brand-700",
         success:
           "bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-500",
         secondary:
-          "bg-white text-brand-600 border-2 border-brand-600 hover:bg-brand-50 focus-visible:ring-brand-500",
+          "bg-white text-brand-700 border-2 border-brand-700 hover:bg-brand-50 focus-visible:ring-brand-700",
         ghost: 
           "text-gray-600 hover:text-brand-600 hover:bg-gray-100",
         link: 
-          "text-brand-600 hover:text-brand-700 underline-offset-4 hover:underline",
+          "text-brand-700 hover:text-brand-800 underline-offset-4 hover:underline",
         white: 
           "bg-white text-gray-900 hover:bg-gray-50 focus-visible:ring-white",
         outline:

@@ -460,7 +460,7 @@ export function PropertyCard({
               className={cn(
                 "p-2 rounded-full transition-all shadow-sm",
                 isSaved
-                  ? "bg-cta-500 text-white"
+                  ? "bg-cta-500 text-gray-900"
                   : "bg-white/90 text-gray-600 hover:bg-white hover:text-cta-500",
               )}
               aria-label={isSaved ? "Remove from saved" : "Save property"}

@@ -132,7 +132,7 @@ const MessageBubble = memo(function MessageBubble({
         className={cn(
           "max-w-[75%] sm:max-w-[65%] rounded-2xl px-4 py-2.5 shadow-sm",
           isOwn
-            ? "bg-brand-600 text-white rounded-br-md"
+            ? "bg-brand-700 text-white rounded-br-md"
             : "bg-white text-gray-900 border border-gray-200 rounded-bl-md"
         )}
       >

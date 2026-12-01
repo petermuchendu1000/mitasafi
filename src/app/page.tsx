@@ -145,7 +145,7 @@ async function HomeFooter() {
       <div className={styles.wrap}>
         <div className={styles.footerGrid}>
           <div className={styles.footerBrand}>
-            <Link href="/" aria-label="MitaSafi home"><Logo variant="full" color="teal" size="sm" /></Link>
+            <Link href="/" aria-label="MitaSafi home"><Logo variant="full" color="white" size="sm" /></Link>
             <p>Rental homes and home services across Kenya.</p>
             <a href={"mailto:" + CONTACT_EMAIL}><HomeIcon name="mail" size={18} />{CONTACT_EMAIL}</a>
           </div>

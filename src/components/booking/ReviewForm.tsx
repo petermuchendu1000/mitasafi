@@ -473,7 +473,7 @@ export function ReviewForm({
         className={cn(
           "w-full flex items-center justify-center gap-2 px-4 py-3.5 text-sm font-semibold rounded-xl transition-colors",
           rating > 0
-            ? "bg-teal-600 text-white hover:bg-teal-700"
+            ? "action-primary"
             : "bg-gray-100 text-gray-400 cursor-not-allowed",
           isPending && "opacity-60 cursor-not-allowed"
         )}

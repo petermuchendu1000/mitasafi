@@ -123,7 +123,7 @@ function RepairForm({ onDone }: { onDone: () => void }) {
             setOpen(true);
             setSent(false);
           }}
-          className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
+          className="px-4 py-2 rounded-lg action-primary text-sm font-medium"
         >
           Report a repair
         </button>
@@ -272,7 +272,7 @@ function RepairForm({ onDone }: { onDone: () => void }) {
         <button
           type="submit"
           disabled={busy}
-          className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+          className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-50"
         >
           {busy ? "Sending…" : "Send"}
         </button>

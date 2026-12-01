@@ -176,7 +176,7 @@ function SuccessModalContent({
                     href={primaryAction.href}
                     className={cn(
                       "flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg",
-                      "text-white bg-teal-600 hover:bg-teal-700",
+                      "action-primary",
                       "text-sm font-semibold transition-colors shadow-sm",
                     )}
                   >
@@ -188,7 +188,7 @@ function SuccessModalContent({
                     onClick={primaryAction.onClick}
                     className={cn(
                       "flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-lg",
-                      "text-white bg-teal-600 hover:bg-teal-700",
+                      "action-primary",
                       "text-sm font-semibold transition-colors shadow-sm",
                     )}
                   >

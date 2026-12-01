@@ -28,14 +28,14 @@
 
 .intro svg {
   flex: none;
-  color: var(--forest);
+  color: var(--brand-link);
 }
 
 .status {
   display: flex;
   align-items: flex-start;
   gap: 8px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: 0.95rem;
   font-weight: 630;
   line-height: 1.5;
@@ -103,16 +103,17 @@
   min-height: 48px;
   padding-inline: 15px;
   border-radius: 8px;
-  background: var(--forest);
-  color: white;
+  background: var(--action-bg);
+  color: var(--action-text);
 }
 
 .primary:hover {
-  background: var(--green);
+  background: var(--action-hover-bg);
+  color: var(--action-hover-text);
 }
 
 .textLink {
-  color: var(--forest);
+  color: var(--brand-link);
 }
 
 .textLink:hover {

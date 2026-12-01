@@ -144,7 +144,7 @@ export function ProviderTypeForm({ userId, providerId }: ProviderTypeFormProps) 
           w-full py-3 rounded-lg font-medium transition-colors mt-4
           ${!selected || isLoading
             ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-            : "bg-teal-600 text-white hover:bg-teal-700"
+            : "action-primary"
           }
         `}
       >

@@ -121,7 +121,7 @@ function StepCard({ step, isLast }: { step: Step; isLast: boolean }) {
       {/* ── Mobile: Timeline Circle + Vertical Connector ──────── */}
       <div className="lg:hidden flex items-start gap-4 mb-4">
         <div className="flex flex-col items-center">
-          <div className="w-10 h-10 rounded-full bg-cta-500 text-white flex items-center justify-center text-lg font-bold shrink-0">
+          <div className="w-10 h-10 rounded-full bg-cta-500 text-gray-900 flex items-center justify-center text-lg font-bold shrink-0">
             {step.number}
           </div>
           {!isLast && (

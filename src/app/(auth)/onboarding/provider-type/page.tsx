@@ -304,7 +304,7 @@ function ProviderTypeContent() {
               "w-full py-4 rounded-xl font-semibold text-lg transition-all duration-200 min-h-[56px]",
               "flex items-center justify-center gap-2",
               selected && !isLoading
-                ? "bg-brand-600 text-white hover:bg-brand-700 shadow-lg hover:shadow-xl"
+                ? "action-primary shadow-lg hover:shadow-xl"
                 : "bg-gray-200 text-gray-400 cursor-not-allowed",
             )}
           >

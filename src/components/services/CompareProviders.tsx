@@ -227,7 +227,7 @@ export function CompareBar({ className }: CompareBarProps) {
             className={cn(
               "inline-flex min-h-11 items-center gap-2 px-2.5 rounded-lg font-medium text-sm transition-colors",
               providers.length >= 2
-                ? "bg-[#103f34] text-white hover:bg-[#15604e]"
+                ? "action-primary"
                 : "bg-gray-100 text-gray-400 cursor-not-allowed",
             )}
           >

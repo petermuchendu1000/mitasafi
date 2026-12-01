@@ -133,7 +133,7 @@ export function MaintenanceList({
           </p>
           <Link
             href="/dashboard/landlord/buildings"
-            className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2.5 action-primary font-medium rounded-xl transition-colors"
           >
             <Plus className="w-4 h-4" />
             Go to your buildings

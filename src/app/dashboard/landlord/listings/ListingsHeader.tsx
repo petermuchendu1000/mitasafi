@@ -50,8 +50,8 @@ export function ListingsHeader({ listingCount }: ListingsHeaderProps) {
           href="/dashboard/landlord/listings/new"
           className={cn(
             "inline-flex items-center gap-2 px-4 py-2.5 rounded-lg",
-            "text-white bg-cta-600",
-            "hover:bg-cta-700 transition-colors",
+            "action-primary",
+            "transition-colors",
             "text-sm font-semibold",
             "focus:outline-none focus-visible:ring-2 focus-visible:ring-cta-500 focus-visible:ring-offset-2",
             "shadow-sm"

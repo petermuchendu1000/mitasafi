@@ -611,7 +611,7 @@ export function ServiceFilterSidebar({
           <button
             type="button"
             onClick={onClose}
-            className="w-full py-3 px-4 bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-xl transition-colors"
+            className="w-full py-3 px-4 action-primary font-medium rounded-xl transition-colors"
           >
             Show Results
           </button>

@@ -189,7 +189,7 @@ export function ServiceWizardContent() {
               "inline-flex items-center gap-2 px-5 min-h-[44px] rounded-lg",
               "text-white font-medium text-sm transition-all",
               canProceed() && !isSubmitting && !isPending
-                ? "bg-teal-600 hover:bg-teal-700"
+                ? "action-primary"
                 : "bg-gray-300 cursor-not-allowed",
             )}
           >
