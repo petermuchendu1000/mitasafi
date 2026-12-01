@@ -333,6 +333,26 @@ export const BOOKING_STATUS_TABS = {
   ] as BookingStatus[],
 } as const;
 
+export const PROVIDER_JOB_STATUS_TABS = {
+  pending: ["submitted", "provider_viewed"],
+  quoting: ["quote_pending", "quote_sent", "quote_accepted", "quote_rejected"],
+  active: [
+    "confirmed",
+    "scheduled",
+    "in_progress",
+    "partially_completed",
+    "requires_followup",
+    "rework_required",
+    "customer_no_show",
+    "disputed",
+  ],
+  completed: [
+    ...BOOKING_STATUS_TABS.completed,
+    ...BOOKING_STATUS_TABS.payment,
+    "resolved",
+  ],
+} satisfies Record<string, BookingStatus[]>;
+
 /**
  * Valid transitions a PROVIDER can initiate from the M5 lifecycle states.
  * Used by JobActionButtons to show correct actions per status.

@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { createClient } from "@/lib/supabase/server";
+import { PROVIDER_JOB_STATUS_TABS } from "@/lib/constants/booking";
 import type {
   Booking,
   BookingMedia,
@@ -302,6 +303,7 @@ export interface GetProviderBookingsResult {
     hasMore: boolean;
   };
   error: string | null;
+  errorCode?: string;
 }
 
 /**
@@ -338,6 +340,7 @@ export async function getProviderBookings(
       )
       .eq("provider_id", providerId)
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(offset, offset + pageSize - 1);
 
     // Optional status filter
@@ -355,7 +358,7 @@ export async function getProviderBookings(
 
     if (error) {
       console.error("[Bookings] getProviderBookings error:", error);
-      return { ...emptyResult, error: error.message };
+      return { ...emptyResult, error: error.message, errorCode: error.code };
     }
 
     const total = count ?? 0;
@@ -467,34 +470,22 @@ export async function getProviderBookingCounts(
         .from("bookings")
         .select("id", { count: "exact", head: true })
         .eq("provider_id", providerId)
-        .in("status", ["submitted", "provider_viewed"]),
+        .in("status", PROVIDER_JOB_STATUS_TABS.pending),
       supabase
         .from("bookings")
         .select("id", { count: "exact", head: true })
         .eq("provider_id", providerId)
-        .in("status", [
-          "confirmed",
-          "scheduled",
-          "in_progress",
-          "partially_completed",
-          "requires_followup",
-          "rework_required",
-        ]),
+        .in("status", PROVIDER_JOB_STATUS_TABS.active),
       supabase
         .from("bookings")
         .select("id", { count: "exact", head: true })
         .eq("provider_id", providerId)
-        .in("status", [
-          "quote_pending",
-          "quote_sent",
-          "quote_accepted",
-          "quote_rejected",
-        ]),
+        .in("status", PROVIDER_JOB_STATUS_TABS.quoting),
       supabase
         .from("bookings")
         .select("id", { count: "exact", head: true })
         .eq("provider_id", providerId)
-        .in("status", ["completed", "customer_confirmed"]),
+        .in("status", PROVIDER_JOB_STATUS_TABS.completed),
     ]);
 
     return {
