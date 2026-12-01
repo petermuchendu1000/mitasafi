@@ -271,6 +271,7 @@ export async function acceptQuote(
     revalidatePath(`/dashboard/bookings`);
     revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
     revalidatePath(`/dashboard/provider/jobs`);
+    revalidatePath("/dashboard/provider/quotes");
 
     return { success: true };
   } catch (err) {
@@ -408,6 +409,7 @@ export async function rejectQuote(
     revalidatePath(`/dashboard/bookings`);
     revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
     revalidatePath(`/dashboard/provider/jobs`);
+    revalidatePath("/dashboard/provider/quotes");
 
     return { success: true };
   } catch (err) {
