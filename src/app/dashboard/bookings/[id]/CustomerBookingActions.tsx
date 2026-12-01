@@ -7,6 +7,7 @@ import { useToast } from "@/components/ui";
 import {
   CUSTOMER_LIFECYCLE_TRANSITIONS,
   PAYABLE_BOOKING_STATUSES,
+  REVIEWABLE_BOOKING_STATUSES,
 } from "@/lib/constants/booking";
 import {
   cancelBookingAsCustomer,
@@ -114,16 +115,18 @@ export function CustomerBookingActions({
           ? "Retry payment"
           : "Pay for service"
         : null;
-  const canReview =
-    bookingStatus === "customer_confirmed" ||
-    bookingStatus === "payment_pending";
+  const canReview = REVIEWABLE_BOOKING_STATUSES.includes(bookingStatus);
+  const reviewIsPrimary =
+    canReview && !hasReview && (!paymentAction || hasPaymentReceipt);
   if (paymentAction || canReview) {
     return (
       <div className={`${styles.bookingActions} ${styles.actionButtons}`}>
         {paymentAction && (
           <Link
             href={`${bookingPath}/payment`}
-            className={styles.primaryButton}
+            className={
+              reviewIsPrimary ? styles.outlineButton : styles.primaryButton
+            }
           >
             {paymentAction}
           </Link>
@@ -137,7 +140,7 @@ export function CustomerBookingActions({
             <Link
               href={`${bookingPath}/review`}
               className={
-                paymentAction ? styles.outlineButton : styles.primaryButton
+                reviewIsPrimary ? styles.primaryButton : styles.outlineButton
               }
             >
               Leave a review

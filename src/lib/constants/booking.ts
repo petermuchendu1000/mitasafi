@@ -34,6 +34,12 @@ export const PAYABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
   "payment_failed",
 ];
 
+export const REVIEWABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  "customer_confirmed",
+  "payment_pending",
+  "resolved",
+];
+
 export const BOOKING_STATUS_CONFIG: Record<BookingStatus, BookingStatusConfig> = {
   // ── Pre-confirmation flow ──
   draft: {
