@@ -75,7 +75,6 @@ afterEach(() => {
  */
 async function tickSeconds(seconds: number) {
   for (let i = 0; i < seconds; i += 1) {
-    // eslint-disable-next-line no-await-in-loop
     await act(async () => {
       jest.advanceTimersByTime(1000);
     });

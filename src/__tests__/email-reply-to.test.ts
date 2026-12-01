@@ -258,7 +258,6 @@ describe("transactional email is replyable", () => {
 
 describe("the reply-to constant resolves to a real mailbox", () => {
   it("SUPPORT_EMAIL is on the Resend-verified mail domain", () => {
-    // eslint-disable-next-line @typescript-eslint/no-require-imports
     const { SUPPORT_EMAIL, MAIL_DOMAIN } =
       require("@/lib/site/urls") as typeof import("@/lib/site/urls");
     // The literal value of MAIL_DOMAIN is pinned in site-domain.test.ts, which

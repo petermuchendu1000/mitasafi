@@ -153,7 +153,6 @@ export const getProviderWithProfile = cache(
 
       // PARALLEL QUERY EXECUTION
       // These 3 queries are independent — run simultaneously to save 2 round-trips
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
       const [providerResult, profileResult, rolesResult] = (await Promise.all([
         supabase
           .from("service_providers")

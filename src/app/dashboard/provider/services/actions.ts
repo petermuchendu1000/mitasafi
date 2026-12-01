@@ -829,7 +829,6 @@ export async function getServicePreview(
     const prov = providerResult.data as any;
 
     // Extract area names
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
     const areaNames = (areasResult.data || [])
       .map((a: any) => a.area_name)
       .filter(Boolean) as string[];
