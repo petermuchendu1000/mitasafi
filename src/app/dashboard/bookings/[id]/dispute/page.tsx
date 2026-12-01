@@ -1,179 +1,103 @@
-/**
- * Customer Dispute Page (SC-5)
- *
- * Displays either:
- *   - The dispute filing form (if no active dispute exists)
- *   - The dispute status view (if a dispute is already filed)
- *
- * URL: /dashboard/bookings/[id]/dispute
- *
- * Auth gating: Redirects to login if not authenticated.
- * Status check: Only bookings in disputable statuses can have new disputes filed.
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight, ShieldAlert } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
-import { getBookingById } from "@/lib/services/bookings";
-import { getDisputeForBooking } from "./actions";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import { DisputeForm } from "@/components/booking/DisputeForm";
 import { DisputeStatusView } from "@/components/booking/DisputeStatus";
-import type { BookingStatus } from "@/types/bookings";
+import styles from "@/components/booking/dispute.module.css";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
+import { DISPUTABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
+import { getBookingById } from "@/lib/services/bookings";
+import { createClient } from "@/lib/supabase/server";
+import { getDisputeForBooking } from "./actions";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+export const metadata: Metadata = {
+  title: "Booking issue | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
-interface PageProps {
+export default async function DisputePage({
+  params,
+}: {
   params: Promise<{ id: string }>;
-}
-
-// =============================================================================
-// METADATA
-// =============================================================================
-
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Dispute — Booking ${id.slice(0, 8)} | MitaSafi`,
-    description: "File or view a dispute for your booking.",
-  };
-}
-
-// =============================================================================
-// CONSTANTS
-// =============================================================================
-
-/** Booking statuses from which a customer can file a NEW dispute. */
-const DISPUTABLE_STATUSES: ReadonlySet<BookingStatus> = new Set([
-  "completed",
-  "customer_confirmed",
-  "payment_pending",
-  "payment_failed",
-]);
-
-// =============================================================================
-// PAGE
-// =============================================================================
-
-export default async function DisputePage({ params }: PageProps) {
+}) {
   const { id: bookingId } = await params;
-
-  // ── Authenticate ──
+  const bookingPath = `/dashboard/bookings/${bookingId}`;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
   if (!user) {
     redirect(
-      `/login?redirectTo=${encodeURIComponent(`/dashboard/bookings/${bookingId}/dispute`)}`
+      `/login?redirectTo=${encodeURIComponent(bookingPath + "/dispute")}`,
     );
   }
 
-  // ── Fetch booking ──
-  const { booking, error: bookingError } = await getBookingById(
-    bookingId,
-    user.id
-  );
+  const { booking, error } = await getBookingById(bookingId, user.id);
+  if (error || !booking) notFound();
 
-  if (bookingError || !booking) {
-    notFound();
+  const {
+    dispute,
+    photos,
+    error: issueError,
+  } = await getDisputeForBooking(bookingId);
+  const canReport =
+    booking.customer_id === user.id &&
+    DISPUTABLE_BOOKING_STATUSES.includes(booking.status);
+  if (!dispute && !canReport && booking.status !== "disputed") {
+    redirect(bookingPath);
   }
 
-  // ── Fetch existing dispute ──
-  const { dispute } = await getDisputeForBooking(bookingId);
-
-  const provider = booking.provider;
-  const service = booking.service;
-  const providerName = provider?.business_name ?? "Provider";
-  const serviceName = service?.name ?? "Service";
-
-  // Determine mode: show form or show status
-  const hasActiveDispute = dispute !== null;
-  const canFileNewDispute =
-    !hasActiveDispute &&
-    DISPUTABLE_STATUSES.has(booking.status as BookingStatus);
-
-  // If booking is already "disputed" and there's a dispute row, show status
-  const showStatus =
-    hasActiveDispute &&
-    (booking.status === "disputed" || booking.status === "resolved");
-
-  // If not disputable and no active dispute, redirect back
-  if (!canFileNewDispute && !showStatus) {
-    redirect(`/dashboard/bookings/${bookingId}`);
-  }
+  const unavailable = issueError || (!dispute && !canReport);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* ── Header ── */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href={`/dashboard/bookings/${bookingId}`}
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Back to booking</span>
+    <div className={`${homeFont.variable} ${homeStyles.home}`}>
+      <a href="#booking-issue" className={homeStyles.skipLink}>
+        Skip to booking issue
+      </a>
+      <HomeNavbar showBookings />
+      <main id="booking-issue" tabIndex={-1} className={styles.wrap}>
+        <header className={styles.heading}>
+          <Link href={bookingPath} className={styles.back}>
+            <ArrowLeft size={17} aria-hidden="true" /> Back to booking
           </Link>
-          <span className="text-gray-200">|</span>
-          <div className="flex items-center gap-1.5 text-sm text-gray-400">
-            <Link
-              href="/dashboard/bookings"
-              className="hover:text-gray-600 transition-colors"
-            >
-              Bookings
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <Link
-              href={`/dashboard/bookings/${bookingId}`}
-              className="hover:text-gray-600 transition-colors"
-            >
-              {serviceName}
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-gray-600">Dispute</span>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* ── Title ── */}
-        <div className="text-center">
-          <ShieldAlert className="w-10 h-10 text-red-500 mx-auto mb-3" />
-          <h1 className="text-xl font-bold text-gray-900">
-            {showStatus ? "Dispute Status" : "File a Dispute"}
+          <h1>
+            {unavailable
+              ? "Booking issue"
+              : dispute
+                ? "Track your issue"
+                : "Report an issue"}
           </h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {showStatus
-              ? `Regarding your booking with ${providerName}`
-              : `Something went wrong with your ${serviceName} booking?`}
-          </p>
+          {!dispute && !unavailable && (
+            <p>Tell us what happened and how we can help.</p>
+          )}
+        </header>
+
+        <div className={styles.booking}>
+          <p>{booking.service?.name || "Home service"}</p>
+          {booking.provider?.business_name && (
+            <p>{booking.provider.business_name}</p>
+          )}
         </div>
 
-        {/* ── Content ── */}
-        {showStatus && dispute ? (
-          <DisputeStatusView dispute={dispute} />
-        ) : canFileNewDispute ? (
-          <div className="bg-white rounded-xl border border-gray-200 p-5 sm:p-6">
-            <DisputeForm
-              bookingId={bookingId}
-              providerName={providerName}
-              serviceName={serviceName}
-              agreedPrice={booking.agreed_price}
-            />
-          </div>
-        ) : null}
-
-        {/* ── Booking reference ── */}
-        <div className="text-center">
-          <p className="text-xs text-gray-400">
-            Booking ID: {bookingId.slice(0, 8)}…
-          </p>
-        </div>
+        {unavailable ? (
+          <section className={styles.result}>
+            <h2>Issue status unavailable</h2>
+            <p>Reload this page to check for an existing report.</p>
+          </section>
+        ) : (
+          <DisputeForm
+            key={bookingId}
+            bookingId={bookingId}
+            statusContent={
+              dispute ? (
+                <DisputeStatusView dispute={dispute} photos={photos} />
+              ) : null
+            }
+          />
+        )}
       </main>
     </div>
   );
