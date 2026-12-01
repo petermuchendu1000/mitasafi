@@ -1,95 +1,114 @@
-/**
- * Provider Job Detail Page
- *
- * Full detail view for a single booking from the provider's perspective.
- * Shows: customer info, service details, location, schedule, status timeline,
- * current quote state, and contextual action buttons.
- *
- * URL: /dashboard/provider/jobs/[id]
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  Calendar,
-  ChevronRight,
-  Clock,
-  FileText,
-  MapPin,
-  MessageSquare,
-  User,
-} from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, ChevronDown } from "lucide-react";
+import { BookingChat } from "@/components/booking/BookingChat";
+import { JobPhotos } from "@/components/booking/JobPhotos";
+import { StatusTimeline } from "@/components/booking/StatusTimeline";
+import { homeFont } from "@/components/landing/home-font";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
+import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
 import { createAdminClient } from "@/lib/supabase/admin";
-import {
-  getBookingStatusConfig,
-  getBookingStatusLabel,
-} from "@/lib/constants/booking";
-import type {
-  BookingQuote,
-  BookingStatus,
-  BookingStatusHistory,
-  QuoteBreakdownItem,
-} from "@/types/bookings";
+import type { BookingQuote, BookingStatus } from "@/types/bookings";
 import { JobActionButtons } from "./JobActionButtons";
-import { BookingChat } from "@/components/booking/BookingChat";
-import { StatusTimeline } from "@/components/booking/StatusTimeline";
-import { JobPhotos } from "@/components/booking/JobPhotos";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./job-detail.module.css";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-// =============================================================================
-// METADATA
-// =============================================================================
+export const metadata: Metadata = {
+  title: "Job details | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Job ${id.slice(0, 8)} | Provider Dashboard | MitaSafi`,
-    description: "View job details and take action.",
-  };
+const date = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi",
+  weekday: "short",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const time = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi",
+  hour: "numeric",
+  minute: "2-digit",
+  hour12: true,
+});
+const number = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 2 });
+
+function formatDateTime(iso: string | null) {
+  if (!iso) return null;
+  const value = new Date(iso);
+  if (Number.isNaN(value.getTime())) return null;
+  return `${date.format(value)}, ${time.format(value).replace(/\s+/g, "\u00a0")}\u00a0EAT`;
 }
 
-// =============================================================================
-// HELPERS
-// =============================================================================
+const overview: Partial<
+  Record<BookingStatus, { title: string; note: string }>
+> = {
+  submitted: {
+    title: "New request",
+    note: "Check the requested timing and scope before you respond.",
+  },
+  provider_viewed: {
+    title: "Request ready for your reply",
+    note: "Check the requested timing and scope before you respond.",
+  },
+  quote_pending: {
+    title: "Quote in progress",
+    note: "Finish the quote so the customer can review it.",
+  },
+  quote_sent: {
+    title: "Waiting for the customer",
+    note: "The customer can accept, decline, or message you about the quote.",
+  },
+  quote_accepted: {
+    title: "Customer accepted your quote",
+    note: "Once you confirm, you can set a time for the visit.",
+  },
+  quote_rejected: {
+    title: "Customer declined the quote",
+    note: "Check their feedback before sending a revision.",
+  },
+  confirmed: {
+    title: "Booking confirmed",
+    note: "Choose a visit time and share it with the customer.",
+  },
+  scheduled: {
+    title: "Visit scheduled",
+    note: "Check the visit details. Start the job when you arrive.",
+  },
+  in_progress: {
+    title: "Job in progress",
+    note: "Mark the job complete when the work is done.",
+  },
+  completed: {
+    title: "Work marked complete",
+    note: "The customer still needs to confirm completion.",
+  },
+  cancelled_customer: {
+    title: "Cancelled by customer",
+    note: "The customer cancelled this booking.",
+  },
+  cancelled_provider: {
+    title: "Booking cancelled",
+    note: "You cancelled this booking.",
+  },
+};
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "Not set";
-  return new Date(iso).toLocaleDateString("en-KE", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-function formatPrice(price: number | null | undefined): string {
-  if (price == null) return "No price";
-  return `KES ${price.toLocaleString()}`;
-}
-
-// =============================================================================
-// PAGE
-// =============================================================================
+const quoteStatus: Record<BookingQuote["status"], string> = {
+  sent: "Sent",
+  viewed: "Seen by customer",
+  accepted: "Accepted",
+  rejected: "Declined",
+  expired: "Expired",
+  superseded: "Replaced",
+};
 
 export default async function ProviderJobDetailPage({ params }: PageProps) {
   const { id: bookingId } = await params;
-
-  // Authenticate
   const { user, error: authError } = await getCachedUser();
   if (authError || !user) {
     redirect(
@@ -98,30 +117,14 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
   }
 
   const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) {
-    redirect("/dashboard");
-  }
+  if (providerError || !providerId) redirect("/dashboard");
 
-  // Fetch booking with quotes
   const { booking, error } = await getBookingWithQuotes(bookingId, user.id);
+  if (error || !booking || booking.provider_id !== providerId) notFound();
 
-  if (error || !booking) {
-    notFound();
-  }
-
-  // Verify this booking belongs to this provider
-  if (booking.provider_id !== providerId) {
-    notFound();
-  }
-
-  // ── Auto-track provider_viewed ──
-  // When provider first opens a submitted booking, silently transition to provider_viewed.
-  // Fire-and-forget: non-blocking, won't delay page render.
   if (booking.status === "submitted") {
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const admin: any = createAdminClient();
-    // Set audit context for auto-log trigger
-    Promise.all([
+    const admin = createAdminClient();
+    void Promise.all([
       admin.rpc("set_config", {
         setting: "app.current_user_id",
         value: user.id,
@@ -138,357 +141,243 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
             status: "provider_viewed",
             provider_viewed_at: new Date().toISOString(),
           })
-          .eq("id", bookingId),
+          .eq("id", bookingId)
+          .eq("status", "submitted"),
       )
-      .then(({ error }: { error: unknown }) => {
-        if (error) {
+      .then(({ error: updateError }) => {
+        if (updateError)
           console.error(
             "[ProviderJobDetail] provider_viewed tracking failed:",
-            error,
+            updateError,
           );
-        }
       })
-      .catch((err: unknown) => {
+      .catch((trackingError: unknown) => {
         console.error(
           "[ProviderJobDetail] provider_viewed tracking error:",
-          err,
+          trackingError,
         );
       });
   }
 
-  const statusConfig = getBookingStatusConfig(booking.status as BookingStatus);
-  const meta = booking.metadata as Record<string, unknown> | null;
-  const locationSummary = (meta?.location_summary as string) || null;
-  const service = booking.service;
-  const customer = booking.customer;
+  const { status, service, customer, metadata: details } = booking;
+  const statusConfig = getBookingStatusConfig(status);
+  const current = overview[status] ?? {
+    title: statusConfig.label,
+    note: statusConfig.description,
+  };
   const history = booking.status_history ?? [];
   const media = booking.media ?? [];
-  const activeQuote = booking.quotes?.find((q) => !q.superseded_at) ?? null;
+  const activeQuote = booking.quotes?.find((quote) => !quote.superseded_at);
+  const lastActivity =
+    history.at(-1)?.created_at ?? booking.requested_at ?? booking.created_at;
+  const scheduled =
+    status === "scheduled" ||
+    (![
+      "draft",
+      "submitted",
+      "provider_viewed",
+      "quote_pending",
+      "quote_sent",
+      "quote_rejected",
+      "quote_accepted",
+      "confirmed",
+    ].includes(status) &&
+      history.some((entry) => entry.to_status === "scheduled"));
+  const cancelled =
+    status === "cancelled_customer" || status === "cancelled_provider";
+  const timing = scheduled
+    ? (formatDateTime(booking.scheduled_start) ?? "Time unavailable")
+    : booking.booking_flow_type === "emergency"
+      ? "Urgent request"
+      : details?.is_flexible
+        ? "Flexible"
+        : (formatDateTime(booking.scheduled_start) ?? "To be arranged");
+  const visitEnd = scheduled ? formatDateTime(booking.scheduled_end) : null;
+  const agreedPrice =
+    booking.agreed_price ??
+    (status === "quote_accepted" ? activeQuote?.quoted_price : null);
+  const price =
+    agreedPrice ?? booking.quoted_price ?? activeQuote?.quoted_price;
+  const currency = booking.currency || activeQuote?.currency || "KES";
+  const requestedAt = booking.requested_at ?? booking.created_at;
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href="/dashboard/provider/jobs"
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Jobs</span>
-          </Link>
-          <span className="text-gray-200">|</span>
-          <div className="flex items-center gap-1.5 text-sm text-gray-400">
-            <Link
-              href="/dashboard/provider/jobs"
-              className="hover:text-gray-600 transition-colors"
-            >
-              Jobs
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-gray-600">
-              {service?.name ?? "Job Detail"}
-            </span>
-          </div>
-        </div>
+    <article
+      className={`${homeFont.variable} ${styles.page}`}
+      aria-labelledby="job-title"
+    >
+      <header className={styles.heading}>
+        <Link href="/dashboard/provider/jobs" className={styles.back}>
+          <ArrowLeft size={16} aria-hidden="true" /> Jobs
+        </Link>
+        <h1 id="job-title">{service?.name || "Job details"}</h1>
+        <p>
+          {customer?.full_name && (
+            <>
+              {customer.full_name} <span aria-hidden="true">·</span>{" "}
+            </>
+          )}
+          Job {booking.id.slice(0, 8).toUpperCase()}
+        </p>
       </header>
 
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* ── Status Banner ── */}
-        <div className={`rounded-xl px-5 py-4 ${statusConfig.bgColor}`}>
-          <div className="flex items-center gap-2">
-            <span className={`text-sm font-semibold ${statusConfig.color}`}>
-              {statusConfig.label}
-            </span>
+      <div className={styles.layout}>
+        <section className={styles.decision} aria-labelledby="job-status">
+          <div className={styles.status}>
+            <h2 id="job-status">{current.title}</h2>
+            <p>{current.note}</p>
           </div>
-          <p className={`text-sm mt-0.5 ${statusConfig.color} opacity-80`}>
-            {statusConfig.description}
-          </p>
-        </div>
+          <dl className={styles.facts}>
+            <div>
+              <dt>
+                {scheduled
+                  ? cancelled
+                    ? "Original visit time"
+                    : "Scheduled for"
+                  : "Preferred timing"}
+              </dt>
+              <dd>
+                {timing}
+                {visitEnd && (
+                  <span className={styles.supporting}>Ends {visitEnd}</span>
+                )}
+              </dd>
+            </div>
+            {details?.location_summary && (
+              <div>
+                <dt>Location</dt>
+                <dd>{details.location_summary}</dd>
+              </div>
+            )}
+            {price != null && (
+              <div>
+                <dt>{agreedPrice != null ? "Agreed price" : "Quoted price"}</dt>
+                <dd>
+                  {currency} {number.format(price)}
+                </dd>
+              </div>
+            )}
+          </dl>
+          <JobActionButtons
+            bookingId={booking.id}
+            bookingStatus={status}
+            hasActiveQuote={Boolean(activeQuote)}
+          />
+        </section>
 
-        {/* ── Action Buttons ── */}
-        <JobActionButtons
-          bookingId={booking.id}
-          bookingStatus={booking.status}
-          hasActiveQuote={!!activeQuote}
-          quotedPrice={activeQuote?.quoted_price ?? null}
-        />
-
-        {/* ── Service & Customer Card ── */}
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {/* Service */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Service requested
-            </p>
-            <p className="text-base font-semibold text-gray-900">
-              {service?.name ?? "Service"}
-            </p>
-            {service?.description && (
-              <p className="text-sm text-gray-500 mt-0.5 line-clamp-2">
-                {service.description}
+        <div className={styles.context}>
+          <section className={styles.section} aria-labelledby="job-request">
+            <h2 id="job-request">Request details</h2>
+            {booking.customer_notes && (
+              <p className={styles.notes}>{booking.customer_notes}</p>
+            )}
+            {requestedAt && (
+              <p className={styles.supporting}>
+                Requested{" "}
+                <time dateTime={requestedAt}>
+                  {formatDateTime(requestedAt)}
+                </time>
               </p>
             )}
-          </div>
+            {service?.description && (
+              <details className={styles.disclosure}>
+                <summary>
+                  About the service <ChevronDown size={17} aria-hidden="true" />
+                </summary>
+                <p className={styles.notes}>{service.description}</p>
+              </details>
+            )}
+            {activeQuote && <QuoteDetails quote={activeQuote} />}
+          </section>
 
-          {/* Customer */}
-          <div className="px-5 py-4">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-3">
-              Customer
-            </p>
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                <User className="w-4 h-4 text-gray-400" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-900">
-                  {customer?.full_name ?? "Customer"}
+          {history.length > 0 && (
+            <section className={styles.section} aria-labelledby="job-activity">
+              <h2 id="job-activity">Activity</h2>
+              {lastActivity && (
+                <p className={styles.supporting}>
+                  Last update{" "}
+                  <time dateTime={lastActivity}>
+                    {formatDateTime(lastActivity)}
+                  </time>
                 </p>
-                <p className="text-xs text-gray-500">
-                  Requested{" "}
-                  {formatDateTime(booking.requested_at ?? booking.created_at)}
-                </p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* ── Details Grid ── */}
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {/* Location */}
-          {locationSummary && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <MapPin className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Location
-                </p>
-                <p className="text-sm text-gray-900">{locationSummary}</p>
-              </div>
-            </div>
-          )}
-
-          {/* Schedule */}
-          {booking.scheduled_start && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <Calendar className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Scheduled
-                </p>
-                <p className="text-sm text-gray-900">
-                  {formatDateTime(booking.scheduled_start)}
-                  {booking.scheduled_end &&
-                    ` to ${formatDateTime(booking.scheduled_end)}`}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Customer notes */}
-          {booking.customer_notes && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <MessageSquare className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Customer notes
-                </p>
-                <p className="text-sm text-gray-600 whitespace-pre-wrap">
-                  {booking.customer_notes}
-                </p>
-              </div>
-            </div>
-          )}
-
-          {/* Pricing */}
-          {(booking.quoted_price || booking.agreed_price) && (
-            <div className="px-5 py-4 flex items-start gap-3">
-              <Clock className="w-4 h-4 text-gray-400 mt-0.5 flex-shrink-0" />
-              <div>
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-0.5">
-                  Price
-                </p>
-                {booking.agreed_price ? (
-                  <p className="text-sm font-semibold text-green-700">
-                    Agreed: {formatPrice(booking.agreed_price)}
-                  </p>
-                ) : booking.quoted_price ? (
-                  <p className="text-sm text-gray-900">
-                    Quoted: {formatPrice(booking.quoted_price)}
-                  </p>
-                ) : null}
-              </div>
-            </div>
+              )}
+              <details className={styles.disclosure}>
+                <summary>
+                  View full history <ChevronDown size={17} aria-hidden="true" />
+                </summary>
+                <StatusTimeline
+                  history={history}
+                  currentStatus={status}
+                  renderTimestamp={formatDateTime}
+                />
+              </details>
+            </section>
           )}
         </div>
 
-        {/* ── Current Quote ── */}
-        {activeQuote && <QuoteCard quote={activeQuote} />}
-
-        {/* ── Messages ── */}
-        <BookingChat
-          bookingId={booking.id}
-          currentUserId={user.id}
-          bookingStatus={booking.status as BookingStatus}
-        />
-
-        {/* ── Job Photos (M5) ── */}
-        <JobPhotos
-          bookingId={booking.id}
-          media={media}
-          canUpload={true}
-          bookingStatus={booking.status}
-        />
-
-        {/* ── Status Timeline (replaces inline timeline) ── */}
-        <StatusTimeline
-          history={history}
-          currentStatus={booking.status as BookingStatus}
-        />
-
-        {/* ── Booking reference ── */}
-        <div className="text-center">
-          <p className="text-xs text-gray-400">
-            Booking ID: {booking.id.slice(0, 8)}…
-          </p>
+        <div className={styles.messages}>
+          <BookingChat
+            bookingId={booking.id}
+            currentUserId={user.id}
+            bookingStatus={status}
+          />
+          <JobPhotos
+            bookingId={booking.id}
+            media={media}
+            canUpload
+            bookingStatus={status}
+          />
         </div>
-      </main>
-    </div>
+      </div>
+    </article>
   );
 }
 
-// =============================================================================
-// QUOTE CARD (displays active quote on the job detail page)
-// =============================================================================
-
-function QuoteCard({ quote }: { quote: BookingQuote }) {
-  const breakdown = (quote.breakdown ?? []) as QuoteBreakdownItem[];
-  const isRevision = quote.revision_count > 0;
-
-  const statusBadge: Record<string, { label: string; className: string }> = {
-    sent: {
-      label: "Sent",
-      className: "bg-purple-100 text-purple-700",
-    },
-    viewed: {
-      label: "Viewed by customer",
-      className: "bg-blue-100 text-blue-700",
-    },
-    accepted: {
-      label: "Accepted",
-      className: "bg-green-100 text-green-700",
-    },
-    rejected: {
-      label: "Rejected",
-      className: "bg-orange-100 text-orange-700",
-    },
-    expired: {
-      label: "Expired",
-      className: "bg-gray-100 text-gray-600",
-    },
-    superseded: {
-      label: "Superseded",
-      className: "bg-gray-100 text-gray-500",
-    },
-  };
-
-  const badge = statusBadge[quote.status] ?? statusBadge.sent;
-
+function QuoteDetails({ quote }: { quote: BookingQuote }) {
+  const breakdown = Array.isArray(quote.breakdown) ? quote.breakdown : [];
+  const currency = quote.currency || "KES";
+  const validUntil = formatDateTime(quote.valid_until);
   return (
-    <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-      <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <FileText className="w-4 h-4 text-indigo-500" />
-          <h3 className="text-sm font-semibold text-gray-900">
-            {isRevision
-              ? `Revised Quote (v${quote.revision_count + 1})`
-              : "Your Quote"}
-          </h3>
-        </div>
-        <span
-          className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium ${badge.className}`}
-        >
-          {badge.label}
-        </span>
-      </div>
-
-      <div className="px-5 py-4 space-y-3">
-        {/* Total */}
-        <div className="flex items-center justify-between">
-          <span className="text-sm text-gray-500">Total</span>
-          <span className="text-lg font-bold text-gray-900">
-            KES {quote.quoted_price.toLocaleString()}
-          </span>
-        </div>
-
-        {/* Breakdown */}
+    <details className={styles.disclosure}>
+      <summary>
+        {quote.revision_count > 0 ? "View revised quote" : "View quote"}{" "}
+        <ChevronDown size={17} aria-hidden="true" />
+      </summary>
+      <div className={styles.quote}>
+        <p className={styles.supporting}>
+          {quoteStatus[quote.status]} · {currency}{" "}
+          {number.format(quote.quoted_price)}
+        </p>
+        {quote.description && (
+          <p className={styles.notes}>{quote.description}</p>
+        )}
         {breakdown.length > 0 && (
-          <div className="border-t border-gray-100 pt-3 space-y-2">
-            <p className="text-xs text-gray-400 uppercase tracking-wide">
-              Breakdown
-            </p>
-            {breakdown.map((item, idx) => (
-              <div
-                key={idx}
-                className="flex items-start justify-between text-sm"
-              >
-                <div className="min-w-0">
-                  <span className="text-gray-700">{item.label}</span>
-                  {item.quantity && item.quantity > 1 && (
-                    <span className="text-gray-400 ml-1">×{item.quantity}</span>
-                  )}
+          <dl className={styles.facts}>
+            {breakdown.map((item, index) => (
+              <div key={index}>
+                <dt>
+                  {item.label}
+                  {(item.quantity ?? 1) > 1 && <> × {item.quantity}</>}
                   {item.note && (
-                    <p className="text-xs text-gray-400 mt-0.5">{item.note}</p>
+                    <span className={styles.supporting}>{item.note}</span>
                   )}
-                </div>
-                <span className="text-gray-900 font-medium ml-3 flex-shrink-0">
-                  KES {item.amount.toLocaleString()}
-                </span>
+                </dt>
+                <dd>
+                  {currency} {number.format(item.amount * (item.quantity ?? 1))}
+                </dd>
               </div>
             ))}
-          </div>
+          </dl>
         )}
-
-        {/* Description */}
-        {quote.description && (
-          <div className="border-t border-gray-100 pt-3">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Description
-            </p>
-            <p className="text-sm text-gray-600 whitespace-pre-wrap">
-              {quote.description}
-            </p>
-          </div>
+        {validUntil && (
+          <p className={styles.supporting}>Valid until {validUntil}</p>
         )}
-
-        {/* Validity */}
-        {quote.valid_until && (
-          <div className="border-t border-gray-100 pt-3">
-            <p className="text-xs text-gray-500">
-              Valid until{" "}
-              <span className="font-medium text-gray-700">
-                {new Date(quote.valid_until).toLocaleDateString("en-KE", {
-                  month: "short",
-                  day: "numeric",
-                  year: "numeric",
-                })}
-              </span>
-            </p>
-          </div>
-        )}
-
-        {/* Customer response (if rejected) */}
         {quote.customer_response && (
-          <div className="border-t border-gray-100 pt-3">
-            <p className="text-xs text-gray-400 uppercase tracking-wide mb-1">
-              Customer feedback
-            </p>
-            <p className="text-sm text-gray-600 italic">
-              &ldquo;{quote.customer_response}&rdquo;
-            </p>
-          </div>
+          <p className={styles.notes}>
+            Customer feedback: {quote.customer_response}
+          </p>
         )}
       </div>
-    </div>
+    </details>
   );
 }

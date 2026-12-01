@@ -43,28 +43,22 @@ interface ActionResult {
  * The trigger reads these to record who made the status change.
  */
 async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
+  admin: ReturnType<typeof createAdminClient>,
   userId: string,
   role: "provider" | "customer" | "admin",
 ): Promise<void> {
-  await admin
-    .rpc("set_config", {
+  await Promise.resolve(
+    admin.rpc("set_config", {
       setting: "app.current_user_id",
       value: userId,
     })
-    .catch(() => {
-      // Fallback: try raw SQL if rpc doesn't exist
-      // The trigger will use defaults if this fails
-    });
-  await admin
-    .rpc("set_config", {
+  ).catch(() => undefined);
+  await Promise.resolve(
+    admin.rpc("set_config", {
       setting: "app.current_user_role",
       value: role,
     })
-    .catch(() => {
-      // Same fallback
-    });
+  ).catch(() => undefined);
 }
 
 /**

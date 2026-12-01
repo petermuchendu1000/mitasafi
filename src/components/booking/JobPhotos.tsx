@@ -196,6 +196,8 @@ export function JobPhotos({
     return null;
   }
 
+  if (media.length === 0 && availableStages.length === 0) return null;
+
   return (
     <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
       <div className="px-5 py-4 border-b border-gray-100">

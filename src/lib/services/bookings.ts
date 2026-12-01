@@ -514,7 +514,7 @@ export async function getProviderBookingCounts(
 
 /**
  * Fetch a single booking with its active quote(s) included.
- * Used by both customer and provider detail pages to show quote state.
+ * Used by provider job and quote pages.
  */
 export async function getBookingWithQuotes(
   bookingId: string,
@@ -527,22 +527,30 @@ export async function getBookingWithQuotes(
     return result;
   }
 
-  // Fetch active quotes for this booking
+  const { booking } = result;
   try {
     const supabase = await createClient();
 
-    const { data: quotes } = await supabase
-      .from("booking_quotes")
-      .select("*")
-      .eq("booking_id", bookingId)
-      .is("superseded_at", null)
-      .order("created_at", { ascending: false });
+    const [{ data: quotes }, { data: customer }] = await Promise.all([
+      supabase
+        .from("booking_quotes")
+        .select("*")
+        .eq("booking_id", bookingId)
+        .is("superseded_at", null)
+        .order("created_at", { ascending: false }),
+      supabase
+        .from("profiles_public")
+        .select("full_name")
+        .eq("id", booking.customer_id)
+        .maybeSingle(),
+    ]);
 
-    result.booking.quotes = (quotes ?? []) as BookingQuote[];
+    booking.quotes = (quotes ?? []) as BookingQuote[];
+    if (customer) booking.customer = customer;
   } catch (err) {
     console.error("[Bookings] getBookingWithQuotes quote fetch error:", err);
     // Non-blocking — return booking even if quote fetch fails
-    result.booking.quotes = [];
+    booking.quotes = [];
   }
 
   return result;
