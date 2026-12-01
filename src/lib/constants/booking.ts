@@ -48,6 +48,13 @@ export const DISPUTABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
   "resolved",
 ];
 
+export const QUOTABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  "submitted",
+  "provider_viewed",
+  "quote_pending",
+  "quote_rejected",
+];
+
 export const BOOKING_STATUS_CONFIG: Record<BookingStatus, BookingStatusConfig> = {
   // ── Pre-confirmation flow ──
   draft: {
