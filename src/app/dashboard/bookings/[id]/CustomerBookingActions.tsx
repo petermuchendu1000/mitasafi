@@ -4,7 +4,10 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui";
-import { CUSTOMER_LIFECYCLE_TRANSITIONS } from "@/lib/constants/booking";
+import {
+  CUSTOMER_LIFECYCLE_TRANSITIONS,
+  PAYABLE_BOOKING_STATUSES,
+} from "@/lib/constants/booking";
 import {
   cancelBookingAsCustomer,
   customerConfirmCompletion,
@@ -16,12 +19,16 @@ interface CustomerBookingActionsProps {
   bookingId: string;
   bookingStatus: BookingStatus;
   hasReview?: boolean;
+  hasAgreedPrice: boolean;
+  hasPaymentReceipt: boolean;
 }
 
 export function CustomerBookingActions({
   bookingId,
   bookingStatus,
   hasReview = false,
+  hasAgreedPrice,
+  hasPaymentReceipt,
 }: CustomerBookingActionsProps) {
   const router = useRouter();
   const { success: showSuccess, error: showError } = useToast();
@@ -98,21 +105,44 @@ export function CustomerBookingActions({
     );
   }
 
-  if (
+  const paymentAction = hasPaymentReceipt
+    ? "View payment receipt"
+    : bookingStatus === "payment_pending"
+      ? "Check payment status"
+      : hasAgreedPrice && PAYABLE_BOOKING_STATUSES.includes(bookingStatus)
+        ? bookingStatus === "payment_failed"
+          ? "Retry payment"
+          : "Pay for service"
+        : null;
+  const canReview =
     bookingStatus === "customer_confirmed" ||
-    bookingStatus === "payment_pending"
-  ) {
+    bookingStatus === "payment_pending";
+  if (paymentAction || canReview) {
     return (
-      <div className={styles.bookingActions}>
-        {hasReview ? (
-          <p className={styles.actionMessage}>
-            You’ve reviewed this service. Thank you for your feedback.
-          </p>
-        ) : (
-          <Link href={`${bookingPath}/review`} className={styles.primaryButton}>
-            Leave a review
+      <div className={`${styles.bookingActions} ${styles.actionButtons}`}>
+        {paymentAction && (
+          <Link
+            href={`${bookingPath}/payment`}
+            className={styles.primaryButton}
+          >
+            {paymentAction}
           </Link>
         )}
+        {canReview &&
+          (hasReview ? (
+            <p className={styles.actionMessage}>
+              You’ve reviewed this service. Thank you for your feedback.
+            </p>
+          ) : (
+            <Link
+              href={`${bookingPath}/review`}
+              className={
+                paymentAction ? styles.outlineButton : styles.primaryButton
+              }
+            >
+              Leave a review
+            </Link>
+          ))}
       </div>
     );
   }

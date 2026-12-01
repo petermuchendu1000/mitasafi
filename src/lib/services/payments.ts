@@ -48,24 +48,24 @@ import type {
   Payment,
 } from "@/types/payments";
 import type { BookingStatus } from "@/types/bookings";
+import { PAYABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 
 // =============================================================================
 // AUDIT CONTEXT
 // =============================================================================
 
 async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
+  admin: ReturnType<typeof createAdminClient>,
   userId: string,
   role: "provider" | "customer" | "admin",
 ): Promise<void> {
   await Promise.all([
-    admin
-      .rpc("set_config", { setting: "app.current_user_id", value: userId })
-      .catch(() => undefined),
-    admin
-      .rpc("set_config", { setting: "app.current_user_role", value: role })
-      .catch(() => undefined),
+    Promise.resolve(
+      admin.rpc("set_config", { setting: "app.current_user_id", value: userId }),
+    ).catch(() => undefined),
+    Promise.resolve(
+      admin.rpc("set_config", { setting: "app.current_user_role", value: role }),
+    ).catch(() => undefined),
   ]);
 }
 
@@ -122,11 +122,7 @@ export async function initiatePayment(
     }
 
     // 3. Validate booking state
-    const allowedStatuses: BookingStatus[] = [
-      "customer_confirmed",
-      "payment_failed",
-    ];
-    if (!allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (!PAYABLE_BOOKING_STATUSES.includes(booking.status as BookingStatus)) {
       return {
         success: false,
         error: `Payment cannot be initiated from status "${booking.status}". The job must be confirmed first.`,
@@ -1028,8 +1024,7 @@ export async function requestPayout(
  * Get payment details for a specific booking (customer view).
  */
 export async function getBookingPayments(bookingId: string): Promise<{
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  payments: any[];
+  payments: Pick<Payment, "id" | "status" | "amount" | "currency" | "payment_method" | "mpesa_receipt_number" | "mpesa_phone" | "failure_reason" | "created_at" | "confirmed_at">[];
   error: string | null;
 }> {
   try {
@@ -1069,7 +1064,7 @@ export async function getBookingPayments(bookingId: string): Promise<{
 
     const { data: payments, error } = await admin
       .from("booking_payments")
-      .select("*")
+      .select("id, status, amount, currency, payment_method, mpesa_receipt_number, mpesa_phone, failure_reason, created_at, confirmed_at")
       .eq("booking_id", bookingId)
       .order("created_at", { ascending: false });
 

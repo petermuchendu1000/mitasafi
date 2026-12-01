@@ -32,7 +32,7 @@
  * Both assertions can return either answer, so neither is a check that cannot fail (L5).
  */
 
-import { render, screen, act } from "@testing-library/react";
+import { render, screen, act, fireEvent } from "@testing-library/react";
 import { PaymentForm } from "../PaymentForm";
 
 const POLL_INTERVAL_MS = 3_000; // mirrors the constant in PaymentForm.tsx:51
@@ -281,11 +281,39 @@ describe("PaymentForm polling lifecycle", () => {
     expect(
       screen.getByText(/taking longer than expected/i),
     ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send M-Pesa prompt" }),
+    ).not.toBeInTheDocument();
 
     await act(async () => {
       jest.advanceTimersByTime(POLL_INTERVAL_MS * 3);
     });
     expect(deferred.calls.length).toBe(60);
+
+    fireEvent.click(
+      screen.getByRole("button", { name: "Check payment status" }),
+    );
+    expect(deferred.calls).toHaveLength(61);
+    expect(deferred.calls[60]).toContain("paymentId=pay-timeout");
+  });
+
+  it("keeps the payment form closed after receiving confirmation", async () => {
+    render(
+      <PaymentForm
+        bookingId="b1"
+        amount={5000}
+        defaultPhone="0712345678"
+        pendingPaymentId="pay-received"
+      />,
+    );
+    await deferred.settle({ success: true, payment: { status: "completed" } });
+
+    expect(
+      screen.getByRole("heading", { name: "Payment received" }),
+    ).toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Send M-Pesa prompt" }),
+    ).not.toBeInTheDocument();
   });
 
   it("every request names the payment the chain was started for", async () => {
