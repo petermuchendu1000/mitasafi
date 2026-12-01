@@ -1,0 +1,245 @@
+.wrap {
+  width: min(calc(100% - 2 * clamp(16px, 5vw, 36px)), 600px);
+  margin-inline: auto;
+  padding-block: clamp(15px, 3.5vw, 43px) 64px;
+}
+
+.heading {
+  margin-bottom: clamp(22px, 4vw, 34px);
+}
+
+.back {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  margin-bottom: 8px;
+  color: var(--brand-link);
+  font-size: 0.925rem;
+  font-weight: 620;
+}
+
+.back:hover,
+.history summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.heading h1 {
+  color: var(--ink);
+  font-size: clamp(2rem, 5vw, 3.3rem);
+  font-weight: 710;
+  line-height: 1.1;
+  letter-spacing: -0.045em;
+  animation: arrive 0.28s ease-out both;
+}
+
+.heading p,
+.caption,
+.copy {
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.heading .service {
+  margin-top: 8px;
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 620;
+}
+
+.summary {
+  padding-block: clamp(14px, 3vw, 24px);
+  border-block: 1px solid var(--line);
+}
+
+.wrap .summary h2 {
+  color: var(--muted);
+  font-size: 0.9rem;
+  font-weight: 590;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
+.amount {
+  margin: 2px 0 4px;
+  color: var(--ink);
+  font-size: clamp(1.9rem, 6.5vw, 2.85rem);
+  font-variant-numeric: tabular-nums;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.048em;
+  overflow-wrap: anywhere;
+}
+
+.section {
+  padding-top: clamp(19px, 4vw, 26px);
+}
+
+.wrap .section h2 {
+  color: var(--ink);
+  font-size: 1.2rem;
+  font-weight: 680;
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+}
+
+.withIcon,
+.status {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.withIcon svg {
+  color: var(--brand-link);
+  flex: none;
+}
+.copy {
+  margin-top: 6px;
+  font-size: 1rem;
+}
+
+.status {
+  color: var(--brand-link);
+  font-size: 0.9rem;
+  margin-top: 14px;
+}
+
+.status::before {
+  content: "";
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.form {
+  display: grid;
+  gap: 7px;
+  margin-top: 17px;
+}
+
+.form label {
+  color: var(--ink);
+  font-size: 0.925rem;
+  font-weight: 600;
+}
+
+.form input {
+  width: 100%;
+  min-height: 49px;
+  padding: 9px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.error {
+  color: #a32323;
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.primary,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 46px;
+  margin-top: 9px;
+  padding: 8px 14px;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  font-size: 0.925rem;
+  font-weight: 640;
+  text-align: center;
+}
+
+.primary:disabled {
+  opacity: 0.65;
+  cursor: wait;
+}
+
+.secondary {
+  border-color: var(--control-line);
+  color: var(--brand-link);
+}
+
+.secondary:hover {
+  border-color: var(--brand-link);
+  background: var(--brand-tint);
+}
+
+.receipt {
+  margin-top: 10px;
+}
+
+.receipt > div,
+.history li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  flex-wrap: wrap;
+  column-gap: 14px;
+  padding-block: 8px;
+  border-bottom: 1px solid var(--line);
+}
+
+.receipt dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.receipt dd {
+  font-weight: 610;
+  overflow-wrap: anywhere;
+}
+
+.history {
+  margin-top: clamp(23px, 4vw, 31px);
+  border-top: 1px solid var(--line);
+}
+
+.history summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 46px;
+  color: var(--brand-link);
+  font-size: 0.925rem;
+  font-weight: 620;
+  list-style: none;
+  cursor: pointer;
+}
+
+.history summary::-webkit-details-marker {
+  display: none;
+}
+.history[open] summary svg {
+  transform: rotate(180deg);
+}
+.history li > span {
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0.75;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .heading h1 {
+    animation: none;
+  }
+}

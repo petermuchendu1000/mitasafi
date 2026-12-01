@@ -29,6 +29,11 @@ export const SCHEDULABLE_JOB_STATUSES: readonly BookingStatus[] = [
   "customer_no_show",
 ];
 
+export const PAYABLE_BOOKING_STATUSES: readonly BookingStatus[] = [
+  "customer_confirmed",
+  "payment_failed",
+];
+
 export const BOOKING_STATUS_CONFIG: Record<BookingStatus, BookingStatusConfig> = {
   // ── Pre-confirmation flow ──
   draft: {

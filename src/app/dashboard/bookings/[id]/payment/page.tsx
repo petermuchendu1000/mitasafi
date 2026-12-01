@@ -1,304 +1,231 @@
-/**
- * Customer Booking Payment Page
- *
- * Allows the customer to initiate an M-Pesa payment for a confirmed booking.
- * Shows payment status (pending/processing/completed/failed) with live updates.
- *
- * URL: /dashboard/bookings/[id]/payment
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  CheckCircle2,
-  Clock,
-  AlertTriangle,
-  XCircle,
-  Smartphone,
-  Shield,
-} from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, Check, ChevronDown } from "lucide-react";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
+import { formatVisitDateTime } from "@/lib/booking-time";
+import { PAYABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
 import { getBookingPayments } from "@/lib/services/payments";
-import { calculateCommission } from "@/lib/payments/commission";
-import type { BookingStatus } from "@/types/bookings";
-import { PaymentForm } from "./PaymentForm";
+import { createClient } from "@/lib/supabase/server";
+import type { PaymentTransactionStatus } from "@/types/payments";
+import { PaymentForm, RefreshPaymentButton } from "./PaymentForm";
+import styles from "./payment.module.css";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Payment — Booking ${id.slice(0, 8)} | MitaSafi`,
-    description: "Make a payment for your booking.",
-  };
-}
+export const metadata: Metadata = {
+  title: "Booking payment | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
-function formatKES(amount: number): string {
-  return `KES ${amount.toLocaleString()}`;
-}
+const paymentLabels: Record<PaymentTransactionStatus, string> = {
+  pending: "Pending",
+  processing: "Processing",
+  completed: "Received",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
 
-function formatDateTime(iso: string | null): string {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-KE", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+function formatAmount(amount: number, currency: string) {
+  return `${currency} ${amount.toLocaleString("en-KE", { maximumFractionDigits: 2 })}`;
 }
 
 export default async function BookingPaymentPage({ params }: PageProps) {
   const { id: bookingId } = await params;
-
+  const bookingPath = `/dashboard/bookings/${bookingId}`;
+  const paymentPath = bookingPath + "/payment";
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-
-  if (!user) {
-    redirect(
-      `/login?redirectTo=${encodeURIComponent(`/dashboard/bookings/${bookingId}/payment`)}`
-    );
-  }
+  if (!user) redirect(`/login?redirectTo=${encodeURIComponent(paymentPath)}`);
 
   const { booking, error } = await getBookingById(bookingId, user.id);
-  if (error || !booking) notFound();
+  if (error || !booking || booking.customer_id !== user.id) notFound();
 
-  // Only the customer can access the payment page
-  if (booking.customer_id !== user.id) notFound();
-
-  // Fetch existing payment attempts
-  const { payments: existingPayments } = await getBookingPayments(bookingId);
-
-  // Calculate commission breakdown
-  const agreedPrice = booking.agreed_price || 0;
-  const commission = calculateCommission(agreedPrice);
-
-  // Determine current payment state
-  const latestPayment = existingPayments?.[0] ?? null;
-  const isPaymentCompleted = latestPayment?.status === "completed";
-  const isPaymentPending = latestPayment?.status === "pending";
-  const isPaymentFailed = latestPayment?.status === "failed";
-
-  // Statuses that allow payment
-  const payableStatuses: BookingStatus[] = [
-    "customer_confirmed",
-    "payment_failed",
-    "payment_pending",
-  ];
-  const canPay =
-    payableStatuses.includes(booking.status as BookingStatus) &&
-    agreedPrice > 0 &&
-    !isPaymentPending;
-
-  const providerName =
-    booking.provider?.business_name ?? "Service Provider";
-  const serviceName = booking.service?.name ?? "Service";
+  const { payments, error: paymentError } = await getBookingPayments(bookingId);
+  const latest = payments[0];
+  const receipt = payments.find((payment) => payment.status === "completed");
+  const pending = payments.find(
+    (payment) =>
+      payment.status === "pending" || payment.status === "processing",
+  );
+  const refunded = latest?.status === "refunded" && !pending;
+  const paid =
+    !refunded && (Boolean(receipt) || booking.payment_status === "paid");
+  const agreedPrice = booking.agreed_price ?? 0;
+  const currency =
+    receipt?.currency || pending?.currency || booking.currency || "KES";
+  const amount = receipt?.amount ?? pending?.amount ?? agreedPrice;
+  const promptAmount = Math.round(amount);
+  const showMpesa =
+    !paid &&
+    !refunded &&
+    !paymentError &&
+    (pending
+      ? pending.payment_method === "mpesa"
+      : PAYABLE_BOOKING_STATUSES.includes(booking.status) &&
+        Boolean(booking.provider_id) &&
+        currency === "KES" &&
+        promptAmount > 0);
+  const failed = latest?.status === "failed" || latest?.status === "cancelled";
+  const shouldRecheck = Boolean(
+    pending || paymentError || booking.status === "payment_pending",
+  );
+  const completedAt = formatVisitDateTime(receipt?.confirmed_at);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href={`/dashboard/bookings/${bookingId}`}
-            className="text-gray-400 hover:text-gray-600 transition-colors"
-          >
-            <ArrowLeft className="w-5 h-5" />
+    <div className={`${homeFont.variable} ${homeStyles.home}`}>
+      <a href="#booking-payment" className={homeStyles.skipLink}>
+        Skip to payment
+      </a>
+      <HomeNavbar showBookings />
+      <main id="booking-payment" tabIndex={-1} className={styles.wrap}>
+        <header className={styles.heading}>
+          <Link href={bookingPath} className={styles.back}>
+            <ArrowLeft size={17} aria-hidden="true" /> Back to booking
           </Link>
-          <div>
-            <h1 className="text-sm font-medium text-gray-900">Payment</h1>
-            <p className="text-xs text-gray-500">
-              Booking #{bookingId.slice(0, 8)}
-            </p>
-          </div>
-        </div>
-      </header>
-
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* Payment Completed Banner */}
-        {isPaymentCompleted && (
-          <div className="bg-emerald-50 border border-emerald-200 rounded-xl px-5 py-4">
-            <div className="flex items-start gap-3">
-              <CheckCircle2 className="w-5 h-5 text-emerald-600 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-sm font-medium text-emerald-900">
-                  Payment completed
-                </p>
-                <p className="text-sm text-emerald-700 mt-0.5">
-                  {latestPayment?.mpesa_receipt_number && (
-                    <>M-Pesa Ref: {latestPayment.mpesa_receipt_number} · </>
-                  )}
-                  {formatDateTime(latestPayment?.confirmed_at)}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Payment Pending Banner */}
-        {isPaymentPending && (
-          <div className="bg-amber-50 border border-amber-200 rounded-xl px-5 py-4">
-            <div className="flex items-start gap-3">
-              <Clock className="w-5 h-5 text-amber-600 mt-0.5 shrink-0 animate-pulse" />
-              <div>
-                <p className="text-sm font-medium text-amber-900">
-                  Waiting for M-Pesa confirmation
-                </p>
-                <p className="text-sm text-amber-700 mt-0.5">
-                  Check your phone for the M-Pesa payment prompt. Enter your PIN
-                  to complete payment.
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Payment Failed Banner */}
-        {isPaymentFailed && !isPaymentCompleted && (
-          <div className="bg-red-50 border border-red-200 rounded-xl px-5 py-4">
-            <div className="flex items-start gap-3">
-              <XCircle className="w-5 h-5 text-red-600 mt-0.5 shrink-0" />
-              <div>
-                <p className="text-sm font-medium text-red-900">
-                  Payment failed
-                </p>
-                <p className="text-sm text-red-700 mt-0.5">
-                  {latestPayment?.failure_reason ||
-                    "The payment was not completed. You can try again below."}
-                </p>
-              </div>
-            </div>
-          </div>
-        )}
-
-        {/* Booking Summary */}
-        <div className="bg-white rounded-xl border border-gray-200">
-          <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="font-medium text-gray-900">Order Summary</h2>
-          </div>
-          <div className="px-5 py-4 space-y-3">
-            <div className="flex justify-between items-center">
-              <span className="text-sm text-gray-600">{serviceName}</span>
-              <span className="text-sm font-medium text-gray-900">
-                {formatKES(commission.totalAmount)}
-              </span>
-            </div>
-            <div className="border-t border-gray-100 pt-3">
-              <div className="flex justify-between items-center">
-                <span className="text-sm text-gray-500">Service by</span>
-                <span className="text-sm text-gray-700">{providerName}</span>
-              </div>
-            </div>
-            <div className="border-t border-gray-100 pt-3">
-              <div className="flex justify-between items-center">
-                <span className="text-base font-medium text-gray-900">
-                  Total
-                </span>
-                <span className="text-base font-semibold text-gray-900">
-                  {formatKES(commission.totalAmount)}
-                </span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        {/* Payment Form (Client Component) */}
-        {canPay && !isPaymentCompleted && (
-          <PaymentForm
-            bookingId={bookingId}
-            amount={commission.totalAmount}
-            defaultPhone={user.phone || ""}
-          />
-        )}
-
-        {/* Payment pending — poll status (Client Component) */}
-        {isPaymentPending && latestPayment && (
-          <PaymentForm
-            bookingId={bookingId}
-            amount={commission.totalAmount}
-            defaultPhone={latestPayment.mpesa_phone || user.phone || ""}
-            pendingPaymentId={latestPayment.id}
-          />
-        )}
-
-        {/* Payment History */}
-        {existingPayments && existingPayments.length > 0 && (
-          <div className="bg-white rounded-xl border border-gray-200">
-            <div className="px-5 py-4 border-b border-gray-100">
-              <h2 className="font-medium text-gray-900">Payment History</h2>
-            </div>
-            <div className="divide-y divide-gray-100">
-              {existingPayments.map(
-                (p: {
-                  id: string;
-                  status: string;
-                  amount: number;
-                  mpesa_receipt_number: string | null;
-                  failure_reason: string | null;
-                  created_at: string;
-                  confirmed_at: string | null;
-                }) => (
-                  <div key={p.id} className="px-5 py-3 flex items-center justify-between">
-                    <div className="flex items-center gap-3">
-                      {p.status === "completed" && (
-                        <CheckCircle2 className="w-4 h-4 text-emerald-500" />
-                      )}
-                      {p.status === "pending" && (
-                        <Clock className="w-4 h-4 text-amber-500" />
-                      )}
-                      {p.status === "failed" && (
-                        <XCircle className="w-4 h-4 text-red-500" />
-                      )}
-                      {p.status === "cancelled" && (
-                        <AlertTriangle className="w-4 h-4 text-gray-400" />
-                      )}
-                      <div>
-                        <p className="text-sm text-gray-900">
-                          {formatKES(p.amount)}
-                        </p>
-                        <p className="text-xs text-gray-500">
-                          {formatDateTime(
-                            p.status === "completed" ? p.confirmed_at : p.created_at
-                          )}
-                          {p.mpesa_receipt_number && ` · ${p.mpesa_receipt_number}`}
-                        </p>
-                      </div>
-                    </div>
-                    <span
-                      className={`text-xs font-medium px-2 py-1 rounded-full ${
-                        p.status === "completed"
-                          ? "bg-emerald-50 text-emerald-700"
-                          : p.status === "pending"
-                            ? "bg-amber-50 text-amber-700"
-                            : p.status === "failed"
-                              ? "bg-red-50 text-red-700"
-                              : "bg-gray-50 text-gray-500"
-                      }`}
-                    >
-                      {p.status.charAt(0).toUpperCase() + p.status.slice(1)}
-                    </span>
-                  </div>
-                )
-              )}
-            </div>
-          </div>
-        )}
-
-        {/* Security Note */}
-        <div className="flex items-start gap-3 px-1">
-          <Shield className="w-4 h-4 text-gray-400 mt-0.5 shrink-0" />
-          <p className="text-xs text-gray-400">
-            Payments are processed securely via M-Pesa. Your money is held safely
-            until the job is confirmed complete.
+          <h1>Booking payment</h1>
+          <p className={styles.service}>
+            {booking.service?.name || "Home service"}
           </p>
-        </div>
+          {booking.provider?.business_name && (
+            <p>{booking.provider.business_name}</p>
+          )}
+        </header>
+
+        <section className={styles.summary} aria-labelledby="booking-amount">
+          <h2 id="booking-amount">
+            {pending ? "Payment amount" : "Agreed price"}
+          </h2>
+          <p className={styles.amount}>
+            {amount > 0 ? formatAmount(amount, currency) : "Unavailable"}
+          </p>
+          {showMpesa && promptAmount !== amount && (
+            <p className={styles.caption}>
+              M-Pesa prompt amount: {formatAmount(promptAmount, currency)}
+            </p>
+          )}
+          <p className={styles.caption}>
+            Booking {booking.id.slice(0, 8).toUpperCase()}
+          </p>
+        </section>
+
+        {paid ? (
+          <section className={styles.section} aria-labelledby="receipt-title">
+            <h2 id="receipt-title" className={styles.withIcon}>
+              <Check size={20} aria-hidden="true" /> Payment received
+            </h2>
+            {(receipt?.mpesa_receipt_number || completedAt) && (
+              <dl className={styles.receipt}>
+                {receipt?.mpesa_receipt_number && (
+                  <div>
+                    <dt>M-Pesa receipt</dt>
+                    <dd>{receipt.mpesa_receipt_number}</dd>
+                  </div>
+                )}
+                {completedAt && (
+                  <div>
+                    <dt>Confirmed</dt>
+                    <dd>
+                      <time dateTime={receipt?.confirmed_at ?? undefined}>
+                        {completedAt}
+                      </time>
+                    </dd>
+                  </div>
+                )}
+              </dl>
+            )}
+            <Link href={bookingPath} className={styles.secondary}>
+              View booking
+            </Link>
+          </section>
+        ) : refunded ? (
+          <section className={styles.section}>
+            <h2>Payment refunded</h2>
+            <Link href={bookingPath} className={styles.secondary}>
+              View booking
+            </Link>
+          </section>
+        ) : showMpesa ? (
+          <PaymentForm
+            key={
+              pending?.id ??
+              (latest ? `${latest.id}:${latest.status}` : bookingId)
+            }
+            bookingId={bookingId}
+            amount={promptAmount}
+            defaultPhone={(pending ? pending.mpesa_phone : user.phone) || ""}
+            pendingPaymentId={pending?.id}
+            previousFailure={
+              failed && !pending
+                ? latest.failure_reason ||
+                  "The previous payment was not completed. You can try again."
+                : undefined
+            }
+          />
+        ) : (
+          <section className={styles.section} aria-labelledby="payment-state">
+            <h2 id="payment-state">
+              {pending
+                ? "Payment is processing"
+                : shouldRecheck
+                  ? "Payment status unavailable"
+                  : "Payment unavailable"}
+            </h2>
+            <p className={styles.copy}>
+              {shouldRecheck
+                ? "Check the payment status before trying again."
+                : "Open your booking to see what you can do next."}
+            </p>
+            {shouldRecheck ? (
+              <RefreshPaymentButton />
+            ) : (
+              <Link href={bookingPath} className={styles.secondary}>
+                View booking
+              </Link>
+            )}
+          </section>
+        )}
+
+        {payments.length > 0 && (
+          <details className={styles.history}>
+            <summary>
+              Payment history <ChevronDown size={17} aria-hidden="true" />
+            </summary>
+            <ul>
+              {payments.map((payment) => (
+                <li key={payment.id}>
+                  <div>
+                    <p>
+                      {formatAmount(
+                        payment.amount,
+                        payment.currency || currency,
+                      )}
+                    </p>
+                    <p className={styles.caption}>
+                      {formatVisitDateTime(
+                        payment.confirmed_at ?? payment.created_at,
+                      )}
+                    </p>
+                    {payment.mpesa_receipt_number && (
+                      <p className={styles.caption}>
+                        {payment.mpesa_receipt_number}
+                      </p>
+                    )}
+                  </div>
+                  <span>{paymentLabels[payment.status]}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
+        )}
       </main>
     </div>
   );

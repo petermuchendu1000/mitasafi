@@ -241,6 +241,8 @@ export default async function BookingDetailPage({ params }: PageProps) {
                   bookingId={booking.id}
                   bookingStatus={status}
                   hasReview={Boolean(reviewResult?.review)}
+                  hasPaymentReceipt={booking.payment_status === "paid"}
+                  hasAgreedPrice={(booking.agreed_price ?? 0) > 0}
                 />
               )}
             </section>
