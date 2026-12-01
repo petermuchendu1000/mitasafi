@@ -31,6 +31,7 @@ import {
   notifyCustomerReviewResponse,
 } from "@/lib/notifications/triggers";
 import { checkMultipleContent } from "@/lib/moderation/content-filter";
+import { REVIEWABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import type {
   ReviewActionResult,
   ReviewWithReviewer,
@@ -47,13 +48,6 @@ import type { Database } from "@/types/database";
 // =============================================================================
 // CONSTANTS
 // =============================================================================
-
-/** Statuses that allow a customer to leave a review. */
-const REVIEWABLE_STATUSES = new Set([
-  "customer_confirmed",
-  "payment_pending",
-  "resolved",
-]);
 
 /** Maximum number of photos per review. */
 const MAX_REVIEW_PHOTOS = 5;
@@ -187,7 +181,7 @@ export async function submitReview(
       };
     }
 
-    if (!booking.status || !REVIEWABLE_STATUSES.has(booking.status)) {
+    if (!booking.status || !REVIEWABLE_BOOKING_STATUSES.includes(booking.status)) {
       return {
         success: false,
         error: "You can only review a booking after confirming completion.",
@@ -303,6 +297,7 @@ export async function submitReview(
 
     // 13. Revalidate caches
     revalidatePath(`/dashboard/bookings/${bookingId}`);
+    revalidatePath(`/dashboard/bookings/${bookingId}/review`);
     revalidatePath(`/dashboard/provider/reviews`);
     revalidatePath(`/services/provider/${booking.provider_id}`);
 
