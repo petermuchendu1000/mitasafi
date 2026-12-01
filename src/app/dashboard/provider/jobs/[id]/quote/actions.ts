@@ -399,6 +399,7 @@ export async function submitQuote(
     revalidatePath(`/dashboard/provider/jobs`);
     revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
     revalidatePath(`/dashboard/provider/jobs/${bookingId}/quote`);
+    revalidatePath("/dashboard/provider/quotes");
     revalidatePath(`/dashboard/bookings/${bookingId}`);
     revalidatePath(`/dashboard/bookings`);
 

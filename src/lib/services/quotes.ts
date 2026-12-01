@@ -118,9 +118,32 @@ export async function getQuoteById(
 // GET PROVIDER'S QUOTES (for /dashboard/provider/quotes list)
 // =============================================================================
 
+export type ProviderQuoteFilter =
+  | "all"
+  | "pending"
+  | "accepted"
+  | "rejected"
+  | "expired";
+
+function providerQuoteCondition(filter: ProviderQuoteFilter, asOf: string) {
+  const waiting = "status.in.(sent,viewed)";
+  switch (filter) {
+    case "pending":
+      return `and(${waiting},or(valid_until.is.null,valid_until.gte."${asOf}"))`;
+    case "expired":
+      return `status.eq.expired,and(${waiting},valid_until.lt."${asOf}")`;
+    case "accepted":
+    case "rejected":
+      return `status.eq.${filter}`;
+    default:
+      return null;
+  }
+}
+
 export interface GetProviderQuotesParams {
   providerId: string;
-  status?: string | string[];
+  filter: ProviderQuoteFilter;
+  asOf: Date;
   page?: number;
   pageSize?: number;
 }
@@ -135,6 +158,7 @@ export interface GetProviderQuotesResult {
     hasMore: boolean;
   };
   error: string | null;
+  errorCode?: string;
 }
 
 /**
@@ -142,9 +166,9 @@ export interface GetProviderQuotesResult {
  * Used by the provider's quotes list dashboard page.
  */
 export async function getProviderQuotes(
-  params: GetProviderQuotesParams
+  params: GetProviderQuotesParams,
 ): Promise<GetProviderQuotesResult> {
-  const { providerId, status, page = 1, pageSize = 10 } = params;
+  const { providerId, filter, asOf, page = 1, pageSize = 10 } = params;
   const offset = (page - 1) * pageSize;
 
   const emptyResult: GetProviderQuotesResult = {
@@ -164,41 +188,63 @@ export async function getProviderQuotes(
         booking:bookings!booking_id (
           id,
           customer_id,
+          provider_id,
           status,
           service_id,
           customer_notes,
-          created_at
+          created_at,
+          service:services!service_id (id, name)
         )
         `,
-        { count: "exact" }
+        { count: "exact" },
       )
       .eq("provider_id", providerId)
       .is("superseded_at", null)
+      .order("sent_at", { ascending: false, nullsFirst: false })
       .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
       .range(offset, offset + pageSize - 1);
 
-    if (status) {
-      if (Array.isArray(status)) {
-        if (status.length > 0) {
-          query = query.in("status", status);
-        }
-      } else {
-        query = query.eq("status", status);
-      }
-    }
+    const condition = providerQuoteCondition(filter, asOf.toISOString());
+    if (condition) query = query.or(condition);
 
     const { data, error, count } = await query;
 
     if (error) {
       console.error("[Quotes] getProviderQuotes error:", error);
-      return { ...emptyResult, error: error.message };
+      return { ...emptyResult, error: error.message, errorCode: error.code };
     }
 
     const total = count ?? 0;
     const totalPages = Math.ceil(total / pageSize);
+    const quotes = (data ?? []) as QuoteWithDetails[];
+    const customerIds = [
+      ...new Set(
+        quotes.flatMap(({ booking }) =>
+          booking?.customer_id ? [booking.customer_id] : [],
+        ),
+      ),
+    ];
+    const names = new Map<string, string | null>();
+    if (customerIds.length) {
+      const { data: profiles, error: profileError } = await supabase
+        .from("profiles_public")
+        .select("id, full_name")
+        .in("id", customerIds);
+      if (profileError)
+        console.error("[Quotes] customer name lookup failed:", profileError);
+      for (const profile of profiles ?? []) {
+        if (profile.id) names.set(profile.id, profile.full_name);
+      }
+    }
 
     return {
-      quotes: (data ?? []) as QuoteWithDetails[],
+      quotes: quotes.map((quote) => ({
+        ...quote,
+        customer: {
+          full_name: names.get(quote.booking?.customer_id ?? "") ?? null,
+        },
+      })),
       pagination: {
         page,
         pageSize,
@@ -221,54 +267,36 @@ export async function getProviderQuotes(
 // GET PROVIDER QUOTE COUNTS (for dashboard badges)
 // =============================================================================
 
-export interface QuoteCounts {
-  total: number;
-  pending: number;
-  accepted: number;
-  rejected: number;
-}
-
 export async function getProviderQuoteCounts(
-  providerId: string
-): Promise<QuoteCounts> {
+  providerId: string,
+  asOf: Date,
+): Promise<Partial<Record<ProviderQuoteFilter, number>>> {
   try {
     const supabase = await createClient();
-
-    const [totalResult, pendingResult, acceptedResult, rejectedResult] =
-      await Promise.all([
-        supabase
+    const filters: ProviderQuoteFilter[] = [
+      "all",
+      "pending",
+      "accepted",
+      "rejected",
+      "expired",
+    ];
+    const now = asOf.toISOString();
+    const entries = await Promise.all(
+      filters.map(async (filter) => {
+        let query = supabase
           .from("booking_quotes")
           .select("id", { count: "exact", head: true })
           .eq("provider_id", providerId)
-          .is("superseded_at", null),
-        supabase
-          .from("booking_quotes")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .eq("status", "sent")
-          .is("superseded_at", null),
-        supabase
-          .from("booking_quotes")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .eq("status", "accepted")
-          .is("superseded_at", null),
-        supabase
-          .from("booking_quotes")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .eq("status", "rejected")
-          .is("superseded_at", null),
-      ]);
-
-    return {
-      total: totalResult.count ?? 0,
-      pending: pendingResult.count ?? 0,
-      accepted: acceptedResult.count ?? 0,
-      rejected: rejectedResult.count ?? 0,
-    };
+          .is("superseded_at", null);
+        const condition = providerQuoteCondition(filter, now);
+        if (condition) query = query.or(condition);
+        const { count } = await query;
+        return [filter, count ?? undefined] as const;
+      }),
+    );
+    return Object.fromEntries(entries);
   } catch {
-    return { total: 0, pending: 0, accepted: 0, rejected: 0 };
+    return {};
   }
 }
 

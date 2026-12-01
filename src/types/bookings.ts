@@ -286,10 +286,12 @@ export interface QuoteWithDetails extends BookingQuote {
   booking?: {
     id: string;
     customer_id: string;
+    provider_id: string | null;
     status: BookingStatus;
     service_id: string;
     customer_notes: string | null;
     created_at: string;
+    service?: { id: string; name: string } | null;
   };
   service?: {
     id: string;

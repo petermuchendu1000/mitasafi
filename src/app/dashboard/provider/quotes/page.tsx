@@ -1,166 +1,318 @@
-/**
- * Provider Quotes List Page
- *
- * Lists all quotes sent by the provider, showing status, booking info,
- * and amounts. Links to the relevant job detail page.
- *
- * URL: /dashboard/provider/quotes
- */
-
-import { Metadata } from "next";
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ChevronRight, FileText } from "lucide-react";
+import { redirect } from "next/navigation";
+import {
+  ArrowLeft,
+  CalendarDays,
+  ChevronLeft,
+  ChevronRight,
+  FileText,
+} from "lucide-react";
+import { homeFont } from "@/components/landing/home-font";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
 import {
-  getProviderQuotes,
   getProviderQuoteCounts,
+  getProviderQuotes,
+  type ProviderQuoteFilter,
 } from "@/lib/services/quotes";
 import type { QuoteWithDetails } from "@/types/bookings";
+import headerStyles from "../jobs/[id]/job-detail.module.css";
+import listStyles from "../jobs/jobs.module.css";
+import styles from "./provider-quotes.module.css";
 
-// =============================================================================
-// METADATA
-// =============================================================================
+const quotesPath = "/dashboard/provider/quotes";
+const jobsPath = "/dashboard/provider/jobs";
+const pageSize = 10;
 
-export const metadata: Metadata = {
-  title: "Quotes | Provider Dashboard | MitaSafi",
-  description: "View and manage your quotes.",
-};
+const tabs: { key: ProviderQuoteFilter; label: string; empty: string }[] = [
+  { key: "all", label: "All", empty: "No quotes yet" },
+  { key: "pending", label: "Open", empty: "No open quotes" },
+  { key: "accepted", label: "Accepted", empty: "No accepted quotes yet" },
+  { key: "rejected", label: "Declined", empty: "No declined quotes" },
+  { key: "expired", label: "Expired", empty: "No expired quotes" },
+];
 
-// =============================================================================
-// HELPERS
-// =============================================================================
+const money = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 2 });
+const dateFormat = new Intl.DateTimeFormat("en-KE", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "Africa/Nairobi",
+});
 
-function formatDate(iso: string | null): string {
-  if (!iso) return "Not set";
-  return new Date(iso).toLocaleDateString("en-KE", {
-    month: "short",
-    day: "numeric",
-    year: "numeric",
-  });
+function quoteHref(filter: ProviderQuoteFilter, page = 1) {
+  const search = new URLSearchParams();
+  if (filter !== "all") search.set("tab", filter);
+  if (page > 1) search.set("page", String(page));
+  return search.size ? `${quotesPath}?${search}` : quotesPath;
 }
 
-const quoteStatusStyles: Record<string, { label: string; className: string }> =
-  {
-    sent: { label: "Sent", className: "bg-purple-100 text-purple-700" },
-    viewed: { label: "Viewed", className: "bg-blue-100 text-blue-700" },
-    accepted: { label: "Accepted", className: "bg-green-100 text-green-700" },
-    rejected: { label: "Declined", className: "bg-orange-100 text-orange-700" },
-    expired: { label: "Expired", className: "bg-gray-100 text-gray-600" },
-    superseded: { label: "Superseded", className: "bg-gray-100 text-gray-500" },
-  };
-
-// =============================================================================
-// PAGE
-// =============================================================================
-
-export default async function ProviderQuotesPage() {
-  // ── Auth ──
-  const { user, error: authError } = await getCachedUser();
-  if (authError || !user) {
-    redirect("/login?redirectTo=/dashboard/provider/quotes");
+function quoteState(quote: QuoteWithDetails, asOf: Date) {
+  const jobStatus = quote.booking?.status;
+  if (quote.status === "accepted") {
+    return jobStatus === "quote_accepted"
+      ? { label: "Accepted", action: "Review and confirm booking", warm: true }
+      : { label: "Accepted" };
   }
-
-  const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) {
-    redirect("/dashboard");
+  if (quote.status === "rejected") {
+    if (jobStatus === "quote_rejected" || jobStatus === "quote_pending") {
+      return {
+        label: "Declined",
+        action: "Revise quote",
+        compose: true,
+        warm: true,
+      };
+    }
+    return { label: "Declined" };
   }
+  const open = quote.status === "sent" || quote.status === "viewed";
+  const validUntil = quote.valid_until ? new Date(quote.valid_until) : null;
+  if (quote.status === "expired" || (open && validUntil && validUntil < asOf)) {
+    return { label: "Expired" };
+  }
+  if (open && jobStatus === "quote_pending") {
+    return {
+      label: "Ready to send",
+      action: "Finish sending",
+      compose: true,
+      warm: true,
+    };
+  }
+  if (quote.status === "viewed") return { label: "Seen by customer" };
+  if (quote.status === "sent") return { label: "Awaiting reply" };
+  if (quote.status === "superseded") return { label: "Replaced" };
+  return { label: "Status unavailable" };
+}
 
-  // ── Fetch data ──
-  const [quotesResult, counts] = await Promise.all([
-    getProviderQuotes({ providerId, pageSize: 50 }),
-    getProviderQuoteCounts(providerId),
-  ]);
+function QuoteRow({ quote, asOf }: { quote: QuoteWithDetails; asOf: Date }) {
+  const { label, warm, action, compose } = quoteState(quote, asOf);
+  const canOpenJob = quote.booking?.provider_id === quote.provider_id;
+  const jobPath = `${jobsPath}/${quote.booking_id}`;
+  const service = quote.booking?.service?.name || "Home service";
+  const customer = quote.customer?.full_name;
+  const titleId = `quote-${quote.id}-service`;
+  const statusId = `quote-${quote.id}-status`;
+  const factsId = `quote-${quote.id}-details`;
+  const pending =
+    (quote.status === "sent" || quote.status === "viewed") &&
+    label !== "Expired";
+  const end = quote.valid_until ? new Date(quote.valid_until) : null;
+  const expiredAt = label === "Expired" && end && end < asOf;
+  const showDeadline = pending && end && Number.isFinite(end.getTime());
+  const responseDate =
+    (quote.status === "accepted" || quote.status === "rejected") &&
+    quote.responded_at;
+  const dateLabel = expiredAt
+    ? "Expired"
+    : showDeadline
+      ? "Valid until"
+      : responseDate
+        ? label
+        : "Sent";
+  const iso =
+    expiredAt || showDeadline
+      ? quote.valid_until
+      : responseDate || quote.sent_at;
+  const date = iso ? new Date(iso) : null;
 
-  const quotes = quotesResult.quotes;
+  const content = (
+    <div className={styles.body}>
+      <p
+        id={statusId}
+        className={styles.status}
+        data-attention={Boolean(warm && canOpenJob)}
+      >
+        {label}
+      </p>
+      <h2 id={titleId}>{service}</h2>
+      <div id={factsId}>
+        {customer && <p className={styles.customer}>{customer}</p>}
+        <p className={styles.amount}>
+          <span className="sr-only">Quote total </span>
+          {quote.currency || "KES"} {money.format(quote.quoted_price)}
+          {quote.revision_count > 0 && (
+            <span className={styles.version}>
+              {" "}
+              · Version {quote.revision_count + 1}
+            </span>
+          )}
+        </p>
+        {date && Number.isFinite(date.getTime()) && (
+          <p className={styles.date}>
+            <CalendarDays size={15} strokeWidth={1.7} aria-hidden="true" />
+            <span>
+              {dateLabel}{" "}
+              <time dateTime={iso || undefined}>{dateFormat.format(date)}</time>
+            </span>
+          </p>
+        )}
+        {canOpenJob && action && !compose && (
+          <p className={styles.handoff}>{action}</p>
+        )}
+      </div>
+    </div>
+  );
 
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-lg font-semibold text-gray-900">Quotes</h1>
-        <p className="text-sm text-gray-500 mt-0.5">
-          Manage quotes you&rsquo;ve sent to customers.
-        </p>
-      </div>
-
-      {/* Stats */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-        {[
-          { label: "Total", value: counts.total },
-          { label: "Awaiting response", value: counts.pending },
-          { label: "Accepted", value: counts.accepted },
-          { label: "Declined", value: counts.rejected },
-        ].map((stat) => (
-          <div
-            key={stat.label}
-            className="bg-white rounded-xl border border-gray-200 px-4 py-3"
-          >
-            <p className="text-xs text-gray-500">{stat.label}</p>
-            <p className="text-xl font-bold text-gray-900 mt-0.5">
-              {stat.value}
-            </p>
-          </div>
-        ))}
-      </div>
-
-      {/* Quotes list */}
-      {quotes.length === 0 ? (
-        <div className="bg-white rounded-xl border border-gray-200 px-5 py-12 text-center">
-          <FileText className="w-8 h-8 text-gray-300 mx-auto mb-3" />
-          <p className="text-sm font-medium text-gray-700">No quotes yet</p>
-          <p className="text-sm text-gray-500 mt-1">
-            When you send quotes to customers, they&rsquo;ll appear here.
-          </p>
-        </div>
+    <li className={styles.quote}>
+      {canOpenJob ? (
+        <Link
+          href={jobPath}
+          prefetch={false}
+          className={styles.row}
+          aria-labelledby={`${titleId} ${statusId}`}
+          aria-describedby={factsId}
+        >
+          {content}
+          <ChevronRight
+            size={19}
+            strokeWidth={1.65}
+            className={styles.chevron}
+            aria-hidden="true"
+          />
+        </Link>
       ) : (
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          {quotes.map((quote: QuoteWithDetails) => {
-            const style =
-              quoteStatusStyles[quote.status] ?? quoteStatusStyles.sent;
-            const bookingId = quote.booking_id;
-
-            return (
-              <Link
-                key={quote.id}
-                href={`/dashboard/provider/jobs/${bookingId}`}
-                className="flex items-center gap-4 px-5 py-4 hover:bg-gray-50 transition-colors group"
-              >
-                <div className="w-9 h-9 rounded-full bg-indigo-50 flex items-center justify-center flex-shrink-0">
-                  <FileText className="w-4 h-4 text-indigo-500" />
-                </div>
-                <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium text-gray-900 truncate">
-                    KES {quote.quoted_price.toLocaleString()}
-                    {quote.revision_count > 0 && (
-                      <span className="text-gray-400 ml-1 text-xs">
-                        v{quote.revision_count + 1}
-                      </span>
-                    )}
-                  </p>
-                  <p className="text-xs text-gray-500 mt-0.5 truncate">
-                    Sent {formatDate(quote.sent_at)}
-                    {quote.booking?.customer_notes && (
-                      <span>
-                        {" "}
-                        · &ldquo;{quote.booking.customer_notes.slice(0, 40)}
-                        {quote.booking.customer_notes.length > 40 ? "…" : ""}
-                        &rdquo;
-                      </span>
-                    )}
-                  </p>
-                </div>
-                <span
-                  className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium flex-shrink-0 ${style.className}`}
-                >
-                  {style.label}
-                </span>
-                <ChevronRight className="w-4 h-4 text-gray-300 group-hover:text-gray-500 transition-colors flex-shrink-0" />
-              </Link>
-            );
-          })}
-        </div>
+        <div className={styles.row}>{content}</div>
       )}
-    </div>
+      {canOpenJob && compose && action && (
+        <Link
+          href={jobPath + "/quote"}
+          className={listStyles.action}
+          prefetch={false}
+          aria-label={`${action} for ${service}`}
+        >
+          {action} <ChevronRight size={15} aria-hidden="true" />
+        </Link>
+      )}
+    </li>
+  );
+}
+
+export const metadata: Metadata = {
+  title: "Quotes | Provider dashboard | MitaSafi",
+  robots: { index: false, follow: false },
+};
+
+export default async function ProviderQuotesPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ tab?: string | string[]; page?: string | string[] }>;
+}) {
+  const query = await searchParams;
+  const tab = tabs.find((item) => item.key === query.tab) ?? tabs[0];
+  const parsed =
+    typeof query.page === "string" && /^[1-9]\d*$/.test(query.page)
+      ? Number(query.page)
+      : 1;
+  const page = Number.isSafeInteger(parsed * pageSize) ? parsed : 1;
+
+  const { user, error: authError } = await getCachedUser();
+  if (authError || !user)
+    redirect(
+      `/login?redirectTo=${encodeURIComponent(quoteHref(tab.key, page))}`,
+    );
+  const { providerId, error: providerError } = await getCachedProviderId();
+  if (providerError || !providerId) redirect("/dashboard");
+
+  const asOf = new Date();
+  const [{ quotes, pagination, error, errorCode }, counts] = await Promise.all([
+    getProviderQuotes({ providerId, filter: tab.key, asOf, page, pageSize }),
+    getProviderQuoteCounts(providerId, asOf),
+  ]);
+  if (errorCode === "PGRST103" && page > 1) redirect(quoteHref(tab.key));
+  const lastPage = Math.max(1, pagination.totalPages);
+  if (!error && page > lastPage) redirect(quoteHref(tab.key, lastPage));
+
+  return (
+    <article
+      className={`${homeFont.variable} ${headerStyles.page} ${listStyles.page}`}
+      aria-labelledby="provider-quotes"
+    >
+      <header className={headerStyles.heading}>
+        <Link href={jobsPath} className={headerStyles.back}>
+          <ArrowLeft size={17} aria-hidden="true" /> Jobs
+        </Link>
+        <h1 id="provider-quotes">Quotes</h1>
+      </header>
+
+      <nav className={listStyles.filters} aria-label="Quote status">
+        {tabs.map(({ key, label }) => {
+          const selected = key === tab.key;
+          const count = selected && !error ? pagination.total : counts[key];
+          return (
+            <Link
+              key={key}
+              href={quoteHref(key)}
+              aria-current={selected ? "page" : undefined}
+            >
+              <span>{label}</span>
+              {Boolean(count) && (
+                <span className={listStyles.count}>
+                  {count?.toLocaleString("en-KE")}
+                </span>
+              )}
+            </Link>
+          );
+        })}
+      </nav>
+
+      {error ? (
+        <section className={listStyles.empty}>
+          <h2>We couldn’t load your quotes</h2>
+          <p>Try again to see the latest updates.</p>
+          <a className={listStyles.action} href={quoteHref(tab.key, page)}>
+            Reload quotes
+          </a>
+        </section>
+      ) : quotes.length ? (
+        <ul className={listStyles.list} aria-label="Quotes">
+          {quotes.map((quote) => (
+            <QuoteRow key={quote.id} quote={quote} asOf={asOf} />
+          ))}
+        </ul>
+      ) : (
+        <section className={listStyles.empty}>
+          <FileText size={24} strokeWidth={1.65} aria-hidden="true" />
+          <h2>{tab.empty}</h2>
+          {(counts.all ?? 0) > 0 && tab.key !== "all" ? (
+            <Link href={quotesPath} className={listStyles.action}>
+              View all quotes
+            </Link>
+          ) : (
+            tab.key === "all" && (
+              <Link href={jobsPath} className={listStyles.action}>
+                View job requests
+              </Link>
+            )
+          )}
+        </section>
+      )}
+
+      {!error && lastPage > 1 && (
+        <nav aria-label="Quote pages" className={listStyles.pagination}>
+          {page > 1 && (
+            <Link
+              href={quoteHref(tab.key, page - 1)}
+              className={listStyles.previous}
+              rel="prev"
+            >
+              <ChevronLeft size={16} aria-hidden="true" /> Previous
+            </Link>
+          )}
+          <span>
+            Page {page} of {lastPage}
+          </span>
+          {pagination.hasMore && (
+            <Link
+              href={quoteHref(tab.key, page + 1)}
+              className={listStyles.next}
+              rel="next"
+            >
+              Next <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          )}
+        </nav>
+      )}
+    </article>
   );
 }
