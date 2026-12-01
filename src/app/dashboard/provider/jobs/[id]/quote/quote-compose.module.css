@@ -1,0 +1,266 @@
+.page {
+  max-width: 660px;
+}
+
+.context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 12px;
+}
+
+.context strong {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 650;
+}
+
+.notes {
+  display: grid;
+  gap: 13px;
+  padding: 14px 0 16px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.notes dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 630;
+}
+
+.notes dd {
+  margin-top: 3px;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+}
+
+.form {
+  display: grid;
+  gap: 13px;
+}
+
+.fields,
+.item {
+  min-inline-size: 0;
+}
+
+.section {
+  display: grid;
+  gap: 14px;
+  padding-block: 17px 18px;
+  border-top: 1px solid var(--line);
+}
+
+.section h2 {
+  color: var(--ink);
+  font-size: clamp(1.125rem, 3.8vw, 1.375rem);
+  font-weight: 690;
+  letter-spacing: -0.025em;
+  line-height: 1.3;
+}
+
+.items {
+  display: grid;
+  gap: 13px;
+}
+
+.item + .item {
+  padding-top: 13px;
+  border-top: 1px solid var(--line);
+}
+
+.itemTop,
+.itemNumbers {
+  display: grid;
+  align-items: start;
+  gap: 8px;
+}
+
+.itemTop {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
+.itemNumbers {
+  grid-template-columns: minmax(0, 1.7fr) minmax(0, 1fr);
+  margin-top: 10px;
+}
+
+.itemTop > .field:only-child {
+  grid-column: 1 / -1;
+}
+
+.field {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+}
+
+.field label,
+.adjust {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 630;
+  line-height: 1.35;
+}
+
+.optional,
+.hint {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.45;
+  font-weight: 450;
+}
+
+.field input,
+.field textarea,
+.itemNote input {
+  width: 100%;
+  min-width: 0;
+  min-height: 46px;
+  padding: 9px 11px;
+  border: 1px solid var(--control-line);
+  border-radius: 7px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.field input::placeholder,
+.field textarea::placeholder,
+.itemNote input::placeholder {
+  color: var(--muted);
+}
+
+.field textarea {
+  resize: vertical;
+}
+
+.field [aria-invalid="true"] {
+  border-color: #a3312d;
+}
+
+.field .validity {
+  width: min(100%, 112px);
+}
+
+.add,
+.remove,
+.itemNote summary {
+  display: inline-flex;
+  align-items: center;
+  justify-content: start;
+  gap: 7px;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 630;
+}
+
+.remove {
+  justify-content: center;
+  width: 44px;
+  margin-top: 22px;
+  color: var(--muted);
+}
+
+.remove:hover {
+  color: #a3312d;
+}
+
+.add:hover,
+.itemNote summary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.itemNote {
+  margin-top: 2px;
+}
+
+.itemNote summary {
+  list-style: none;
+  cursor: pointer;
+}
+
+.itemNote summary::-webkit-details-marker {
+  display: none;
+}
+
+.itemNote summary svg {
+  transition: transform 0.16s ease;
+}
+
+.itemNote[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.summary {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 3px 14px;
+}
+
+.summary output {
+  color: var(--ink);
+  font-size: clamp(1.35rem, 5.5vw, 1.75rem);
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.adjust {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 8px;
+  min-height: 44px;
+  cursor: pointer;
+}
+
+.adjust input {
+  width: 18px;
+  height: 18px;
+  accent-color: var(--brand-link);
+}
+
+.form .error {
+  color: #a3312d;
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+
+.submit {
+  min-height: 48px;
+  border-radius: 8px;
+  padding-inline: 14px;
+  font-size: 0.9375rem;
+  font-weight: 680;
+}
+
+.form :is(button, input, textarea, summary):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.fields:disabled,
+.submit:disabled {
+  opacity: 0.65;
+}
+
+.submit:disabled {
+  cursor: wait;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .itemNote summary svg {
+    transition: none;
+  }
+}

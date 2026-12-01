@@ -1,436 +1,448 @@
-/**
- * Quote Form (Client Component)
- *
- * Multi-field form for creating or revising a booking quote.
- * Fields: total price, line-item breakdown, description, validity days.
- *
- * Key behaviors:
- * - Dynamic add/remove breakdown rows
- * - Auto-computes total from breakdown items
- * - Validates all fields before submission
- * - Shows pending state and error feedback
- */
-
 "use client";
 
-import { useCallback, useState, useTransition } from "react";
+import { useRef, useState, useTransition } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import Link from "next/link";
-import { Loader2, Plus, Trash2 } from "lucide-react";
+import { ChevronDown, Plus, Trash2 } from "lucide-react";
+import { useToast } from "@/components/ui";
 import type { QuoteBreakdownItem, QuoteFormData } from "@/types/bookings";
 import { submitQuote } from "./actions";
+import styles from "./quote-compose.module.css";
 
-// =============================================================================
-// TYPES
-// =============================================================================
-
-interface QuoteFormProps {
-  bookingId: string;
-  isRevision: boolean;
-  initialData?: QuoteFormData;
+interface DraftItem {
+  key: number;
+  label: string;
+  amount: string;
+  quantity: string;
+  note: string;
 }
 
-interface BreakdownRow extends QuoteBreakdownItem {
-  /** Client-side ID for React keys. */
-  _key: string;
+const money = new Intl.NumberFormat("en-KE", {
+  style: "currency",
+  currency: "KES",
+  currencyDisplay: "code",
+  minimumFractionDigits: 0,
+  maximumFractionDigits: 2,
+});
+
+function priceInCents(value: string) {
+  const price = Number(value);
+  const cents = Math.round(price * 100);
+  return price > 0 && Number.isSafeInteger(cents) && cents / 100 === price
+    ? cents
+    : 0;
 }
 
-// =============================================================================
-// DEFAULTS
-// =============================================================================
+function quantityOf(value: string) {
+  const quantity = value === "" ? 1 : Number(value);
+  return Number.isSafeInteger(quantity) && quantity >= 1 ? quantity : 0;
+}
 
-const DEFAULT_VALIDITY_DAYS = 7;
+function itemId(key: number, field: keyof QuoteBreakdownItem) {
+  return `quote-item-${key}-${field}`;
+}
 
-function createEmptyRow(): BreakdownRow {
+function draftItem(key: number, item?: QuoteBreakdownItem): DraftItem {
   return {
-    _key: crypto.randomUUID(),
-    label: "",
-    amount: 0,
-    quantity: 1,
-    note: "",
+    key,
+    label: item?.label ?? "",
+    amount: item?.amount == null ? "" : String(item.amount),
+    quantity: String(item?.quantity ?? 1),
+    note: item?.note ?? "",
   };
 }
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
+function lineTotal(item: DraftItem) {
+  return item.label.trim()
+    ? priceInCents(item.amount) * quantityOf(item.quantity)
+    : 0;
+}
 
 export function QuoteForm({
   bookingId,
-  isRevision,
   initialData,
-}: QuoteFormProps) {
+  isRevision,
+}: {
+  bookingId: string;
+  initialData?: QuoteFormData;
+  isRevision: boolean;
+}) {
   const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-  const [error, setError] = useState<string | null>(null);
-
-  // ── Breakdown rows ──
-  const [breakdownRows, setBreakdownRows] = useState<BreakdownRow[]>(() => {
-    if (initialData?.breakdown && initialData.breakdown.length > 0) {
-      return initialData.breakdown.map((item) => ({
-        ...item,
-        _key: crypto.randomUUID(),
-        quantity: item.quantity ?? 1,
-        note: item.note ?? "",
-      }));
-    }
-    return [createEmptyRow()];
-  });
-
-  // ── Form fields ──
+  const { success } = useToast();
+  const [pending, startTransition] = useTransition();
+  const [items, setItems] = useState(() =>
+    initialData?.breakdown.length
+      ? initialData.breakdown.map((item, index) => draftItem(index, item))
+      : [draftItem(0)],
+  );
   const [description, setDescription] = useState(
     initialData?.description ?? "",
   );
-  const [validityDays, setValidityDays] = useState(
-    initialData?.validityDays ?? DEFAULT_VALIDITY_DAYS,
+  const [validity, setValidity] = useState(
+    String(initialData?.validityDays ?? 7),
   );
-  const [useManualTotal, setUseManualTotal] = useState(false);
-  const [manualTotal, setManualTotal] = useState(initialData?.quotedPrice ?? 0);
+  const [manualTotal, setManualTotal] = useState(
+    initialData ? String(initialData.quotedPrice) : "",
+  );
+  const subtotal = items.reduce((sum, item) => sum + lineTotal(item), 0);
+  const [adjusted, setAdjusted] = useState(() =>
+    Boolean(
+      initialData && priceInCents(String(initialData.quotedPrice)) !== subtotal,
+    ),
+  );
+  const [error, setError] = useState<{ message: string; input?: string }>();
+  const nextKey = useRef(items.length);
+  const sending = useRef(false);
+  const generalError = useRef<HTMLParagraphElement>(null);
+  const total = adjusted ? priceInCents(manualTotal) : subtotal;
 
-  // ── Computed total from breakdown ──
-  const computedTotal = breakdownRows.reduce((sum, row) => {
-    const qty = row.quantity && row.quantity > 0 ? row.quantity : 1;
-    return sum + row.amount * qty;
-  }, 0);
-
-  const displayTotal = useManualTotal ? manualTotal : computedTotal;
-
-  // ── Row management ──
-  const addRow = useCallback(() => {
-    setBreakdownRows((prev) => [...prev, createEmptyRow()]);
-  }, []);
-
-  const removeRow = useCallback((key: string) => {
-    setBreakdownRows((prev) => {
-      if (prev.length <= 1) return prev; // Keep at least one row
-      return prev.filter((r) => r._key !== key);
+  function showError(message: string, input?: string) {
+    setError({ message, input });
+    requestAnimationFrame(() => {
+      if (input) document.getElementById(input)?.focus();
+      else generalError.current?.focus();
     });
-  }, []);
+  }
 
-  const updateRow = useCallback(
-    (key: string, field: keyof QuoteBreakdownItem, value: string | number) => {
-      setBreakdownRows((prev) =>
-        prev.map((r) => (r._key === key ? { ...r, [field]: value } : r)),
+  function addItem() {
+    const key = nextKey.current++;
+    setItems((current) => [...current, draftItem(key)]);
+    requestAnimationFrame(() =>
+      document.getElementById(itemId(key, "label"))?.focus(),
+    );
+  }
+
+  function removeItem(index: number) {
+    const neighbour = items[index + 1] ?? items[index - 1];
+    setItems((current) => current.filter((_, i) => i !== index));
+    setError(undefined);
+    if (neighbour)
+      document.getElementById(itemId(neighbour.key, "label"))?.focus();
+  }
+
+  function updateItem(
+    key: number,
+    field: keyof QuoteBreakdownItem,
+    value: string,
+  ) {
+    setItems((current) =>
+      current.map((item) =>
+        item.key === key ? { ...item, [field]: value } : item,
+      ),
+    );
+    setError(undefined);
+  }
+
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (sending.current) return;
+
+    const breakdown: QuoteBreakdownItem[] = [];
+    for (const item of items) {
+      const label = item.label.trim();
+      const note = item.note.trim();
+      if (!label && !item.amount && quantityOf(item.quantity) === 1 && !note)
+        continue;
+      const cents = priceInCents(item.amount);
+      const quantity = quantityOf(item.quantity);
+      if (!label)
+        return showError(
+          "Enter a name for this item.",
+          itemId(item.key, "label"),
+        );
+      if (!cents)
+        return showError(
+          "Enter a price above zero with up to two decimal places.",
+          itemId(item.key, "amount"),
+        );
+      if (!quantity)
+        return showError(
+          "Enter a whole quantity of at least 1.",
+          itemId(item.key, "quantity"),
+        );
+      breakdown.push({
+        label,
+        amount: cents / 100,
+        ...(quantity > 1 && { quantity }),
+        ...(note && { note }),
+      });
+    }
+    if (!breakdown.length)
+      return showError("Add at least one item.", itemId(items[0].key, "label"));
+    if (!Number.isSafeInteger(subtotal) || !Number.isSafeInteger(total)) {
+      return showError(
+        "This total is too large. Check the item prices and quantities.",
       );
-    },
-    [],
-  );
-
-  // ── Validation ──
-  const validate = (): string | null => {
-    if (displayTotal <= 0) {
-      return "Total price must be greater than zero.";
+    }
+    if (!total)
+      return showError(
+        "Enter a total above zero with up to two decimal places.",
+        "quote-manual-total",
+      );
+    const validityDays = Number(validity);
+    if (
+      !Number.isInteger(validityDays) ||
+      validityDays < 1 ||
+      validityDays > 90
+    ) {
+      return showError("Enter a whole number from 1 to 90.", "quote-validity");
     }
 
-    // Check that at least one breakdown row has a label
-    const filledRows = breakdownRows.filter((r) => r.label.trim().length > 0);
-    if (filledRows.length === 0) {
-      return "Please add at least one line item.";
-    }
-
-    // Check that filled rows have positive amounts
-    for (const row of filledRows) {
-      if (row.amount <= 0) {
-        return `Line item "${row.label}" must have a positive amount.`;
-      }
-    }
-
-    if (validityDays < 1 || validityDays > 90) {
-      return "Validity must be between 1 and 90 days.";
-    }
-
-    return null;
-  };
-
-  // ── Submit ──
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    const validationError = validate();
-    if (validationError) {
-      setError(validationError);
-      return;
-    }
-
-    // Build clean breakdown (only rows with labels)
-    const cleanBreakdown: QuoteBreakdownItem[] = breakdownRows
-      .filter((r) => r.label.trim().length > 0)
-      .map(({ label, amount, quantity, note }) => ({
-        label: label.trim(),
-        amount,
-        ...(quantity && quantity > 1 ? { quantity } : {}),
-        ...(note?.trim() ? { note: note.trim() } : {}),
-      }));
-
-    const formData: QuoteFormData = {
-      quotedPrice: displayTotal,
-      breakdown: cleanBreakdown,
-      description: description.trim(),
-      validityDays,
-    };
-
+    setError(undefined);
+    sending.current = true;
     startTransition(async () => {
-      const result = await submitQuote(bookingId, formData);
-      if (!result.success) {
-        setError(result.error ?? "Failed to submit quote.");
-      } else {
-        // Navigate back to job detail
-        router.push(`/dashboard/provider/jobs/${bookingId}`);
-        router.refresh();
+      try {
+        const result = await submitQuote(bookingId, {
+          quotedPrice: total / 100,
+          breakdown,
+          description: description.trim(),
+          validityDays,
+        });
+        if (!result.success) {
+          showError(result.error || "We couldn’t send the quote. Try again.");
+          return;
+        }
+        success(isRevision ? "Revised quote sent" : "Quote sent");
+        router.replace(`/dashboard/provider/jobs/${bookingId}`);
+      } catch {
+        showError("We couldn’t send the quote. Try again.");
+      } finally {
+        sending.current = false;
       }
     });
-  };
+  }
+
+  function fieldError(id: string) {
+    return error?.input === id ? (
+      <span id={`${id}-error`} className={styles.error} role="alert">
+        {error.message}
+      </span>
+    ) : null;
+  }
+
+  function errorProps(id: string) {
+    return error?.input === id
+      ? { "aria-invalid": true as const, "aria-describedby": `${id}-error` }
+      : {};
+  }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Error display */}
-      {error && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3">
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
-      )}
-
-      {/* ── Breakdown ── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-        <div className="flex items-center justify-between">
-          <h2 className="text-sm font-semibold text-gray-900">
-            Cost breakdown
-          </h2>
-          <button
-            type="button"
-            onClick={addRow}
-            className="flex items-center gap-1 text-xs font-medium text-indigo-600 hover:text-indigo-700 transition-colors"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Add item
-          </button>
-        </div>
-
-        <div className="space-y-3">
-          {breakdownRows.map((row, idx) => (
-            <div key={row._key} className="grid grid-cols-12 gap-2 items-start">
-              {/* Label */}
-              <div className="col-span-5">
-                {idx === 0 && (
-                  <label className="block text-xs text-gray-500 mb-1">
-                    Item
-                  </label>
-                )}
-                <input
-                  type="text"
-                  value={row.label}
-                  onChange={(e) => updateRow(row._key, "label", e.target.value)}
-                  placeholder="e.g., Labour"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
-                />
-              </div>
-
-              {/* Amount */}
-              <div className="col-span-3">
-                {idx === 0 && (
-                  <label className="block text-xs text-gray-500 mb-1">
-                    Amount (KES)
-                  </label>
-                )}
-                <input
-                  type="number"
-                  min={0}
-                  step="0.01"
-                  value={row.amount || ""}
-                  onChange={(e) =>
-                    updateRow(
-                      row._key,
-                      "amount",
-                      parseFloat(e.target.value) || 0,
-                    )
-                  }
-                  placeholder="0"
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
-                />
-              </div>
-
-              {/* Qty */}
-              <div className="col-span-2">
-                {idx === 0 && (
-                  <label className="block text-xs text-gray-500 mb-1">
-                    Qty
-                  </label>
-                )}
-                <input
-                  type="number"
-                  min={1}
-                  value={row.quantity ?? 1}
-                  onChange={(e) =>
-                    updateRow(
-                      row._key,
-                      "quantity",
-                      parseInt(e.target.value, 10) || 1,
-                    )
-                  }
-                  className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
-                />
-              </div>
-
-              {/* Remove */}
-              <div className="col-span-2 flex justify-end">
-                {idx === 0 && (
-                  <span className="block text-xs text-transparent mb-1">
-                    &nbsp;
-                  </span>
-                )}
-                <button
-                  type="button"
-                  onClick={() => removeRow(row._key)}
-                  disabled={breakdownRows.length <= 1}
-                  className="p-2 text-gray-400 hover:text-red-500 disabled:opacity-30 disabled:cursor-not-allowed transition-colors min-h-[44px]"
-                  title="Remove item"
+    <form onSubmit={handleSubmit} noValidate className={styles.form}>
+      <fieldset disabled={pending} className={styles.fields}>
+        <section className={styles.section} aria-labelledby="quote-items-title">
+          <h2 id="quote-items-title">Price breakdown</h2>
+          <div className={styles.items}>
+            {items.map((item, index) => {
+              const labelId = itemId(item.key, "label");
+              const priceId = itemId(item.key, "amount");
+              const quantityId = itemId(item.key, "quantity");
+              const noteId = itemId(item.key, "note");
+              return (
+                <fieldset
+                  key={item.key}
+                  className={styles.item}
+                  aria-label={`Item ${index + 1}`}
                 >
-                  <Trash2 className="w-4 h-4" />
-                </button>
-              </div>
+                  <div className={styles.itemTop}>
+                    <div className={styles.field}>
+                      <label htmlFor={labelId}>Item or service</label>
+                      <input
+                        id={labelId}
+                        value={item.label}
+                        placeholder="e.g. Cleaning labour"
+                        onChange={(event) =>
+                          updateItem(item.key, "label", event.target.value)
+                        }
+                        {...errorProps(labelId)}
+                      />
+                      {fieldError(labelId)}
+                    </div>
+                    {items.length > 1 && (
+                      <button
+                        type="button"
+                        className={styles.remove}
+                        onClick={() => removeItem(index)}
+                        aria-label={`Remove item ${index + 1}`}
+                      >
+                        <Trash2 size={18} aria-hidden="true" />
+                      </button>
+                    )}
+                  </div>
+                  <div className={styles.itemNumbers}>
+                    <div className={styles.field}>
+                      <label htmlFor={priceId}>Unit price (KES)</label>
+                      <input
+                        id={priceId}
+                        type="number"
+                        inputMode="decimal"
+                        min="0.01"
+                        step="0.01"
+                        value={item.amount}
+                        placeholder="0.00"
+                        onChange={(event) =>
+                          updateItem(item.key, "amount", event.target.value)
+                        }
+                        {...errorProps(priceId)}
+                      />
+                      {fieldError(priceId)}
+                    </div>
+                    <div className={styles.field}>
+                      <label htmlFor={quantityId}>Quantity</label>
+                      <input
+                        id={quantityId}
+                        type="number"
+                        inputMode="numeric"
+                        min="1"
+                        step="1"
+                        value={item.quantity}
+                        onChange={(event) =>
+                          updateItem(item.key, "quantity", event.target.value)
+                        }
+                        {...errorProps(quantityId)}
+                      />
+                      {fieldError(quantityId)}
+                    </div>
+                  </div>
+                  <details className={styles.itemNote}>
+                    <summary>
+                      {item.note.trim() ? "Item note" : "Add item note"}{" "}
+                      <ChevronDown size={15} aria-hidden="true" />
+                    </summary>
+                    <label className="sr-only" htmlFor={noteId}>
+                      Item note
+                    </label>
+                    <input
+                      id={noteId}
+                      value={item.note}
+                      placeholder="e.g. Includes supplies"
+                      onChange={(event) =>
+                        updateItem(item.key, "note", event.target.value)
+                      }
+                    />
+                  </details>
+                </fieldset>
+              );
+            })}
+          </div>
+          <button type="button" className={styles.add} onClick={addItem}>
+            <Plus size={17} aria-hidden="true" /> Add item
+          </button>
+        </section>
 
-              {/* Note (below the row) */}
-              {row.label.trim().length > 0 && (
-                <div className="col-span-12">
-                  <input
-                    type="text"
-                    value={row.note ?? ""}
-                    onChange={(e) =>
-                      updateRow(row._key, "note", e.target.value)
-                    }
-                    placeholder="Optional note for this item"
-                    className="w-full px-3 py-1.5 border border-gray-200 rounded-md text-xs text-gray-600 placeholder:text-gray-400 focus:outline-none focus:ring-1 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
-                  />
-                </div>
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* Subtotal from breakdown */}
-        <div className="border-t border-gray-100 pt-3 flex items-center justify-between">
-          <span className="text-sm text-gray-500">Subtotal</span>
-          <span className="text-sm font-semibold text-gray-900">
-            KES {computedTotal.toLocaleString()}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Total override ── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-        <div className="flex items-center gap-3">
-          <label className="flex items-center gap-2 cursor-pointer">
-            <input
-              type="checkbox"
-              checked={useManualTotal}
-              onChange={(e) => setUseManualTotal(e.target.checked)}
-              className="w-4 h-4 rounded border-gray-300 text-indigo-600 focus:ring-indigo-500"
-            />
-            <span className="text-sm text-gray-700">
-              Override total (different from breakdown sum)
-            </span>
-          </label>
-        </div>
-
-        {useManualTotal && (
-          <div>
-            <label className="block text-xs text-gray-500 mb-1">
-              Manual total (KES)
+        <section
+          className={styles.section}
+          aria-labelledby="quote-details-title"
+        >
+          <h2 id="quote-details-title">Quote details</h2>
+          <div className={styles.field}>
+            <label htmlFor="quote-description">
+              What’s included{" "}
+              <span className={styles.optional}>(optional)</span>
             </label>
-            <input
-              type="number"
-              min={1}
-              step="0.01"
-              value={manualTotal || ""}
-              onChange={(e) => setManualTotal(parseFloat(e.target.value) || 0)}
-              className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
+            <textarea
+              id="quote-description"
+              rows={3}
+              value={description}
+              placeholder="Describe the scope or any limits."
+              onChange={(event) => setDescription(event.target.value)}
             />
           </div>
-        )}
+          <div className={styles.field}>
+            <label htmlFor="quote-validity">Valid for (days)</label>
+            <input
+              id="quote-validity"
+              className={styles.validity}
+              type="number"
+              inputMode="numeric"
+              min="1"
+              max="90"
+              step="1"
+              value={validity}
+              onChange={(event) => {
+                setValidity(event.target.value);
+                setError(undefined);
+              }}
+              {...errorProps("quote-validity")}
+            />
+            {fieldError("quote-validity")}
+          </div>
+        </section>
 
-        <div className="flex items-center justify-between bg-indigo-50 rounded-lg px-4 py-3">
-          <span className="text-sm font-medium text-indigo-700">
-            Quote total
-          </span>
-          <span className="text-lg font-bold text-indigo-900">
-            KES {displayTotal.toLocaleString()}
-          </span>
-        </div>
-      </div>
-
-      {/* ── Description ── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
-        <label
-          htmlFor="quote-description"
-          className="block text-sm font-semibold text-gray-900"
-        >
-          Description
-        </label>
-        <textarea
-          id="quote-description"
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          placeholder="Describe what's included in this quote, materials, estimated time, any conditions…"
-          rows={4}
-          className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent resize-none min-h-[44px]"
-        />
-      </div>
-
-      {/* ── Validity ── */}
-      <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-3">
-        <label
-          htmlFor="quote-validity"
-          className="block text-sm font-semibold text-gray-900"
-        >
-          Quote valid for
-        </label>
-        <div className="flex items-center gap-2">
-          <input
-            id="quote-validity"
-            type="number"
-            min={1}
-            max={90}
-            value={validityDays}
-            onChange={(e) =>
-              setValidityDays(
-                parseInt(e.target.value, 10) || DEFAULT_VALIDITY_DAYS,
-              )
-            }
-            className="w-20 px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-transparent min-h-[44px]"
-          />
-          <span className="text-sm text-gray-500">days</span>
-        </div>
-        <p className="text-xs text-gray-400">
-          The customer must respond within this period.
-        </p>
-      </div>
-
-      {/* ── Submit ── */}
-      <div className="flex gap-3">
-        <button
-          type="submit"
-          disabled={isPending}
-          className="flex-1 flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isPending ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              {isRevision ? "Sending revised quote…" : "Sending quote…"}
-            </>
-          ) : isRevision ? (
-            "Send Revised Quote"
-          ) : (
-            "Send Quote"
+        <section className={styles.section} aria-labelledby="quote-total-title">
+          <div className={styles.summary}>
+            <h2 id="quote-total-title">Quote total</h2>
+            <output aria-live="polite" aria-label="Quote total">
+              {Number.isSafeInteger(total) ? money.format(total / 100) : "—"}
+            </output>
+          </div>
+          <label className={styles.adjust}>
+            <input
+              type="checkbox"
+              checked={adjusted}
+              onChange={(event) => {
+                setAdjusted(event.target.checked);
+                if (
+                  event.target.checked &&
+                  !manualTotal &&
+                  Number.isSafeInteger(subtotal) &&
+                  subtotal > 0
+                ) {
+                  setManualTotal(String(subtotal / 100));
+                }
+                setError(undefined);
+              }}
+            />
+            Set a different total
+          </label>
+          {adjusted && (
+            <div className={styles.field}>
+              <label htmlFor="quote-manual-total">Custom total (KES)</label>
+              <input
+                id="quote-manual-total"
+                type="number"
+                inputMode="decimal"
+                min="0.01"
+                step="0.01"
+                value={manualTotal}
+                onChange={(event) => {
+                  setManualTotal(event.target.value);
+                  setError(undefined);
+                }}
+                {...errorProps("quote-manual-total")}
+              />
+              {fieldError("quote-manual-total")}
+              <p className={styles.hint}>
+                Item subtotal{" "}
+                {Number.isSafeInteger(subtotal)
+                  ? money.format(subtotal / 100)
+                  : "—"}
+                . The customer will see the item prices and your custom total.
+              </p>
+            </div>
           )}
-        </button>
-        <Link
-          href={`/dashboard/provider/jobs/${bookingId}`}
-          className="flex items-center justify-center px-4 py-3 border border-gray-300 text-gray-700 text-sm font-medium rounded-xl hover:bg-gray-50 transition-colors"
+        </section>
+      </fieldset>
+      {error && !error.input && (
+        <p
+          className={styles.error}
+          ref={generalError}
+          role="alert"
+          tabIndex={-1}
         >
-          Cancel
-        </Link>
-      </div>
+          {error.message}
+        </p>
+      )}
+      <button
+        type="submit"
+        className={`action-primary ${styles.submit}`}
+        disabled={pending}
+      >
+        {pending
+          ? "Sending…"
+          : isRevision
+            ? "Send revised quote"
+            : "Send quote"}
+      </button>
     </form>
   );
 }
