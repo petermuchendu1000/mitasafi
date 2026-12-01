@@ -204,7 +204,7 @@ export function PayoutForm({ walletBalance, defaultPhone }: PayoutFormProps) {
         <button
           type="submit"
           disabled={!canSubmit}
-          className="w-full flex items-center justify-center gap-2 bg-teal-600 text-white text-sm font-semibold rounded-xl py-3 hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="w-full flex items-center justify-center gap-2 action-primary text-sm font-semibold rounded-xl py-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
         >
           {isPending ? (
             <>

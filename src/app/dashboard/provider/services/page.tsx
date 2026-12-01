@@ -54,7 +54,7 @@ export default async function MyServicesPage() {
             </p>
             <a
               href="/dashboard/provider/profile"
-              className="inline-flex items-center px-4 py-2 bg-teal-600 text-white font-medium rounded-lg hover:bg-teal-700 min-h-[44px]"
+              className="inline-flex items-center px-4 py-2 action-primary font-medium rounded-lg min-h-[44px]"
             >
               Set Up Profile
             </a>

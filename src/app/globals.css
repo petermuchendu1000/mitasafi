@@ -6,15 +6,22 @@
 
 @layer base {
   :root {
-    /* Brand Colors */
-    --color-brand-50: 240 253 250;
-    --color-brand-600: 13 148 136;
-    --color-brand-700: 15 118 110;
-    
-    /* CTA Colors */
-    --color-cta-600: 234 88 12;
-    --color-cta-700: 194 65 12;
-    
+    --brand-link: theme('colors.brand.700');
+    --brand-strong: theme('colors.brand.800');
+    --brand-tint: theme('colors.brand.50');
+    --brand-selection: theme('colors.brand.100');
+    --brand-focus: theme('colors.brand.700');
+    --action-bg: theme('colors.cta.600');
+    --action-text: theme('colors.gray.900');
+    --action-hover-bg: theme('colors.cta.700');
+    --action-hover-text: theme('colors.white');
+    --paper: theme('colors.white');
+    --soft: theme('colors.gray.50');
+    --ink: theme('colors.gray.900');
+    --muted: theme('colors.gray.600');
+    --line: theme('colors.gray.200');
+    --control-line: theme('colors.gray.300');
+
     /* Spacing */
     --section-padding-y: 4rem;
     --container-padding-x: 1rem;
@@ -64,12 +71,7 @@
 
   /* Focus styles */
   :focus-visible {
-    @apply outline-none ring-2 ring-brand-500 ring-offset-2;
-  }
-
-  /* Remove focus ring from nav links */
-  nav a:focus-visible {
-    @apply ring-0 ring-offset-0;
+    @apply outline-none ring-2 ring-brand-700 ring-offset-2;
   }
 }
 
@@ -98,11 +100,23 @@
   }
 
   .btn-primary {
-    @apply btn bg-cta-600 text-white hover:bg-cta-700 focus-visible:ring-cta-500 active:scale-[0.98] px-6 py-3;
+    @apply btn active:scale-[0.98] px-6 py-3;
+  }
+
+  .action-primary,
+  .btn-primary {
+    background-color: var(--action-bg);
+    color: var(--action-text);
+  }
+
+  .action-primary:hover:not(:disabled):not([aria-disabled="true"]),
+  .btn-primary:hover:not(:disabled):not([aria-disabled="true"]) {
+    background-color: var(--action-hover-bg);
+    color: var(--action-hover-text);
   }
 
   .btn-secondary {
-    @apply btn bg-white text-brand-600 border-2 border-brand-600 hover:bg-brand-50 focus-visible:ring-brand-500 active:scale-[0.98] px-6 py-3;
+    @apply btn bg-white text-brand-700 border-2 border-brand-700 hover:bg-brand-50 focus-visible:ring-brand-700 active:scale-[0.98] px-6 py-3;
   }
 
   .btn-ghost {

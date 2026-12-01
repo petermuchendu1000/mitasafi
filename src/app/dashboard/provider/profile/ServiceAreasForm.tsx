@@ -352,7 +352,7 @@ export function ServiceAreasForm({
         <button
           type="submit"
           disabled={isPending}
-          className="px-6 py-2 bg-teal-600 text-white font-medium rounded-lg hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
+          className="px-6 py-2 action-primary font-medium rounded-lg transition-colors disabled:opacity-50 disabled:cursor-not-allowed min-h-[44px]"
         >
           {isPending ? "Saving..." : "Continue"}
         </button>

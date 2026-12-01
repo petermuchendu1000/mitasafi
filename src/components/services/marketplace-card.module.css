@@ -20,7 +20,7 @@
   margin: 9px 9px 0;
   overflow: hidden;
   border-radius: calc(var(--card-radius) - 6px);
-  background: #f1f4f0;
+  background: var(--soft);
 }
 
 .media > img { object-fit: cover; }
@@ -36,13 +36,13 @@
   border: 1px solid rgb(23 50 39 / 12%);
   border-radius: 10px;
   background: rgb(255 255 255 / 96%);
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: .75rem;
   font-variant-numeric: tabular-nums;
 }
 
 .photoButtons button { display: grid; min-width: 44px; min-height: 44px; place-items: center; border-radius: 8px; }
-.photoButtons button:hover { background: #ecf3ec; }
+.photoButtons button:hover { background: var(--brand-tint); }
 .card .photoButtons button:focus-visible { outline-offset: -3px; }
 
 .body {
@@ -65,8 +65,8 @@
 
 .identity a::after { position: absolute; inset: 0; content: ""; border-radius: var(--card-radius); }
 .identity a:focus-visible { outline: none; }
-.identity a:focus-visible::after { outline: 2px solid #087b66; outline-offset: 3px; }
-.identity a:hover { color: var(--green); }
+.identity a:focus-visible::after { outline: 2px solid var(--brand-focus); outline-offset: 3px; }
+.identity a:hover { color: var(--brand-strong); }
 
 .description {
   display: -webkit-box;
@@ -96,11 +96,11 @@
   gap: 4px 10px;
   margin-top: auto;
   padding-top: 10px;
-  border-top: 1px solid #e5ebe4;
+  border-top: 1px solid var(--line);
 }
 
 .price { min-width: 0; overflow-wrap: anywhere; color: var(--muted); font-size: .8rem; }
-.price strong { color: var(--forest); font-size: 1.03rem; font-weight: 680; letter-spacing: -.025em; }
+.price strong { color: var(--brand-link); font-size: 1.03rem; font-weight: 680; letter-spacing: -.025em; }
 .footer .compare {
   position: relative;
   z-index: 1;
@@ -108,7 +108,7 @@
   padding: 0 10px;
   border: 1px solid transparent;
   background: transparent;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: .84rem;
   font-weight: 620;
 }

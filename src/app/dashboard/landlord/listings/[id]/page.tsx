@@ -368,7 +368,7 @@ export default async function LandlordListingDetailPage({ params }: PageProps) {
           )}
           <Link
             href={`/dashboard/landlord/listings/${listing.id}/edit`}
-            className="inline-flex items-center gap-2 px-4 py-2 bg-teal-600 hover:bg-teal-700 text-white text-sm font-medium rounded-lg transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 action-primary text-sm font-medium rounded-lg transition-colors"
           >
             <Pencil className="w-4 h-4" />
             Edit Listing

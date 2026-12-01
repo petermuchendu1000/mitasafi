@@ -296,7 +296,7 @@ export default function ServiceProvidersPage() {
                   />
                   <div className="absolute inset-0 bg-gradient-to-t from-black/70 via-black/20 to-transparent" />
                   <div className="absolute bottom-0 left-0 right-0 p-6">
-                    <span className="inline-block px-3 py-1 bg-cta-500 text-white text-xs font-bold rounded-full mb-2">
+                    <span className="inline-block px-3 py-1 bg-cta-500 text-gray-900 text-xs font-bold rounded-full mb-2">
                       HIGH DEMAND
                     </span>
                     <h3 className="text-2xl font-bold text-white">
@@ -503,7 +503,7 @@ export default function ServiceProvidersPage() {
         >
           <Container>
             <div className="text-center mb-16">
-              <span className="inline-block px-4 py-1.5 bg-cta-500 text-white text-sm font-semibold rounded-full mb-4">
+              <span className="inline-block px-4 py-1.5 bg-cta-500 text-gray-900 text-sm font-semibold rounded-full mb-4">
                 GET STARTED
               </span>
               <h2 className="text-3xl lg:text-4xl font-bold text-gray-900 mb-4">
@@ -544,7 +544,7 @@ export default function ServiceProvidersPage() {
 
                     <div className="relative bg-white rounded-2xl p-8 shadow-lg border border-cta-100 hover:shadow-xl transition-shadow">
                       {/* Step number */}
-                      <div className="w-14 h-14 bg-cta-500 text-white rounded-full flex items-center justify-center text-2xl font-bold mb-6 shadow-lg shadow-cta-500/30">
+                      <div className="w-14 h-14 bg-cta-500 text-gray-900 rounded-full flex items-center justify-center text-2xl font-bold mb-6 shadow-lg shadow-cta-500/30">
                         {item.step}
                       </div>
 
@@ -573,7 +573,7 @@ export default function ServiceProvidersPage() {
                   fill
                   className="object-cover"
                 />
-                <div className="absolute inset-0 bg-gradient-to-r from-cta-600/90 to-cta-600/60" />
+                <div className="absolute inset-0 bg-gradient-to-r from-cta-800/95 to-cta-900/80" />
                 <div className="absolute inset-0 flex items-center justify-center">
                   <div className="text-center text-white px-6">
                     <h3 className="text-2xl md:text-3xl font-bold mb-4">
@@ -741,7 +741,7 @@ export default function ServiceProvidersPage() {
         </section>
 
         {/* Final CTA - Orange gradient */}
-        <section className="py-20 bg-gradient-to-br from-cta-500 via-cta-600 to-cta-700 relative overflow-hidden">
+        <section className="py-20 bg-gradient-to-br from-cta-700 via-cta-800 to-cta-900 relative overflow-hidden">
           {/* Background decoration */}
           <div className="absolute inset-0">
             <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl transform translate-x-1/2 -translate-y-1/2" />

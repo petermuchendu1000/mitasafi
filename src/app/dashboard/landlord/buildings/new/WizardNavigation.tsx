@@ -99,7 +99,7 @@ export function WizardNavigation({
                 "text-sm font-semibold transition-all",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
                 canContinue && !isSubmitting
-                  ? "bg-teal-600 text-white hover:bg-teal-700"
+                  ? "action-primary"
                   : "bg-gray-200 text-gray-400 cursor-not-allowed",
               )}
             >
@@ -124,7 +124,7 @@ export function WizardNavigation({
                 "text-sm font-semibold transition-all",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
                 canContinue
-                  ? "bg-teal-600 text-white hover:bg-teal-700"
+                  ? "action-primary"
                   : "bg-gray-200 text-gray-400 cursor-not-allowed",
               )}
             >

@@ -569,7 +569,7 @@ export function ServicePreviewClient({ data }: ServicePreviewClientProps) {
             </a>
           )}
           <button
-            className="px-4 py-2.5 bg-orange-500 text-white font-bold rounded-lg text-sm hover:bg-orange-600 transition-colors min-h-[44px]"
+            className="px-4 py-2.5 action-primary font-bold rounded-lg text-sm transition-colors min-h-[44px]"
             aria-disabled="true"
             tabIndex={-1}
           >
@@ -811,7 +811,7 @@ function PriceCard({
         <div className="space-y-3">
           {/* Request Service - Primary CTA */}
           <button
-            className="w-full bg-orange-500 py-3.5 rounded-lg text-white font-bold text-sm hover:bg-orange-600 transition-all shadow-[0_4px_14px_0_rgba(234,88,12,0.25)] active:scale-[0.98]"
+            className="w-full action-primary py-3.5 rounded-lg font-bold text-sm transition-all shadow-[0_4px_14px_0_rgba(234,88,12,0.25)] active:scale-[0.98]"
             aria-disabled="true"
             tabIndex={-1}
           >

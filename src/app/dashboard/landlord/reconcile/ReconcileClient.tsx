@@ -162,7 +162,7 @@ export function ReconcileClient({
             type="button"
             onClick={ingest}
             disabled={busy || text.trim() === ""}
-            className="px-4 min-h-[44px] rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+            className="px-4 min-h-[44px] rounded-lg action-primary text-sm font-medium disabled:opacity-50"
           >
             {busy ? "Reading…" : "Read and match"}
           </button>
@@ -279,7 +279,7 @@ export function ReconcileClient({
                         await assignInboxRow(r.id, assigning[r.id]);
                       })
                     }
-                    className="flex-1 sm:flex-none px-3 min-h-[44px] rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+                    className="flex-1 sm:flex-none px-3 min-h-[44px] rounded-lg action-primary text-sm font-medium disabled:opacity-50"
                   >
                     Post
                   </button>

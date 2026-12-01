@@ -292,7 +292,7 @@ export function ServicesFilters({
                 />
                 <button
                   type="submit"
-                  className="absolute right-2 top-1/2 -translate-y-1/2 px-4 py-1.5 bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg transition-colors"
+                  className="absolute right-2 top-1/2 -translate-y-1/2 px-4 py-1.5 action-primary font-medium rounded-lg transition-colors"
                 >
                   Search
                 </button>
@@ -491,7 +491,7 @@ export function ServicesFilters({
               className={cn(
                 "flex-shrink-0 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-sm font-medium transition-all",
                 currentInstant
-                  ? "bg-cta-600 text-white"
+                  ? "bg-cta-600 text-gray-900"
                   : "bg-gray-100 text-gray-700 hover:bg-gray-200"
               )}
             >
@@ -701,7 +701,7 @@ export function ServicesFilters({
                 </button>
                 <button
                   onClick={() => setShowMobileFilters(false)}
-                  className="flex-1 py-2.5 px-4 rounded-lg bg-brand-600 text-white font-medium hover:bg-brand-700 transition-colors"
+                  className="flex-1 py-2.5 px-4 rounded-lg action-primary font-medium transition-colors"
                 >
                   Show Results
                 </button>

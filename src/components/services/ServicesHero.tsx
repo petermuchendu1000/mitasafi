@@ -90,7 +90,7 @@ export function ServicesHero({ className }: ServicesHeroProps) {
               />
               <button
                 type="submit"
-                className="absolute right-2 top-1/2 -translate-y-1/2 px-6 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-xl transition-colors shadow-md"
+                className="absolute right-2 top-1/2 -translate-y-1/2 px-6 py-2.5 action-primary font-medium rounded-xl transition-colors shadow-md"
               >
                 Search
               </button>

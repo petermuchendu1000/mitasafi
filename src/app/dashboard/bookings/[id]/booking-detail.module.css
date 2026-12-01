@@ -14,7 +14,7 @@
   gap: 8px;
   min-height: 44px;
   margin-bottom: 8px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: 0.9rem;
   font-weight: 620;
 }
@@ -69,7 +69,7 @@
   display: flex;
   align-items: flex-start;
   gap: 10px;
-  color: var(--forest);
+  color: var(--brand-link);
 }
 
 .statusLine svg {
@@ -122,21 +122,22 @@
 }
 
 .primaryButton {
-  color: white;
-  background: var(--forest);
+  color: var(--action-text);
+  background: var(--action-bg);
 }
 
 .primaryButton:hover {
-  background: var(--green);
+  background: var(--action-hover-bg);
+  color: var(--action-hover-text);
 }
 
 .outlineButton {
-  color: var(--forest);
+  color: var(--brand-link);
   border-color: var(--control-line);
 }
 
 .outlineButton:hover {
-  border-color: var(--forest);
+  border-color: var(--brand-link);
 }
 
 .dangerButton {
@@ -277,7 +278,7 @@
   width: 44px;
   height: 44px;
   overflow: hidden;
-  color: var(--forest);
+  color: var(--brand-link);
   border: 1px solid var(--line);
   border-radius: 50%;
 }
@@ -296,7 +297,7 @@
   display: flex;
   align-items: center;
   min-height: 44px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: 0.95rem;
   font-weight: 640;
   line-height: 1.35;
@@ -324,7 +325,7 @@
   justify-content: space-between;
   gap: 8px;
   min-height: 44px;
-  color: var(--forest);
+  color: var(--brand-link);
   font-size: 0.925rem;
   font-weight: 620;
   list-style: none;

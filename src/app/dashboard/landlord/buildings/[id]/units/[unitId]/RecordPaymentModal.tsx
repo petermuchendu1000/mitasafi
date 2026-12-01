@@ -318,7 +318,7 @@ export function RecordPaymentModal({
             <button
               type="submit"
               disabled={pending}
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 disabled:opacity-50"
+              className="inline-flex items-center gap-2 px-5 py-2.5 action-primary font-medium rounded-xl disabled:opacity-50"
             >
               {pending && <Loader2 className="w-4 h-4 animate-spin" />}
               {pending ? "Saving…" : "Record payment"}

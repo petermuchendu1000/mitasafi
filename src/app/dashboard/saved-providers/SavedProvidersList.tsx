@@ -89,7 +89,7 @@ export function SavedProvidersList({
         </p>
         <Link
           href="/services/browse"
-          className="inline-flex items-center gap-2 px-5 min-h-[44px] bg-brand-600 text-white text-sm font-medium rounded-lg hover:bg-brand-700 transition-colors"
+          className="inline-flex items-center gap-2 px-5 min-h-[44px] action-primary text-sm font-medium rounded-lg transition-colors"
         >
           <Search className="w-4 h-4" />
           Browse Services
@@ -179,7 +179,7 @@ export function SavedProvidersList({
               </Link>
               <Link
                 href={`/services/provider/${item.provider_id}/request`}
-                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium text-white bg-cta-600 rounded-lg hover:bg-cta-700 transition-colors"
+                className="flex-1 inline-flex items-center justify-center gap-1.5 px-3 py-2 text-sm font-medium action-primary rounded-lg transition-colors"
               >
                 <CalendarPlus className="w-3.5 h-3.5" />
                 Book Again

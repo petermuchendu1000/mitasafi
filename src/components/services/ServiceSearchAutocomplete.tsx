@@ -670,8 +670,8 @@ export function ServiceSearchAutocomplete({
               type="submit"
               className={cn(
                 "absolute right-2 top-1/2 -translate-y-1/2",
-                variant === "browse" ? "bg-[#103f34] hover:bg-[#15604e] text-white font-semibold text-sm transition-colors"
-                  : "bg-brand-700 hover:bg-brand-800 text-white font-medium transition-colors shadow-md",
+                variant === "browse" ? "action-primary font-semibold text-sm transition-colors"
+                  : "action-primary font-medium transition-colors shadow-md",
                 styles.button,
               )}
             >

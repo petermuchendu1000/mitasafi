@@ -317,7 +317,7 @@ export function BuildingDetail({ data }: { data: BuildingDetailData }) {
               </Link>
               <Link
                 href={`/dashboard/landlord/buildings/${building.id}/units/new`}
-                className="inline-flex items-center gap-2 px-3 py-2 bg-teal-600 text-white text-sm font-medium rounded-lg hover:bg-teal-700 transition-colors"
+                className="inline-flex items-center gap-2 px-3 py-2 action-primary text-sm font-medium rounded-lg transition-colors"
               >
                 <Plus className="w-4 h-4" />
                 <span className="hidden sm:inline">Add unit</span>
@@ -505,7 +505,7 @@ export function BuildingDetail({ data }: { data: BuildingDetailData }) {
                   units.length === 0 ? (
                     <Link
                       href={`/dashboard/landlord/buildings/${building.id}/units/new`}
-                      className="inline-flex items-center gap-2 px-4 py-2.5 bg-teal-600 text-white font-medium rounded-xl hover:bg-teal-700 transition-colors"
+                      className="inline-flex items-center gap-2 px-4 py-2.5 action-primary font-medium rounded-xl transition-colors"
                     >
                       <Plus className="w-4 h-4" />
                       Add first unit

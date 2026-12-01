@@ -233,7 +233,7 @@ export default async function ProviderDashboardPage() {
 
             <Link
               href="/dashboard/verify-provider"
-              className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand-600 text-white rounded-lg text-sm font-medium hover:bg-brand-700 transition-colors min-h-[44px]"
+              className="inline-flex items-center gap-2 px-5 py-2.5 action-primary rounded-lg text-sm font-medium transition-colors min-h-[44px]"
             >
               Continue setup
               <ArrowRight className="w-4 h-4" />

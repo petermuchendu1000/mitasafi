@@ -173,7 +173,7 @@ export function ServicesNavbar() {
                 "inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200",
                 "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                 isScrolled
-                  ? "bg-cta-600 text-white hover:bg-cta-700 focus-visible:ring-cta-500"
+                  ? "action-primary focus-visible:ring-brand-700"
                   : "bg-white text-cta-700 hover:bg-white/90 focus-visible:ring-white",
               )}
             >
@@ -281,7 +281,7 @@ export function ServicesNavbar() {
               <Link
                 href={AUTH_LINKS.signup.href}
                 onClick={() => setIsMobileMenuOpen(false)}
-                className="block w-full text-center px-4 py-3 text-base font-semibold rounded-lg bg-cta-600 text-white hover:bg-cta-700 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-cta-500"
+                className="block w-full text-center px-4 py-3 text-base font-semibold rounded-lg action-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-700"
               >
                 {AUTH_LINKS.signup.label}
               </Link>

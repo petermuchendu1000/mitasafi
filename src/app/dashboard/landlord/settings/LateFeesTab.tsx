@@ -382,7 +382,7 @@ export function LateFeesTab({
                 type="button"
                 onClick={save}
                 disabled={busy}
-                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-60"
+                className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
               >
                 {busy ? "Saving…" : "Save"}
               </button>

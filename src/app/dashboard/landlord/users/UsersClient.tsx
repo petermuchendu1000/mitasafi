@@ -333,7 +333,7 @@ export function UsersClient({
           <button
             type="button"
             onClick={openNew}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg action-primary text-sm font-medium"
           >
             <UserPlus aria-hidden="true" className="w-4 h-4" />
             New user
@@ -792,7 +792,7 @@ export function UsersClient({
                 type="button"
                 onClick={save}
                 disabled={busy}
-                className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-60"
+                className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
               >
                 {busy ? "Saving…" : "Save"}
               </button>

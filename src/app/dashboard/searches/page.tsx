@@ -137,7 +137,7 @@ export default async function SavedSearchesPage() {
           </div>
           <Link
             href="/properties"
-            className="inline-flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 action-primary font-medium rounded-lg transition-colors"
           >
             <Plus className="w-4 h-4" />
             New Search
@@ -170,7 +170,7 @@ function EmptyState() {
       </p>
       <Link
         href="/properties"
-        className="inline-flex items-center gap-2 px-5 py-2.5 bg-brand-600 hover:bg-brand-700 text-white font-medium rounded-lg transition-colors"
+        className="inline-flex items-center gap-2 px-5 py-2.5 action-primary font-medium rounded-lg transition-colors"
       >
         Browse Properties
       </Link>

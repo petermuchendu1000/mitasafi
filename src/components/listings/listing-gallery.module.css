@@ -1,6 +1,6 @@
 .gallery { min-width: 0; }
 .mosaic { position: relative; display: grid; min-width: 0; gap: 8px; }
-.mainFrame, .thumbnail, .placeholder { position: relative; border-radius: 13px; background: #eef2ee; }
+.mainFrame, .thumbnail, .placeholder { position: relative; border-radius: 13px; background: var(--soft); }
 .mainFrame { aspect-ratio: 4 / 3; touch-action: pan-y pinch-zoom; }
 .photo, .thumbnail { display: block; overflow: hidden; }
 .photo { position: absolute; inset: 0; width: 100%; border-radius: inherit; }
@@ -11,10 +11,10 @@
 .steps { position: absolute; inset: 50% 8px auto; display: flex; justify-content: space-between; pointer-events: none; transform: translateY(-50%); }
 .photoControl, .viewPhotos, .viewerControl, .categories button, .filmstrip button { min-height: 44px; }
 .photoControl, .viewerControl { display: grid; min-width: 44px; place-items: center; border-radius: 50%; }
-.photoControl { background: white; color: var(--forest); pointer-events: auto; }
-.photoControl:hover, .viewPhotos:hover { background: #f1f6f1; }
+.photoControl { background: white; color: var(--brand-link); pointer-events: auto; }
+.photoControl:hover, .viewPhotos:hover { background: var(--brand-tint); }
 .counter { position: absolute; bottom: 10px; left: 10px; padding: 4px 9px; border-radius: 6px; background: rgb(16 33 26 / 88%); color: white; font-size: .75rem; font-weight: 600; pointer-events: none; }
-.viewPhotos { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid rgb(16 33 26 / 12%); border-radius: 8px; background: white; color: var(--forest); font-size: .79rem; font-weight: 660; white-space: nowrap; }
+.viewPhotos { position: absolute; right: 10px; bottom: 10px; display: flex; align-items: center; gap: 7px; padding: 0 10px; border: 1px solid rgb(16 33 26 / 12%); border-radius: 8px; background: white; color: var(--brand-link); font-size: .79rem; font-weight: 660; white-space: nowrap; }
 
 .viewer { position: fixed; inset: 0; width: 100%; max-width: none; height: 100%; max-height: none; margin: 0; padding: 8px max(12px, env(safe-area-inset-right)) max(10px, env(safe-area-inset-bottom)) max(12px, env(safe-area-inset-left)); background: #14221e; color: #fff; }
 .viewer[open] { display: flex; flex-direction: column; gap: 8px; animation: photoIn .22s ease-out both; }

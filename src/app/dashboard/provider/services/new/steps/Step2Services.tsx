@@ -256,7 +256,7 @@ export function Step2Services() {
           {currentCategoryIndex < totalCategories - 1 && (
             <button
               onClick={handleNext}
-              className="ml-auto px-4 py-2 text-sm font-medium text-white bg-teal-600 rounded-lg hover:bg-teal-700 min-h-[44px]"
+              className="ml-auto px-4 py-2 text-sm font-medium action-primary rounded-lg min-h-[44px]"
             >
               Next:{" "}
               {services.find(

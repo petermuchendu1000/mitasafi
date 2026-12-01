@@ -69,7 +69,7 @@ export function SidebarNavItem({ item, isCollapsed = false }: SidebarNavItemProp
       {/* Notification count badge - hidden when collapsed */}
       {showCount && !isCollapsed && (
         <span 
-          className="flex-shrink-0 px-2 py-0.5 text-[11px] font-semibold text-white bg-orange-500 rounded-full min-w-[20px] text-center"
+          className="flex-shrink-0 px-2 py-0.5 text-[11px] font-semibold text-gray-900 bg-orange-500 rounded-full min-w-[20px] text-center"
           aria-label={`${item.notificationCount} notification${item.notificationCount === 1 ? '' : 's'}`}
         >
           {item.notificationCount! > 99 ? "99+" : item.notificationCount}

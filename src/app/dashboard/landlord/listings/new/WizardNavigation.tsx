@@ -133,11 +133,11 @@ export function WizardNavigation({
               aria-describedby={!canContinue ? STEP_SUMMARY_ID : undefined}
               className={cn(
                 "inline-flex items-center gap-2 px-5 py-2.5 rounded-lg",
-                "text-white font-semibold text-sm transition-all",
+                "font-semibold text-sm transition-all",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                 canContinue && !isSubmitting
-                  ? "bg-orange-500 hover:bg-orange-600 focus-visible:ring-orange-500 shadow-sm hover:shadow"
-                  : "bg-gray-300 cursor-not-allowed",
+                  ? "action-primary shadow-sm hover:shadow"
+                  : "bg-gray-300 text-gray-700 cursor-not-allowed",
               )}
             >
               {isSubmitting ? (
@@ -160,11 +160,11 @@ export function WizardNavigation({
               aria-describedby={!canContinue ? STEP_SUMMARY_ID : undefined}
               className={cn(
                 "inline-flex items-center gap-2 px-5 py-2.5 rounded-lg",
-                "text-white font-semibold text-sm transition-all",
+                "font-semibold text-sm transition-all",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
                 canContinue
-                  ? "bg-orange-500 hover:bg-orange-600 focus-visible:ring-orange-500 shadow-sm hover:shadow"
-                  : "bg-gray-300 cursor-not-allowed",
+                  ? "action-primary shadow-sm hover:shadow"
+                  : "bg-gray-300 text-gray-700 cursor-not-allowed",
               )}
             >
               {nextButtonLabel}

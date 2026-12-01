@@ -381,7 +381,7 @@ export default async function LandlordDashboardPage() {
             className={cn(
               "flex-1 sm:flex-none inline-flex items-center justify-center gap-2",
               "px-4 min-h-[44px] rounded-lg",
-              "bg-cta-500 hover:bg-cta-600 text-white font-semibold text-sm",
+              "action-primary font-semibold text-sm",
               "transition-colors shadow-sm",
               "focus:outline-none focus-visible:ring-2 focus-visible:ring-cta-400 focus-visible:ring-offset-2",
             )}

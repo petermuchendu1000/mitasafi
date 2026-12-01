@@ -42,9 +42,9 @@ MITASAFI COLOR PALETTE
 ═══════════════════════════════════════════════════════════════
 
 PRIMARY (Brand - Teal)
-├── Teal 600      #0D9488    Main brand, headers, links
-├── Teal 700      #0F766E    Hover state, darker accent
-├── Teal 500      #14B8A6    Lighter accent, focus rings
+├── Teal 600      #0D9488    Logo and browser theme
+├── Teal 700      #0F766E    Links and active controls on light surfaces
+├── Teal 500      #14B8A6    Lighter decorative accent
 └── Teal 50       #F0FDFA    Subtle teal background
 
 SECONDARY (Actions/CTAs - Orange)
@@ -90,28 +90,28 @@ NEUTRAL (Text & Backgrounds - Gray)
 
 | Use Case | Color | Hex Code |
 |----------|-------|----------|
-| Brand headers/navigation | Teal 600 | #0D9488 |
-| Primary CTA buttons | Orange 600 | #EA580C |
-| Links | Teal 600 | #0D9488 |
+| Logo and browser theme | Teal 600 | #0D9488 |
+| Primary CTA buttons | Orange 600 with Gray 900 text | #EA580C / #111827 |
+| Primary CTA hover | Orange 700 with white text | #C2410C / #FFFFFF |
+| Links on light surfaces | Teal 700 | #0F766E |
 | Verified badges | Emerald 600 | #059669 |
-| Price display | Teal 600 | #0D9488 |
+| Price display | Teal 700 | #0F766E |
 | Body text | Gray 800 | #1F2937 |
 | Secondary text | Gray 500 | #6B7280 |
 | Page background | Gray 50 | #F9FAFB |
 | Card background | White | #FFFFFF |
 | Footer background | Gray 900 | #111827 |
 | Borders | Gray 200 | #E5E7EB |
-| Focus rings | Teal 500 | #14B8A6 |
+| Focus rings on light surfaces | Teal 700 | #0F766E |
 
 ### Accessibility Contrast
 
 | Combination | Contrast Ratio | WCAG Rating |
 |-------------|----------------|-------------|
-| Teal 600 on White | 4.52:1 | AA ✅ |
-| Orange 600 on White | 4.35:1 | AA ✅ |
-| Gray 800 on Gray 50 | 12.6:1 | AAA ✅ |
-| White on Teal 600 | 4.52:1 | AA ✅ |
-| White on Orange 600 | 4.35:1 | AA ✅ |
+| Teal 700 on White | 5.47:1 | AA |
+| Gray 900 on Orange 600 | 4.98:1 | AA |
+| Gray 800 on Gray 50 | 14.05:1 | AAA |
+| White on Orange 700 | 5.18:1 | AA |
 
 ---
 
@@ -156,7 +156,7 @@ font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont,
 | Body | 16px / 1rem | Regular (400) | 1.6 | 0 | Default text |
 | Body Small | 14px / 0.875rem | Regular (400) | 1.5 | 0 | Secondary info |
 | Caption | 12px / 0.75rem | Medium (500) | 1.4 | 0.01em | Labels, metadata |
-| Price | 24px+ | Bold (700) | 1.2 | 0 | Money display (Teal 600) |
+| Price | 24px+ | Bold (700) | 1.2 | 0 | Money display (Teal 700) |
 
 ### Responsive Type Scale
 
@@ -282,12 +282,12 @@ Wide (1280px+):     3-4 columns, 24px gap, max-width container
 #### Primary Button (CTA)
 ```
 Background:   Orange 600 (#EA580C)
-Text:         White (#FFFFFF)
+Text:         Gray 900 (#111827)
 Padding:      12px 24px
 Border:       None
 Radius:       8px
 Font:         16px, Semibold
-Hover:        Orange 700 (#C2410C)
+Hover:        Orange 700 (#C2410C) with white text
 Active:       Scale 0.98
 Disabled:     50% opacity
 ```
@@ -295,9 +295,9 @@ Disabled:     50% opacity
 #### Secondary Button
 ```
 Background:   White (#FFFFFF)
-Text:         Teal 600 (#0D9488)
+Text:         Teal 700 (#0F766E)
 Padding:      12px 24px
-Border:       1px solid Teal 600
+Border:       1px solid Teal 700
 Radius:       8px
 Font:         16px, Semibold
 Hover:        Teal 50 background (#F0FDFA)
@@ -655,7 +655,7 @@ module.exports = {
           800: '#115E59',
           900: '#134E4A',
         },
-        action: {
+        cta: {
           50: '#FFF7ED',
           100: '#FFEDD5',
           200: '#FED7AA',

@@ -275,7 +275,7 @@ export function ProviderCard({
         "absolute top-3 right-3 h-8 px-3 flex items-center justify-center rounded-full shadow-sm transition-all duration-200 backdrop-blur-sm text-xs font-semibold",
         isHovered ? "opacity-100" : "opacity-0",
         isSaved
-          ? "bg-cta-500 text-white"
+          ? "bg-cta-500 text-gray-900"
           : "bg-white/90 text-gray-500 hover:text-cta-500 hover:bg-white",
       )}
       title={isSaved ? "Saved" : "Save for later"}

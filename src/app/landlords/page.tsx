@@ -428,7 +428,7 @@ export default function LandlordsPage() {
         <section className="py-20 bg-gradient-to-br from-cta-50 via-cta-100/50 to-white">
           <Container>
             <div className="text-center mb-16">
-              <span className="inline-block px-4 py-1.5 bg-cta-500 text-white text-sm font-semibold rounded-full mb-4">
+              <span className="inline-block px-4 py-1.5 bg-cta-500 text-gray-900 text-sm font-semibold rounded-full mb-4">
                 GET STARTED
               </span>
               <h2 className="text-3xl lg:text-4xl font-bold text-gray-900 mb-4">
@@ -469,7 +469,7 @@ export default function LandlordsPage() {
 
                     <div className="relative bg-white rounded-2xl p-8 shadow-lg border border-cta-100 hover:shadow-xl transition-shadow">
                       {/* Step number */}
-                      <div className="w-14 h-14 bg-cta-500 text-white rounded-full flex items-center justify-center text-2xl font-bold mb-6 shadow-lg shadow-cta-500/30">
+                      <div className="w-14 h-14 bg-cta-500 text-gray-900 rounded-full flex items-center justify-center text-2xl font-bold mb-6 shadow-lg shadow-cta-500/30">
                         {item.step}
                       </div>
 
@@ -592,7 +592,7 @@ export default function LandlordsPage() {
               {/* Professional Plan */}
               <div className="bg-white rounded-2xl p-8 shadow-xl relative border-2 border-cta-500 transform md:-translate-y-4">
                 <div className="absolute -top-3 left-1/2 -translate-x-1/2">
-                  <span className="px-4 py-1 bg-cta-500 text-white text-xs font-bold rounded-full whitespace-nowrap">
+                  <span className="px-4 py-1 bg-cta-500 text-gray-900 text-xs font-bold rounded-full whitespace-nowrap">
                     Most Popular
                   </span>
                 </div>
@@ -932,7 +932,7 @@ export default function LandlordsPage() {
         </section>
 
         {/* Final CTA Section - Orange gradient */}
-        <section className="py-20 bg-gradient-to-br from-cta-500 via-cta-600 to-cta-700 relative overflow-hidden">
+        <section className="py-20 bg-gradient-to-br from-cta-700 via-cta-800 to-cta-900 relative overflow-hidden">
           {/* Background decoration */}
           <div className="absolute inset-0">
             <div className="absolute top-0 right-0 w-96 h-96 bg-white/10 rounded-full blur-3xl transform translate-x-1/2 -translate-y-1/2" />

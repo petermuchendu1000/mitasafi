@@ -236,7 +236,7 @@ function ContactCard({ listing, landlord }: { listing: any; landlord?: any }) {
 
       {/* Contact buttons */}
       <div className="space-y-3">
-        <button className="w-full py-3 bg-teal-600 text-white rounded-lg font-semibold hover:bg-teal-700 transition-colors flex items-center justify-center gap-2">
+        <button className="w-full py-3 action-primary rounded-lg font-semibold transition-colors flex items-center justify-center gap-2">
           <Phone className="w-4 h-4" />
           Request Phone Number
         </button>

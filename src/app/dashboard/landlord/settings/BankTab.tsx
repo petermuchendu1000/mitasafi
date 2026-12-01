@@ -240,7 +240,7 @@ export function BankTab({
               setError(null);
               setFieldErrors({});
             }}
-            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
+            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg action-primary text-sm font-medium"
           >
             <Plus aria-hidden="true" className="w-4 h-4" />
             Add a destination
@@ -603,7 +603,7 @@ export function BankTab({
                   type="button"
                   onClick={save}
                   disabled={busy}
-                  className="px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-60"
+                  className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
                 >
                   {busy ? "Saving…" : "Save"}
                 </button>

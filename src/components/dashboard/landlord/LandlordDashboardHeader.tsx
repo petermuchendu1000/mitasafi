@@ -123,7 +123,7 @@ export function LandlordDashboardHeader({
                 className={cn(
                   "absolute top-1 right-1 min-w-[18px] h-[18px]",
                   "flex items-center justify-center",
-                  "bg-orange-500 text-white text-[10px] font-bold rounded-full",
+                  "bg-orange-500 text-gray-900 text-[10px] font-bold rounded-full",
                   "px-1",
                 )}
                 aria-hidden="true"

@@ -521,7 +521,7 @@ export function AvailabilityClient({
           <button
             type="submit"
             disabled={isPending}
-            className="px-6 py-2.5 bg-teal-600 text-white text-sm font-semibold rounded-lg hover:bg-teal-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors min-h-[44px]"
+            className="px-6 py-2.5 action-primary text-sm font-semibold rounded-lg disabled:opacity-50 disabled:cursor-not-allowed transition-colors min-h-[44px]"
           >
             {isPending ? "Saving..." : "Save Availability"}
           </button>

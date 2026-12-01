@@ -78,7 +78,7 @@ export function QuoteActions({
           <button
             onClick={handleAccept}
             disabled={isPending}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 bg-teal-600 text-white text-sm font-semibold rounded-xl hover:bg-teal-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
           >
             {isPending ? (
               <Loader2 className="w-4 h-4 animate-spin" />
@@ -86,7 +86,7 @@ export function QuoteActions({
               <Check className="w-4 h-4" />
             )}
             Accept Quote
-            <span className="text-teal-200 ml-1">
+            <span className="ml-1">
               · KES {quotedPrice.toLocaleString()}
             </span>
           </button>
@@ -124,7 +124,7 @@ export function QuoteActions({
             <button
               onClick={handleReject}
               disabled={isPending}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-orange-600 text-white text-sm font-medium rounded-lg hover:bg-orange-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-error-700 text-white text-sm font-medium rounded-lg hover:bg-error-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
             >
               {isPending ? (
                 <Loader2 className="w-4 h-4 animate-spin" />

@@ -239,7 +239,7 @@ export function FeaturesSection() {
       cardColor: "brand",
     },
     landlord: {
-      active: "bg-cta-600 text-white shadow-medium",
+      active: "bg-cta-600 text-gray-900 shadow-medium",
       bg: "bg-orange-50/50",
       buttonVariant: "cta",
       cardColor: "cta",

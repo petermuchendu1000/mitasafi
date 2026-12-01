@@ -65,7 +65,7 @@ export function NeighborhoodsSection() {
 
               {/* Popular Badge */}
               {neighborhood.popular && (
-                <div className="absolute top-4 left-4 bg-cta-600 text-white text-xs font-semibold px-2 py-1 rounded-full">
+                <div className="absolute top-4 left-4 bg-cta-600 text-gray-900 text-xs font-semibold px-2 py-1 rounded-full">
                   Popular
                 </div>
               )}
