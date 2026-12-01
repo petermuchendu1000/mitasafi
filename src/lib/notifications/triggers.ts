@@ -11,6 +11,7 @@
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { formatVisitDateTime } from "@/lib/booking-time";
 import {
   dispatchNotificationChannels,
   type ChannelContext,
@@ -413,13 +414,7 @@ export async function notifyCustomerJobScheduled(params: {
   serviceName: string;
   scheduledStart: string;
 }): Promise<NotificationResult> {
-  const date = new Date(params.scheduledStart).toLocaleDateString("en-KE", {
-    weekday: "short",
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
+  const date = formatVisitDateTime(params.scheduledStart) ?? params.scheduledStart;
 
   return createNotification({
     userId: params.customerUserId,

@@ -21,6 +21,7 @@
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { SCHEDULABLE_JOB_STATUSES } from "@/lib/constants/booking";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
 import {
   notifyCustomerJobScheduled,
@@ -254,14 +255,7 @@ export async function scheduleJob(
 
     const { userId, booking, providerName } = verification;
 
-    // Allowed from: confirmed, requires_followup, rework_required, customer_no_show
-    const allowedStatuses: BookingStatus[] = [
-      "confirmed",
-      "requires_followup",
-      "rework_required",
-      "customer_no_show",
-    ];
-    if (!booking.status || !allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (!booking.status || !SCHEDULABLE_JOB_STATUSES.includes(booking.status as BookingStatus)) {
       return {
         success: false,
         error: `Cannot schedule a booking in "${booking.status}" status.`,

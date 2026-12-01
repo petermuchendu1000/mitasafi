@@ -1,143 +1,90 @@
-/**
- * Schedule Job Page (Provider)
- *
- * Provider selects a date and time window to schedule a confirmed booking.
- * Transitions: confirmed → scheduled
- *
- * URL: /dashboard/provider/jobs/[id]/schedule
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft, ChevronRight } from "lucide-react";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { homeFont } from "@/components/landing/home-font";
+import { formatVisitDateTime, getVisitFields } from "@/lib/booking-time";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
+import { SCHEDULABLE_JOB_STATUSES } from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
+import jobStyles from "../job-detail.module.css";
 import { ScheduleJobForm } from "./ScheduleJobForm";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./schedule-visit.module.css";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-// =============================================================================
-// METADATA
-// =============================================================================
-
-export async function generateMetadata({
-  params,
-}: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Schedule Job ${id.slice(0, 8)} | Provider Dashboard | MitaSafi`,
-    description: "Schedule a date and time for this job.",
-  };
-}
-
-// =============================================================================
-// PAGE
-// =============================================================================
+export const metadata: Metadata = {
+  title: "Schedule visit | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
 export default async function ScheduleJobPage({ params }: PageProps) {
   const { id: bookingId } = await params;
-
-  // Authenticate
+  const jobPath = `/dashboard/provider/jobs/${bookingId}`;
   const { user, error: authError } = await getCachedUser();
   if (authError || !user) {
-    redirect(
-      `/login?redirectTo=${encodeURIComponent(`/dashboard/provider/jobs/${bookingId}/schedule`)}`,
-    );
+    redirect(`/login?redirectTo=${encodeURIComponent(jobPath + "/schedule")}`);
   }
 
   const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) {
-    redirect("/dashboard");
-  }
+  if (providerError || !providerId) redirect("/dashboard");
 
-  // Fetch booking
   const { booking, error } = await getBookingById(bookingId, user.id);
-  if (error || !booking) {
-    notFound();
-  }
+  if (error || !booking || booking.provider_id !== providerId) notFound();
+  if (!SCHEDULABLE_JOB_STATUSES.includes(booking.status)) redirect(jobPath);
 
-  // Must be assigned to this provider
-  if (booking.provider_id !== providerId) {
-    notFound();
-  }
+  const firstVisit = booking.status === "confirmed";
+  const preferred = booking.scheduled_start;
+  const preferredTime = formatVisitDateTime(preferred);
+  const flexible = booking.metadata?.is_flexible === true;
+  const urgent = booking.booking_flow_type === "emergency";
+  const now = new Date();
+  const hasPreviousVisit = booking.status_history?.some(
+    (entry) => entry.to_status === "scheduled",
+  );
+  let timing: { label: string; value: string } | undefined;
+  let suggested: { date: string; time: string } | undefined;
 
-  // Must be in a schedulable state
-  const schedulableStatuses = [
-    "confirmed",
-    "requires_followup",
-    "rework_required",
-    "customer_no_show",
-  ];
-  if (!schedulableStatuses.includes(booking.status)) {
-    redirect(`/dashboard/provider/jobs/${bookingId}`);
+  if (firstVisit && urgent) {
+    timing = { label: "Requested timing", value: "As soon as possible" };
+  } else if (firstVisit && flexible) {
+    timing = { label: "Requested timing", value: "Flexible" };
+  } else if (firstVisit && preferred && preferredTime) {
+    timing = { label: "Customer’s preferred time", value: preferredTime };
+    const preferredDate = new Date(preferred);
+    if (preferredDate > now) suggested = getVisitFields(preferredDate);
+  } else if (hasPreviousVisit && preferredTime) {
+    timing = { label: "Previous visit", value: preferredTime };
   }
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href={`/dashboard/provider/jobs/${bookingId}`}
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Job Detail</span>
-          </Link>
-          <span className="text-gray-200">|</span>
-          <div className="flex items-center gap-1.5 text-sm text-gray-400">
-            <Link
-              href="/dashboard/provider/jobs"
-              className="hover:text-gray-600 transition-colors"
-            >
-              Jobs
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-gray-600">Schedule</span>
-          </div>
-        </div>
+    <article
+      className={`${homeFont.variable} ${jobStyles.page} ${styles.page}`}
+      aria-labelledby="schedule-visit-title"
+    >
+      <header className={jobStyles.heading}>
+        <Link href={jobPath} className={jobStyles.back}>
+          <ArrowLeft size={16} aria-hidden="true" /> Job details
+        </Link>
+        <h1 id="schedule-visit-title">
+          {firstVisit ? "Schedule visit" : "Schedule another visit"}
+        </h1>
+        <p className={styles.jobContext}>
+          <strong>{booking.service?.name || "Home service"}</strong>
+          {booking.metadata?.location_summary && (
+            <span>{booking.metadata.location_summary}</span>
+          )}
+        </p>
       </header>
 
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-8">
-        <div className="mb-6">
-          <h1 className="text-xl font-bold text-gray-900">Schedule Job</h1>
-          <p className="text-sm text-gray-500 mt-1">
-            {booking.service?.name
-              ? `Set the date and time for "${booking.service.name}"`
-              : "Set the date and time for this job"}
-          </p>
-        </div>
-
-        {/* Existing schedule info */}
-        {booking.scheduled_start && (
-          <div className="mb-6 rounded-lg bg-sky-50 border border-sky-200 px-4 py-3">
-            <p className="text-sm text-sky-700">
-              <span className="font-medium">Currently scheduled:</span>{" "}
-              {new Date(booking.scheduled_start).toLocaleDateString("en-KE", {
-                weekday: "long",
-                month: "long",
-                day: "numeric",
-                year: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </p>
-          </div>
-        )}
-
-        <ScheduleJobForm
-          bookingId={bookingId}
-          existingStart={booking.scheduled_start}
-          existingEnd={booking.scheduled_end}
-        />
-      </main>
-    </div>
+      <ScheduleJobForm
+        bookingId={booking.id}
+        today={getVisitFields(now).date}
+        timing={timing}
+        suggested={suggested}
+      />
+    </article>
   );
 }
