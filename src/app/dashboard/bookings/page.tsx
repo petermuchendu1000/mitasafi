@@ -1,283 +1,331 @@
-/**
- * Customer Bookings List Page
- *
- * Shows all bookings for the authenticated customer with status tabs,
- * status badges, and links to booking detail pages.
- *
- * URL: /dashboard/bookings
- */
-
-import { Metadata } from "next";
-import { redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import {
   ArrowLeft,
-  Calendar,
+  CalendarDays,
+  ChevronLeft,
   ChevronRight,
-  Clock,
   MapPin,
-  MessageSquare,
+  MessageCircle,
 } from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
+import { formatVisitDateTime } from "@/lib/booking-time";
 import {
-  getCustomerBookings,
-  getCustomerBookingCounts,
-} from "@/lib/services/bookings";
-import { getUnreadCountsForBookings } from "@/lib/services/messages";
-import {
-  getBookingStatusConfig,
   BOOKING_STATUS_TABS,
+  getBookingStatusConfig,
 } from "@/lib/constants/booking";
-import type { BookingStatus } from "@/types/bookings";
+import { getCustomerBookings } from "@/lib/services/bookings";
+import { getUnreadCountsForBookings } from "@/lib/services/messages";
+import { createClient } from "@/lib/supabase/server";
+import type { BookingStatus, BookingWithDetails } from "@/types/bookings";
+import styles from "./bookings.module.css";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+const bookingsPath = "/dashboard/bookings";
+const pageSize = 10;
 
-interface PageProps {
-  searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
-}
+const filters = {
+  active: {
+    label: "Active",
+    statuses: [
+      ...BOOKING_STATUS_TABS.active,
+      ...BOOKING_STATUS_TABS.payment,
+      "disputed",
+    ],
+    empty: "No active bookings",
+  },
+  completed: {
+    label: "Completed",
+    statuses: [...BOOKING_STATUS_TABS.completed, "resolved"],
+    empty: "No completed bookings yet",
+  },
+  all: { label: "All", statuses: undefined, empty: "No bookings yet" },
+  cancelled: {
+    label: "Cancelled",
+    statuses: BOOKING_STATUS_TABS.cancelled,
+    empty: "No cancelled bookings",
+  },
+  disputed: {
+    label: "Disputed",
+    statuses: BOOKING_STATUS_TABS.disputed,
+    empty: "No disputed bookings",
+  },
+};
+type Filter = keyof typeof filters;
 
-// =============================================================================
-// METADATA
-// =============================================================================
-
-export const metadata: Metadata = {
-  title: "My Bookings | MitaSafi",
-  description: "View and manage your service bookings.",
+const statusLabels: Partial<Record<BookingStatus, string>> = {
+  submitted: "Request sent",
+  provider_viewed: "Waiting for a reply",
+  quote_pending: "Waiting for a quote",
+  quote_sent: "Quote ready",
+  quote_rejected: "Quote declined",
+  confirmed: "Awaiting visit time",
+  scheduled: "Visit scheduled",
+  completed: "Ready to confirm",
+  customer_confirmed: "Work confirmed",
+  payment_pending: "Payment pending",
+  payment_failed: "Payment needs attention",
+  disputed: "Issue reported",
+  resolved: "Resolved",
 };
 
-// =============================================================================
-// PAGE
-// =============================================================================
+const attentionStatuses: readonly BookingStatus[] = [
+  "quote_sent",
+  "completed",
+  "payment_failed",
+];
+
+const preferredTimeStatuses: readonly BookingStatus[] = [
+  "draft",
+  "submitted",
+  "provider_viewed",
+  "quote_pending",
+  "quote_sent",
+  "quote_accepted",
+  "quote_rejected",
+  "confirmed",
+];
+
+function listHref(filter: Filter, page = 1) {
+  const query = new URLSearchParams();
+  if (filter !== "active") query.set("tab", filter);
+  if (page > 1) query.set("page", String(page));
+  return query.size ? `${bookingsPath}?${query}` : bookingsPath;
+}
+
+export const metadata: Metadata = {
+  title: "My bookings | MitaSafi",
+  robots: { index: false, follow: false },
+};
+
+function BookingRow({
+  booking,
+  unread,
+}: {
+  booking: BookingWithDetails;
+  unread: number;
+}) {
+  const path = `${bookingsPath}/${booking.id}`;
+  const service = booking.service?.name || "Home service";
+  const provider = booking.provider?.business_name || "Provider pending";
+  const paymentComplete =
+    booking.status === "resolved" && booking.payment_status === "paid";
+  const status = paymentComplete
+    ? "Paid"
+    : (statusLabels[booking.status] ??
+      getBookingStatusConfig(booking.status).label);
+  const preferred = preferredTimeStatuses.includes(booking.status);
+  const showTime =
+    !preferred ||
+    (booking.booking_flow_type !== "emergency" &&
+      !booking.metadata?.is_flexible);
+  const timing = showTime ? formatVisitDateTime(booking.scheduled_start) : null;
+  const location = booking.metadata?.location_summary;
+  const headingId = `booking-${booking.id}-service`;
+  const statusId = `booking-${booking.id}-status`;
+  const detailsId = `booking-${booking.id}-details`;
+
+  return (
+    <li className={styles.booking}>
+      <Link
+        href={path}
+        className={styles.bookingLink}
+        aria-labelledby={`${headingId} ${statusId}`}
+        aria-describedby={detailsId}
+      >
+        <div className={styles.bookingBody}>
+          <p
+            id={statusId}
+            className={styles.status}
+            data-attention={attentionStatuses.includes(booking.status)}
+          >
+            {status}
+          </p>
+          <h2 id={headingId}>{service}</h2>
+          <div id={detailsId}>
+            <p className={styles.provider}>{provider}</p>
+            {(timing || location) && (
+              <div className={styles.facts}>
+                {timing && (
+                  <p>
+                    <CalendarDays size={16} aria-hidden="true" />
+                    <span>
+                      {preferred && (
+                        <span className={styles.factLabel}>
+                          Preferred time ·{" "}
+                        </span>
+                      )}
+                      <time dateTime={booking.scheduled_start ?? undefined}>
+                        {timing}
+                      </time>
+                    </span>
+                  </p>
+                )}
+                {location && (
+                  <p>
+                    <MapPin size={16} aria-hidden="true" />
+                    <span>{location}</span>
+                  </p>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+        <ChevronRight
+          size={20}
+          strokeWidth={1.65}
+          className={styles.chevron}
+          aria-hidden="true"
+        />
+      </Link>
+      {unread > 0 && (
+        <Link
+          href={`${path}#booking-messages`}
+          className={styles.unread}
+          aria-label={`${unread} unread ${unread === 1 ? "message" : "messages"} for ${service}`}
+        >
+          <MessageCircle size={16} aria-hidden="true" />
+          {unread} unread {unread === 1 ? "message" : "messages"}
+        </Link>
+      )}
+    </li>
+  );
+}
 
 export default async function CustomerBookingsPage({
   searchParams,
-}: PageProps) {
-  const sp = await searchParams;
-  const tab = typeof sp.tab === "string" ? sp.tab : "active";
-  const pageNum = typeof sp.page === "string" ? parseInt(sp.page, 10) : 1;
+}: {
+  searchParams: Promise<{ tab?: string | string[]; page?: string | string[] }>;
+}) {
+  const params = await searchParams;
+  const filter =
+    typeof params.tab === "string" && Object.hasOwn(filters, params.tab)
+      ? (params.tab as Filter)
+      : "active";
+  const parsedPage =
+    typeof params.page === "string" && /^[1-9]\d*$/.test(params.page)
+      ? Number(params.page)
+      : 1;
+  const page = Number.isSafeInteger(parsedPage * pageSize) ? parsedPage : 1;
 
-  // Authenticate
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
+  if (!user)
+    redirect(`/login?redirectTo=${encodeURIComponent(listHref(filter, page))}`);
 
-  if (!user) {
-    redirect("/login?redirectTo=/dashboard/bookings");
-  }
+  const { bookings, pagination, error, errorCode } = await getCustomerBookings({
+    customerId: user.id,
+    status: filters[filter].statuses,
+    page,
+    pageSize,
+  });
+  if (errorCode === "PGRST103" && page > 1) redirect(listHref(filter));
+  const lastPage = Math.max(pagination.totalPages, 1);
+  if (!error && page > lastPage) redirect(listHref(filter, lastPage));
 
-  // Resolve tab name to actual booking_status enum values
-  const tabToStatuses: Record<string, string[] | undefined> = {
-    all: undefined,
-    active: [...BOOKING_STATUS_TABS.active],
-    completed: [...BOOKING_STATUS_TABS.completed],
-    cancelled: [...BOOKING_STATUS_TABS.cancelled],
-    disputed: [...BOOKING_STATUS_TABS.disputed],
-  };
-  const statusFilter = tabToStatuses[tab] ?? undefined;
-
-  // Fetch bookings + counts in parallel
-  const [bookingsResult, counts] = await Promise.all([
-    getCustomerBookings({
-      customerId: user.id,
-      status: statusFilter,
-      page: pageNum,
-      pageSize: 10,
-    }),
-    getCustomerBookingCounts(user.id),
-  ]);
-
-  const { bookings, pagination } = bookingsResult;
-
-  // Fetch per-booking unread message counts (sequential — needs booking IDs)
-  const bookingIds = bookings.map((b) => b.id);
-  const unreadCounts = await getUnreadCountsForBookings(bookingIds, user.id);
-
-  // Tab config
-  const tabs = [
-    { key: "active", label: "Active", count: counts.active },
-    { key: "completed", label: "Completed", count: counts.completed },
-    { key: "all", label: "All", count: counts.total },
-  ];
+  const unread = await getUnreadCountsForBookings(
+    bookings.map((booking) => booking.id),
+    user.id,
+  );
+  const tabs: Filter[] = ["active", "completed", "all"];
+  if (filter === "cancelled" || filter === "disputed") tabs.push(filter);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-3xl mx-auto px-4 sm:px-6">
-          <div className="flex items-center h-14 gap-3">
-            <Link
-              href="/dashboard"
-              aria-label="Back to dashboard"
-              className="flex items-center gap-1.5 min-h-[44px] text-sm text-gray-500 hover:text-gray-900 transition-colors"
-            >
-              <ArrowLeft className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Dashboard</span>
-            </Link>
-            <span className="text-gray-200">|</span>
-            <h1 className="text-base font-semibold text-gray-900">
-              My Bookings
-            </h1>
-            <div className="flex-1" />
-            <Link
-              href="/dashboard/bookings/messages"
-              aria-label="Messages"
-              className="flex items-center gap-1.5 min-h-[44px] text-sm text-gray-500 hover:text-gray-900 transition-colors"
-            >
-              <MessageSquare className="w-4 h-4 shrink-0" />
-              <span className="hidden sm:inline">Messages</span>
+    <div className={`${homeFont.variable} ${homeStyles.home}`}>
+      <a href="#my-bookings" className={homeStyles.skipLink}>
+        Skip to bookings
+      </a>
+      <HomeNavbar showBookings />
+      <main id="my-bookings" tabIndex={-1} className={styles.wrap}>
+        <header className={styles.heading}>
+          <Link href="/dashboard" className={styles.textLink}>
+            <ArrowLeft size={17} aria-hidden="true" /> Dashboard
+          </Link>
+          <div className={styles.titleRow}>
+            <h1>My bookings</h1>
+            <Link href="/dashboard/bookings/messages" className={styles.inbox}>
+              <MessageCircle size={18} aria-hidden="true" /> Messages
             </Link>
           </div>
-
-          {/* Tabs */}
-          <div className="flex gap-6 -mb-px">
-            {tabs.map((t) => (
-              <Link
-                key={t.key}
-                href={`/dashboard/bookings?tab=${t.key}`}
-                className={`inline-flex items-center min-h-[44px] pb-3 text-sm font-medium border-b-2 transition-colors ${
-                  tab === t.key
-                    ? "border-teal-600 text-teal-700"
-                    : "border-transparent text-gray-500 hover:text-gray-700"
-                }`}
-              >
-                {t.label}
-                {t.count > 0 && (
-                  <span
-                    className={`ml-1.5 text-xs px-1.5 py-0.5 rounded-full ${
-                      tab === t.key
-                        ? "bg-teal-100 text-teal-700"
-                        : "bg-gray-100 text-gray-500"
-                    }`}
-                  >
-                    {t.count}
-                  </span>
-                )}
-              </Link>
-            ))}
-          </div>
-        </div>
-      </header>
-
-      {/* Body */}
-      <main className="max-w-3xl mx-auto px-4 sm:px-6 py-6">
-        {bookings.length === 0 ? (
-          <div className="text-center py-16">
-            <div className="mx-auto w-12 h-12 rounded-full bg-gray-100 flex items-center justify-center mb-4">
-              <Calendar className="w-6 h-6 text-gray-400" />
-            </div>
-            <p className="text-gray-500 text-sm mb-4">
-              {tab === "active"
-                ? "No active bookings"
-                : tab === "completed"
-                  ? "No completed bookings yet"
-                  : "No bookings yet"}
-            </p>
+        </header>
+        <nav aria-label="Booking status" className={styles.filters}>
+          {tabs.map((tab) => (
             <Link
-              href="/services/browse"
-              className="inline-flex items-center gap-1 min-h-[44px] text-sm font-medium text-teal-600 hover:text-teal-700 transition-colors"
+              key={tab}
+              href={listHref(tab)}
+              aria-current={tab === filter ? "page" : undefined}
             >
-              Browse services
-              <ChevronRight className="w-4 h-4" />
+              {filters[tab].label}
             </Link>
-          </div>
-        ) : (
-          <div className="space-y-3">
-            {bookings.map((booking) => {
-              const status = getBookingStatusConfig(
-                booking.status as BookingStatus,
-              );
-              const meta = booking.metadata as Record<string, unknown> | null;
-              const locationSummary =
-                (meta?.location_summary as string) || null;
+          ))}
+        </nav>
 
-              return (
-                <Link
-                  key={booking.id}
-                  href={`/dashboard/bookings/${booking.id}`}
-                  className="block bg-white rounded-xl border border-gray-200 p-4 hover:border-gray-300 transition-colors"
-                >
-                  <div className="flex items-start justify-between gap-3">
-                    {/* Left: service + provider */}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex items-center gap-2 mb-1">
-                        <p className="text-sm font-semibold text-gray-900 truncate">
-                          {booking.service?.name ?? "Service"}
-                        </p>
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full ${status.bgColor} ${status.color}`}
-                        >
-                          {status.label}
-                        </span>
-                        {(unreadCounts.get(booking.id) ?? 0) > 0 && (
-                          <span className="inline-flex items-center gap-1 px-1.5 py-0.5 text-[10px] font-bold text-brand-700 bg-brand-50 rounded-full">
-                            <MessageSquare className="w-2.5 h-2.5" />
-                            {unreadCounts.get(booking.id)}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm text-gray-500 truncate">
-                        {booking.provider?.business_name ?? "Provider pending"}
-                      </p>
-
-                      {/* Meta row */}
-                      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 mt-2 text-xs text-gray-400">
-                        {locationSummary && (
-                          <span className="flex items-center gap-1">
-                            <MapPin className="w-3 h-3" />
-                            {locationSummary}
-                          </span>
-                        )}
-                        {booking.scheduled_start && (
-                          <span className="flex items-center gap-1">
-                            <Clock className="w-3 h-3" />
-                            {new Date(
-                              booking.scheduled_start,
-                            ).toLocaleDateString("en-KE", {
-                              month: "short",
-                              day: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </span>
-                        )}
-                      </div>
-                    </div>
-
-                    {/* Right: chevron */}
-                    <ChevronRight className="w-5 h-5 text-gray-300 flex-shrink-0 mt-1" />
-                  </div>
-                </Link>
-              );
-            })}
-          </div>
-        )}
-
-        {/* Pagination */}
-        {pagination.totalPages > 1 && (
-          <div className="flex items-center justify-center gap-3 mt-8">
-            {pageNum > 1 && (
-              <Link
-                href={`/dashboard/bookings?tab=${tab}&page=${pageNum - 1}`}
-                className="px-4 min-h-[44px] text-sm font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
-              >
-                Previous
+        {error ? (
+          <section className={styles.empty}>
+            <h2>We couldn’t load your bookings</h2>
+            <p>Try again to see your latest bookings.</p>
+            <a className={styles.textLink} href={listHref(filter, page)}>
+              Reload bookings
+            </a>
+          </section>
+        ) : bookings.length === 0 ? (
+          <section className={styles.empty}>
+            <CalendarDays size={25} aria-hidden="true" />
+            <h2>{filters[filter].empty}</h2>
+            {filter !== "all" && (
+              <Link href={listHref("all")} className={styles.textLink}>
+                View all bookings <ChevronRight size={16} aria-hidden="true" />
               </Link>
             )}
-            <span className="text-sm text-gray-500">
-              Page {pageNum} of {pagination.totalPages}
+            {filter === "all" && (
+              <Link
+                href="/services/browse"
+                className={`action-primary ${styles.browse}`}
+              >
+                Browse services <ChevronRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+          </section>
+        ) : (
+          <ul className={styles.list} aria-label="Bookings">
+            {bookings.map((booking) => (
+              <BookingRow
+                key={booking.id}
+                booking={booking}
+                unread={unread.get(booking.id) ?? 0}
+              />
+            ))}
+          </ul>
+        )}
+
+        {!error && pagination.totalPages > 1 && (
+          <nav className={styles.pagination} aria-label="Booking pages">
+            {page > 1 && (
+              <Link
+                href={listHref(filter, page - 1)}
+                rel="prev"
+                className={styles.previous}
+              >
+                <ChevronLeft size={16} aria-hidden="true" /> Previous
+              </Link>
+            )}
+            <span>
+              Page {page} of {pagination.totalPages}
             </span>
             {pagination.hasMore && (
               <Link
-                href={`/dashboard/bookings?tab=${tab}&page=${pageNum + 1}`}
-                className="px-4 min-h-[44px] text-sm font-medium text-gray-600 border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors"
+                href={listHref(filter, page + 1)}
+                rel="next"
+                className={styles.next}
               >
-                Next
+                Next <ChevronRight size={16} aria-hidden="true" />
               </Link>
             )}
-          </div>
+          </nav>
         )}
       </main>
     </div>

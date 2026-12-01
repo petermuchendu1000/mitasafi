@@ -36,6 +36,7 @@ export interface GetCustomerBookingsResult {
     hasMore: boolean;
   };
   error: string | null;
+  errorCode?: string;
 }
 
 /**
@@ -97,7 +98,7 @@ export async function getCustomerBookings(
 
     if (error) {
       console.error("[Bookings] getCustomerBookings error:", error);
-      return { ...emptyResult, error: error.message };
+      return { ...emptyResult, error: error.message, errorCode: error.code };
     }
 
     const total = count ?? 0;
