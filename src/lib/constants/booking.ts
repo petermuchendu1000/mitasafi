@@ -22,6 +22,13 @@ export interface BookingStatusConfig {
   isActive: boolean;
 }
 
+export const SCHEDULABLE_JOB_STATUSES: readonly BookingStatus[] = [
+  "confirmed",
+  "requires_followup",
+  "rework_required",
+  "customer_no_show",
+];
+
 export const BOOKING_STATUS_CONFIG: Record<BookingStatus, BookingStatusConfig> = {
   // ── Pre-confirmation flow ──
   draft: {

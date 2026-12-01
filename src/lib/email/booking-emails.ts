@@ -11,6 +11,7 @@
 // =============================================================================
 
 import { Resend } from "resend";
+import { formatVisitDateTime } from "@/lib/booking-time";
 import type { ChannelContext } from "@/lib/notifications/channels";
 import { MAIL_FROM, SITE_URL, SUPPORT_EMAIL } from "@/lib/site/urls";
 
@@ -272,21 +273,7 @@ const TEMPLATES: Record<string, TemplateGenerator> = {
   // ─── Job lifecycle ────────────────────────────────────────────────────
 
   job_scheduled: (ctx) => {
-    let dateDisplay = ctx.scheduledDate ?? "TBD";
-    if (ctx.scheduledDate) {
-      try {
-        dateDisplay = new Date(ctx.scheduledDate).toLocaleDateString("en-KE", {
-          weekday: "long",
-          year: "numeric",
-          month: "long",
-          day: "numeric",
-          hour: "2-digit",
-          minute: "2-digit",
-        });
-      } catch {
-        // keep raw value
-      }
-    }
+    const dateDisplay = formatVisitDateTime(ctx.scheduledDate) ?? ctx.scheduledDate ?? "TBD";
     return {
       subject: `Job scheduled: ${ctx.serviceName ?? "your service"}`,
       preheader: `${ctx.providerName ?? "Your provider"} scheduled your ${ctx.serviceName ?? "service"}`,

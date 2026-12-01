@@ -1,248 +1,206 @@
-/**
- * Schedule Job Form (Client Component)
- *
- * Provider selects a date, start time, and optional end time to
- * schedule a confirmed booking. Calls `scheduleJob()` server action.
- */
-
 "use client";
 
-import { useState, useTransition, useMemo } from "react";
+import { useRef, useState, useTransition } from "react";
+import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
-import { Calendar, Clock, AlertCircle } from "lucide-react";
-import { Button } from "@/components/ui";
 import { useToast } from "@/components/ui";
+import {
+  formatVisitDate,
+  formatVisitTime,
+  parseVisitTime,
+} from "@/lib/booking-time";
 import { scheduleJob } from "@/lib/services/booking-lifecycle";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./schedule-visit.module.css";
 
 interface ScheduleJobFormProps {
   bookingId: string;
-  existingStart?: string | null;
-  existingEnd?: string | null;
+  today: string;
+  timing?: { label: string; value: string };
+  suggested?: { date: string; time: string };
 }
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-/** Generate 30-minute time slots from 06:00 to 22:00 */
-function generateTimeSlots(): { value: string; label: string }[] {
-  const slots: { value: string; label: string }[] = [];
-  for (let h = 6; h <= 22; h++) {
-    for (const m of [0, 30]) {
-      if (h === 22 && m === 30) continue; // stop at 22:00
-      const hh = h.toString().padStart(2, "0");
-      const mm = m.toString().padStart(2, "0");
-      const value = `${hh}:${mm}`;
-      const period = h >= 12 ? "PM" : "AM";
-      const displayHour = h > 12 ? h - 12 : h === 0 ? 12 : h;
-      const label = `${displayHour}:${mm} ${period}`;
-      slots.push({ value, label });
-    }
-  }
-  return slots;
-}
-
-const TIME_SLOTS = generateTimeSlots();
-
-/** Parse an ISO date string into { date, time } strings for form inputs */
-function parseDateTime(iso: string | null | undefined): {
-  date: string;
-  time: string;
-} {
-  if (!iso) return { date: "", time: "" };
-  try {
-    const d = new Date(iso);
-    const year = d.getFullYear();
-    const month = (d.getMonth() + 1).toString().padStart(2, "0");
-    const day = d.getDate().toString().padStart(2, "0");
-    const hours = d.getHours().toString().padStart(2, "0");
-    const minutes = d.getMinutes().toString().padStart(2, "0");
-    return { date: `${year}-${month}-${day}`, time: `${hours}:${minutes}` };
-  } catch {
-    return { date: "", time: "" };
-  }
-}
-
-// =============================================================================
-// COMPONENT
-// =============================================================================
 
 export function ScheduleJobForm({
   bookingId,
-  existingStart,
-  existingEnd,
+  today,
+  timing,
+  suggested,
 }: ScheduleJobFormProps) {
   const router = useRouter();
+  const { success: showSuccess } = useToast();
   const [isPending, startTransition] = useTransition();
-  const { success: showSuccess, error: showError } = useToast();
-
-  // Parse existing values for pre-fill
-  const parsedStart = useMemo(
-    () => parseDateTime(existingStart),
-    [existingStart],
-  );
-  const parsedEnd = useMemo(() => parseDateTime(existingEnd), [existingEnd]);
-
-  const [date, setDate] = useState(parsedStart.date);
-  const [startTime, setStartTime] = useState(parsedStart.time);
-  const [endTime, setEndTime] = useState(parsedEnd.time);
+  const [date, setDate] = useState("");
+  const [start, setStart] = useState("");
+  const [end, setEnd] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const errorMessage = useRef<HTMLParagraphElement>(null);
+  const submitting = useRef(false);
 
-  // Minimum date: today
-  const minDate = new Date().toISOString().split("T")[0];
+  const startTime = parseVisitTime(date, start);
+  const endTime = parseVisitTime(date, end);
+  const showPreview = startTime && (!end || (endTime && endTime > startTime));
 
-  // Validation
-  const isValid = date && startTime;
+  function showError(message: string) {
+    setError(message);
+    requestAnimationFrame(() => errorMessage.current?.focus());
+  }
 
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
+  function usePreferredTime() {
+    if (!suggested) return;
+    setDate(suggested.date);
+    setStart(suggested.time);
     setError(null);
+  }
 
-    if (!date || !startTime) {
-      setError("Please select a date and start time.");
+  function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (submitting.current) return;
+
+    if (!startTime || startTime.getTime() <= Date.now()) {
+      showError("Choose a future date and start time.");
+      return;
+    }
+    if (end && (!endTime || endTime <= startTime)) {
+      showError("Choose an end time after the start on the same day.");
       return;
     }
 
-    // Build ISO timestamps
-    const scheduledStart = `${date}T${startTime}:00`;
-    const scheduledEnd = endTime ? `${date}T${endTime}:00` : undefined;
-
-    // Validate end > start if both provided
-    if (scheduledEnd && scheduledEnd <= scheduledStart) {
-      setError("End time must be after start time.");
-      return;
-    }
-
-    // Validate not in the past
-    if (new Date(scheduledStart) < new Date()) {
-      setError(
-        "Cannot schedule in the past. Please select a future date and time.",
-      );
-      return;
-    }
-
+    setError(null);
+    submitting.current = true;
     startTransition(async () => {
-      const result = await scheduleJob(bookingId, scheduledStart, scheduledEnd);
-      if (result.success) {
-        showSuccess(
-          "Job Scheduled",
-          "The customer will be notified of the schedule.",
+      try {
+        const result = await scheduleJob(
+          bookingId,
+          startTime.toISOString(),
+          endTime?.toISOString(),
         );
-        router.push(`/dashboard/provider/jobs/${bookingId}`);
-        router.refresh();
-      } else {
-        showError("Scheduling Failed", result.error || "Something went wrong.");
-        setError(result.error || "Something went wrong.");
+        if (result.success) {
+          showSuccess("Visit scheduled");
+          router.replace(`/dashboard/provider/jobs/${bookingId}`);
+          return;
+        }
+        showError(
+          result.error || "Couldn’t schedule the visit. Please try again.",
+        );
+      } catch {
+        showError("Couldn’t schedule the visit. Please try again.");
       }
+      submitting.current = false;
     });
-  };
-
-  // Input styling
-  const inputClass =
-    "w-full px-3 py-2.5 text-sm border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-teal-500 disabled:opacity-50 disabled:bg-gray-50";
-  const labelClass = "block text-sm font-medium text-gray-700 mb-1";
+  }
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
-      {/* Error Banner */}
-      {error && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3 flex items-start gap-2">
-          <AlertCircle className="w-4 h-4 text-red-500 mt-0.5 shrink-0" />
-          <p className="text-sm text-red-700">{error}</p>
+    <form
+      className={styles.form}
+      onSubmit={handleSubmit}
+      aria-labelledby="visit-time-heading"
+    >
+      {timing && (
+        <div className={styles.preference}>
+          <div>
+            <p className={styles.label}>{timing.label}</p>
+            <p className={styles.preferenceTime}>{timing.value}</p>
+          </div>
+          {suggested && (
+            <button
+              type="button"
+              className={styles.secondary}
+              onClick={usePreferredTime}
+              disabled={isPending}
+            >
+              Use preferred time
+            </button>
+          )}
         </div>
       )}
 
-      {/* Date */}
-      <div>
-        <label htmlFor="schedule-date" className={labelClass}>
-          <span className="flex items-center gap-1.5">
-            <Calendar className="w-4 h-4 text-gray-400" />
-            Date <span className="text-red-500">*</span>
-          </span>
-        </label>
-        <input
-          id="schedule-date"
-          type="date"
-          value={date}
-          onChange={(e) => setDate(e.target.value)}
-          min={minDate}
-          disabled={isPending}
-          className={inputClass}
-          required
-        />
-      </div>
+      <fieldset className={styles.fields} disabled={isPending}>
+        <legend id="visit-time-heading">Visit time</legend>
+        <p className={styles.timeZone}>East Africa Time (EAT)</p>
+        <div className={styles.inputGrid}>
+          <label className={styles.field}>
+            <span>Date</span>
+            <input
+              type="date"
+              value={date}
+              onChange={(event) => {
+                setDate(event.target.value);
+                setError(null);
+              }}
+              min={today}
+              required
+            />
+          </label>
+          <label className={styles.field}>
+            <span>Start time</span>
+            <input
+              type="time"
+              value={start}
+              onChange={(event) => {
+                setStart(event.target.value);
+                setError(null);
+              }}
+              required
+            />
+          </label>
+          <label className={styles.field}>
+            <span>
+              End time <span className={styles.optional}>(optional)</span>
+            </span>
+            <input
+              type="time"
+              value={end}
+              onChange={(event) => {
+                setEnd(event.target.value);
+                setError(null);
+              }}
+            />
+          </label>
+        </div>
+      </fieldset>
 
-      {/* Start Time */}
-      <div>
-        <label htmlFor="schedule-start-time" className={labelClass}>
-          <span className="flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-gray-400" />
-            Start Time <span className="text-red-500">*</span>
-          </span>
-        </label>
-        <select
-          id="schedule-start-time"
-          value={startTime}
-          onChange={(e) => setStartTime(e.target.value)}
-          disabled={isPending}
-          className={inputClass}
-          required
-        >
-          <option value="">Select a time</option>
-          {TIME_SLOTS.map((slot) => (
-            <option key={slot.value} value={slot.value}>
-              {slot.label}
-            </option>
-          ))}
-        </select>
-      </div>
-
-      {/* End Time (optional) */}
-      <div>
-        <label htmlFor="schedule-end-time" className={labelClass}>
-          <span className="flex items-center gap-1.5">
-            <Clock className="w-4 h-4 text-gray-400" />
-            End Time{" "}
-            <span className="text-gray-400 font-normal">(optional)</span>
-          </span>
-        </label>
-        <select
-          id="schedule-end-time"
-          value={endTime}
-          onChange={(e) => setEndTime(e.target.value)}
-          disabled={isPending}
-          className={inputClass}
-        >
-          <option value="">No end time</option>
-          {TIME_SLOTS.filter(
-            (slot) => !startTime || slot.value > startTime,
-          ).map((slot) => (
-            <option key={slot.value} value={slot.value}>
-              {slot.label}
-            </option>
-          ))}
-        </select>
-        <p className="text-xs text-gray-400 mt-1">
-          Estimated duration. Leave blank if uncertain.
-        </p>
-      </div>
-
-      {/* Submit */}
-      <div className="pt-2">
-        <Button
+      <div className={styles.result}>
+        <div aria-live="polite">
+          {showPreview && (
+            <div className={styles.preview}>
+              <p className={styles.label}>Visit preview</p>
+              <p>
+                <time dateTime={startTime.toISOString()}>
+                  {formatVisitDate(startTime)}, {formatVisitTime(startTime)}
+                </time>
+                {endTime && (
+                  <>
+                    {" "}
+                    to{" "}
+                    <time dateTime={endTime.toISOString()}>
+                      {formatVisitTime(endTime)}
+                    </time>
+                  </>
+                )}{" "}
+                EAT
+              </p>
+            </div>
+          )}
+        </div>
+        {error && (
+          <p
+            className={styles.error}
+            ref={errorMessage}
+            role="alert"
+            tabIndex={-1}
+          >
+            {error}
+          </p>
+        )}
+        <button
           type="submit"
-          variant="primary"
-          size="lg"
-          fullWidth
-          isLoading={isPending}
-          disabled={!isValid || isPending}
+          className={`action-primary ${styles.submit}`}
+          disabled={isPending}
         >
-          {existingStart ? "Reschedule Job" : "Schedule Job"}
-        </Button>
+          {isPending ? "Scheduling…" : "Confirm visit time"}
+        </button>
+        <p className={styles.handoff}>
+          The customer will see this time in their booking.
+        </p>
       </div>
     </form>
   );
