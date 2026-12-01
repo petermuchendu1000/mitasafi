@@ -1,151 +1,164 @@
-/**
- * Quote Actions (Client Component)
- *
- * Accept / Reject buttons for the customer's quote view page.
- * Reject includes a reason textarea.
- */
-
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Loader2, X } from "lucide-react";
 import { acceptQuote, rejectQuote } from "./actions";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./quote-review.module.css";
 
 interface QuoteActionsProps {
   bookingId: string;
   quoteId: string;
-  quotedPrice: number;
+  total: string;
 }
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
-
-export function QuoteActions({
-  bookingId,
-  quoteId,
-  quotedPrice,
-}: QuoteActionsProps) {
+export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
-  const [showRejectDialog, setShowRejectDialog] = useState(false);
-  const [rejectReason, setRejectReason] = useState("");
+  const [decision, setDecision] = useState<"accept" | "decline" | null>(null);
+  const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [submitted, setSubmitted] = useState(false);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const acceptButton = useRef<HTMLButtonElement>(null);
+  const declineButton = useRef<HTMLButtonElement>(null);
+  const previousDecision = useRef<typeof decision>(null);
 
-  const handleAccept = () => {
+  useEffect(() => {
+    if (decision) {
+      heading.current?.focus();
+    } else if (previousDecision.current) {
+      (previousDecision.current === "accept"
+        ? acceptButton
+        : declineButton
+      ).current?.focus();
+    }
+    previousDecision.current = decision;
+  }, [decision]);
+
+  function saveResponse() {
+    if (!decision || submitted || isPending) return;
+
     setError(null);
     startTransition(async () => {
-      const result = await acceptQuote(bookingId, quoteId);
-      if (!result.success) {
-        setError(result.error ?? "Failed to accept quote.");
-      } else {
+      try {
+        const result =
+          decision === "accept"
+            ? await acceptQuote(bookingId, quoteId)
+            : await rejectQuote(bookingId, quoteId, reason.trim());
+        if (!result.success) {
+          setError(
+            result.error || "Couldn’t save your response. Please try again.",
+          );
+          return;
+        }
+        setSubmitted(true);
         router.refresh();
+      } catch {
+        setError("Couldn’t save your response. Please try again.");
       }
     });
-  };
-
-  const handleReject = () => {
-    setError(null);
-    startTransition(async () => {
-      const result = await rejectQuote(bookingId, quoteId, rejectReason.trim());
-      if (!result.success) {
-        setError(result.error ?? "Failed to decline quote.");
-      } else {
-        setShowRejectDialog(false);
-        router.refresh();
-      }
-    });
-  };
+  }
 
   return (
-    <div className="space-y-3">
-      {/* Error display */}
-      {error && (
-        <div className="rounded-lg bg-red-50 border border-red-200 px-4 py-3">
-          <p className="text-sm text-red-700">{error}</p>
-        </div>
-      )}
-
-      {/* Action buttons */}
-      {!showRejectDialog && (
-        <div className="flex gap-3">
-          {/* Accept */}
-          <button
-            onClick={handleAccept}
-            disabled={isPending}
-            className="flex-1 flex items-center justify-center gap-2 px-4 py-3 action-primary text-sm font-semibold rounded-xl transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            {isPending ? (
-              <Loader2 className="w-4 h-4 animate-spin" />
-            ) : (
-              <Check className="w-4 h-4" />
-            )}
-            Accept Quote
-            <span className="ml-1">
-              · KES {quotedPrice.toLocaleString()}
-            </span>
-          </button>
-
-          {/* Decline */}
-          <button
-            onClick={() => setShowRejectDialog(true)}
-            disabled={isPending}
-            className="flex items-center justify-center gap-2 px-4 py-3 border border-gray-300 text-gray-700 text-sm font-medium rounded-xl hover:bg-gray-50 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-          >
-            <X className="w-4 h-4" />
-            <span className="hidden sm:inline">Decline</span>
-          </button>
-        </div>
-      )}
-
-      {/* Reject dialog */}
-      {showRejectDialog && (
-        <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-          <h3 className="text-sm font-semibold text-gray-900">
-            Decline this quote?
-          </h3>
-          <p className="text-sm text-gray-500">
-            Let the provider know why so they can send a revised quote if
-            possible.
+    <section className={styles.response} aria-labelledby="quote-response">
+      {decision ? (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            saveResponse();
+          }}
+        >
+          <h2 id="quote-response" ref={heading} tabIndex={-1}>
+            {decision === "accept"
+              ? "Accept this quote?"
+              : "Decline this quote?"}
+          </h2>
+          <p>
+            {decision === "accept"
+              ? `You’ll agree to the quoted price of ${total}. The provider still needs to confirm the booking.`
+              : "You can share a reason to help the provider revise their quote."}
           </p>
-          <textarea
-            value={rejectReason}
-            onChange={(e) => setRejectReason(e.target.value)}
-            placeholder="e.g., Price is too high, I need fewer services, timing doesn't work…"
-            rows={3}
-            className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent resize-none"
-          />
-          <div className="flex gap-3">
+          {decision === "decline" && (
+            <label className={styles.field}>
+              Reason (optional)
+              <textarea
+                value={reason}
+                onChange={(event) => setReason(event.target.value)}
+                rows={3}
+                disabled={isPending || submitted}
+              />
+            </label>
+          )}
+          <div className={styles.actions}>
             <button
-              onClick={handleReject}
-              disabled={isPending}
-              className="flex-1 flex items-center justify-center gap-2 px-4 py-2.5 bg-error-700 text-white text-sm font-medium rounded-lg hover:bg-error-800 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+              type="submit"
+              className={
+                decision === "accept"
+                  ? `action-primary ${styles.button}`
+                  : styles.dangerButton
+              }
+              disabled={isPending || submitted}
             >
-              {isPending ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
-              ) : (
-                "Confirm Decline"
-              )}
+              {submitted
+                ? "Response saved"
+                : isPending
+                  ? "Saving…"
+                  : decision === "accept"
+                    ? "Confirm acceptance"
+                    : "Confirm decline"}
             </button>
             <button
+              type="button"
+              className={styles.secondaryButton}
+              disabled={isPending || submitted}
               onClick={() => {
-                setShowRejectDialog(false);
-                setRejectReason("");
+                setDecision(null);
+                setReason("");
                 setError(null);
               }}
-              disabled={isPending}
-              className="px-4 py-2.5 border border-gray-300 text-gray-700 text-sm font-medium rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
             >
-              Cancel
+              Go back
             </button>
           </div>
-        </div>
+          {error && (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          )}
+        </form>
+      ) : (
+        <>
+          <h2 id="quote-response">Your response</h2>
+          <p>
+            After you accept, the provider still needs to confirm the booking.
+          </p>
+          <div className={styles.actions}>
+            <button
+              type="button"
+              ref={acceptButton}
+              className={`action-primary ${styles.button}`}
+              onClick={() => setDecision("accept")}
+            >
+              Accept quote
+            </button>
+            <button
+              type="button"
+              ref={declineButton}
+              className={styles.secondaryButton}
+              onClick={() => setDecision("decline")}
+            >
+              Decline quote
+            </button>
+          </div>
+          <Link
+            href={`/dashboard/bookings/${bookingId}#booking-messages`}
+            className={styles.question}
+          >
+            Ask the provider a question
+          </Link>
+        </>
       )}
-    </div>
+    </section>
   );
 }
