@@ -372,7 +372,9 @@ export function QuoteForm({
           <div className={styles.summary}>
             <h2 id="quote-total-title">Quote total</h2>
             <output aria-live="polite" aria-label="Quote total">
-              {Number.isSafeInteger(total) ? money.format(total / 100) : "—"}
+              {Number.isSafeInteger(total)
+                ? money.format(total / 100)
+                : "Total unavailable"}
             </output>
           </div>
           <label className={styles.adjust}>
@@ -415,7 +417,7 @@ export function QuoteForm({
                 Item subtotal{" "}
                 {Number.isSafeInteger(subtotal)
                   ? money.format(subtotal / 100)
-                  : "—"}
+                  : "unavailable"}
                 . The customer will see the item prices and your custom total.
               </p>
             </div>
