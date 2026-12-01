@@ -34,6 +34,7 @@ import {
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import type { BookingStatus } from "@/types/bookings";
+import { setAuditContext } from "@/lib/services/audit-context";
 
 // =============================================================================
 // TYPES
@@ -47,26 +48,6 @@ export interface LifecycleActionResult {
 // =============================================================================
 // AUDIT CONTEXT HELPER
 // =============================================================================
-
-/**
- * Set session variables for the auto-log trigger.
- * The trigger reads `app.current_user_id` and `app.current_user_role`
- * to record who made the status change in `booking_status_history`.
- */
-async function setAuditContext(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
-  role: "provider" | "customer" | "admin"
-): Promise<void> {
-  await Promise.all([
-    Promise.resolve(
-      admin.rpc("set_config", { setting: "app.current_user_id", value: userId })
-    ).catch(() => undefined),
-    Promise.resolve(
-      admin.rpc("set_config", { setting: "app.current_user_role", value: role })
-    ).catch(() => undefined),
-  ]);
-}
 
 // =============================================================================
 // OWNERSHIP VERIFICATION
@@ -96,7 +77,7 @@ interface VerificationError {
 }
 
 async function verifyProviderOwnership(
-  bookingId: string
+  bookingId: string,
 ): Promise<ProviderVerification | VerificationError> {
   const { user, error: authError } = await getCachedUser();
   if (authError || !user) {
@@ -112,7 +93,7 @@ async function verifyProviderOwnership(
   const { data: booking, error: bookingError } = await admin
     .from("bookings")
     .select(
-      "id, customer_id, provider_id, status, service_id, scheduled_start, scheduled_end, agreed_price, quoted_price"
+      "id, customer_id, provider_id, status, service_id, scheduled_start, scheduled_end, agreed_price, quoted_price",
     )
     .eq("id", bookingId)
     .single();
@@ -155,7 +136,7 @@ interface CustomerVerification {
 }
 
 async function verifyCustomerOwnership(
-  bookingId: string
+  bookingId: string,
 ): Promise<CustomerVerification | VerificationError> {
   const { user, error: authError } = await getCachedUser();
   if (authError || !user) {
@@ -230,7 +211,7 @@ function revalidateBookingCaches(bookingId: string): void {
 export async function scheduleJob(
   bookingId: string,
   scheduledStart: string,
-  scheduledEnd?: string
+  scheduledEnd?: string,
 ): Promise<LifecycleActionResult> {
   try {
     // Validate inputs
@@ -255,7 +236,10 @@ export async function scheduleJob(
 
     const { userId, booking, providerName } = verification;
 
-    if (!booking.status || !SCHEDULABLE_JOB_STATUSES.includes(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !SCHEDULABLE_JOB_STATUSES.includes(booking.status as BookingStatus)
+    ) {
       return {
         success: false,
         error: `Cannot schedule a booking in "${booking.status}" status.`,
@@ -285,7 +269,10 @@ export async function scheduleJob(
         p_reason: "rescheduled",
       });
       if (releaseError) {
-        console.error("[Lifecycle] Failed to release old commitment:", releaseError);
+        console.error(
+          "[Lifecycle] Failed to release old commitment:",
+          releaseError,
+        );
         // Non-fatal: proceed with scheduling even if release fails
       }
     }
@@ -299,7 +286,7 @@ export async function scheduleJob(
         p_from: commitFrom,
         p_to: commitTo,
         p_units_needed: 1,
-      }
+      },
     );
 
     if (capacityError) {
@@ -391,7 +378,7 @@ export async function scheduleJob(
  * Records actual_start timestamp.
  */
 export async function startJob(
-  bookingId: string
+  bookingId: string,
 ): Promise<LifecycleActionResult> {
   try {
     const verification = await verifyProviderOwnership(bookingId);
@@ -407,7 +394,10 @@ export async function startJob(
       "requires_followup",
       "rework_required",
     ];
-    if (!booking.status || !allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !allowedStatuses.includes(booking.status as BookingStatus)
+    ) {
       return {
         success: false,
         error: `Cannot start a job in "${booking.status}" status.`,
@@ -463,7 +453,7 @@ export async function startJob(
  */
 export async function completeJob(
   bookingId: string,
-  providerNotes?: string
+  providerNotes?: string,
 ): Promise<LifecycleActionResult> {
   try {
     const verification = await verifyProviderOwnership(bookingId);
@@ -478,7 +468,10 @@ export async function completeJob(
       "partially_completed",
       "rework_required",
     ];
-    if (!booking.status || !allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !allowedStatuses.includes(booking.status as BookingStatus)
+    ) {
       return {
         success: false,
         error: `Cannot complete a job in "${booking.status}" status.`,
@@ -550,7 +543,7 @@ export async function completeJob(
  * This is the final happy-path state before payment processing (M6).
  */
 export async function customerConfirmCompletion(
-  bookingId: string
+  bookingId: string,
 ): Promise<LifecycleActionResult> {
   try {
     const verification = await verifyCustomerOwnership(bookingId);
@@ -576,7 +569,10 @@ export async function customerConfirmCompletion(
       .eq("id", bookingId);
 
     if (updateError) {
-      console.error("[Lifecycle] customerConfirmCompletion error:", updateError);
+      console.error(
+        "[Lifecycle] customerConfirmCompletion error:",
+        updateError,
+      );
       return {
         success: false,
         error: "Failed to confirm completion. Please try again.",
@@ -602,7 +598,9 @@ export async function customerConfirmCompletion(
           bookingId,
           customerName,
           serviceName,
-        }).catch((err) => console.error("[Lifecycle] Notification failed:", err));
+        }).catch((err) =>
+          console.error("[Lifecycle] Notification failed:", err),
+        );
 
         // 2. Prompt customer to leave a review (email + in-app)
         notifyCustomerReviewPrompt({
@@ -610,14 +608,19 @@ export async function customerConfirmCompletion(
           bookingId,
           providerName,
           serviceName,
-        }).catch((err) => console.error("[Lifecycle] Review prompt failed:", err));
+        }).catch((err) =>
+          console.error("[Lifecycle] Review prompt failed:", err),
+        );
       }
     }
 
     revalidateBookingCaches(bookingId);
     return { success: true };
   } catch (err) {
-    console.error("[Lifecycle] customerConfirmCompletion unexpected error:", err);
+    console.error(
+      "[Lifecycle] customerConfirmCompletion unexpected error:",
+      err,
+    );
     return { success: false, error: "An unexpected error occurred." };
   }
 }
@@ -633,7 +636,7 @@ export async function customerConfirmCompletion(
  */
 export async function cancelBookingAsCustomer(
   bookingId: string,
-  reason: string
+  reason: string,
 ): Promise<LifecycleActionResult> {
   try {
     if (!reason?.trim()) {
@@ -661,7 +664,10 @@ export async function cancelBookingAsCustomer(
       "customer_no_show",
       "payment_failed",
     ];
-    if (!booking.status || !allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !allowedStatuses.includes(booking.status as BookingStatus)
+    ) {
       return {
         success: false,
         error: `Cannot cancel a booking in "${booking.status}" status.`,
@@ -697,7 +703,10 @@ export async function cancelBookingAsCustomer(
         p_reason: "cancelled_by_customer",
       })
       .then(({ error: commitError }) => {
-        if (commitError && !commitError.message?.includes("No commitment found")) {
+        if (
+          commitError &&
+          !commitError.message?.includes("No commitment found")
+        ) {
           console.error("[Lifecycle] release_commitment failed:", commitError);
         }
       });
@@ -717,7 +726,9 @@ export async function cancelBookingAsCustomer(
           bookingId,
           customerName: verification.customerName,
           reason: reason.trim(),
-        }).catch((err) => console.error("[Lifecycle] Notification failed:", err));
+        }).catch((err) =>
+          console.error("[Lifecycle] Notification failed:", err),
+        );
       }
     }
 
@@ -740,7 +751,7 @@ export async function cancelBookingAsCustomer(
  */
 export async function cancelBookingAsProvider(
   bookingId: string,
-  reason: string
+  reason: string,
 ): Promise<LifecycleActionResult> {
   try {
     if (!reason?.trim()) {
@@ -766,7 +777,10 @@ export async function cancelBookingAsProvider(
       "requires_followup",
       "rework_required",
     ];
-    if (!booking.status || !allowedStatuses.includes(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !allowedStatuses.includes(booking.status as BookingStatus)
+    ) {
       return {
         success: false,
         error: `Cannot cancel a booking in "${booking.status}" status.`,
@@ -803,7 +817,10 @@ export async function cancelBookingAsProvider(
         p_reason: "cancelled_by_provider",
       })
       .then(({ error: commitError }) => {
-        if (commitError && !commitError.message?.includes("No commitment found")) {
+        if (
+          commitError &&
+          !commitError.message?.includes("No commitment found")
+        ) {
           console.error("[Lifecycle] release_commitment failed:", commitError);
         }
       });
@@ -836,7 +853,7 @@ export async function cancelBookingAsProvider(
 export async function markPartiallyCompleted(
   bookingId: string,
   completionPercentage: number,
-  providerNotes?: string
+  providerNotes?: string,
 ): Promise<LifecycleActionResult> {
   try {
     if (completionPercentage < 1 || completionPercentage > 99) {

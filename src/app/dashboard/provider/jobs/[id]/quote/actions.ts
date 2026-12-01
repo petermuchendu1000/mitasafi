@@ -33,27 +33,11 @@ import { notifyCustomerQuoteSent } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import type { QuoteFormData, QuoteActionResult } from "@/types/bookings";
 import type { Json } from "@/types/database";
+import { setAuditContext } from "@/lib/services/audit-context";
 
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-/**
- * Set session variables for the auto-log trigger.
- */
-async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
-  userId: string,
-  role: "provider" | "customer" | "admin",
-): Promise<void> {
-  await admin
-    .rpc("set_config", { setting: "app.current_user_id", value: userId })
-    .catch(() => {});
-  await admin
-    .rpc("set_config", { setting: "app.current_user_role", value: role })
-    .catch(() => {});
-}
 
 /**
  * Build the pricing_snapshot JSONB for the bookings table.

@@ -23,6 +23,7 @@ import {
   notifyProviderQuoteRejected,
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
+import { setAuditContext } from "@/lib/services/audit-context";
 
 // =============================================================================
 // TYPES
@@ -36,22 +37,6 @@ interface ActionResult {
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-/**
- * Set session variables for the auto-log trigger.
- */
-async function setAuditContext(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
-  role: "provider" | "customer" | "admin"
-): Promise<void> {
-  await Promise.resolve(
-    admin.rpc("set_config", { setting: "app.current_user_id", value: userId })
-  ).catch(() => undefined);
-  await Promise.resolve(
-    admin.rpc("set_config", { setting: "app.current_user_role", value: role })
-  ).catch(() => undefined);
-}
 
 /**
  * Authenticate the current user and verify they own this booking as a customer.
@@ -105,7 +90,7 @@ async function verifyCustomerOwnership(bookingId: string): Promise<
 async function getCustomerName(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   admin: any,
-  userId: string
+  userId: string,
 ): Promise<string> {
   const { data } = await admin
     .from("profiles")
@@ -123,15 +108,26 @@ async function getProviderAndServiceInfo(
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   admin: any,
   providerId: string | null,
-  serviceId: string
+  serviceId: string,
 ): Promise<{ providerUserId: string | null; serviceName: string }> {
   if (!providerId) {
-    const serviceResult = await admin.from("services").select("name").eq("id", serviceId).single();
-    return { providerUserId: null, serviceName: serviceResult.data?.name ?? "your service" };
+    const serviceResult = await admin
+      .from("services")
+      .select("name")
+      .eq("id", serviceId)
+      .single();
+    return {
+      providerUserId: null,
+      serviceName: serviceResult.data?.name ?? "your service",
+    };
   }
 
   const [providerResult, serviceResult] = await Promise.all([
-    admin.from("service_providers").select("user_id").eq("id", providerId).single(),
+    admin
+      .from("service_providers")
+      .select("user_id")
+      .eq("id", providerId)
+      .single(),
     admin.from("services").select("name").eq("id", serviceId).single(),
   ]);
 
@@ -158,7 +154,7 @@ async function getProviderAndServiceInfo(
  */
 export async function acceptQuote(
   bookingId: string,
-  quoteId: string
+  quoteId: string,
 ): Promise<ActionResult> {
   try {
     const verification = await verifyCustomerOwnership(bookingId);
@@ -177,7 +173,10 @@ export async function acceptQuote(
     }
 
     if (!booking.quoted_price) {
-      return { success: false, error: "No quoted price found on this booking." };
+      return {
+        success: false,
+        error: "No quoted price found on this booking.",
+      };
     }
 
     const admin = createAdminClient();
@@ -194,7 +193,10 @@ export async function acceptQuote(
     }
 
     if (quote.booking_id !== bookingId) {
-      return { success: false, error: "Quote does not belong to this booking." };
+      return {
+        success: false,
+        error: "Quote does not belong to this booking.",
+      };
     }
 
     // Set audit context
@@ -210,8 +212,14 @@ export async function acceptQuote(
       .eq("id", quoteId);
 
     if (quoteUpdateError) {
-      console.error("[CustomerQuote] Accept quote update error:", quoteUpdateError);
-      return { success: false, error: "Failed to accept quote. Please try again." };
+      console.error(
+        "[CustomerQuote] Accept quote update error:",
+        quoteUpdateError,
+      );
+      return {
+        success: false,
+        error: "Failed to accept quote. Please try again.",
+      };
     }
 
     // ── Update booking status ──
@@ -224,7 +232,10 @@ export async function acceptQuote(
       .eq("id", bookingId);
 
     if (bookingUpdateError) {
-      console.error("[CustomerQuote] Accept booking update error:", bookingUpdateError);
+      console.error(
+        "[CustomerQuote] Accept booking update error:",
+        bookingUpdateError,
+      );
       return {
         success: false,
         error: bookingUpdateError.message.includes("Invalid transition")
@@ -238,7 +249,7 @@ export async function acceptQuote(
     const { providerUserId, serviceName } = await getProviderAndServiceInfo(
       admin,
       booking.provider_id,
-      booking.service_id
+      booking.service_id,
     );
 
     if (providerUserId) {
@@ -287,7 +298,7 @@ export async function acceptQuote(
 export async function rejectQuote(
   bookingId: string,
   quoteId: string,
-  reason?: string
+  reason?: string,
 ): Promise<ActionResult> {
   try {
     const verification = await verifyCustomerOwnership(bookingId);
@@ -319,7 +330,10 @@ export async function rejectQuote(
     }
 
     if (quote.booking_id !== bookingId) {
-      return { success: false, error: "Quote does not belong to this booking." };
+      return {
+        success: false,
+        error: "Quote does not belong to this booking.",
+      };
     }
 
     // Set audit context
@@ -336,8 +350,14 @@ export async function rejectQuote(
       .eq("id", quoteId);
 
     if (quoteUpdateError) {
-      console.error("[CustomerQuote] Reject quote update error:", quoteUpdateError);
-      return { success: false, error: "Failed to decline quote. Please try again." };
+      console.error(
+        "[CustomerQuote] Reject quote update error:",
+        quoteUpdateError,
+      );
+      return {
+        success: false,
+        error: "Failed to decline quote. Please try again.",
+      };
     }
 
     // ── Update booking status ──
@@ -349,7 +369,10 @@ export async function rejectQuote(
       .eq("id", bookingId);
 
     if (bookingUpdateError) {
-      console.error("[CustomerQuote] Reject booking update error:", bookingUpdateError);
+      console.error(
+        "[CustomerQuote] Reject booking update error:",
+        bookingUpdateError,
+      );
       return {
         success: false,
         error: bookingUpdateError.message.includes("Invalid transition")
@@ -363,7 +386,7 @@ export async function rejectQuote(
     const { providerUserId, serviceName } = await getProviderAndServiceInfo(
       admin,
       booking.provider_id,
-      booking.service_id
+      booking.service_id,
     );
 
     if (providerUserId) {

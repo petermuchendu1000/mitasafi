@@ -24,6 +24,7 @@ import {
   notifyCustomerBookingCancelled,
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
+import { setAuditContext } from "@/lib/services/audit-context";
 
 // =============================================================================
 // TYPES
@@ -37,29 +38,6 @@ interface ActionResult {
 // =============================================================================
 // HELPERS
 // =============================================================================
-
-/**
- * Set session variables for the auto-log trigger.
- * The trigger reads these to record who made the status change.
- */
-async function setAuditContext(
-  admin: ReturnType<typeof createAdminClient>,
-  userId: string,
-  role: "provider" | "customer" | "admin",
-): Promise<void> {
-  await Promise.resolve(
-    admin.rpc("set_config", {
-      setting: "app.current_user_id",
-      value: userId,
-    })
-  ).catch(() => undefined);
-  await Promise.resolve(
-    admin.rpc("set_config", {
-      setting: "app.current_user_role",
-      value: role,
-    })
-  ).catch(() => undefined);
-}
 
 /**
  * Verify the caller is the provider assigned to this booking.

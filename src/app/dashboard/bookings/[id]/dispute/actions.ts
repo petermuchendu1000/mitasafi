@@ -21,9 +21,8 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUser } from "@/lib/cache/queries";
-import {
-  notifyProviderDisputeFiled,
-} from "@/lib/notifications/triggers";
+import { setAuditContext } from "@/lib/services/audit-context";
+import { notifyProviderDisputeFiled } from "@/lib/notifications/triggers";
 import type {
   DisputeType,
   DesiredResolution,
@@ -99,22 +98,6 @@ const MAX_DESCRIPTION_LENGTH = 2000;
 // AUDIT CONTEXT HELPER
 // =============================================================================
 
-async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
-  userId: string,
-  role: "customer" | "provider" | "admin"
-): Promise<void> {
-  await Promise.all([
-    admin
-      .rpc("set_config", { setting: "app.current_user_id", value: userId })
-      .catch(() => undefined),
-    admin
-      .rpc("set_config", { setting: "app.current_user_role", value: role })
-      .catch(() => undefined),
-  ]);
-}
-
 // =============================================================================
 // CACHE REVALIDATION
 // =============================================================================
@@ -148,7 +131,7 @@ function revalidateDisputeCaches(bookingId: string): void {
  *                   desiredResolution, and optional evidence_* file entries.
  */
 export async function fileDispute(
-  formData: FormData
+  formData: FormData,
 ): Promise<DisputeActionResult> {
   try {
     // ── 1. Authenticate ──
@@ -201,7 +184,7 @@ export async function fileDispute(
     const { data: booking, error: bookingError } = await admin
       .from("bookings")
       .select(
-        "id, customer_id, provider_id, status, service_id, agreed_price, quoted_price"
+        "id, customer_id, provider_id, status, service_id, agreed_price, quoted_price",
       )
       .eq("id", bookingId)
       .single();
@@ -292,9 +275,7 @@ export async function fileDispute(
 
       const {
         data: { publicUrl },
-      } = admin.storage
-        .from("dispute-evidence")
-        .getPublicUrl(uploadData.path);
+      } = admin.storage.from("dispute-evidence").getPublicUrl(uploadData.path);
 
       evidenceUrls.push(publicUrl);
     }
@@ -367,7 +348,7 @@ export async function fileDispute(
           serviceName: service?.name ?? "your service",
           disputeType: disputeType as DisputeType,
         }).catch((err) =>
-          console.error("[Dispute] Provider notification failed:", err)
+          console.error("[Dispute] Provider notification failed:", err),
         );
       }
     }
@@ -392,7 +373,7 @@ export async function fileDispute(
  * Only the booking's customer or provider can view it.
  */
 export async function getDisputeForBooking(
-  bookingId: string
+  bookingId: string,
 ): Promise<{ dispute: BookingDispute | null; error?: string }> {
   try {
     const { user, error: authError } = await getCachedUser();
@@ -427,7 +408,10 @@ export async function getDisputeForBooking(
     const isCustomer = booking.customer_id === user.id;
 
     if (!isCustomer && !isProvider) {
-      return { dispute: null, error: "You do not have access to this booking." };
+      return {
+        dispute: null,
+        error: "You do not have access to this booking.",
+      };
     }
 
     // Fetch the latest dispute

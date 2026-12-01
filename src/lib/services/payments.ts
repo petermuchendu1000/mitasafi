@@ -48,26 +48,11 @@ import type {
   Payment,
 } from "@/types/payments";
 import type { BookingStatus } from "@/types/bookings";
+import { setAuditContext } from "@/lib/services/audit-context";
 
 // =============================================================================
 // AUDIT CONTEXT
 // =============================================================================
-
-async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
-  userId: string,
-  role: "provider" | "customer" | "admin",
-): Promise<void> {
-  await Promise.all([
-    admin
-      .rpc("set_config", { setting: "app.current_user_id", value: userId })
-      .catch(() => undefined),
-    admin
-      .rpc("set_config", { setting: "app.current_user_role", value: role })
-      .catch(() => undefined),
-  ]);
-}
 
 // =============================================================================
 // 1. INITIATE PAYMENT
