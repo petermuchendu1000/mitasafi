@@ -53,18 +53,17 @@ export interface LifecycleActionResult {
  * to record who made the status change in `booking_status_history`.
  */
 async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
+  admin: ReturnType<typeof createAdminClient>,
   userId: string,
   role: "provider" | "customer" | "admin"
 ): Promise<void> {
   await Promise.all([
-    admin
-      .rpc("set_config", { setting: "app.current_user_id", value: userId })
-      .catch(() => undefined),
-    admin
-      .rpc("set_config", { setting: "app.current_user_role", value: role })
-      .catch(() => undefined),
+    Promise.resolve(
+      admin.rpc("set_config", { setting: "app.current_user_id", value: userId })
+    ).catch(() => undefined),
+    Promise.resolve(
+      admin.rpc("set_config", { setting: "app.current_user_role", value: role })
+    ).catch(() => undefined),
   ]);
 }
 
