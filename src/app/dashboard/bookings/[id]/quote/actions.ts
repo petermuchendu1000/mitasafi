@@ -41,17 +41,16 @@ interface ActionResult {
  * Set session variables for the auto-log trigger.
  */
 async function setAuditContext(
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  admin: any,
+  admin: ReturnType<typeof createAdminClient>,
   userId: string,
   role: "provider" | "customer" | "admin"
 ): Promise<void> {
-  await admin
-    .rpc("set_config", { setting: "app.current_user_id", value: userId })
-    .catch(() => {});
-  await admin
-    .rpc("set_config", { setting: "app.current_user_role", value: role })
-    .catch(() => {});
+  await Promise.resolve(
+    admin.rpc("set_config", { setting: "app.current_user_id", value: userId })
+  ).catch(() => undefined);
+  await Promise.resolve(
+    admin.rpc("set_config", { setting: "app.current_user_role", value: role })
+  ).catch(() => undefined);
 }
 
 /**

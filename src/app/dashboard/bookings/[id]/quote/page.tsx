@@ -1,296 +1,208 @@
-/**
- * Customer Quote View Page
- *
- * The customer sees the provider's quote with full breakdown, can accept or reject.
- * Marks the quote as "viewed" on render (fires markQuoteAsViewed).
- *
- * URL: /dashboard/bookings/[id]/quote
- */
-
-import { Metadata } from "next";
-import { notFound, redirect } from "next/navigation";
+import type { Metadata } from "next";
 import Link from "next/link";
-import {
-  ArrowLeft,
-  ChevronRight,
-  Clock,
-  FileText,
-  User,
-} from "lucide-react";
-import { createClient } from "@/lib/supabase/server";
+import { notFound, redirect } from "next/navigation";
+import { ArrowLeft, CalendarDays } from "lucide-react";
+import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { homeFont } from "@/components/landing/home-font";
+import homeStyles from "@/components/landing/HomePage.module.css";
 import { getBookingById } from "@/lib/services/bookings";
-import { getActiveQuoteForBooking, markQuoteAsViewed } from "@/lib/services/quotes";
-import type {
-  BookingQuote,
-  BookingStatus,
-  QuoteBreakdownItem,
-} from "@/types/bookings";
-import { getBookingStatusConfig } from "@/lib/constants/booking";
+import {
+  getActiveQuoteForBooking,
+  markQuoteAsViewed,
+} from "@/lib/services/quotes";
+import { createClient } from "@/lib/supabase/server";
+import type { BookingStatus, QuoteStatus } from "@/types/bookings";
 import { QuoteActions } from "./QuoteActions";
-
-// =============================================================================
-// TYPES
-// =============================================================================
+import styles from "./quote-review.module.css";
 
 interface PageProps {
   params: Promise<{ id: string }>;
 }
 
-// =============================================================================
-// METADATA
-// =============================================================================
+export const metadata: Metadata = {
+  title: "Service quote | MitaSafi",
+  robots: { index: false, follow: false },
+};
 
-export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
-  const { id } = await params;
-  return {
-    title: `Quote · Booking ${id.slice(0, 8)} | MitaSafi`,
-    description: "Review and respond to the provider's quote.",
-  };
-}
-
-// =============================================================================
-// STATUSES WHERE THE CUSTOMER CAN VIEW A QUOTE
-// =============================================================================
-
-const QUOTE_VIEWABLE_STATUSES: BookingStatus[] = [
+const viewableStatuses: BookingStatus[] = [
   "quote_sent",
   "quote_accepted",
   "quote_rejected",
   "confirmed",
 ];
+const dateFormat = new Intl.DateTimeFormat("en-KE", {
+  timeZone: "Africa/Nairobi",
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+});
+const amountFormat = new Intl.NumberFormat("en-KE", {
+  maximumFractionDigits: 2,
+});
 
-// =============================================================================
-// PAGE
-// =============================================================================
+function getOutcome(booking: BookingStatus, quote: QuoteStatus) {
+  if (booking === "confirmed") {
+    return {
+      title: "Booking confirmed",
+      note: "Open your booking to see the latest visit details.",
+    };
+  }
+  if (booking === "quote_accepted" || quote === "accepted") {
+    return {
+      title: "Quote accepted",
+      note: "The provider still needs to confirm the booking.",
+    };
+  }
+  if (booking === "quote_rejected" || quote === "rejected") {
+    return {
+      title: "Quote declined",
+      note: "The provider can respond with a revised quote.",
+    };
+  }
+  if (quote === "expired") {
+    return {
+      title: "Quote expired",
+      note: "Contact the provider through your booking for an updated price.",
+    };
+  }
+  return {
+    title: "Quote details",
+    note: "Open the booking for the latest updates.",
+  };
+}
 
 export default async function CustomerQuotePage({ params }: PageProps) {
   const { id: bookingId } = await params;
-
-  // ── Auth ──
+  const bookingPath = `/dashboard/bookings/${bookingId}`;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect(
-      `/login?redirectTo=${encodeURIComponent(
-        `/dashboard/bookings/${bookingId}/quote`
-      )}`
-    );
-  }
+  if (!user)
+    redirect(`/login?redirectTo=${encodeURIComponent(bookingPath + "/quote")}`);
 
-  // ── Fetch booking ──
   const { booking, error } = await getBookingById(bookingId, user.id);
+  if (error || !booking) notFound();
+  if (!viewableStatuses.includes(booking.status)) redirect(bookingPath);
 
-  if (error || !booking) {
-    notFound();
+  const { quote, error: quoteError } =
+    await getActiveQuoteForBooking(bookingId);
+  if (quoteError || !quote) redirect(bookingPath);
+
+  const canRespond =
+    booking.customer_id === user.id &&
+    booking.status === "quote_sent" &&
+    (quote.status === "sent" || quote.status === "viewed");
+  if (canRespond && quote.status === "sent") {
+    void markQuoteAsViewed(quote.id);
   }
 
-  // Must have a quote-visible status
-  if (!QUOTE_VIEWABLE_STATUSES.includes(booking.status as BookingStatus)) {
-    redirect(`/dashboard/bookings/${bookingId}`);
-  }
-
-  // ── Fetch active quote ──
-  const { quote, error: quoteError } = await getActiveQuoteForBooking(bookingId);
-
-  if (quoteError || !quote) {
-    // No quote found — redirect to booking detail
-    redirect(`/dashboard/bookings/${bookingId}`);
-  }
-
-  // ── Mark as viewed (fire-and-forget) ──
-  if (quote.status === "sent") {
-    markQuoteAsViewed(quote.id).catch((err) => {
-      console.error("[CustomerQuote] markQuoteAsViewed failed:", err);
-    });
-  }
-
-  const statusConfig = getBookingStatusConfig(booking.status as BookingStatus);
-  const provider = booking.provider;
-  const service = booking.service;
-  const breakdown = (quote.breakdown ?? []) as QuoteBreakdownItem[];
-  const isRevision = quote.revision_count > 0;
-  const canRespond = ["quote_sent", "quote_rejected"].includes(booking.status);
+  const serviceName = booking.service?.name || "Home service";
+  const providerName = booking.provider?.business_name;
+  const amount = (value: number) =>
+    `${quote.currency || booking.currency || "KES"} ${amountFormat.format(value)}`;
+  const total = amount(quote.quoted_price);
+  const breakdown = Array.isArray(quote.breakdown) ? quote.breakdown : [];
+  const description = quote.description?.trim();
+  const validUntil = quote.valid_until ? new Date(quote.valid_until) : null;
+  const hasValidDate = validUntil && Number.isFinite(validUntil.getTime());
+  const outcome = getOutcome(booking.status, quote.status);
 
   return (
-    <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-2xl mx-auto px-4 sm:px-6 h-14 flex items-center gap-3">
-          <Link
-            href={`/dashboard/bookings/${bookingId}`}
-            className="flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-900 transition-colors"
-          >
-            <ArrowLeft className="w-4 h-4" />
-            <span className="hidden sm:inline">Booking</span>
+    <div className={`${homeFont.variable} ${homeStyles.home}`}>
+      <a href="#service-quote" className={homeStyles.skipLink}>
+        Skip to quote
+      </a>
+      <HomeNavbar showBookings />
+
+      <main id="service-quote" tabIndex={-1} className={styles.wrap}>
+        <header className={styles.heading}>
+          <Link href={bookingPath} className={styles.back}>
+            <ArrowLeft size={17} aria-hidden="true" />
+            Back to booking
           </Link>
-          <span className="text-gray-200">|</span>
-          <div className="flex items-center gap-1.5 text-sm text-gray-400">
-            <Link
-              href="/dashboard/bookings"
-              className="hover:text-gray-600 transition-colors"
-            >
-              My Bookings
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <Link
-              href={`/dashboard/bookings/${bookingId}`}
-              className="hover:text-gray-600 transition-colors"
-            >
-              {service?.name ?? "Booking"}
-            </Link>
-            <ChevronRight className="w-3.5 h-3.5" />
-            <span className="text-gray-600">Quote</span>
+          <h1>{canRespond ? "Review quote" : "Service quote"}</h1>
+          <p className={styles.service}>{serviceName}</p>
+          {providerName && (
+            <p className={styles.provider}>From {providerName}</p>
+          )}
+        </header>
+
+        <section className={styles.summary} aria-labelledby="quote-total">
+          <div>
+            <h2 id="quote-total">Total quoted</h2>
+            <p className={styles.total}>{total}</p>
           </div>
-        </div>
-      </header>
-
-      <main className="max-w-2xl mx-auto px-4 sm:px-6 py-6 space-y-6">
-        {/* ── Status context ── */}
-        <div className={`rounded-xl px-5 py-4 ${statusConfig.bgColor}`}>
-          <p className={`text-sm font-semibold ${statusConfig.color}`}>
-            {booking.status === "quote_sent"
-              ? "You received a quote — review and respond"
-              : booking.status === "quote_accepted"
-                ? "You accepted this quote"
-                : booking.status === "quote_rejected"
-                  ? "You declined this quote — the provider may revise"
-                  : statusConfig.label}
-          </p>
-        </div>
-
-        {/* ── Provider info ── */}
-        {provider && (
-          <div className="bg-white rounded-xl border border-gray-200 px-5 py-4">
-            <div className="flex items-center gap-3">
-              <div className="w-10 h-10 rounded-full bg-gray-100 flex items-center justify-center flex-shrink-0">
-                <User className="w-4 h-4 text-gray-400" />
-              </div>
-              <div className="min-w-0">
-                <p className="text-sm font-medium text-gray-900">
-                  {provider.business_name}
-                </p>
-                <p className="text-xs text-gray-500">
-                  {isRevision
-                    ? `Revised quote (v${quote.revision_count + 1})`
-                    : "Quote from provider"}
-                </p>
-              </div>
-            </div>
+          <div className={styles.quoteMeta}>
+            {quote.revision_count > 0 && (
+              <p>Revised quote · Version {quote.revision_count + 1}</p>
+            )}
+            {hasValidDate && (
+              <p>
+                <CalendarDays size={17} aria-hidden="true" />
+                <span>
+                  Valid until{" "}
+                  <time dateTime={quote.valid_until ?? undefined}>
+                    {dateFormat.format(validUntil)}
+                  </time>
+                </span>
+              </p>
+            )}
           </div>
-        )}
+        </section>
 
-        {/* ── Quote card ── */}
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          {/* Header */}
-          <div className="px-5 py-4 border-b border-gray-100 flex items-center gap-2">
-            <FileText className="w-4 h-4 text-indigo-500" />
-            <h2 className="text-sm font-semibold text-gray-900">
-              {isRevision ? `Revised Quote (v${quote.revision_count + 1})` : "Quote"}
-            </h2>
-          </div>
-
-          <div className="px-5 py-4 space-y-4">
-            {/* Total price */}
-            <div className="flex items-center justify-between">
-              <span className="text-sm text-gray-500">Total quoted</span>
-              <span className="text-2xl font-bold text-gray-900">
-                KES {quote.quoted_price.toLocaleString()}
-              </span>
-            </div>
-
-            {/* Breakdown */}
+        <div className={styles.layout}>
+          <section className={styles.scope} aria-labelledby="quote-scope">
+            <h2 id="quote-scope">What’s included</h2>
+            {description && <p className={styles.description}>{description}</p>}
             {breakdown.length > 0 && (
-              <div className="border-t border-gray-100 pt-4 space-y-2.5">
-                <p className="text-xs text-gray-400 uppercase tracking-wide">
-                  Breakdown
-                </p>
-                {breakdown.map((item, idx) => (
-                  <div
-                    key={idx}
-                    className="flex items-start justify-between text-sm"
-                  >
-                    <div className="min-w-0">
-                      <span className="text-gray-700">{item.label}</span>
-                      {item.quantity && item.quantity > 1 && (
-                        <span className="text-gray-400 ml-1">
-                          ×{item.quantity}
-                        </span>
-                      )}
+              <dl className={styles.breakdown}>
+                {breakdown.map((item, index) => (
+                  <div key={index} className={styles.lineItem}>
+                    <dt>
+                      <span>
+                        {item.label}
+                        {(item.quantity ?? 1) > 1 && (
+                          <small> × {item.quantity}</small>
+                        )}
+                      </span>
                       {item.note && (
-                        <p className="text-xs text-gray-400 mt-0.5">
-                          {item.note}
-                        </p>
+                        <span className={styles.itemNote}>{item.note}</span>
                       )}
-                    </div>
-                    <span className="text-gray-900 font-medium ml-3 flex-shrink-0">
-                      KES {(item.amount * (item.quantity ?? 1)).toLocaleString()}
-                    </span>
+                    </dt>
+                    <dd>{amount(item.amount * (item.quantity ?? 1))}</dd>
                   </div>
                 ))}
-              </div>
+              </dl>
             )}
-
-            {/* Description */}
-            {quote.description && (
-              <div className="border-t border-gray-100 pt-4">
-                <p className="text-xs text-gray-400 uppercase tracking-wide mb-1.5">
-                  What&rsquo;s included
-                </p>
-                <p className="text-sm text-gray-600 whitespace-pre-wrap">
-                  {quote.description}
-                </p>
-              </div>
+            {!description && breakdown.length === 0 && (
+              <p className={styles.description}>
+                The provider shared a total price. You can ask for a breakdown
+                in your booking.
+              </p>
             )}
+          </section>
 
-            {/* Validity */}
-            {quote.valid_until && (
-              <div className="border-t border-gray-100 pt-4 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-gray-400" />
-                <p className="text-sm text-gray-500">
-                  Valid until{" "}
-                  <span className="font-medium text-gray-700">
-                    {new Date(quote.valid_until).toLocaleDateString("en-KE", {
-                      weekday: "short",
-                      month: "short",
-                      day: "numeric",
-                      year: "numeric",
-                    })}
-                  </span>
-                </p>
-              </div>
-            )}
-          </div>
-        </div>
-
-        {/* ── Action buttons (accept / reject) ── */}
-        {canRespond && (
-          <QuoteActions
-            bookingId={bookingId}
-            quoteId={quote.id}
-            quotedPrice={quote.quoted_price}
-          />
-        )}
-
-        {/* ── Already responded message ── */}
-        {booking.status === "quote_accepted" && (
-          <div className="rounded-xl bg-green-50 border border-green-200 px-5 py-4 text-center">
-            <p className="text-sm font-medium text-green-700">
-              You accepted this quote — the provider will confirm your booking.
-            </p>
-          </div>
-        )}
-
-        {/* Back link */}
-        <div className="text-center">
-          <Link
-            href={`/dashboard/bookings/${bookingId}`}
-            className="text-sm text-gray-500 hover:text-gray-700 transition-colors"
-          >
-            ← Back to booking
-          </Link>
+          {canRespond ? (
+            <QuoteActions
+              key={`${quote.id}:${quote.revision_count}`}
+              bookingId={bookingId}
+              quoteId={quote.id}
+              total={total}
+            />
+          ) : (
+            <section
+              className={styles.response}
+              aria-labelledby="quote-outcome"
+            >
+              <h2 id="quote-outcome">{outcome.title}</h2>
+              <p>{outcome.note}</p>
+              <Link className={styles.secondaryButton} href={bookingPath}>
+                View booking
+              </Link>
+            </section>
+          )}
         </div>
       </main>
     </div>
