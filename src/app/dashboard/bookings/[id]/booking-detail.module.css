@@ -140,6 +140,21 @@
   border-color: var(--brand-link);
 }
 
+.overview > .issueLink {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-top: 4px;
+  color: var(--brand-link);
+  font-size: 0.925rem;
+  font-weight: 620;
+}
+
+.issueLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
 .dangerButton {
   color: #a32323;
   border-color: #d8b7b7;

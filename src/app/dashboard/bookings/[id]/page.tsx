@@ -20,7 +20,10 @@ import { StatusTimeline } from "@/components/booking/StatusTimeline";
 import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
-import { getBookingStatusConfig } from "@/lib/constants/booking";
+import {
+  DISPUTABLE_BOOKING_STATUSES,
+  getBookingStatusConfig,
+} from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
 import { getReviewForBooking } from "@/lib/services/reviews";
 import { createClient } from "@/lib/supabase/server";
@@ -143,12 +146,17 @@ export default async function BookingDetailPage({ params }: PageProps) {
   const { status, provider, service, metadata: details } = booking;
   const history = booking.status_history ?? [];
   const media = booking.media ?? [];
+  const canReportIssue =
+    isCustomer && DISPUTABLE_BOOKING_STATUSES.includes(status);
   const [reviewResult, disputeResult] = await Promise.all([
     isCustomer ? getReviewForBooking(bookingId) : null,
-    status === "disputed" || status === "resolved"
+    status === "disputed" || status === "resolved" || canReportIssue
       ? getDisputeForBooking(bookingId)
       : null,
   ]);
+  const issue = disputeResult?.dispute;
+  const hasOpenIssue =
+    issue?.status === "open" || issue?.status === "investigating";
 
   const overview = getBookingOverview(status);
   const OverviewIcon = overview.icon;
@@ -236,7 +244,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
                   Message provider
                 </a>
               )}
-              {isCustomer && (
+              {isCustomer && !hasOpenIssue && (
                 <CustomerBookingActions
                   bookingId={booking.id}
                   bookingStatus={status}
@@ -245,9 +253,23 @@ export default async function BookingDetailPage({ params }: PageProps) {
                   hasAgreedPrice={(booking.agreed_price ?? 0) > 0}
                 />
               )}
+              {isCustomer &&
+                (canReportIssue || issue || status === "disputed") && (
+                  <Link
+                    href={`${bookingPath}/dispute`}
+                    className={styles.issueLink}
+                  >
+                    {issue || status === "disputed"
+                      ? "Track issue"
+                      : "Report an issue"}
+                  </Link>
+                )}
             </section>
-            {disputeResult?.dispute && (
-              <DisputeStatusView dispute={disputeResult.dispute} />
+            {issue && (
+              <DisputeStatusView
+                dispute={issue}
+                photos={disputeResult?.photos}
+              />
             )}
           </div>
 

@@ -6,7 +6,6 @@
 // Server actions for the dispute and refund flow:
 //   - fileDispute: Customer files a dispute → booking transitions to "disputed"
 //   - getDisputeForBooking: Fetch existing dispute for a booking
-//   - uploadDisputeEvidence: Upload evidence photos to storage
 //
 // Follows the established booking-lifecycle pattern:
 //   1. Authenticate caller
@@ -21,12 +20,22 @@
 import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUser } from "@/lib/cache/queries";
+import { DISPUTABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
+import {
+  DISPUTE_REASONS,
+  DISPUTE_RESOLUTIONS,
+  DISPUTE_DESCRIPTION_MIN,
+  DISPUTE_DESCRIPTION_MAX,
+  DISPUTE_PHOTO_LIMIT,
+  DISPUTE_PHOTO_MAX_BYTES,
+  DISPUTE_PHOTO_TYPES,
+} from "@/lib/constants/disputes";
 import { setAuditContext } from "@/lib/services/audit-context";
+import { createSignedUrls } from "@/lib/storage/signed-url";
 import { notifyProviderDisputeFiled } from "@/lib/notifications/triggers";
 import type {
   DisputeType,
   DesiredResolution,
-  BookingStatus,
   BookingDispute,
   DisputeActionResult,
 } from "@/types/bookings";
@@ -35,68 +44,23 @@ import type {
 // CONSTANTS
 // =============================================================================
 
-/** Booking statuses from which a customer can file a dispute. */
-/**
- * Statuses from which a customer or provider may raise a dispute.
- *
- * 'resolved' was missing, and a successful payment sets a booking to exactly
- * that. So paying removed the customer's ability to complain: the one moment
- * they have the strongest reason to dispute — money has left their account —
- * was the one moment they could not. With no refund path implemented either,
- * that left a paying customer with no recourse at all.
- *
- * The matching resolved -> disputed transition is added in
- * 20260326000000_allow_dispute_after_payment.sql, and any refund recorded on
- * the dispute is capped at the amount actually collected for the booking by
- * the booking_disputes_refund_within_paid trigger.
- */
-const DISPUTABLE_STATUSES: ReadonlySet<BookingStatus> = new Set([
-  "completed",
-  "customer_confirmed",
-  "payment_pending",
-  "payment_failed",
-  "resolved",
-]);
+const evidenceBucket = "dispute-evidence";
 
-/** All valid dispute type values. */
-const VALID_DISPUTE_TYPES: ReadonlySet<DisputeType> = new Set([
-  "quality",
-  "pricing",
-  "cancellation",
-  "safety",
-  "damage",
-  "no_show",
-]);
+function getEvidencePath(value: unknown): string | null {
+  if (typeof value !== "string" || !value) return null;
+  if (!/^https?:\/\//i.test(value)) return value;
 
-/** All valid desired resolution values. */
-const VALID_RESOLUTIONS: ReadonlySet<DesiredResolution> = new Set([
-  "full_refund",
-  "partial_refund",
-  "redo_service",
-  "provider_apology",
-  "other",
-]);
-
-/** Max evidence files allowed per dispute. */
-const MAX_EVIDENCE_FILES = 10;
-
-/** Max file size per evidence image (5 MB). */
-const MAX_FILE_SIZE_BYTES = 5 * 1024 * 1024;
-
-/** Allowed MIME types for evidence uploads. */
-const ALLOWED_MIME_TYPES: ReadonlySet<string> = new Set([
-  "image/jpeg",
-  "image/png",
-  "image/webp",
-]);
-
-/** Description length limits. */
-const MIN_DESCRIPTION_LENGTH = 20;
-const MAX_DESCRIPTION_LENGTH = 2000;
-
-// =============================================================================
-// AUDIT CONTEXT HELPER
-// =============================================================================
+  // Older reports stored the public URL of an object in this private bucket.
+  try {
+    const prefix = "/storage/v1/object/public/dispute-evidence/";
+    const pathname = new URL(value).pathname;
+    return pathname.startsWith(prefix)
+      ? decodeURIComponent(pathname.slice(prefix.length))
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 // =============================================================================
 // CACHE REVALIDATION
@@ -143,34 +107,39 @@ export async function fileDispute(
     // ── 2. Extract & validate form fields ──
     const bookingId = formData.get("bookingId") as string;
     const disputeType = formData.get("disputeType") as string;
-    const description = (formData.get("description") as string)?.trim();
+    const descriptionInput = formData.get("description");
+    const description =
+      typeof descriptionInput === "string" ? descriptionInput.trim() : "";
     const desiredResolution = formData.get("desiredResolution") as string;
 
     if (!bookingId) {
       return { success: false, error: "Booking ID is required." };
     }
 
-    if (!disputeType || !VALID_DISPUTE_TYPES.has(disputeType as DisputeType)) {
+    if (
+      typeof disputeType !== "string" ||
+      !Object.hasOwn(DISPUTE_REASONS, disputeType)
+    ) {
       return { success: false, error: "Please select a valid dispute reason." };
     }
 
-    if (!description || description.length < MIN_DESCRIPTION_LENGTH) {
+    if (description.length < DISPUTE_DESCRIPTION_MIN) {
       return {
         success: false,
-        error: `Please provide a detailed description (at least ${MIN_DESCRIPTION_LENGTH} characters).`,
+        error: `Add a little more detail (at least ${DISPUTE_DESCRIPTION_MIN} characters).`,
       };
     }
 
-    if (description.length > MAX_DESCRIPTION_LENGTH) {
+    if (description.length > DISPUTE_DESCRIPTION_MAX) {
       return {
         success: false,
-        error: `Description must be ${MAX_DESCRIPTION_LENGTH} characters or less.`,
+        error: `Description must be ${DISPUTE_DESCRIPTION_MAX} characters or less.`,
       };
     }
 
     if (
-      !desiredResolution ||
-      !VALID_RESOLUTIONS.has(desiredResolution as DesiredResolution)
+      typeof desiredResolution !== "string" ||
+      !Object.hasOwn(DISPUTE_RESOLUTIONS, desiredResolution)
     ) {
       return {
         success: false,
@@ -198,19 +167,24 @@ export async function fileDispute(
     }
 
     // ── 4. Validate booking status ──
-    if (!DISPUTABLE_STATUSES.has(booking.status as BookingStatus)) {
+    if (
+      !booking.status ||
+      !DISPUTABLE_BOOKING_STATUSES.includes(booking.status)
+    ) {
       return {
         success: false,
-        error: `Cannot file a dispute for a booking in "${booking.status}" status.`,
+        error:
+          "This booking can’t accept a new report. Check your booking for updates.",
       };
     }
 
     // ── 5. Check for existing open dispute ──
-    const { data: existingDispute } = await admin
+    const { data: existingDispute, error: existingDisputeError } = await admin
       .from("booking_disputes")
       .select("id, status")
       .eq("booking_id", bookingId)
       .in("status", ["open", "investigating"])
+      .limit(1)
       .maybeSingle();
 
     if (existingDispute) {
@@ -219,33 +193,32 @@ export async function fileDispute(
         error: "There is already an active dispute for this booking.",
       };
     }
+    if (existingDisputeError) {
+      return {
+        success: false,
+        error: "We couldn’t check for an existing report. Please try again.",
+      };
+    }
 
     // ── 6. Upload evidence files ──
-    const evidenceUrls: string[] = [];
+    const evidencePaths: string[] = [];
     const evidenceFiles: File[] = [];
 
     // FormData may contain files keyed as "evidence_0", "evidence_1", etc.
-    for (let i = 0; i < MAX_EVIDENCE_FILES; i++) {
+    for (let i = 0; i < DISPUTE_PHOTO_LIMIT; i++) {
       const file = formData.get(`evidence_${i}`) as File | null;
       if (!file || !(file instanceof File) || file.size === 0) continue;
       evidenceFiles.push(file);
     }
 
-    if (evidenceFiles.length > MAX_EVIDENCE_FILES) {
-      return {
-        success: false,
-        error: `You can upload a maximum of ${MAX_EVIDENCE_FILES} evidence photos.`,
-      };
-    }
-
     for (const file of evidenceFiles) {
-      if (!ALLOWED_MIME_TYPES.has(file.type)) {
+      if (!DISPUTE_PHOTO_TYPES.includes(file.type)) {
         return {
           success: false,
           error: `File "${file.name}" has an unsupported format. Only JPEG, PNG, and WebP are allowed.`,
         };
       }
-      if (file.size > MAX_FILE_SIZE_BYTES) {
+      if (file.size > DISPUTE_PHOTO_MAX_BYTES) {
         return {
           success: false,
           error: `File "${file.name}" exceeds the 5 MB size limit.`,
@@ -255,11 +228,11 @@ export async function fileDispute(
 
     // Upload each file to Supabase storage
     for (const file of evidenceFiles) {
-      const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-      const fileName = `dispute-evidence/${user.id}/${bookingId}_${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+      const fileExt = file.type.split("/")[1];
+      const fileName = `${user.id}/${bookingId}/${crypto.randomUUID()}.${fileExt}`;
 
       const { data: uploadData, error: uploadError } = await admin.storage
-        .from("dispute-evidence")
+        .from(evidenceBucket)
         .upload(fileName, file, {
           contentType: file.type,
           upsert: false,
@@ -267,17 +240,16 @@ export async function fileDispute(
 
       if (uploadError) {
         console.error("[Dispute] Evidence upload failed:", uploadError);
+        if (evidencePaths.length) {
+          await admin.storage.from(evidenceBucket).remove(evidencePaths);
+        }
         return {
           success: false,
           error: `Failed to upload evidence file "${file.name}". Please try again.`,
         };
       }
 
-      const {
-        data: { publicUrl },
-      } = admin.storage.from("dispute-evidence").getPublicUrl(uploadData.path);
-
-      evidenceUrls.push(publicUrl);
+      evidencePaths.push(uploadData.path);
     }
 
     // ── 7. Set audit context ──
@@ -293,7 +265,7 @@ export async function fileDispute(
         dispute_type: disputeType,
         description,
         desired_resolution: desiredResolution,
-        evidence_urls: evidenceUrls.length > 0 ? evidenceUrls : null,
+        evidence_urls: evidencePaths.length > 0 ? evidencePaths : null,
         // severity is auto-assigned by the DB trigger
       })
       .select("id")
@@ -374,7 +346,11 @@ export async function fileDispute(
  */
 export async function getDisputeForBooking(
   bookingId: string,
-): Promise<{ dispute: BookingDispute | null; error?: string }> {
+): Promise<{
+  dispute: BookingDispute | null;
+  photos?: (string | null)[];
+  error?: string;
+}> {
   try {
     const { user, error: authError } = await getCachedUser();
     if (authError || !user) {
@@ -395,8 +371,9 @@ export async function getDisputeForBooking(
     }
 
     // Check if the provider_id resolves to this user
+    const isCustomer = booking.customer_id === user.id;
     let isProvider = false;
-    if (booking.provider_id) {
+    if (!isCustomer && booking.provider_id) {
       const { data: provider } = await admin
         .from("service_providers")
         .select("user_id")
@@ -404,8 +381,6 @@ export async function getDisputeForBooking(
         .single();
       isProvider = provider?.user_id === user.id;
     }
-
-    const isCustomer = booking.customer_id === user.id;
 
     if (!isCustomer && !isProvider) {
       return {
@@ -428,7 +403,13 @@ export async function getDisputeForBooking(
       return { dispute: null, error: "Failed to load dispute." };
     }
 
-    return { dispute: dispute as BookingDispute | null };
+    const paths = Array.isArray(dispute?.evidence_urls)
+      ? dispute.evidence_urls.map(getEvidencePath)
+      : [];
+    const photos = paths.length
+      ? await createSignedUrls(evidenceBucket, paths)
+      : [];
+    return { dispute: dispute as BookingDispute | null, photos };
   } catch (err) {
     console.error("[Dispute] getDisputeForBooking unexpected error:", err);
     return { dispute: null, error: "An unexpected error occurred." };

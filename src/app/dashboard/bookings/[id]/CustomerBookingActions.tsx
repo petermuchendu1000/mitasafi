@@ -96,15 +96,7 @@ export function CustomerBookingActions({
     });
   }
 
-  if (bookingStatus === "disputed") {
-    return (
-      <div className={styles.bookingActions}>
-        <Link href={`${bookingPath}/dispute`} className={styles.outlineButton}>
-          View dispute
-        </Link>
-      </div>
-    );
-  }
+  if (bookingStatus === "disputed") return null;
 
   const paymentAction = hasPaymentReceipt
     ? "View payment receipt"
@@ -164,12 +156,6 @@ export function CustomerBookingActions({
           >
             {isPending ? "Confirming…" : "Confirm completion"}
           </button>
-          <Link
-            href={`${bookingPath}/dispute`}
-            className={styles.outlineButton}
-          >
-            Raise a dispute
-          </Link>
         </div>
       )}
       {canCancel &&
