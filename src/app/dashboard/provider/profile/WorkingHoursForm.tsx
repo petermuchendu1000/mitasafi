@@ -7,7 +7,7 @@
 "use client";
 
 import { useState, useTransition } from "react";
-import { ChevronLeft, Clock, AlertTriangle } from "lucide-react";
+import { ChevronLeft, AlertTriangle } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { updateWorkingHours } from "./actions";
 import {
@@ -161,7 +161,7 @@ export function WorkingHoursForm({
           break_end: existing.break_end || "",
         };
       }
-      return defaultDay;
+      return { ...defaultDay, is_available: false };
     });
   };
 
@@ -173,7 +173,7 @@ export function WorkingHoursForm({
     (initialEmergency.surchargeType as "fixed" | "percent") || "percent",
   );
   const [surchargeAmount, setSurchargeAmount] = useState<number>(
-    initialEmergency.surchargeAmount || 50,
+    initialEmergency.surchargeAmount ?? 0,
   );
   const [responseTime, setResponseTime] = useState(
     initialResponseTime || "within_few_hours",
@@ -370,6 +370,9 @@ export function WorkingHoursForm({
                   }
                   className="px-2 py-1 border border-gray-200 rounded text-sm min-h-[44px]"
                 >
+                  {!TIME_OPTIONS.includes(day.start_time) && (
+                    <option value={day.start_time}>{day.start_time}</option>
+                  )}
                   {TIME_OPTIONS.map((time) => (
                     <option key={time} value={time}>
                       {time}
@@ -384,6 +387,9 @@ export function WorkingHoursForm({
                   }
                   className="px-2 py-1 border border-gray-200 rounded text-sm min-h-[44px]"
                 >
+                  {!TIME_OPTIONS.includes(day.end_time) && (
+                    <option value={day.end_time}>{day.end_time}</option>
+                  )}
                   {TIME_OPTIONS.map((time) => (
                     <option key={time} value={time}>
                       {time}

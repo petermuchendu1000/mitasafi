@@ -7992,6 +7992,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      save_provider_working_hours: {
+        Args: {
+          p_provider_id: string;
+          p_intervals: Json;
+          p_emergency_available: boolean;
+          p_surcharge_type: string | null;
+          p_surcharge_amount: number | null;
+          p_response_time: string;
+        };
+        Returns: undefined;
+      };
       release_commitment: {
         Args: { p_booking_id: string; p_reason: string };
         Returns: boolean;
