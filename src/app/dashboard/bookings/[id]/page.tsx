@@ -400,6 +400,8 @@ export default async function BookingDetailPage({ params }: PageProps) {
               bookingId={booking.id}
               currentUserId={user.id}
               bookingStatus={status}
+              otherPartyName={booking.provider?.business_name || "Service provider"}
+              hasRecipient={!!booking.provider_id}
             />
             {media.length > 0 && (
               <JobPhotos

@@ -738,8 +738,11 @@ export type Database = {
       };
       booking_messages: {
         Row: {
+          attachment_mime: string | null;
+          attachment_path: string | null;
           booking_id: string;
           created_at: string | null;
+          delivered_at: string | null;
           id: string;
           is_read: boolean | null;
           message: string;
@@ -748,8 +751,11 @@ export type Database = {
           sender_role: string;
         };
         Insert: {
+          attachment_mime?: string | null;
+          attachment_path?: string | null;
           booking_id: string;
           created_at?: string | null;
+          delivered_at?: string | null;
           id?: string;
           is_read?: boolean | null;
           message: string;
@@ -758,8 +764,11 @@ export type Database = {
           sender_role: string;
         };
         Update: {
+          attachment_mime?: string | null;
+          attachment_path?: string | null;
           booking_id?: string;
           created_at?: string | null;
+          delivered_at?: string | null;
           id?: string;
           is_read?: boolean | null;
           message?: string;

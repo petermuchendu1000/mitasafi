@@ -1,139 +1,223 @@
-// =============================================================================
-// MITASAFI: MESSAGE INPUT COMPONENT
-// =============================================================================
-// Text input with send button for the booking chat.
-// Handles Enter key, character count, disabled state, and focus management.
-// =============================================================================
-
 "use client";
 
-import { useState, useRef, useCallback, useEffect } from "react";
-import { cn } from "@/lib/utils";
-import { Send, Loader2 } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
+import { Paperclip, Send, Smile, X } from "lucide-react";
+import {
+  chatMediaError,
+  CHAT_MEDIA_ACCEPT,
+  CHAT_TEXT_LIMIT,
+} from "@/lib/booking-chat";
+import styles from "./booking-chat.module.css";
 
-// =============================================================================
-// TYPES
-// =============================================================================
-
-interface MessageInputProps {
-  /** Called when the user submits a message. */
-  onSend: (text: string) => Promise<void>;
-  /** Whether a send operation is in progress. */
-  isSending: boolean;
-  /** Whether the input should be disabled (e.g. for cancelled bookings). */
-  disabled?: boolean;
-  /** Placeholder text. */
-  placeholder?: string;
-  /** Maximum characters allowed. */
-  maxLength?: number;
-}
-
-// =============================================================================
-// COMPONENT
-// =============================================================================
+const emojis = [
+  ["🙂", "Slight smile"],
+  ["😊", "Smile"],
+  ["👍", "Thumbs up"],
+  ["🙏", "Thank you"],
+  ["❤️", "Heart"],
+  ["👋", "Wave"],
+  ["😂", "Laugh"],
+  ["🎉", "Celebrate"],
+  ["✅", "Check mark"],
+  ["📍", "Location"],
+  ["🛠️", "Tools"],
+  ["🏠", "Home"],
+];
 
 export function MessageInput({
   onSend,
   isSending,
-  disabled = false,
-  placeholder = "Type a message…",
-  maxLength = 5000,
-}: MessageInputProps) {
+  error,
+}: {
+  onSend: (id: string, text: string, file: File | null) => Promise<boolean>;
+  isSending: boolean;
+  error: string;
+}) {
   const [text, setText] = useState("");
-  const textareaRef = useRef<HTMLTextAreaElement>(null);
-
-  const trimmed = text.trim();
-  const isEmpty = trimmed.length === 0;
-  const isOverLimit = trimmed.length > maxLength;
-  const canSend = !isEmpty && !isOverLimit && !isSending && !disabled;
-
-  // Auto-resize textarea based on content
-  const adjustHeight = useCallback(() => {
-    const el = textareaRef.current;
-    if (!el) return;
-    el.style.height = "auto";
-    // Cap at ~6 lines (approx 144px)
-    el.style.height = `${Math.min(el.scrollHeight, 144)}px`;
-  }, []);
+  const [file, setFile] = useState<File | null>(null);
+  const [preview, setPreview] = useState("");
+  const [fileError, setFileError] = useState("");
+  const [showEmojis, setShowEmojis] = useState(false);
+  const input = useRef<HTMLTextAreaElement>(null);
+  const picker = useRef<HTMLInputElement>(null);
+  const emojiButton = useRef<HTMLButtonElement>(null);
+  const draftId = useRef<string | null>(null);
 
   useEffect(() => {
-    adjustHeight();
-  }, [text, adjustHeight]);
+    if (preview) return () => URL.revokeObjectURL(preview);
+  }, [preview]);
 
-  const handleSend = useCallback(async () => {
+  useEffect(() => {
+    const element = input.current;
+    if (!element) return;
+    element.style.height = "auto";
+    element.style.height = `${Math.min(element.scrollHeight + 2, 120)}px`;
+  }, [text]);
+
+  function updateText(value: string) {
+    draftId.current = null;
+    setText(value.slice(0, CHAT_TEXT_LIMIT));
+  }
+
+  function updateFile(value: File | null) {
+    const fault = value ? chatMediaError(value) : null;
+    setFileError(fault ?? "");
+    if (fault) return;
+    draftId.current = null;
+    setFile(value);
+    setPreview(value ? URL.createObjectURL(value) : "");
+  }
+
+  function insert(emoji: string) {
+    const start = input.current?.selectionStart ?? text.length;
+    const end = input.current?.selectionEnd ?? start;
+    updateText(text.slice(0, start) + emoji + text.slice(end));
+    setShowEmojis(false);
+    input.current?.focus();
+    requestAnimationFrame(() =>
+      input.current?.setSelectionRange(
+        start + emoji.length,
+        start + emoji.length,
+      ),
+    );
+  }
+
+  const canSend = !isSending && (!!text.trim() || !!file);
+  async function send() {
     if (!canSend) return;
-    const messageText = trimmed;
-    setText("");
-    await onSend(messageText);
-    // Re-focus the input after sending
-    textareaRef.current?.focus();
-  }, [canSend, trimmed, onSend]);
-
-  const handleKeyDown = useCallback(
-    (e: React.KeyboardEvent<HTMLTextAreaElement>) => {
-      // Enter sends (without Shift)
-      if (e.key === "Enter" && !e.shiftKey) {
-        e.preventDefault();
-        handleSend();
-      }
-    },
-    [handleSend]
-  );
+    draftId.current ??= crypto.randomUUID();
+    setShowEmojis(false);
+    if (await onSend(draftId.current, text, file)) {
+      updateText("");
+      updateFile(null);
+    }
+  }
 
   return (
-    <div className="border-t border-gray-200 bg-white">
-      <div className="flex items-end gap-2 p-3 sm:p-4">
-        <div className="flex-1 relative">
-          <textarea
-            ref={textareaRef}
-            value={text}
-            onChange={(e) => setText(e.target.value)}
-            onKeyDown={handleKeyDown}
-            placeholder={disabled ? "Messaging is not available" : placeholder}
-            disabled={disabled || isSending}
-            rows={1}
-            className={cn(
-              "w-full resize-none rounded-xl border px-4 py-2.5 text-sm",
-              "placeholder:text-gray-400 focus:outline-none focus:ring-2",
-              "transition-colors",
-              disabled
-                ? "bg-gray-50 border-gray-200 text-gray-400 cursor-not-allowed"
-                : "bg-gray-50 border-gray-200 text-gray-900 focus:ring-brand-500 focus:border-brand-500",
-              isOverLimit && "border-red-300 focus:ring-red-500"
-            )}
-            aria-label="Message input"
-          />
-          {/* Character count (shown near limit) */}
-          {trimmed.length > maxLength * 0.9 && (
-            <span
-              className={cn(
-                "absolute bottom-1 right-3 text-[10px]",
-                isOverLimit ? "text-red-500" : "text-gray-400"
-              )}
-            >
-              {trimmed.length}/{maxLength}
-            </span>
-          )}
+    <form
+      className={styles.composer}
+      onSubmit={(event) => {
+        event.preventDefault();
+        void send();
+      }}
+    >
+      {file && (
+        <div className={styles.preview}>
+          {preview &&
+            (file.type.startsWith("video/") ? (
+              <video
+                src={preview}
+                aria-label="Video preview"
+                preload="metadata"
+              />
+            ) : (
+              // eslint-disable-next-line @next/next/no-img-element -- local file preview
+              <img src={preview} alt="" />
+            ))}
+          <span>{file.name}</span>
+          <button
+            type="button"
+            aria-label="Remove attachment"
+            disabled={isSending}
+            onClick={() => updateFile(null)}
+          >
+            <X size={19} aria-hidden="true" />
+          </button>
         </div>
-        <button
-          onClick={handleSend}
-          disabled={!canSend}
-          className={cn(
-            "flex-shrink-0 w-10 h-10 rounded-xl flex items-center justify-center",
-            "transition-all duration-150",
-            canSend
-              ? "bg-brand-700 text-white hover:bg-brand-800 active:scale-95 shadow-sm"
-              : "bg-gray-100 text-gray-400 cursor-not-allowed"
-          )}
-          aria-label="Send message"
+      )}
+      {(fileError || error) && (
+        <p className={styles.error} role="alert">
+          {fileError || error}
+        </p>
+      )}
+      {showEmojis && (
+        <div
+          className={styles.emojis}
+          role="group"
+          aria-label="Emoji picker"
+          onKeyDown={(event) => {
+            if (event.key === "Escape") {
+              setShowEmojis(false);
+              emojiButton.current?.focus();
+            }
+          }}
         >
-          {isSending ? (
-            <Loader2 className="w-4 h-4 animate-spin" />
-          ) : (
-            <Send className="w-4 h-4" />
-          )}
+          {emojis.map(([emoji, label]) => (
+            <button
+              key={emoji}
+              type="button"
+              aria-label={label}
+              onClick={() => insert(emoji)}
+            >
+              {emoji}
+            </button>
+          ))}
+        </div>
+      )}
+      <div className={styles.controls}>
+        <input
+          type="file"
+          hidden
+          ref={picker}
+          accept={CHAT_MEDIA_ACCEPT}
+          onChange={(event) => {
+            updateFile(event.currentTarget.files?.[0] ?? null);
+            event.currentTarget.value = "";
+          }}
+        />
+        <button
+          type="button"
+          aria-label="Attach a photo or video"
+          disabled={isSending}
+          onClick={() => picker.current?.click()}
+        >
+          <Paperclip size={20} aria-hidden="true" />
+        </button>
+        <button
+          type="button"
+          ref={emojiButton}
+          aria-label="Add emoji"
+          aria-expanded={showEmojis}
+          disabled={isSending}
+          onClick={() => setShowEmojis((open) => !open)}
+        >
+          <Smile size={20} aria-hidden="true" />
+        </button>
+        <textarea
+          rows={1}
+          ref={input}
+          value={text}
+          onChange={(event) => updateText(event.target.value)}
+          maxLength={CHAT_TEXT_LIMIT}
+          readOnly={isSending}
+          aria-label="Message"
+          placeholder="Message…"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && showEmojis) setShowEmojis(false);
+            if (
+              event.key === "Enter" &&
+              !event.shiftKey &&
+              !event.nativeEvent.isComposing
+            ) {
+              event.preventDefault();
+              void send();
+            }
+          }}
+        />
+        <button
+          type="submit"
+          className={styles.send}
+          disabled={!canSend}
+          aria-label={isSending ? "Sending message" : "Send message"}
+        >
+          <Send size={18} aria-hidden="true" />
         </button>
       </div>
-    </div>
+      {isSending && (
+        <p className={styles.sending} role="status">
+          {file ? "Uploading attachment…" : "Sending…"}
+        </p>
+      )}
+    </form>
   );
 }

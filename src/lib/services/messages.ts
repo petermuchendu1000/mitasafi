@@ -4,18 +4,14 @@
 // Server-side data-access functions for the booking_messages table.
 // Covers: fetching messages, unread counts, and marking as read.
 //
-// All functions use the session-aware server client so RLS policies
-// enforce participant-only access. The one exception is sendMessage(),
-// which lives in the server action layer (not here) and uses the admin
-// client to also trigger notifications for the other party.
+// Thread history uses the session-aware server client and participant RLS.
+// The message API verifies membership before sending or recording receipts.
 // =============================================================================
 
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
-import type {
-  BookingMessage,
-  BookingMessageWithSender,
-} from "@/types/bookings";
+import type { BookingStatus } from "@/types/bookings";
+import type { BookingMessageWithSender } from "@/types/bookings";
 
 // =============================================================================
 // GET MESSAGES FOR A BOOKING
@@ -27,6 +23,7 @@ export interface GetBookingMessagesParams {
   limit?: number;
   /** Cursor for pagination — created_at of the oldest loaded message. */
   before?: string;
+  beforeId?: string;
 }
 
 export interface GetBookingMessagesResult {
@@ -44,9 +41,9 @@ export interface GetBookingMessagesResult {
  * supporting "load older" pagination via the `before` cursor.
  */
 export async function getBookingMessages(
-  params: GetBookingMessagesParams
+  params: GetBookingMessagesParams,
 ): Promise<GetBookingMessagesResult> {
-  const { bookingId, limit = 50, before } = params;
+  const { bookingId, limit = 50, before, beforeId } = params;
 
   const emptyResult: GetBookingMessagesResult = {
     messages: [],
@@ -59,13 +56,20 @@ export async function getBookingMessages(
 
     let query = supabase
       .from("booking_messages")
-      .select("*")
+      .select(
+        "id, booking_id, sender_id, sender_role, message, is_read, read_at, created_at, delivered_at, attachment_mime",
+      )
       .eq("booking_id", bookingId)
-      .order("created_at", { ascending: false })
+      .order("created_at", { ascending: false, nullsFirst: false })
+      .order("id", { ascending: false })
       .limit(limit + 1); // fetch one extra to detect hasMore
 
     // Cursor-based pagination: load messages older than the cursor
-    if (before) {
+    if (before && beforeId) {
+      query = query.or(
+        `created_at.lt.${before},and(created_at.eq.${before},id.lt.${beforeId})`,
+      );
+    } else if (before) {
       query = query.lt("created_at", before);
     }
 
@@ -76,7 +80,7 @@ export async function getBookingMessages(
       return { ...emptyResult, error: error.message };
     }
 
-    const rows = (data ?? []) as BookingMessage[];
+    const rows = (data ?? []) as BookingMessageWithSender[];
     const hasMore = rows.length > limit;
     const messages = hasMore ? rows.slice(0, limit) : rows;
 
@@ -100,7 +104,7 @@ export async function getBookingMessages(
  */
 export async function getUnreadCountForBooking(
   bookingId: string,
-  currentUserId: string
+  currentUserId: string,
 ): Promise<number> {
   try {
     const supabase = await createClient();
@@ -140,7 +144,7 @@ export async function getUnreadCountForBooking(
  */
 export async function getUnreadCountsForBookings(
   bookingIds: string[],
-  userId: string
+  userId: string,
 ): Promise<Map<string, number>> {
   if (bookingIds.length === 0) return new Map();
 
@@ -185,7 +189,7 @@ export async function getUnreadCountsForBookings(
  * efficient than a single admin query with joins.
  */
 export async function getTotalUnreadMessageCount(
-  userId: string
+  userId: string,
 ): Promise<number> {
   try {
     const admin = createAdminClient();
@@ -210,23 +214,19 @@ export async function getTotalUnreadMessageCount(
     // We need messages from bookings the user participates in.
     // Since booking_messages only has booking_id, we first get
     // the user's booking IDs then filter.
-    let bookingQuery = admin
-      .from("bookings")
-      .select("id");
+    let bookingQuery = admin.from("bookings").select("id");
 
     if (providerId) {
       // User is both customer and provider — find bookings for either role
       bookingQuery = bookingQuery.or(
-        `customer_id.eq.${userId},provider_id.eq.${providerId}`
+        `customer_id.eq.${userId},provider_id.eq.${providerId}`,
       );
     } else {
       bookingQuery = bookingQuery.eq("customer_id", userId);
     }
 
     const { data: bookingRows } = await bookingQuery;
-    const bookingIds = (bookingRows ?? []).map(
-      (b: { id: string }) => b.id
-    );
+    const bookingIds = (bookingRows ?? []).map((b: { id: string }) => b.id);
 
     if (bookingIds.length === 0) return 0;
 
@@ -246,43 +246,37 @@ export async function getTotalUnreadMessageCount(
 }
 
 // =============================================================================
-// MARK MESSAGES AS READ
+// RECORD RECIPIENT RECEIPTS
 // =============================================================================
 
-/**
- * Mark all unread messages in a booking as read for the current user.
- * Only marks messages sent by OTHER users (not the user's own messages).
- *
- * Uses the admin client to ensure the update succeeds regardless of the
- * exact RLS `WITH CHECK` clause, while still scoping to the correct user.
- */
-export async function markMessagesAsRead(
+export async function recordMessageReceipt(
   bookingId: string,
-  currentUserId: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const admin = createAdminClient();
+  recipientId: string,
+  messageIds: string[],
+  state: "delivered" | "read",
+) {
+  if (!messageIds.length) return true;
+  const admin = createAdminClient();
+  const now = new Date().toISOString();
+  const { error } = await admin
+    .from("booking_messages")
+    .update({ delivered_at: now })
+    .eq("booking_id", bookingId)
+    .neq("sender_id", recipientId)
+    .in("id", messageIds)
+    .is("delivered_at", null);
 
-    const { error } = await admin
-      .from("booking_messages")
-      .update({ is_read: true, read_at: new Date().toISOString() })
-      .eq("booking_id", bookingId)
-      .eq("is_read", false)
-      .neq("sender_id", currentUserId);
+  if (error) return false;
+  if (state === "delivered") return true;
 
-    if (error) {
-      console.error("[Messages] Mark-as-read error:", error);
-      return { success: false, error: error.message };
-    }
-
-    return { success: true };
-  } catch (err) {
-    console.error("[Messages] Unexpected mark-as-read error:", err);
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unknown error",
-    };
-  }
+  const { error: readError } = await admin
+    .from("booking_messages")
+    .update({ is_read: true, read_at: now })
+    .eq("booking_id", bookingId)
+    .neq("sender_id", recipientId)
+    .in("id", messageIds)
+    .or("is_read.is.null,is_read.eq.false");
+  return !readError;
 }
 
 // =============================================================================
@@ -297,10 +291,15 @@ export async function markMessagesAsRead(
  */
 export async function getBookingParticipantRole(
   bookingId: string,
-  userId: string
+  userId: string,
 ): Promise<{
   role: "customer" | "provider" | null;
-  booking: { id: string; customer_id: string; provider_id: string | null } | null;
+  booking: {
+    id: string;
+    customer_id: string;
+    provider_id: string | null;
+    status: BookingStatus;
+  } | null;
   providerUserId: string | null;
   error: string | null;
 }> {
@@ -310,12 +309,17 @@ export async function getBookingParticipantRole(
     // Fetch the booking
     const { data: booking, error } = await admin
       .from("bookings")
-      .select("id, customer_id, provider_id")
+      .select("id, customer_id, provider_id, status")
       .eq("id", bookingId)
       .single();
 
     if (error || !booking) {
-      return { role: null, booking: null, providerUserId: null, error: "Booking not found." };
+      return {
+        role: null,
+        booking: null,
+        providerUserId: null,
+        error: "Booking not found.",
+      };
     }
 
     // Check if user is the customer
@@ -351,7 +355,12 @@ export async function getBookingParticipantRole(
       }
     }
 
-    return { role: null, booking: null, providerUserId: null, error: "Not a participant." };
+    return {
+      role: null,
+      booking: null,
+      providerUserId: null,
+      error: "Not a participant.",
+    };
   } catch (err) {
     console.error("[Messages] Participant check error:", err);
     return {

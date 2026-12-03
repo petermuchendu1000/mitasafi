@@ -412,6 +412,8 @@ export interface BookingMessage {
   is_read: boolean;
   read_at: string | null;
   created_at: string;
+  delivered_at: string | null;
+  attachment_mime: string | null;
 }
 
 /** Insert shape for the `booking_messages` table. */
