@@ -556,13 +556,13 @@ export interface CalendarBooking {
   id: string;
   scheduled_start: string;
   scheduled_end: string | null;
-  status: string;
-  customer_notes: string | null;
+  status: BookingStatus;
+  booking_flow_type: Booking["booking_flow_type"];
+  metadata: Pick<NonNullable<Booking["metadata"]>, "location_summary" | "is_flexible"> | null;
   service: {
     id: string;
     name: string;
   } | null;
-  customer_name: string | null;
 }
 
 /**
@@ -585,14 +585,15 @@ export async function getProviderScheduledBookings(
         scheduled_start,
         scheduled_end,
         status,
-        customer_notes,
+        booking_flow_type,
+        metadata,
         service:services!service_id ( id, name )
         `,
       )
       .eq("provider_id", providerId)
       .not("scheduled_start", "is", null)
       .gte("scheduled_start", rangeStart)
-      .lte("scheduled_start", rangeEnd)
+      .lt("scheduled_start", rangeEnd)
       .in("status", [
         "confirmed",
         "scheduled",
@@ -602,8 +603,13 @@ export async function getProviderScheduledBookings(
         "rework_required",
         "completed",
         "customer_confirmed",
+        "payment_pending",
+        "payment_failed",
+        "disputed",
+        "resolved",
       ])
-      .order("scheduled_start", { ascending: true });
+      .order("scheduled_start", { ascending: true })
+      .order("id", { ascending: true });
 
     if (error) {
       console.error("[Bookings] getProviderScheduledBookings error:", error);

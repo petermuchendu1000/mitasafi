@@ -1,252 +1,256 @@
-/**
- * Calendar View (Client Component)
- *
- * Renders a 7-day week grid with scheduled bookings slotted into each day.
- * Navigation: prev/next week arrows update URL search params.
- */
-
-"use client";
-
-import { useMemo } from "react";
-import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
-import { ChevronLeft, ChevronRight, Calendar, Clock } from "lucide-react";
+import { CalendarDays, ChevronLeft, ChevronRight, MapPin } from "lucide-react";
+import { formatVisitTime, getVisitFields } from "@/lib/booking-time";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
-import type { BookingStatus } from "@/types/bookings";
 import type { CalendarBooking } from "@/lib/services/bookings";
+import styles from "./calendar.module.css";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+const calendarPath = "/dashboard/provider/calendar";
+const dateLabel = new Intl.DateTimeFormat("en-KE", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+const agendaTitle = new Intl.DateTimeFormat("en-KE", {
+  weekday: "long",
+  day: "numeric",
+  month: "short",
+  timeZone: "UTC",
+});
+const weekday = new Intl.DateTimeFormat("en-KE", {
+  weekday: "short",
+  timeZone: "UTC",
+});
 
-interface CalendarViewProps {
-  bookings: CalendarBooking[];
-  weekStartISO: string; // "YYYY-MM-DD"
+function asDate(day: string) {
+  return new Date(`${day}T00:00:00Z`);
 }
 
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-function addDays(dateStr: string, days: number): string {
-  const d = new Date(dateStr);
-  d.setDate(d.getDate() + days);
-  return d.toISOString().split("T")[0];
+function calendarHref(week?: string, day?: string) {
+  const search = new URLSearchParams();
+  if (week) search.set("week", week);
+  if (day) search.set("day", day);
+  return search.size ? `${calendarPath}?${search}` : calendarPath;
 }
 
-const DAY_NAMES = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-
-function formatDayHeader(isoDate: string): {
-  dayName: string;
-  dayNumber: string;
-  monthShort: string;
-} {
-  const d = new Date(isoDate + "T12:00:00"); // noon to avoid timezone shifts
-  return {
-    dayName: DAY_NAMES[d.getDay() === 0 ? 6 : d.getDay() - 1],
-    dayNumber: d.getDate().toString(),
-    monthShort: d.toLocaleDateString("en-KE", { month: "short" }),
-  };
-}
-
-function formatTime(iso: string): string {
-  return new Date(iso).toLocaleTimeString("en-KE", {
-    hour: "2-digit",
-    minute: "2-digit",
-    hour12: true,
-  });
-}
-
-function isToday(isoDate: string): boolean {
-  const today = new Date().toISOString().split("T")[0];
-  return isoDate === today;
-}
-
-// =============================================================================
-// COMPONENT
-// =============================================================================
-
-export function CalendarView({ bookings, weekStartISO }: CalendarViewProps) {
-  const router = useRouter();
-  const searchParams = useSearchParams();
-
-  // Build array of 7 day dates starting from weekStartISO
-  const days = useMemo(() => {
-    return Array.from({ length: 7 }, (_, i) => addDays(weekStartISO, i));
-  }, [weekStartISO]);
-
-  // Group bookings by day
-  const bookingsByDay = useMemo(() => {
-    const map: Record<string, CalendarBooking[]> = {};
-    for (const day of days) {
-      map[day] = [];
-    }
-    for (const b of bookings) {
-      if (!b.scheduled_start) continue;
-      const dayKey = b.scheduled_start.split("T")[0];
-      if (map[dayKey]) {
-        map[dayKey].push(b);
-      }
-    }
-    return map;
-  }, [bookings, days]);
-
-  // Navigation
-  const prevWeek = addDays(weekStartISO, -7);
-  const nextWeek = addDays(weekStartISO, 7);
-
-  const goToWeek = (weekDate: string) => {
-    const params = new URLSearchParams(searchParams.toString());
-    params.set("week", weekDate);
-    router.push(`/dashboard/provider/calendar?${params.toString()}`);
-  };
-
-  const goToToday = () => {
-    router.push("/dashboard/provider/calendar");
-  };
-
-  // Week label
-  const weekLabel = useMemo(() => {
-    const start = new Date(weekStartISO + "T12:00:00");
-    const end = new Date(addDays(weekStartISO, 6) + "T12:00:00");
-    const opts: Intl.DateTimeFormatOptions = { month: "short", day: "numeric" };
-    const startStr = start.toLocaleDateString("en-KE", opts);
-    const endStr = end.toLocaleDateString("en-KE", {
-      ...opts,
-      year: "numeric",
-    });
-    return `${startStr} to ${endStr}`;
-  }, [weekStartISO]);
+function VisitRow({
+  booking,
+  start,
+  day,
+}: {
+  booking: CalendarBooking;
+  start: Date;
+  day: string;
+}) {
+  const service = booking.service?.name || "Home service";
+  const label =
+    booking.status === "confirmed"
+      ? "Preferred time"
+      : booking.status === "scheduled"
+        ? "Scheduled"
+        : getBookingStatusConfig(booking.status).label;
+  const end = booking.scheduled_end ? new Date(booking.scheduled_end) : null;
+  const endDay = end && end > start ? getVisitFields(end).date : null;
 
   return (
-    <div className="space-y-4">
-      {/* Navigation header */}
-      <div className="flex items-center justify-between bg-white rounded-xl border border-gray-200 px-4 py-3">
-        <button
-          onClick={() => goToWeek(prevWeek)}
-          className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors min-h-[44px]"
-          aria-label="Previous week"
-        >
-          <ChevronLeft className="w-5 h-5" />
-        </button>
-
-        <div className="flex items-center gap-3">
-          <h2 className="text-sm font-semibold text-gray-900">{weekLabel}</h2>
-          <button
-            onClick={goToToday}
-            className="text-xs font-medium text-teal-600 hover:text-teal-700 px-2 py-1 rounded hover:bg-teal-50 transition-colors min-h-[44px]"
-          >
-            Today
-          </button>
+    <li>
+      <Link
+        href={`/dashboard/provider/jobs/${booking.id}`}
+        prefetch={false}
+        className={styles.visit}
+      >
+        <div className={styles.slot}>
+          <time dateTime={booking.scheduled_start}>
+            {formatVisitTime(start)}
+          </time>
+          {booking.status !== "confirmed" && endDay && end && (
+            <span>
+              to{" "}
+              <time dateTime={booking.scheduled_end ?? undefined}>
+                {endDay !== day && `${agendaTitle.format(asDate(endDay))}, `}
+                {formatVisitTime(end)}
+              </time>
+            </span>
+          )}
         </div>
+        <div className={styles.visitDetails}>
+          <p className={styles.service}>{service}</p>
+          <p className={styles.status}>{label}</p>
+          {booking.metadata?.location_summary && (
+            <p className={styles.location}>
+              <MapPin size={15} aria-hidden="true" />
+              {booking.metadata.location_summary}
+            </p>
+          )}
+        </div>
+        <ChevronRight
+          size={18}
+          className={styles.arrow}
+          strokeWidth={1.7}
+          aria-hidden="true"
+        />
+      </Link>
+    </li>
+  );
+}
 
-        <button
-          onClick={() => goToWeek(nextWeek)}
-          className="p-2 rounded-lg text-gray-500 hover:bg-gray-100 hover:text-gray-900 transition-colors min-h-[44px]"
-          aria-label="Next week"
-        >
-          <ChevronRight className="w-5 h-5" />
-        </button>
-      </div>
+export function CalendarView({
+  bookings,
+  days,
+  prevWeek,
+  nextWeek,
+  today,
+  selectedDay,
+}: {
+  bookings: CalendarBooking[] | null;
+  days: string[];
+  prevWeek: string;
+  nextWeek: string;
+  today: string;
+  selectedDay?: string;
+}) {
+  const weekStart = days[0];
+  const fullWeek = calendarHref(weekStart);
+  const weekLabel = dateLabel.formatRange(asDate(weekStart), asDate(days[6]));
+  const visitsByDay = new Map<
+    string,
+    { booking: CalendarBooking; start: Date }[]
+  >(days.map((day) => [day, []]));
+  for (const booking of bookings ?? []) {
+    if (
+      booking.status === "confirmed" &&
+      (booking.metadata?.is_flexible ||
+        booking.booking_flow_type === "emergency")
+    )
+      continue;
+    const start = new Date(booking.scheduled_start);
+    if (!Number.isFinite(start.getTime())) continue;
+    visitsByDay.get(getVisitFields(start).date)?.push({ booking, start });
+  }
+  const agendaDays = selectedDay
+    ? [selectedDay]
+    : days.filter((day) => visitsByDay.get(day)?.length);
+  const hasVisits = agendaDays.some((day) => visitsByDay.get(day)?.length);
 
-      {/* Week grid */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-7 gap-3">
-        {days.map((day) => {
-          const { dayName, dayNumber, monthShort } = formatDayHeader(day);
-          const dayBookings = bookingsByDay[day] ?? [];
-          const today = isToday(day);
+  return (
+    <>
+      <section className={styles.week} aria-labelledby="calendar-week">
+        <div className={styles.weekHeading}>
+          <div>
+            <h2 id="calendar-week">{weekLabel}</h2>
+            <p>East Africa Time</p>
+          </div>
+          <nav aria-label="Calendar weeks" className={styles.weekNav}>
+            <Link href={calendarHref(prevWeek)} aria-label="Previous week">
+              <ChevronLeft size={20} aria-hidden="true" />
+            </Link>
+            <Link href={calendarHref(undefined, today)}>Today</Link>
+            <Link href={calendarHref(nextWeek)} aria-label="Next week">
+              <ChevronRight size={20} aria-hidden="true" />
+            </Link>
+          </nav>
+        </div>
+        <nav aria-label="Days of the week">
+          <ul className={styles.days}>
+            {days.map((day) => {
+              const date = asDate(day);
+              const count = visitsByDay.get(day)?.length ?? 0;
+              const label = count
+                ? `${count} ${count === 1 ? "entry" : "entries"}`
+                : "No entries";
+              return (
+                <li key={day}>
+                  <Link
+                    href={calendarHref(weekStart, day)}
+                    aria-current={
+                      day === selectedDay
+                        ? "page"
+                        : day === today
+                          ? "date"
+                          : undefined
+                    }
+                    data-today={day === today}
+                    aria-label={`${agendaTitle.format(date)}${day === today ? ", today" : ""}${bookings ? `, ${label}` : ""}`}
+                  >
+                    <span>{weekday.format(date)}</span>
+                    <strong>{date.getUTCDate()}</strong>
+                    {count > 0 && (
+                      <span className={styles.dot} aria-hidden="true" />
+                    )}
+                  </Link>
+                </li>
+              );
+            })}
+          </ul>
+        </nav>
+      </section>
 
-          return (
-            <div
-              key={day}
-              className={`bg-white rounded-xl border ${
-                today
-                  ? "border-teal-300 ring-1 ring-teal-100"
-                  : "border-gray-200"
-              } overflow-hidden`}
+      <section className={styles.agenda} aria-labelledby="calendar-agenda">
+        <header className={styles.agendaHeading}>
+          <h2 id="calendar-agenda">
+            {selectedDay
+              ? agendaTitle.format(asDate(selectedDay))
+              : "Week agenda"}
+          </h2>
+          {selectedDay && (
+            <Link className={styles.textLink} href={fullWeek}>
+              Full week
+            </Link>
+          )}
+        </header>
+
+        {!bookings ? (
+          <div className={styles.empty}>
+            <h3>Calendar unavailable</h3>
+            <p>Try again to load your visits.</p>
+            <a
+              className={styles.textLink}
+              href={calendarHref(weekStart, selectedDay)}
             >
-              {/* Day header */}
-              <div
-                className={`px-3 py-2 border-b ${
-                  today
-                    ? "bg-teal-50 border-teal-200"
-                    : "bg-gray-50 border-gray-100"
-                }`}
-              >
-                <div className="flex items-center justify-between">
-                  <span
-                    className={`text-xs font-medium ${
-                      today ? "text-teal-700" : "text-gray-500"
-                    }`}
-                  >
-                    {dayName}
-                  </span>
-                  <span
-                    className={`text-xs ${
-                      today ? "text-teal-600 font-semibold" : "text-gray-400"
-                    }`}
-                  >
-                    {monthShort} {dayNumber}
-                  </span>
-                </div>
-              </div>
-
-              {/* Bookings */}
-              <div className="p-2 space-y-2 min-h-[80px]">
-                {dayBookings.length === 0 ? (
-                  <div className="flex items-center justify-center h-full py-4">
-                    <p className="text-xs text-gray-300">No jobs</p>
-                  </div>
-                ) : (
-                  dayBookings.map((b) => {
-                    const config = getBookingStatusConfig(
-                      b.status as BookingStatus,
-                    );
-                    return (
-                      <Link
-                        key={b.id}
-                        href={`/dashboard/provider/jobs/${b.id}`}
-                        className="block rounded-lg hover:shadow-sm transition-shadow"
-                      >
-                        <div
-                          className={`rounded-lg px-2.5 py-2 border-l-3 ${config.bgColor}`}
-                          style={{
-                            borderLeftWidth: "3px",
-                            borderLeftColor: "currentColor",
-                          }}
-                        >
-                          <p
-                            className={`text-xs font-medium truncate ${config.color}`}
-                          >
-                            {b.service?.name ?? "Job"}
-                          </p>
-                          <div className="flex items-center gap-1 mt-0.5">
-                            <Clock className="w-3 h-3 text-gray-400" />
-                            <span className="text-[11px] text-gray-500">
-                              {formatTime(b.scheduled_start)}
-                            </span>
-                          </div>
-                        </div>
-                      </Link>
-                    );
-                  })
-                )}
-              </div>
-            </div>
-          );
-        })}
-      </div>
-
-      {/* Empty state */}
-      {bookings.length === 0 && (
-        <div className="text-center py-12">
-          <Calendar className="w-10 h-10 text-gray-300 mx-auto mb-3" />
-          <p className="text-sm text-gray-500">No scheduled jobs this week</p>
-          <p className="text-xs text-gray-400 mt-1">
-            Schedule a job from the job detail page
-          </p>
-        </div>
-      )}
-    </div>
+              Reload calendar
+            </a>
+          </div>
+        ) : !hasVisits ? (
+          <div className={styles.empty}>
+            <CalendarDays size={24} strokeWidth={1.6} aria-hidden="true" />
+            <h3>
+              {selectedDay ? "No visits on this day" : "No visits this week"}
+            </h3>
+            <Link
+              className={styles.textLink}
+              href="/dashboard/provider/jobs?tab=active"
+            >
+              View active jobs
+            </Link>
+          </div>
+        ) : (
+          agendaDays.map((day) => (
+            <section
+              key={day}
+              className={styles.agendaDay}
+              aria-label={agendaTitle.format(asDate(day))}
+            >
+              {!selectedDay && (
+                <h3>
+                  {agendaTitle.format(asDate(day))}
+                  {day === today && <span>Today</span>}
+                </h3>
+              )}
+              <ul>
+                {visitsByDay.get(day)?.map(({ booking, start }) => (
+                  <VisitRow
+                    key={booking.id}
+                    booking={booking}
+                    start={start}
+                    day={day}
+                  />
+                ))}
+              </ul>
+            </section>
+          ))
+        )}
+      </section>
+    </>
   );
 }
