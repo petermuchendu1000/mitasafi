@@ -50,6 +50,7 @@ import type {
 import type { BookingStatus } from "@/types/bookings";
 import { setAuditContext } from "@/lib/services/audit-context";
 import { PAYABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
+import { getVisitFields, parseVisitTime } from "@/lib/booking-time";
 
 // =============================================================================
 // 1. INITIATE PAYMENT
@@ -594,240 +595,202 @@ export async function getProviderEarnings(): Promise<{
   error: string | null;
 }> {
   const emptySummary: EarningsSummary = {
-    totalEarnings: 0,
-    walletBalance: 0,
-    pendingPayouts: 0,
-    completedPayouts: 0,
-    thisMonthEarnings: 0,
-    lastMonthEarnings: 0,
-    totalTransactions: 0,
-    platformFeesTotal: 0,
+    totalEarnings: null,
+    walletBalance: null,
+    pendingPayouts: null,
+    thisMonthEarnings: null,
   };
 
   try {
-    const { user, error: authError } = await getCachedUser();
-    if (authError || !user) {
-      return { summary: emptySummary, error: "Please sign in." };
-    }
-
-    const { providerId, error: providerError } = await getCachedProviderId();
-    if (providerError || !providerId) {
+    const { providerId, error } = await getCachedProviderId();
+    if (error || !providerId) {
       return { summary: emptySummary, error: "Provider profile not found." };
     }
 
     const admin = createAdminClient();
     const now = new Date();
-    const thisMonthStart = new Date(
-      now.getFullYear(),
-      now.getMonth(),
-      1,
-    ).toISOString();
-    const lastMonthStart = new Date(
-      now.getFullYear(),
-      now.getMonth() - 1,
-      1,
-    ).toISOString();
+    const month = getVisitFields(now).date.slice(0, 7);
+    const monthStart = parseVisitTime(`${month}-01`, "00:00")!.toISOString();
 
-    const [
-      walletResult,
-      totalPaymentsResult,
-      thisMonthResult,
-      lastMonthResult,
-      pendingPayoutsResult,
-      completedPayoutsResult,
-      feesResult,
-    ] = await Promise.all([
-      // 1. Wallet balance + total_earnings from service_providers
+    const [wallet, monthEarnings, pendingPayouts] = await Promise.all([
       admin
         .from("service_providers")
         .select("wallet_balance, total_earnings")
         .eq("id", providerId)
         .single(),
-
-      // 2. Count of completed payments
-      admin
-        .from("booking_payments")
-        .select("id", { count: "exact", head: true })
-        .eq("provider_id", providerId)
-        .eq("status", "completed"),
-
-      // 3. This month's earnings
-      admin
-        .from("booking_payments")
-        .select("provider_amount")
-        .eq("provider_id", providerId)
-        .eq("status", "completed")
-        .gte("confirmed_at", thisMonthStart),
-
-      // 4. Last month's earnings
-      admin
-        .from("booking_payments")
-        .select("provider_amount")
-        .eq("provider_id", providerId)
-        .eq("status", "completed")
-        .gte("confirmed_at", lastMonthStart)
-        .lt("confirmed_at", thisMonthStart),
-
-      // 5. Pending payouts total
-      admin
-        .from("provider_payouts")
-        .select("amount")
-        .eq("provider_id", providerId)
-        .in("status", ["pending", "processing"]),
-
-      // 6. Completed payouts total
-      admin
-        .from("provider_payouts")
-        .select("amount")
-        .eq("provider_id", providerId)
-        .eq("status", "completed"),
-
-      // 7. Total platform fees
-      admin
-        .from("booking_payments")
-        .select("platform_fee")
-        .eq("provider_id", providerId)
-        .eq("status", "completed"),
+      sumEarningsRows(
+        (start, end) =>
+          admin
+            .from("booking_payments")
+            .select("provider_amount")
+            .eq("provider_id", providerId)
+            .eq("status", "completed")
+            .gte("confirmed_at", monthStart)
+            .lte("confirmed_at", now.toISOString())
+            .order("confirmed_at")
+            .order("id")
+            .range(start, end),
+        (row) => row.provider_amount,
+      ),
+      sumEarningsRows(
+        (start, end) =>
+          admin
+            .from("provider_payouts")
+            .select("amount")
+            .eq("provider_id", providerId)
+            .in("status", ["pending", "processing"])
+            .order("id")
+            .range(start, end),
+        (row) => row.amount,
+      ),
     ]);
 
-    const sumField = (
-      rows: Array<Record<string, number>> | null,
-      field: string,
-    ): number =>
-      (rows || []).reduce((sum: number, r) => sum + (r[field] || 0), 0);
+    if (wallet.error)
+      console.error("[Payments] Could not load wallet balance:", wallet.error);
+    const summary = {
+      totalEarnings: wallet.data?.total_earnings ?? null,
+      walletBalance: wallet.data?.wallet_balance ?? null,
+      pendingPayouts,
+      thisMonthEarnings: monthEarnings,
+    };
 
     return {
-      summary: {
-        totalEarnings: walletResult.data?.total_earnings || 0,
-        walletBalance: walletResult.data?.wallet_balance || 0,
-        pendingPayouts: sumField(pendingPayoutsResult.data, "amount"),
-        completedPayouts: sumField(completedPayoutsResult.data, "amount"),
-        thisMonthEarnings: sumField(thisMonthResult.data, "provider_amount"),
-        lastMonthEarnings: sumField(lastMonthResult.data, "provider_amount"),
-        totalTransactions: totalPaymentsResult.count || 0,
-        platformFeesTotal: sumField(feesResult.data, "platform_fee"),
-      },
-      error: null,
+      summary,
+      error: Object.values(summary).some((value) => value == null)
+        ? "Some earnings information is unavailable."
+        : null,
     };
-  } catch (err) {
-    console.error("[Payments] getProviderEarnings error:", err);
-    return {
-      summary: emptySummary,
-      error: err instanceof Error ? err.message : "Unknown error",
-    };
+  } catch (error) {
+    console.error("[Payments] Could not load earnings:", error);
+    return { summary: emptySummary, error: "Couldn’t load earnings." };
   }
 }
 
-/**
- * Get paginated transaction history for the authenticated provider.
- */
+async function sumEarningsRows<T>(
+  read: (
+    start: number,
+    end: number,
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
+  amount: (row: T) => number,
+) {
+  const pageSize = 500;
+  let cents = 0;
+  for (let start = 0; ; start += pageSize) {
+    const { data, error } = await read(start, start + pageSize - 1);
+    if (error || !data) {
+      console.error("[Payments] Could not load earnings totals:", error);
+      return null;
+    }
+    for (const row of data) cents += Math.round(amount(row) * 100);
+    if (data.length < pageSize) return cents / 100;
+  }
+}
+
+/** Reads a chronological page of activity for the signed-in provider. */
 export async function getProviderTransactions(params?: {
-  page?: number;
-  pageSize?: number;
   type?: "payment" | "payout" | "all";
+  before?: { date: string; id: string };
 }): Promise<{
   transactions: EarningsTransaction[];
-  total: number;
+  hasMore: boolean;
   error: string | null;
 }> {
   try {
-    const { user, error: authError } = await getCachedUser();
-    if (authError || !user) {
-      return { transactions: [], total: 0, error: "Please sign in." };
-    }
-
-    const { providerId, error: providerError } = await getCachedProviderId();
-    if (providerError || !providerId) {
+    const { providerId, error } = await getCachedProviderId();
+    if (error || !providerId) {
       return {
         transactions: [],
-        total: 0,
+        hasMore: false,
         error: "Provider profile not found.",
       };
     }
 
-    const page = params?.page ?? 1;
-    const pageSize = params?.pageSize ?? 20;
     const type = params?.type ?? "all";
-    const offset = (page - 1) * pageSize;
-
+    const before = params?.before;
+    const historyLimit = 20;
     const admin = createAdminClient();
-    const transactions: EarningsTransaction[] = [];
-    let total = 0;
+    // Both tables use the same ordering so the last visible row can serve as a cursor.
+    const cutoff =
+      before &&
+      /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[-+]\d\d:\d\d)$/.test(
+        before.date,
+      ) &&
+      /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(before.id) &&
+      Number.isFinite(Date.parse(before.date))
+        ? `created_at.lt.${before.date},and(created_at.eq.${before.date},id.lt.${before.id})`
+        : null;
+    const payments = admin
+      .from("booking_payments")
+      .select(
+        "id, provider_amount, status, platform_fee, mpesa_receipt_number, booking_id, created_at, payment_method",
+      )
+      .eq("provider_id", providerId)
+      .eq("status", "completed")
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(historyLimit + 1);
+    const payouts = admin
+      .from("provider_payouts")
+      .select(
+        "id, amount, status, mpesa_receipt_number, reference, created_at, payout_method",
+      )
+      .eq("provider_id", providerId)
+      .order("created_at", { ascending: false })
+      .order("id", { ascending: false })
+      .limit(historyLimit + 1);
+    const [paymentResult, payoutResult] = await Promise.all([
+      type === "payout" ? null : cutoff ? payments.or(cutoff) : payments,
+      type === "payment" ? null : cutoff ? payouts.or(cutoff) : payouts,
+    ]);
 
-    if (type === "all" || type === "payment") {
-      const { data: payments, count } = await admin
-        .from("booking_payments")
-        .select(
-          "id, provider_amount, status, mpesa_receipt_number, booking_id, created_at, payment_method",
-          { count: "exact" },
-        )
-        .eq("provider_id", providerId)
-        .eq("status", "completed")
-        .order("created_at", { ascending: false })
-        .range(offset, offset + pageSize - 1);
-
-      if (payments) {
-        for (const p of payments) {
-          transactions.push({
-            id: p.id,
-            type: "payment",
-            amount: p.provider_amount,
-            status: p.status,
-            description: `Payment via ${p.payment_method}`,
-            mpesaReceipt: p.mpesa_receipt_number,
-            bookingId: p.booking_id,
-            createdAt: p.created_at,
-          });
-        }
-      }
-      total += count || 0;
+    if (paymentResult?.error || payoutResult?.error) {
+      throw paymentResult?.error ?? payoutResult?.error;
     }
 
-    if (type === "all" || type === "payout") {
-      const { data: payouts, count } = await admin
-        .from("provider_payouts")
-        .select(
-          "id, amount, status, mpesa_receipt_number, reference, created_at, payout_method",
-          { count: "exact" },
-        )
-        .eq("provider_id", providerId)
-        .order("created_at", { ascending: false })
-        .range(offset, offset + pageSize - 1);
-
-      if (payouts) {
-        for (const p of payouts) {
-          transactions.push({
-            id: p.id,
-            type: "payout",
-            amount: -p.amount, // Negative for withdrawals
-            status: p.status,
-            description: `Payout via ${p.payout_method}`,
-            mpesaReceipt: p.mpesa_receipt_number,
-            bookingId: null,
-            createdAt: p.created_at,
-          });
-        }
-      }
-      total += count || 0;
-    }
-
-    // Sort merged transactions by date
-    transactions.sort(
+    const items: EarningsTransaction[] = [
+      ...(paymentResult?.data ?? []).map((item) => ({
+        id: item.id,
+        type: "payment" as const,
+        amount: item.provider_amount,
+        status: item.status,
+        method: item.payment_method,
+        platformFee: item.platform_fee,
+        reference: item.mpesa_receipt_number,
+        bookingId: item.booking_id,
+        createdAt: item.created_at,
+      })),
+      ...(payoutResult?.data ?? []).map((item) => ({
+        id: item.id,
+        type: "payout" as const,
+        amount: -item.amount,
+        status: item.status,
+        method: item.payout_method,
+        platformFee: null,
+        reference: item.mpesa_receipt_number || item.reference,
+        bookingId: null,
+        createdAt: item.created_at,
+      })),
+    ];
+    items.sort(
       (a, b) =>
-        new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime(),
+        // The DB uses one time zone for serialized timestamps. Compare the whole
+        // value on millisecond ties to keep PostgreSQL's microsecond ordering.
+        Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
+        b.createdAt.localeCompare(a.createdAt) ||
+        b.id.localeCompare(a.id),
     );
 
     return {
-      transactions: transactions.slice(0, pageSize),
-      total,
+      transactions: items.slice(0, historyLimit),
+      hasMore: items.length > historyLimit,
       error: null,
     };
-  } catch (err) {
-    console.error("[Payments] getProviderTransactions error:", err);
+  } catch (error) {
+    console.error("[Payments] Could not load activity:", error);
     return {
       transactions: [],
-      total: 0,
-      error: err instanceof Error ? err.message : "Unknown error",
+      hasMore: false,
+      error: "Couldn’t load payment activity.",
     };
   }
 }

@@ -31,7 +31,7 @@ export default async function PayoutRequestPage() {
   const { summary } = await getProviderEarnings();
 
   // Redirect if no balance
-  if (summary.walletBalance < 100) {
+  if (summary.walletBalance == null || summary.walletBalance < 100) {
     redirect("/dashboard/provider/earnings");
   }
 
