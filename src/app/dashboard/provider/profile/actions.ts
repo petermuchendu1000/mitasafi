@@ -16,6 +16,11 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
 import { revalidatePath } from "next/cache";
+import {
+  buildWeeklyHours,
+  readWeeklyHours,
+} from "@/lib/services/provider-working-hours";
+import { RESPONSE_TIME_OPTIONS } from "@/types/provider-profile";
 import type {
   Neighborhood,
   NeighborhoodCluster,
@@ -24,7 +29,6 @@ import type {
   ProviderWorkingHours,
   ProfileBasicsFormData,
   WorkingHoursFormData,
-  DayOfWeek,
 } from "@/types/provider-profile";
 
 // ============================================================================
@@ -152,11 +156,12 @@ export async function getProviderProfile(): Promise<{
           .select(`*, neighborhood:neighborhoods(*)`)
           .eq("provider_id", provider.id),
 
-        // Working hours - check both tables (legacy and new)
+        // General weekly hours are shared with the availability page.
         supabase
           .from("provider_availability_intervals")
           .select("*")
           .eq("provider_id", provider.id)
+          .is("service_id", null)
           .eq("is_exception", false)
           .eq("is_active", true),
 
@@ -177,44 +182,7 @@ export async function getProviderProfile(): Promise<{
         })(),
       ]);
 
-    // Convert availability intervals to working hours format
-    const dayRuleMap: Record<string, number> = {
-      SU: 0,
-      MO: 1,
-      TU: 2,
-      WE: 3,
-      TH: 4,
-      FR: 5,
-      SA: 6,
-    };
-
-    const workingHours = (workingHoursResult.data || []).map(
-      (interval: {
-        id: string;
-        provider_id: string;
-        available_from: string;
-        available_to: string;
-        recurrence_rule: string | null;
-      }) => {
-        let dayOfWeek = 0;
-        if (interval.recurrence_rule) {
-          const match = interval.recurrence_rule.match(/BYDAY=(\w{2})/);
-          if (match) dayOfWeek = dayRuleMap[match[1]] ?? 0;
-        }
-        const fromDate = new Date(interval.available_from);
-        const toDate = new Date(interval.available_to);
-        return {
-          id: interval.id,
-          provider_id: interval.provider_id,
-          day_of_week: dayOfWeek,
-          is_available: true,
-          start_time: fromDate.toTimeString().slice(0, 5),
-          end_time: toDate.toTimeString().slice(0, 5),
-          break_start: null,
-          break_end: null,
-        };
-      },
-    );
+    const workingHours = readWeeklyHours(workingHoursResult.data ?? []);
 
     const profile = {
       ...provider,
@@ -810,173 +778,87 @@ export async function updateWorkingHours(data: WorkingHoursFormData): Promise<{
   error: string | null;
 }> {
   try {
-    // Use cached auth - deduped with layout
-    const { user, error: authError } = await getCachedUser();
+    const { user } = await getCachedUser();
+    if (!user)
+      return { success: false, error: "Sign in to save your availability." };
+    const { providerId } = await getCachedProviderId();
+    if (!providerId)
+      return { success: false, error: "Provider profile not found." };
 
-    if (authError) {
-      console.error("[updateWorkingHours] Auth error:", authError);
-      return { success: false, error: `Authentication error: ${authError}` };
-    }
-
-    if (!user) {
-      return { success: false, error: "Not authenticated" };
-    }
-
-    console.log("[updateWorkingHours] User:", user.id);
-
-    // Use admin client for database operations
-    const adminClient = createAdminClient();
-
-    const { data: provider, error: providerError } = await adminClient
-      .from("service_providers")
-      .select("id")
-      .eq("user_id", user.id)
-      .single();
-
-    if (providerError) {
-      console.error(
-        "[updateWorkingHours] Provider lookup error:",
-        providerError,
-      );
+    let intervals;
+    try {
+      intervals = buildWeeklyHours(data.schedule);
+    } catch (error) {
       return {
         success: false,
-        error: `Provider lookup failed: ${providerError.message}`,
+        error:
+          error instanceof Error ? error.message : "Check your working hours.",
       };
     }
 
-    if (!provider) {
-      return { success: false, error: "Provider not found" };
+    const {
+      emergency_available: emergency,
+      emergency_surcharge_type: type,
+      emergency_surcharge_amount: amount,
+      response_time: responseTime,
+    } = data;
+    if (
+      responseTime &&
+      !RESPONSE_TIME_OPTIONS.some((option) => option.value === responseTime)
+    ) {
+      return { success: false, error: "Choose a response time from the list." };
+    }
+    if (
+      emergency &&
+      ((type != null && type !== "fixed" && type !== "percent") ||
+        (amount != null &&
+          (!type ||
+            !Number.isFinite(amount) ||
+            amount < 0 ||
+            amount > (type === "percent" ? 100 : 50000))))
+    ) {
+      return { success: false, error: "Check the urgent request surcharge." };
     }
 
-    console.log("[updateWorkingHours] Provider ID:", provider.id);
+    const admin = createAdminClient();
+    const { error } = await admin.rpc("save_provider_working_hours", {
+      p_provider_id: providerId,
+      p_intervals: intervals,
+      p_emergency_available: emergency,
+      p_surcharge_type: type ?? null,
+      p_surcharge_amount: amount ?? null,
+      p_response_time: responseTime,
+    });
 
-    // Validate at least one available day
-    const hasAvailableDay = data.schedule.some((s) => s.is_available);
-    if (!hasAvailableDay) {
-      return { success: false, error: "Please set at least one available day" };
-    }
-
-    // Update provider emergency/response settings
-    const { error: updateProviderError } = await adminClient
-      .from("service_providers")
-      .update({
-        emergency_available: data.emergency_available,
-        emergency_surcharge_type: data.emergency_available
-          ? data.emergency_surcharge_type || null
-          : null,
-        emergency_surcharge_amount: data.emergency_available
-          ? data.emergency_surcharge_amount || null
-          : null,
-        response_time: data.response_time || null,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", provider.id);
-
-    if (updateProviderError) {
-      console.error(
-        "[updateWorkingHours] Provider update error:",
-        updateProviderError,
-      );
+    if (error) {
+      console.error("[updateWorkingHours] Save failed:", error);
       return {
         success: false,
-        error: `Provider settings update failed: ${updateProviderError.message}`,
+        error:
+          error.code === "23P01"
+            ? "These hours overlap an existing availability window. Choose a different time and try again."
+            : "We couldn’t save your availability. Try again.",
       };
     }
-
-    console.log(
-      "[updateWorkingHours] Updated provider emergency/response settings",
-    );
-
-    // Delete existing availability intervals for this provider
-    const { error: deleteError } = await adminClient
-      .from("provider_availability_intervals")
-      .delete()
-      .eq("provider_id", provider.id)
-      .is("is_exception", false);
-
-    if (deleteError) {
-      console.error("[updateWorkingHours] Delete error:", deleteError);
-      return {
-        success: false,
-        error: `Delete existing hours failed: ${deleteError.message}`,
-      };
-    }
-
-    console.log("[updateWorkingHours] Deleted existing intervals");
-
-    // Convert day-of-week schedule to intervals with recurrence rules
-    // Day mapping: 0=SU, 1=MO, 2=TU, 3=WE, 4=TH, 5=FR, 6=SA
-    const dayMap = ["SU", "MO", "TU", "WE", "TH", "FR", "SA"];
-
-    // Get a reference date (today) for creating intervals
-    const today = new Date();
-    const availabilityIntervals = data.schedule
-      .filter((s) => s.is_available && s.start_time && s.end_time)
-      .map((s) => {
-        // day_of_week is already 0-6 (DayOfWeek type)
-        const dayIndex = s.day_of_week;
-        const daysUntilTarget = (dayIndex - today.getDay() + 7) % 7;
-        const targetDate = new Date(today);
-        targetDate.setDate(today.getDate() + daysUntilTarget);
-
-        // Parse start and end times
-        const [startHour, startMin] = s.start_time.split(":").map(Number);
-        const [endHour, endMin] = s.end_time.split(":").map(Number);
-
-        const availableFrom = new Date(targetDate);
-        availableFrom.setHours(startHour, startMin, 0, 0);
-
-        const availableTo = new Date(targetDate);
-        availableTo.setHours(endHour, endMin, 0, 0);
-
-        return {
-          provider_id: provider.id,
-          service_id: null,
-          available_from: availableFrom.toISOString(),
-          available_to: availableTo.toISOString(),
-          recurrence_rule: `FREQ=WEEKLY;BYDAY=${dayMap[dayIndex]}`,
-          is_exception: false,
-          is_active: true,
-        };
-      });
-
-    console.log(
-      "[updateWorkingHours] Inserting intervals:",
-      availabilityIntervals.length,
-    );
-
-    if (availabilityIntervals.length > 0) {
-      const { error: insertError } = await adminClient
-        .from("provider_availability_intervals")
-        .insert(availabilityIntervals);
-
-      if (insertError) {
-        console.error("[updateWorkingHours] Insert error:", insertError);
-        return {
-          success: false,
-          error: `Insert working hours failed: ${insertError.message}`,
-        };
-      }
-    }
-
-    console.log("[updateWorkingHours] Successfully updated working hours");
 
     revalidatePath("/dashboard/provider");
+    revalidatePath("/dashboard/provider/profile");
+    revalidatePath("/dashboard/provider/availability");
+    revalidatePath(`/services/provider/${providerId}`);
     return { success: true, error: null };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
     console.error("[updateWorkingHours] Unexpected error:", error);
-    return { success: false, error: `Unexpected error: ${errorMessage}` };
+    return {
+      success: false,
+      error: "We couldn’t save your availability. Try again.",
+    };
   }
 }
 
 /**
  * Get provider's current working hours
  *
- * PERFORMANCE OPTIMIZED:
- * - Uses getCachedUser() for auth deduplication
- * - Parallel queries for provider + intervals
- * - Reads from provider_availability_intervals and converts to day-of-week format for UI.
+ * Reads general weekly intervals and converts their timestamps to local hours.
  */
 export async function getProviderWorkingHours(): Promise<{
   hours: ProviderWorkingHours[];
@@ -1006,7 +888,7 @@ export async function getProviderWorkingHours(): Promise<{
     const adminClient = createAdminClient();
 
     // First get provider ID (need it for intervals query)
-    const { data: provider } = await adminClient
+    const { data: provider, error: providerError } = await adminClient
       .from("service_providers")
       .select(
         "id, emergency_available, emergency_surcharge_type, emergency_surcharge_amount, response_time",
@@ -1014,72 +896,26 @@ export async function getProviderWorkingHours(): Promise<{
       .eq("user_id", user.id)
       .single();
 
-    if (!provider) {
-      return { ...defaultResponse, error: null };
-    }
+    if (providerError || !provider)
+      return { ...defaultResponse, error: "Couldn’t load provider settings." };
 
-    // Fetch availability intervals
-    const { data: intervals } = await adminClient
+    const { data: intervals, error: hoursError } = await adminClient
       .from("provider_availability_intervals")
-      .select("*")
+      .select("id, provider_id, available_from, available_to, recurrence_rule")
       .eq("provider_id", provider.id)
+      .is("service_id", null)
       .eq("is_exception", false)
-      .eq("is_active", true);
-
-    // Convert intervals with recurrence rules to day-of-week format
-    // BYDAY mapping: SU=0, MO=1, TU=2, WE=3, TH=4, FR=5, SA=6
-    const dayRuleMap: Record<string, number> = {
-      SU: 0,
-      MO: 1,
-      TU: 2,
-      WE: 3,
-      TH: 4,
-      FR: 5,
-      SA: 6,
-    };
-
-    const hours: ProviderWorkingHours[] = (intervals || []).map(
-      (interval: {
-        id: string;
-        provider_id: string;
-        available_from: string;
-        available_to: string;
-        recurrence_rule: string | null;
-      }) => {
-        // Extract day from recurrence rule (FREQ=WEEKLY;BYDAY=MO)
-        let dayOfWeek = 0;
-        if (interval.recurrence_rule) {
-          const match = interval.recurrence_rule.match(/BYDAY=(\w{2})/);
-          if (match) {
-            dayOfWeek = dayRuleMap[match[1]] ?? 0;
-          }
-        }
-
-        // Extract times from timestamps
-        const fromDate = new Date(interval.available_from);
-        const toDate = new Date(interval.available_to);
-
-        const startTime = fromDate.toTimeString().slice(0, 5);
-        const endTime = toDate.toTimeString().slice(0, 5);
-
-        return {
-          id: interval.id,
-          provider_id: interval.provider_id,
-          day_of_week: dayOfWeek,
-          is_available: true,
-          start_time: startTime,
-          end_time: endTime,
-          break_start: null,
-          break_end: null,
-        };
-      },
-    );
+      .eq("is_active", true)
+      .order("available_from", { ascending: true });
+    if (hoursError)
+      return { ...defaultResponse, error: "Couldn’t load your working hours." };
+    const hours = readWeeklyHours(intervals ?? []);
 
     return {
       hours,
       emergencyAvailable: provider.emergency_available || false,
       emergencySurchargeType: provider.emergency_surcharge_type || null,
-      emergencySurchargeAmount: provider.emergency_surcharge_amount || null,
+      emergencySurchargeAmount: provider.emergency_surcharge_amount ?? null,
       responseTime: provider.response_time || null,
       error: null,
     };
