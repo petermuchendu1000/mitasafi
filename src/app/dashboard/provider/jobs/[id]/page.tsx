@@ -326,6 +326,8 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
               bookingId={booking.id}
               currentUserId={user.id}
               bookingStatus={status}
+              otherPartyName={customer?.full_name || "Customer"}
+              hasRecipient={true}
             />
           </section>
           <JobPhotos

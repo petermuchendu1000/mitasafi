@@ -1,3 +1,4 @@
+import { chatMediaLabel } from "@/lib/booking-chat";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { ConversationSummary } from "@/types/bookings";
 
@@ -36,7 +37,7 @@ export async function getBookingConversations(
   const { data: messages, error: messagesError } = await admin
     .from("booking_messages")
     .select(
-      "booking_id, message, created_at, sender_id, is_read, booking:bookings!booking_id!inner(id)",
+      "booking_id, message, attachment_mime, created_at, sender_id, is_read, booking:bookings!booking_id!inner(id)",
     )
     .in("booking_id", [...bookingById.keys()])
     .eq(`booking.${column}`, ownerId)
@@ -65,7 +66,9 @@ export async function getBookingConversations(
       continue;
     }
 
-    const preview = message.message?.replace(/\s+/g, " ").trim() ?? "";
+    const preview =
+      message.message?.replace(/\s+/g, " ").trim() ||
+      (message.attachment_mime ? chatMediaLabel(message.attachment_mime) : "");
     threads.set(message.booking_id, {
       bookingId: message.booking_id,
       otherPartyName: providerInbox

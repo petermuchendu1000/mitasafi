@@ -1,340 +1,256 @@
-// =============================================================================
-// MITASAFI: REAL-TIME BOOKING MESSAGES HOOK
-// =============================================================================
-// Client-side hook that provides real-time messaging for a single booking.
-//
-// ARCHITECTURE (mirrors useNotifications.ts):
-//   1. On mount: fetch existing messages via API route
-//   2. Subscribe to Supabase Realtime for INSERT/UPDATE events
-//   3. On new message from OTHER party → add to state, call onMessage()
-//   4. On update (is_read change) → update in state
-//   5. Provides sendMessage() that POSTs to the API route
-//   6. Provides markAsRead() for marking received messages as read
-//
-// Supabase Realtime RLS: the subscription is filtered by booking_id.
-// RLS on booking_messages ensures only participants receive events.
-// =============================================================================
-
 "use client";
 
-import { useEffect, useRef, useCallback, useState, useMemo } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
-import type {
-  RealtimeChannel,
-  RealtimePostgresInsertPayload,
-  RealtimePostgresUpdatePayload,
-} from "@supabase/supabase-js";
 import type { BookingMessage } from "@/types/bookings";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+type MessagePage = { messages: BookingMessage[]; hasMore: boolean };
 
-interface UseBookingMessagesOptions {
-  /** The booking to subscribe to. */
-  bookingId: string;
-  /** The current user's ID (to distinguish own vs. received messages). */
-  currentUserId: string;
-  /** Callback when a new message arrives from the OTHER party. */
-  onMessage?: (message: BookingMessage) => void;
-  /** Whether to auto-mark received messages as read on arrival. */
-  autoMarkRead?: boolean;
-  /** Number of messages to fetch initially. */
-  limit?: number;
+function mergeMessages(previous: BookingMessage[], incoming: BookingMessage[]) {
+  const messages = new Map(previous.map((message) => [message.id, message]));
+  for (const message of incoming) {
+    const known = messages.get(message.id);
+    messages.set(message.id, {
+      ...message,
+      is_read: message.is_read || !!known?.is_read,
+      read_at: known?.read_at ?? message.read_at,
+      delivered_at: known?.delivered_at ?? message.delivered_at,
+    });
+  }
+  return [...messages.values()].sort(
+    (a, b) =>
+      (a.created_at || "").localeCompare(b.created_at || "") ||
+      a.id.localeCompare(b.id),
+  );
 }
 
-interface UseBookingMessagesReturn {
-  /** Messages in chronological order (oldest first). */
-  messages: BookingMessage[];
-  /** Whether the initial fetch is loading. */
-  isLoading: boolean;
-  /** Whether Supabase Realtime is connected. */
-  isConnected: boolean;
-  /** Connection status label. */
-  connectionStatus: "connecting" | "connected" | "disconnected" | "error";
-  /** Error message if any. */
-  error: string | null;
-  /** Whether there are older messages to load. */
-  hasMore: boolean;
-  /** Send a new message. Returns the created message on success. */
-  sendMessage: (text: string) => Promise<BookingMessage | null>;
-  /** Whether a send operation is in progress. */
-  isSending: boolean;
-  /** Load older messages (cursor-based pagination). */
-  loadMore: () => Promise<void>;
-  /** Whether a loadMore operation is in progress. */
-  isLoadingMore: boolean;
-  /** Mark all received messages in this booking as read. */
-  markAsRead: () => Promise<void>;
-}
-
-// =============================================================================
-// HOOK
-// =============================================================================
-
-export function useBookingMessages(
-  options: UseBookingMessagesOptions
-): UseBookingMessagesReturn {
-  const {
-    bookingId,
-    currentUserId,
-    onMessage,
-    autoMarkRead = true,
-    limit = 50,
-  } = options;
-
-  // ── State ──────────────────────────────────────────────────────────
+export function useBookingMessages(bookingId: string, currentUserId: string) {
+  const router = useRouter();
+  const url = `/api/services/jobs/${bookingId}/messages`;
   const [messages, setMessages] = useState<BookingMessage[]>([]);
-  const [isLoading, setIsLoading] = useState(true);
-  const [isConnected, setIsConnected] = useState(false);
-  const [connectionStatus, setConnectionStatus] =
-    useState<UseBookingMessagesReturn["connectionStatus"]>("disconnected");
-  const [error, setError] = useState<string | null>(null);
+  const [isLoading, setLoading] = useState(true);
   const [hasMore, setHasMore] = useState(false);
-  const [isSending, setIsSending] = useState(false);
-  const [isLoadingMore, setIsLoadingMore] = useState(false);
+  const [isLoadingMore, setLoadingMore] = useState(false);
+  const [loadError, setLoadError] = useState("");
+  const [isSending, setSending] = useState(false);
+  const [sendError, setSendError] = useState("");
+  const loaded = useRef(false);
+  const sending = useRef(false);
+  const fetching = useRef(false);
+  const visible = useRef(new Set<string>());
+  const pending = useRef(new Set<string>());
+  const delivered = useRef(new Set<string>());
+  const read = useRef(new Set<string>());
+  const messagesRef = useRef(messages);
 
-  // ── Refs (stable across renders) ──────────────────────────────────
-  const channelRef = useRef<RealtimeChannel | null>(null);
-  const onMessageRef = useRef(onMessage);
-  const supabase = useMemo(() => createClient(), []);
-
-  // Keep callback ref up to date
-  useEffect(() => {
-    onMessageRef.current = onMessage;
-  }, [onMessage]);
-
-  // ── Fetch messages from API ───────────────────────────────────────
-  const fetchMessages = useCallback(
-    async (before?: string) => {
-      const params = new URLSearchParams({
-        limit: String(limit),
-        markRead: String(autoMarkRead),
-      });
-      if (before) params.set("before", before);
-
-      const res = await fetch(
-        `/api/services/jobs/${bookingId}/messages?${params.toString()}`
-      );
-
-      if (!res.ok) {
-        const body = await res.json().catch(() => ({}));
-        throw new Error(body.error || `HTTP ${res.status}`);
+  const fetchPage = useCallback(
+    async (before?: BookingMessage) => {
+      const query = new URLSearchParams();
+      if (before?.created_at) {
+        query.set("before", before.created_at);
+        query.set("beforeId", before.id);
       }
-
-      return (await res.json()) as {
-        messages: BookingMessage[];
-        hasMore: boolean;
-      };
+      const response = await fetch(`${url}?${query}`, { cache: "no-store" });
+      if (!response.ok) throw new Error("Couldn’t load messages.");
+      return (await response.json()) as MessagePage;
     },
-    [bookingId, limit, autoMarkRead]
+    [url],
   );
 
-  // ── Send a message ────────────────────────────────────────────────
-  const sendMessage = useCallback(
-    async (text: string): Promise<BookingMessage | null> => {
-      const trimmed = text.trim();
-      if (!trimmed) return null;
-
-      setIsSending(true);
-      try {
-        const res = await fetch(
-          `/api/services/jobs/${bookingId}/messages`,
-          {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ message: trimmed }),
-          }
-        );
-
-        if (!res.ok) {
-          const body = await res.json().catch(() => ({}));
-          throw new Error(body.error || `HTTP ${res.status}`);
-        }
-
-        const { message } = (await res.json()) as { message: BookingMessage };
-
-        // Optimistically add the message if Realtime hasn't delivered it yet.
-        // Uses a Set-like dedup based on ID to prevent duplicates.
-        setMessages((prev) => {
-          if (prev.some((m) => m.id === message.id)) return prev;
-          return [...prev, message];
-        });
-
-        return message;
-      } catch (err) {
-        console.error("[useBookingMessages] Send error:", err);
-        setError(err instanceof Error ? err.message : "Failed to send");
-        return null;
-      } finally {
-        setIsSending(false);
-      }
-    },
-    [bookingId]
-  );
-
-  // ── Load older messages ───────────────────────────────────────────
-  const loadMore = useCallback(async () => {
-    if (isLoadingMore || !hasMore || messages.length === 0) return;
-
-    setIsLoadingMore(true);
+  const sync = useCallback(async () => {
+    if (fetching.current) return;
+    fetching.current = true;
     try {
-      // Oldest loaded message is at index 0 (chronological order)
-      const oldestTimestamp = messages[0].created_at;
-      const result = await fetchMessages(oldestTimestamp);
-
-      // Prepend older messages (they arrive newest-first from API, so reverse)
-      const olderMessages = [...result.messages].reverse();
-      setMessages((prev) => {
-        const existingIds = new Set(prev.map((m) => m.id));
-        const deduped = olderMessages.filter((m) => !existingIds.has(m.id));
-        return [...deduped, ...prev];
-      });
-      setHasMore(result.hasMore);
-    } catch (err) {
-      console.error("[useBookingMessages] Load more error:", err);
+      const page = await fetchPage();
+      setMessages((previous) => mergeMessages(previous, page.messages));
+      if (!loaded.current) setHasMore(page.hasMore);
+      setLoadError("");
+      loaded.current = true;
+    } catch {
+      setLoadError("Couldn’t refresh messages.");
     } finally {
-      setIsLoadingMore(false);
+      fetching.current = false;
+      setLoading(false);
     }
-  }, [isLoadingMore, hasMore, messages, fetchMessages]);
+  }, [fetchPage]);
 
-  // ── Mark as read ──────────────────────────────────────────────────
-  const markAsRead = useCallback(async () => {
-    try {
-      await fetch(
-        `/api/services/jobs/${bookingId}/messages?markRead=true&limit=0`
-      );
-      // Optimistically update local state
-      setMessages((prev) =>
-        prev.map((m) =>
-          m.sender_id !== currentUserId && !m.is_read
-            ? { ...m, is_read: true, read_at: new Date().toISOString() }
-            : m
-        )
-      );
-    } catch (err) {
-      console.error("[useBookingMessages] Mark-read error:", err);
-    }
-  }, [bookingId, currentUserId]);
-
-  // ── Initialize: fetch + subscribe ─────────────────────────────────
   useEffect(() => {
-    let mounted = true;
-
-    const initialize = async () => {
-      setConnectionStatus("connecting");
-      setIsLoading(true);
-
-      try {
-        // Fetch existing messages
-        const result = await fetchMessages();
-
-        if (!mounted) return;
-
-        // API returns newest-first; reverse for chronological display
-        setMessages([...result.messages].reverse());
-        setHasMore(result.hasMore);
-        setError(null);
-      } catch (err) {
-        if (!mounted) return;
-        console.error("[useBookingMessages] Init fetch error:", err);
-        setError(err instanceof Error ? err.message : "Failed to load messages");
-      } finally {
-        if (mounted) setIsLoading(false);
-      }
-
-      // Subscribe to realtime changes
-      const channel = supabase
-        .channel(`booking-messages-${bookingId}`)
-        .on<BookingMessage>(
-          "postgres_changes",
-          {
-            event: "INSERT",
-            schema: "public",
-            table: "booking_messages",
-            filter: `booking_id=eq.${bookingId}`,
-          },
-          (payload: RealtimePostgresInsertPayload<BookingMessage>) => {
-            if (!mounted) return;
-
-            const newMsg = payload.new;
-
-            // Deduplicate (optimistic add from sendMessage may have already placed it)
-            setMessages((prev) => {
-              if (prev.some((m) => m.id === newMsg.id)) return prev;
-              return [...prev, newMsg];
-            });
-
-            // If message is from the other party, fire callback
-            if (newMsg.sender_id !== currentUserId) {
-              onMessageRef.current?.(newMsg);
-            }
-          }
-        )
-        .on<BookingMessage>(
-          "postgres_changes",
-          {
-            event: "UPDATE",
-            schema: "public",
-            table: "booking_messages",
-            filter: `booking_id=eq.${bookingId}`,
-          },
-          (payload: RealtimePostgresUpdatePayload<BookingMessage>) => {
-            if (!mounted) return;
-
-            const updated = payload.new;
-            setMessages((prev) =>
-              prev.map((m) => (m.id === updated.id ? updated : m))
-            );
-          }
-        )
-        .subscribe((status) => {
-          if (!mounted) return;
-
-          if (status === "SUBSCRIBED") {
-            setIsConnected(true);
-            setConnectionStatus("connected");
-            setError(null);
-          } else if (status === "CHANNEL_ERROR") {
-            setIsConnected(false);
-            setConnectionStatus("error");
-            setError("Realtime connection error");
-          } else if (status === "TIMED_OUT") {
-            setIsConnected(false);
-            setConnectionStatus("error");
-            setError("Realtime connection timed out");
-          } else if (status === "CLOSED") {
-            setIsConnected(false);
-            setConnectionStatus("disconnected");
-          }
-        });
-
-      channelRef.current = channel;
-    };
-
-    initialize();
-
+    const supabase = createClient();
+    let refreshTimer: ReturnType<typeof setTimeout>;
+    function queueRefresh() {
+      clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        void sync();
+      }, 120);
+    }
+    const channel = supabase
+      .channel(`booking-messages-${bookingId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "booking_messages",
+          filter: `booking_id=eq.${bookingId}`,
+        },
+        queueRefresh,
+      )
+      .subscribe((status) => {
+        if (status === "SUBSCRIBED") queueRefresh();
+      });
+    queueRefresh();
+    const poll = window.setInterval(() => {
+      if (!document.hidden) void sync();
+    }, 5000);
+    window.addEventListener("online", queueRefresh);
     return () => {
-      mounted = false;
-      if (channelRef.current) {
-        channelRef.current.unsubscribe();
-        channelRef.current = null;
-      }
+      clearTimeout(refreshTimer);
+      window.clearInterval(poll);
+      window.removeEventListener("online", queueRefresh);
+      void supabase.removeChannel(channel);
     };
-    // Re-subscribe if bookingId changes
-  }, [bookingId, currentUserId, supabase, fetchMessages]);
+  }, [bookingId, sync]);
+
+  const acknowledge = useCallback(async () => {
+    const received = messagesRef.current.filter(
+      (message) =>
+        message.sender_id !== currentUserId &&
+        !message.is_read &&
+        !pending.current.has(message.id),
+    );
+    const toRead =
+      document.visibilityState === "visible" && document.hasFocus()
+        ? received.filter(
+            ({ id }) => visible.current.has(id) && !read.current.has(id),
+          )
+        : [];
+    const readable = new Set(toRead.map(({ id }) => id));
+    const toDeliver = received.filter(
+      ({ id, delivered_at }) =>
+        !readable.has(id) && !delivered_at && !delivered.current.has(id),
+    );
+
+    for (const [state, list] of [
+      ["read", toRead],
+      ["delivered", toDeliver],
+    ] as const) {
+      const ids = list
+        .slice(0, 100)
+        .filter(({ id }) => !pending.current.has(id))
+        .map(({ id }) => id);
+      if (!ids.length) continue;
+      ids.forEach((id) => pending.current.add(id));
+      try {
+        const result = await fetch(url, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ state, ids }),
+        });
+        if (result.ok) {
+          ids.forEach((id) => {
+            delivered.current.add(id);
+            if (state === "read") read.current.add(id);
+          });
+          if (state === "read") router.refresh();
+        }
+      } catch {
+        // The next refresh retries unacknowledged messages.
+      } finally {
+        ids.forEach((id) => pending.current.delete(id));
+      }
+    }
+  }, [currentUserId, router, url]);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+    void acknowledge();
+  }, [messages, acknowledge]);
+
+  useEffect(() => {
+    function resume() {
+      if (!document.hidden) void sync();
+      void acknowledge();
+    }
+    document.addEventListener("visibilitychange", resume);
+    window.addEventListener("focus", resume);
+    return () => {
+      document.removeEventListener("visibilitychange", resume);
+      window.removeEventListener("focus", resume);
+    };
+  }, [sync, acknowledge]);
+
+  const onVisible = useCallback(
+    (id: string, isVisible: boolean) => {
+      if (isVisible) visible.current.add(id);
+      else visible.current.delete(id);
+      if (isVisible) void acknowledge();
+    },
+    [acknowledge],
+  );
+
+  async function sendMessage(id: string, text: string, file: File | null) {
+    if (sending.current) return false;
+    sending.current = true;
+    setSending(true);
+    setSendError("");
+    try {
+      let body: FormData | string;
+      if (file) {
+        body = new FormData();
+        body.set("id", id);
+        body.set("message", text);
+        body.set("file", file);
+      } else {
+        body = JSON.stringify({ id, message: text });
+      }
+      const response = await fetch(url, {
+        method: "POST",
+        headers: file ? undefined : { "Content-Type": "application/json" },
+        body,
+      });
+      const result = await response.json();
+      if (!response.ok) {
+        setSendError(result.error || "Couldn’t send the message. Try again.");
+        return false;
+      }
+      setMessages((previous) => mergeMessages(previous, [result.message]));
+      return true;
+    } catch {
+      setSendError("Couldn’t send the message. Try again.");
+      return false;
+    } finally {
+      sending.current = false;
+      setSending(false);
+    }
+  }
+
+  async function loadMore() {
+    if (isLoadingMore || !hasMore || !messages[0]) return;
+    setLoadingMore(true);
+    try {
+      const page = await fetchPage(messages[0]);
+      setMessages((previous) => mergeMessages(previous, page.messages));
+      setHasMore(page.hasMore);
+      setLoadError("");
+    } catch {
+      setLoadError("Couldn’t load older messages.");
+    } finally {
+      setLoadingMore(false);
+    }
+  }
 
   return {
     messages,
     isLoading,
-    isConnected,
-    connectionStatus,
-    error,
     hasMore,
-    sendMessage,
-    isSending,
-    loadMore,
     isLoadingMore,
-    markAsRead,
+    loadError,
+    isSending,
+    sendError,
+    sendMessage,
+    loadMore,
+    sync,
+    onVisible,
   };
 }

@@ -382,8 +382,8 @@ export async function notifyNewMessage(params: {
   // Action URL routes to the correct dashboard based on recipient role
   const actionUrl =
     params.recipientRole === "provider"
-      ? `/dashboard/provider/jobs/${params.bookingId}`
-      : `/dashboard/bookings/${params.bookingId}`;
+      ? `/dashboard/provider/jobs/${params.bookingId}#job-messages`
+      : `/dashboard/bookings/${params.bookingId}#booking-messages`;
 
   return createNotification({
     userId: params.recipientUserId,
