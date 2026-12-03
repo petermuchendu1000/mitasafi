@@ -281,14 +281,10 @@ export interface PayoutRequestResult {
 
 /** Payment summary for the earnings dashboard. */
 export interface EarningsSummary {
-  totalEarnings: number;
-  walletBalance: number;
-  pendingPayouts: number;
-  completedPayouts: number;
-  thisMonthEarnings: number;
-  lastMonthEarnings: number;
-  totalTransactions: number;
-  platformFeesTotal: number;
+  totalEarnings: number | null;
+  walletBalance: number | null;
+  pendingPayouts: number | null;
+  thisMonthEarnings: number | null;
 }
 
 /** Individual transaction row for the earnings page. */
@@ -297,8 +293,9 @@ export interface EarningsTransaction {
   type: "payment" | "payout";
   amount: number;
   status: PaymentTransactionStatus | PayoutStatus;
-  description: string;
-  mpesaReceipt: string | null;
+  method: PaymentMethodType;
+  platformFee: number | null;
+  reference: string | null;
   bookingId: string | null;
   createdAt: string;
 }

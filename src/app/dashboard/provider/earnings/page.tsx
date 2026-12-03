@@ -1,332 +1,284 @@
-/**
- * Provider Earnings Dashboard
- *
- * Shows wallet balance, earning stats, transaction history,
- * and payout request entry point.
- *
- * URL: /dashboard/provider/earnings
- */
-
-import { Metadata } from "next";
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import Link from "next/link";
 import {
-  Wallet,
-  TrendingUp,
   ArrowDownLeft,
+  ArrowLeft,
+  ArrowRight,
   ArrowUpRight,
-  Clock,
-  CheckCircle2,
-  Banknote,
-  ChevronRight,
-  Receipt,
-  XCircle,
+  Wallet,
 } from "lucide-react";
+import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
+import { formatVisitDateTime } from "@/lib/booking-time";
 import {
   getProviderEarnings,
   getProviderTransactions,
 } from "@/lib/services/payments";
 import type { EarningsTransaction } from "@/types/payments";
-import {
-  formatCommissionRate,
-  getCommissionConfig,
-} from "@/lib/payments/commission";
+import headerStyles from "../jobs/[id]/job-detail.module.css";
+import styles from "./earnings.module.css";
 
 export const metadata: Metadata = {
   title: "Earnings | MitaSafi Provider",
-  description: "View your earnings, wallet balance, and payout history.",
+  robots: { index: false, follow: false },
 };
 
-// =============================================================================
-// HELPERS
-// =============================================================================
+const path = "/dashboard/provider/earnings";
+const minimumPayout = 100;
+const filters = [
+  { value: "all", label: "All activity" },
+  { value: "payment", label: "Payments" },
+  { value: "payout", label: "Payouts" },
+] as const;
+type Filter = (typeof filters)[number]["value"];
 
-function formatKES(amount: number): string {
-  return `KES ${Math.abs(amount).toLocaleString()}`;
+const decimal = new Intl.NumberFormat("en-KE", {
+  minimumFractionDigits: 2,
+  maximumFractionDigits: 2,
+});
+const methods = {
+  mpesa: "M-Pesa",
+  card: "Card",
+  cash: "Cash",
+  bank_transfer: "Bank transfer",
+};
+const statuses = {
+  completed: "Completed",
+  pending: "Pending",
+  processing: "Processing",
+  failed: "Failed",
+  cancelled: "Cancelled",
+  refunded: "Refunded",
+};
+
+function money(amount: number | null) {
+  return amount == null
+    ? "Unavailable"
+    : `${amount < 0 ? "−" : ""}KES ${decimal.format(Math.abs(amount))}`;
 }
 
-function calcGrowthPercent(current: number, previous: number): number | null {
-  if (previous === 0 && current === 0) return null;
-  if (previous === 0) return 100;
-  return Math.round(((current - previous) / previous) * 100);
-}
-
-function formatDate(iso: string): string {
-  return new Date(iso).toLocaleDateString("en-KE", {
-    month: "short",
-    day: "numeric",
-    hour: "2-digit",
-    minute: "2-digit",
-  });
-}
-
-// =============================================================================
-// STAT CARD
-// =============================================================================
-
-function StatCard({
-  label,
-  value,
-  icon: Icon,
-  growth,
-  accent = false,
-}: {
-  label: string;
-  value: string;
-  icon: React.ElementType;
-  growth?: number | null;
-  accent?: boolean;
-}) {
-  return (
-    <div
-      className={`rounded-xl border px-4 py-3 ${
-        accent ? "bg-teal-50 border-teal-200" : "bg-white border-gray-200"
-      }`}
-    >
-      <div className="flex items-center gap-2 mb-2">
-        <div
-          className={`p-1.5 rounded-lg ${
-            accent ? "bg-teal-100" : "bg-gray-100"
-          }`}
-        >
-          <Icon
-            className={`w-3.5 h-3.5 ${accent ? "text-teal-700" : "text-gray-500"}`}
-          />
-        </div>
-        <span className="text-xs text-gray-500">{label}</span>
-      </div>
-      <p
-        className={`text-lg font-semibold ${
-          accent ? "text-teal-900" : "text-gray-900"
-        }`}
-      >
-        {value}
-      </p>
-      {growth !== undefined && growth !== null && (
-        <div className="flex items-center gap-1 mt-1">
-          <span
-            className={`text-xs font-medium ${
-              growth >= 0 ? "text-emerald-600" : "text-red-500"
-            }`}
-          >
-            {growth >= 0 ? "+" : ""}
-            {growth}%
-          </span>
-          <span className="text-xs text-gray-400">vs last month</span>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// =============================================================================
-// TRANSACTION ROW
-// =============================================================================
-
-function TransactionRow({ tx }: { tx: EarningsTransaction }) {
-  const isPayment = tx.type === "payment";
-
-  return (
-    <div className="flex items-center justify-between px-5 py-3">
-      <div className="flex items-center gap-3 min-w-0">
-        <div
-          className={`p-1.5 rounded-lg shrink-0 ${
-            isPayment ? "bg-emerald-50" : "bg-amber-50"
-          }`}
-        >
-          {isPayment ? (
-            <ArrowDownLeft className="w-3.5 h-3.5 text-emerald-600" />
-          ) : (
-            <ArrowUpRight className="w-3.5 h-3.5 text-amber-600" />
-          )}
-        </div>
-        <div className="min-w-0">
-          <p className="text-sm text-gray-900 truncate">{tx.description}</p>
-          <p className="text-xs text-gray-500 truncate">
-            {formatDate(tx.createdAt)}
-            {tx.mpesaReceipt && ` · ${tx.mpesaReceipt}`}
-          </p>
-        </div>
-      </div>
-
-      <div className="flex items-center gap-3 shrink-0 ml-3">
-        <span
-          className={`text-sm font-medium tabular-nums ${
-            isPayment ? "text-emerald-700" : "text-gray-900"
-          }`}
-        >
-          {isPayment ? "+" : "−"} {formatKES(tx.amount)}
-        </span>
-        <TransactionStatusBadge status={tx.status} />
-      </div>
-    </div>
-  );
-}
-
-function TransactionStatusBadge({ status }: { status: string }) {
-  switch (status) {
-    case "completed":
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700">
-          <CheckCircle2 className="w-3 h-3" /> Done
-        </span>
-      );
-    case "pending":
-    case "processing":
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-amber-50 text-amber-700">
-          <Clock className="w-3 h-3" />{" "}
-          {status === "processing" ? "Processing" : "Pending"}
-        </span>
-      );
-    case "failed":
-      return (
-        <span className="inline-flex items-center gap-1 text-xs font-medium px-2 py-0.5 rounded-full bg-red-50 text-red-700">
-          <XCircle className="w-3 h-3" /> Failed
-        </span>
-      );
-    default:
-      return (
-        <span className="inline-flex text-xs font-medium px-2 py-0.5 rounded-full bg-gray-50 text-gray-500">
-          {status}
-        </span>
-      );
+function historyHref(type: Filter, cursor?: { date: string; id: string }) {
+  const query = new URLSearchParams();
+  if (type !== "all") query.set("type", type);
+  if (cursor) {
+    query.set("before", cursor.date);
+    query.set("id", cursor.id);
   }
+  return (query.size ? `${path}?${query}` : path) + "#activity";
 }
 
-// =============================================================================
-// PAGE
-// =============================================================================
-
-export default async function ProviderEarningsPage() {
-  const { user, error: authError } = await getCachedUser();
-  if (authError || !user)
-    redirect("/login?redirectTo=/dashboard/provider/earnings");
-
-  const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) redirect("/dashboard/provider");
-
-  const [{ summary }, { transactions, total }] = await Promise.all([
-    getProviderEarnings(),
-    getProviderTransactions({ page: 1, pageSize: 20, type: "all" }),
-  ]);
-
-  const earningsGrowth = calcGrowthPercent(
-    summary.thisMonthEarnings,
-    summary.lastMonthEarnings,
-  );
-
-  const hasTransactions = transactions.length > 0;
-
-  // The displayed rate comes from the commission config, never from a literal.
-  // getCommissionConfig() is the synchronous fallback, which mirrors the seeded
-  // commission_config row; see the note in src/lib/payments/commission.ts for
-  // the DB-backed read (it needs the service layer to pass the loaded config).
-  const commissionRate = formatCommissionRate(getCommissionConfig());
-
+function Transaction({ tx }: { tx: EarningsTransaction }) {
+  const payment = tx.type === "payment";
+  const Icon = payment ? ArrowDownLeft : ArrowUpRight;
+  const date = formatVisitDateTime(tx.createdAt);
+  const settled = tx.status === "completed";
+  const amount = settled
+    ? (payment && tx.amount > 0 ? "+" : "") + money(tx.amount)
+    : money(Math.abs(tx.amount));
   return (
-    <div className="space-y-6">
-      {/* Header */}
-      <div className="flex items-center justify-between">
-        <div>
-          <h1 className="text-lg font-semibold text-gray-900">Earnings</h1>
-          <p className="text-sm text-gray-500 mt-0.5">
-            Track your income and manage payouts.
-          </p>
-        </div>
-        {summary.walletBalance >= 100 && (
+    <li className={styles.transaction}>
+      <Icon size={19} className={styles.txIcon} aria-hidden="true" />
+      <div className={styles.transactionBody}>
+        <p className={styles.txLabel}>
+          {payment ? "Payment received" : "Payout"}
+        </p>
+        <p className={styles.detail}>
+          {methods[tx.method] ?? tx.method}
+          {date && (
+            <>
+              {" "}
+              · <time dateTime={tx.createdAt}>{date}</time>
+            </>
+          )}
+        </p>
+        {tx.reference && <p className={styles.detail}>Ref. {tx.reference}</p>}
+        {tx.platformFee != null && tx.platformFee > 0 && (
+          <p className={styles.detail}>Fee deducted {money(tx.platformFee)}</p>
+        )}
+        {tx.bookingId && (
           <Link
-            href="/dashboard/provider/earnings/payout"
-            className="inline-flex items-center gap-1.5 action-primary text-sm font-semibold rounded-xl px-4 py-2.5 transition-colors min-h-[44px]"
+            className={styles.link}
+            href={`/dashboard/provider/jobs/${tx.bookingId}`}
+            prefetch={false}
           >
-            <Banknote className="w-4 h-4" />
-            Request Payout
+            View job <ArrowUpRight size={14} aria-hidden="true" />
           </Link>
         )}
       </div>
-
-      {/* Stats Grid */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-        <StatCard
-          label="Wallet Balance"
-          value={formatKES(summary.walletBalance)}
-          icon={Wallet}
-          accent
-        />
-        <StatCard
-          label="This Month"
-          value={formatKES(summary.thisMonthEarnings)}
-          icon={TrendingUp}
-          growth={earningsGrowth}
-        />
-        <StatCard
-          label="Total Earnings"
-          value={formatKES(summary.totalEarnings)}
-          icon={Receipt}
-        />
-        <StatCard
-          label="Pending Payouts"
-          value={formatKES(summary.pendingPayouts)}
-          icon={Clock}
-        />
+      <div className={styles.transactionValue}>
+        <p className={styles.amount} data-credit={payment && settled}>
+          {amount}
+        </p>
+        <p className={styles.status} data-status={tx.status}>
+          {statuses[tx.status] ?? tx.status}
+        </p>
       </div>
+    </li>
+  );
+}
 
-      {/* Commission Info */}
-      <div className="bg-gray-50 border border-gray-200 rounded-xl px-4 py-3">
-        <div className="flex items-center gap-2">
-          <div className="w-1 h-8 bg-gray-300 rounded-full" />
-          <div>
-            <p className="text-xs font-medium text-gray-600">
-              Platform commission: {commissionRate} on each completed job
-            </p>
-            <p className="text-xs text-gray-400 mt-0.5">
-              Total fees paid: {formatKES(summary.platformFeesTotal)} across{" "}
-              {summary.totalTransactions} transaction
-              {summary.totalTransactions !== 1 ? "s" : ""}
-            </p>
-          </div>
+export default async function ProviderEarningsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{
+    type?: string | string[];
+    before?: string | string[];
+    id?: string | string[];
+  }>;
+}) {
+  const query = await searchParams;
+  const type =
+    filters.find((filter) => filter.value === query.type)?.value ?? "all";
+  const cursor =
+    typeof query.before === "string" && typeof query.id === "string"
+      ? { date: query.before, id: query.id }
+      : undefined;
+  const { user } = await getCachedUser();
+  if (!user) redirect("/login?redirectTo=%2Fdashboard%2Fprovider%2Fearnings");
+  const { providerId } = await getCachedProviderId();
+  if (!providerId) redirect("/dashboard");
+
+  const [earnings, history] = await Promise.all([
+    getProviderEarnings(),
+    getProviderTransactions({ type, before: cursor }),
+  ]);
+  const { walletBalance, pendingPayouts, thisMonthEarnings, totalEarnings } =
+    earnings.summary;
+  const last = history.transactions.at(-1);
+  const payoutReady =
+    walletBalance != null &&
+    walletBalance >= minimumPayout &&
+    pendingPayouts === 0;
+
+  return (
+    <article
+      className={`${homeFont.variable} ${headerStyles.page} ${styles.page}`}
+      aria-labelledby="earnings-title"
+    >
+      <header className={headerStyles.heading}>
+        <Link className={headerStyles.back} href="/dashboard/provider">
+          <ArrowLeft size={17} aria-hidden="true" /> Dashboard
+        </Link>
+        <h1 id="earnings-title">Earnings</h1>
+      </header>
+
+      <section className={styles.wallet} aria-labelledby="available-title">
+        <div className={styles.balance}>
+          <h2 id="available-title">
+            <Wallet size={19} aria-hidden="true" /> Available balance
+          </h2>
+          <p>{money(walletBalance)}</p>
         </div>
-      </div>
-
-      {/* Transaction History */}
-      <div className="bg-white rounded-xl border border-gray-200">
-        <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-          <h2 className="font-medium text-gray-900">Recent Transactions</h2>
-          {total > 20 && (
-            <span className="text-xs text-gray-400">Showing 20 of {total}</span>
+        <div className={styles.walletAction}>
+          {payoutReady && (
+            <Link
+              className={`${styles.payout} action-primary`}
+              href={`${path}/payout`}
+            >
+              Request payout <ArrowRight size={17} aria-hidden="true" />
+            </Link>
           )}
+          {pendingPayouts != null && pendingPayouts > 0 ? (
+            <p>A payout is in progress.</p>
+          ) : walletBalance != null && walletBalance < minimumPayout ? (
+            <p>Minimum payout is KES {minimumPayout}.</p>
+          ) : null}
         </div>
+      </section>
 
-        {hasTransactions ? (
-          <div className="divide-y divide-gray-100">
-            {transactions.map((tx) => (
-              <TransactionRow key={tx.id} tx={tx} />
-            ))}
-          </div>
-        ) : (
-          <div className="px-5 py-12 text-center">
-            <Wallet className="w-8 h-8 text-gray-300 mx-auto mb-3" />
-            <p className="text-sm font-medium text-gray-500">
-              No transactions yet
-            </p>
-            <p className="text-xs text-gray-400 mt-1">
-              Earnings will appear here once customers pay for completed jobs.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* Payout Shortcut (if balance exists but below minimum) */}
-      {summary.walletBalance > 0 && summary.walletBalance < 100 && (
-        <div className="bg-amber-50 border border-amber-200 rounded-xl px-4 py-3">
-          <p className="text-xs text-amber-700">
-            <span className="font-medium">Almost there!</span> You need at least
-            KES 100 to request a payout. Current balance:{" "}
-            {formatKES(summary.walletBalance)}.
-          </p>
+      <dl className={styles.totals}>
+        <div>
+          <dt>Earned this month</dt>
+          <dd>{money(thisMonthEarnings)}</dd>
         </div>
+        <div>
+          <dt>Lifetime earnings</dt>
+          <dd>{money(totalEarnings)}</dd>
+        </div>
+        <div>
+          <dt>Pending payouts</dt>
+          <dd>{money(pendingPayouts)}</dd>
+        </div>
+      </dl>
+      {earnings.error && (
+        <p className={styles.note}>
+          {earnings.error}{" "}
+          <Link className={styles.link} href={path} prefetch={false}>
+            Refresh earnings
+          </Link>
+        </p>
       )}
-    </div>
+
+      <section
+        className={styles.activity}
+        id="activity"
+        aria-labelledby="activity-title"
+      >
+        <h2 id="activity-title">Activity</h2>
+        <nav className={styles.filters} aria-label="Filter by transaction type">
+          {filters.map(({ value, label }) => (
+            <Link
+              key={value}
+              href={historyHref(value)}
+              aria-current={type === value ? "page" : undefined}
+              prefetch={false}
+            >
+              {label}
+            </Link>
+          ))}
+        </nav>
+        {history.error ? (
+          <p className={styles.empty}>
+            Couldn’t load activity.{" "}
+            <Link
+              className={styles.link}
+              href={historyHref(type, cursor)}
+              prefetch={false}
+            >
+              Try again
+            </Link>
+          </p>
+        ) : history.transactions.length ? (
+          <ul className={styles.list}>
+            {history.transactions.map((tx) => (
+              <Transaction key={`${tx.type}-${tx.id}`} tx={tx} />
+            ))}
+          </ul>
+        ) : (
+          <p className={styles.empty}>
+            {cursor
+              ? "No older transactions."
+              : type === "payment"
+                ? "No payments received yet."
+                : type === "payout"
+                  ? "No payouts requested yet."
+                  : "No activity yet. Payments and payouts will appear here."}
+          </p>
+        )}
+        {(cursor || (history.hasMore && last)) && (
+          <nav className={styles.pagination} aria-label="Activity pages">
+            {cursor && (
+              <Link
+                className={styles.link}
+                href={historyHref(type)}
+                prefetch={false}
+              >
+                <ArrowLeft size={16} aria-hidden="true" /> Latest activity
+              </Link>
+            )}
+            {history.hasMore && last && (
+              <Link
+                className={styles.link}
+                href={historyHref(type, { date: last.createdAt, id: last.id })}
+                prefetch={false}
+              >
+                Older activity <ArrowRight size={16} aria-hidden="true" />
+              </Link>
+            )}
+          </nav>
+        )}
+      </section>
+    </article>
   );
 }
