@@ -46,12 +46,12 @@ export function offendingWidth(classString: string): number | null {
   return worst >= MIN_WIDTH ? worst : null;
 }
 
-function walk(dir: string, out: string[] = []): string[] {
+function walk(dir: string, out: string[] = [], ext = ".tsx"): string[] {
   for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
     const p = path.join(dir, entry.name);
     if (entry.isDirectory()) {
-      if (!/^(__tests__|node_modules)$/.test(entry.name)) walk(p, out);
-    } else if (entry.name.endsWith(".tsx")) {
+      if (!/^(__tests__|node_modules)$/.test(entry.name)) walk(p, out, ext);
+    } else if (entry.name.endsWith(ext)) {
       out.push(p);
     }
   }
@@ -60,10 +60,78 @@ function walk(dir: string, out: string[] = []): string[] {
 
 const FILES = ROOTS.flatMap((r) => walk(r));
 const STRINGS: { file: string; value: string }[] = [];
+let scannedBytes = 0;
 for (const file of FILES) {
   const src = fs.readFileSync(file, "utf8");
+  scannedBytes += src.length;
   for (const m of src.matchAll(/"([^"\n]*?)"/g)) {
     if (HAS_SHRINK_0.test(m[1])) STRINGS.push({ file, value: m[1] });
+  }
+}
+
+// =============================================================================
+// THE SAME RULE, IN CSS
+// =============================================================================
+// The dashboard is moving off Tailwind utilities onto CSS modules, so a wide
+// unshrinkable box is now just as likely to be declared in a stylesheet. The
+// utility scan above cannot see those, and as pages migrate it sees less and
+// less, so the rule is applied to both.
+//
+// `flex: none` and `flex: 0 0 <basis>` are the CSS spellings of shrink-0.
+// MIN_WIDTH is in Tailwind units, where 1 unit is 4px, so the threshold is the
+// same 160px in both arms.
+const NO_SHRINK = /flex-shrink\s*:\s*0|flex\s*:\s*none|flex\s*:\s*0\s+0/;
+const CSS_WIDTH = /(?:^|[\s;])(?:min-)?width\s*:\s*(\d+(?:\.\d+)?)px/g;
+const CSS_MIN_PX = MIN_WIDTH * 4;
+
+export function offendingCssWidth(body: string): number | null {
+  if (!NO_SHRINK.test(body)) return null;
+  CSS_WIDTH.lastIndex = 0;
+  let worst = 0;
+  let m: RegExpExecArray | null;
+  while ((m = CSS_WIDTH.exec(body))) worst = Math.max(worst, Number(m[1]));
+  return worst >= CSS_MIN_PX ? worst : null;
+}
+
+/**
+ * Drops `@media (min-width: ...)` blocks, which is the CSS analogue of the
+ * `sm:w-56` carve-out: above the breakpoint, the phone is not the viewport
+ * under test. A `max-width` query is kept, because that one does apply.
+ */
+export function withoutDesktopBlocks(css: string): string {
+  let out = "";
+  let i = 0;
+  for (;;) {
+    const at = css.indexOf("@media", i);
+    const open = at === -1 ? -1 : css.indexOf("{", at);
+    if (open === -1) return out + css.slice(i);
+    if (!/min-width/.test(css.slice(at, open))) {
+      out += css.slice(i, open + 1);
+      i = open + 1;
+      continue;
+    }
+    let depth = 1;
+    let j = open + 1;
+    while (j < css.length && depth > 0) {
+      if (css[j] === "{") depth += 1;
+      else if (css[j] === "}") depth -= 1;
+      j += 1;
+    }
+    out += css.slice(i, at);
+    i = j;
+  }
+}
+
+const CSS_FILES = ROOTS.flatMap((r) => walk(r, [], ".css"));
+const CSS_RULES: { file: string; selector: string; body: string }[] = [];
+let scannedCssBytes = 0;
+for (const file of CSS_FILES) {
+  const src = fs.readFileSync(file, "utf8");
+  scannedCssBytes += src.length;
+  // Nested at-rules are skipped by [^{}], so what this yields is the flat
+  // declaration blocks, which is exactly what carries the widths.
+  for (const m of withoutDesktopBlocks(src).matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+    CSS_RULES.push({ file, selector: m[1].trim(), body: m[2] });
   }
 }
 
@@ -91,19 +159,84 @@ describe("the rule itself can fail", () => {
 });
 
 describe("no dashboard element is both wide and unshrinkable on a phone", () => {
+  /**
+   * WHY THIS NO LONGER COUNTS CLASS STRINGS. It used to require 150 of them,
+   * measured at 206 when written. The mobile redesigns moved page after page
+   * off Tailwind utilities onto CSS modules and the count fell to 149, so the
+   * floor failed while the rule it guards still held: 208 files, zero
+   * offenders. The number was tracking how much Tailwind was left, not whether
+   * the scan works, and it would have had to be lowered again after every
+   * redesign until it reached zero and guarded nothing.
+   *
+   * What the guard is for is the walk going quiet -- a renamed directory, a
+   * changed extension, a readdir that returns nothing -- and that is what it
+   * now asserts: the files are found, their bytes are actually read, and both
+   * arms of the rule have something to look at.
+   */
   it("scanned enough to be meaningful", () => {
-    // Measured when written: 208 files, 206 strings. Floors well under those,
-    // so this fails if the walk silently stops finding things.
     expect(FILES.length).toBeGreaterThanOrEqual(180);
-    expect(STRINGS.length).toBeGreaterThanOrEqual(150);
+    expect(scannedBytes).toBeGreaterThan(1_000_000);
+    expect(CSS_FILES.length).toBeGreaterThanOrEqual(10);
+    expect(scannedCssBytes).toBeGreaterThan(50_000);
+    expect(CSS_RULES.length).toBeGreaterThanOrEqual(300);
+    // The two files the rule was written for are still in the walk, so a root
+    // that stops matching them cannot pass.
+    expect(FILES).toContain(
+      "src/app/dashboard/landlord/tenants/[id]/TenantProfile.tsx",
+    );
+    expect(FILES).toContain(
+      "src/app/dashboard/landlord/buildings/[id]/BuildingDetail.tsx",
+    );
   });
 
-  it("has no offenders", () => {
+  it("has no offenders in the class strings", () => {
     const bad = STRINGS.flatMap(({ file, value }) => {
       const w = offendingWidth(value);
       return w === null ? [] : [`${file}: w-${w} with shrink-0 -> "${value}"`];
     });
     expect(bad).toEqual([]);
+  });
+
+  it("has no offenders in the stylesheets", () => {
+    const bad = CSS_RULES.flatMap(({ file, selector, body }) => {
+      const w = offendingCssWidth(body);
+      return w === null ? [] : [`${file}: ${selector} -> ${w}px, unshrinkable`];
+    });
+    expect(bad).toEqual([]);
+  });
+});
+
+describe("the CSS arm of the rule can fail", () => {
+  // Same reason as the self-test above: without these, a broken regex would
+  // report clean stylesheets forever.
+  it.each([
+    ["width: 200px; flex-shrink: 0;", 200],
+    ["flex: none; min-width: 224px;", 224],
+    ["flex: 0 0 auto; width: 160px;", 160],
+  ])("flags %s", (body, expected) => {
+    expect(offendingCssWidth(body)).toBe(expected);
+  });
+
+  it.each([
+    ["width: 44px; flex-shrink: 0;"], // a touch target, fits
+    ["width: 240px;"], // wide but allowed to shrink
+    ["min-width: 0; flex: none;"], // the shrink-enabling idiom
+    ["height: 200px; flex-shrink: 0;"], // a height, not a width
+    ["width: 100%; flex: none;"], // not a fixed px width
+  ])("does not flag %s", (body) => {
+    expect(offendingCssWidth(body)).toBeNull();
+  });
+
+  it("ignores a wide box that only applies above a breakpoint", () => {
+    const css =
+      "@media (min-width: 600px) { .wide { width: 300px; flex: none; } }";
+    expect(withoutDesktopBlocks(css).trim()).toBe("");
+  });
+
+  it("keeps a max-width block, which does apply on a phone", () => {
+    const css =
+      "@media (max-width: 600px) { .wide { width: 300px; flex: none; } }";
+    expect(withoutDesktopBlocks(css)).toContain("width: 300px");
   });
 });
 
