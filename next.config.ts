@@ -31,6 +31,8 @@ const nextConfig: NextConfig = {
 
   experimental: {
     optimizePackageImports: ["lucide-react"],
+    // Provider photo uploads accept 5 MB files plus multipart form metadata.
+    serverActions: { bodySizeLimit: "6mb" },
   },
   images: {
     qualities: [75, 90],

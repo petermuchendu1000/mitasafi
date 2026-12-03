@@ -1,211 +1,167 @@
-/**
- * Service Wizard Content
- *
- * Client component that renders the wizard UI.
- * Includes progress indicator, step content, and navigation.
- */
-
 "use client";
 
+import { useEffect, useRef, useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useTransition } from "react";
-import { cn } from "@/lib/utils";
-import { ArrowLeft, Loader2 } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import { useWizard } from "./context";
 import { WIZARD_STEPS, TOTAL_STEPS } from "./types";
-import { Step1Category } from "./steps/Step1Category";
-import { Step2Services } from "./steps/Step2Services";
-import { Step3Pricing } from "./steps/Step3Pricing";
-import { Step4ServiceAreas } from "./steps/Step4ServiceAreas";
-import { Step5DescriptionImages } from "./steps/Step5DescriptionImages";
-import { Step6Review } from "./steps/Step6Review";
+import {
+  Step1Category,
+  Step2Services,
+  Step3Pricing,
+  Step4ServiceAreas,
+  Step5DescriptionImages,
+  Step6Review,
+} from "./steps";
 import { addProviderServices } from "../actions";
+import styles from "./wizard.module.css";
+
+const servicesPath = "/dashboard/provider/services";
+const stepContent = [
+  Step1Category,
+  Step2Services,
+  Step3Pricing,
+  Step4ServiceAreas,
+];
 
 export function ServiceWizardContent() {
   const router = useRouter();
+  const { state, nextStep, prevStep, goToStep, canProceed } = useWizard();
+  const { currentStep, formData } = state;
   const [isPending, startTransition] = useTransition();
-  const { state, nextStep, prevStep, canProceed, setSubmitting } = useWizard();
-  const { currentStep, formData, isSubmitting } = state;
+  const [uploading, setUploading] = useState(false);
+  const [saveError, setSaveError] = useState("");
+  const heading = useRef<HTMLHeadingElement>(null);
+  const previousStep = useRef(currentStep);
+  const lastStep = currentStep === TOTAL_STEPS;
+  const step = WIZARD_STEPS[currentStep - 1];
+  const StepContent = stepContent[currentStep - 1];
+  const busy = isPending || uploading;
 
-  const isFirstStep = currentStep === 1;
-  const isLastStep = currentStep === TOTAL_STEPS;
+  useEffect(() => {
+    if (previousStep.current === currentStep) return;
+    previousStep.current = currentStep;
+    heading.current?.focus({ preventScroll: true });
+    heading.current?.scrollIntoView({ block: "start" });
+  }, [currentStep]);
 
-  const handleBack = () => {
-    if (isFirstStep) {
-      router.push("/dashboard/provider/services");
-    } else {
-      prevStep();
-    }
-  };
-
-  const handleContinue = () => {
-    if (isLastStep) {
-      handleSubmit();
-    } else {
+  function continueWizard() {
+    if (busy || !canProceed()) return;
+    if (!lastStep) {
       nextStep();
+      return;
     }
-  };
 
-  const handleSubmit = async () => {
-    if (!canProceed()) return;
-
-    setSubmitting(true);
-
+    setSaveError("");
     startTransition(async () => {
-      const result = await addProviderServices({
-        services: formData.selectedServices.map((s) => ({
-          serviceId: s.serviceId,
-          customPrice: s.customPrice,
-          priceType: s.priceType,
-          description: s.description,
-          experienceYears: s.experienceYears,
-          imageUrls: formData.serviceImages?.[s.serviceId]?.imageUrls || [],
-        })),
-        serviceAreas: formData.serviceAreas
-          ? {
-              bulk: formData.serviceAreas.bulk,
-              canTravelOutside: formData.serviceAreas.canTravelOutside,
-            }
-          : undefined,
-      });
-
-      if (result.success) {
-        router.push("/dashboard/provider/services");
-      } else {
-        // Show error - in real app would use toast
-        alert(result.error || "Failed to add services");
-        setSubmitting(false);
+      try {
+        const result = await addProviderServices({
+          services: formData.selectedServices.map((service) => ({
+            serviceId: service.serviceId,
+            customPrice: service.customPrice,
+            priceType: service.priceType,
+            description: service.description,
+            experienceYears: service.experienceYears,
+            imageUrls:
+              formData.serviceImages?.[service.serviceId]?.imageUrls || [],
+          })),
+          serviceAreas: { bulk: formData.serviceAreas?.bulk },
+        });
+        if (result.success) {
+          router.push(servicesPath);
+          return;
+        }
+        if (result.data?.servicesSaved) {
+          setSaveError(
+            "Your services were saved, but we couldn’t save the areas. Try again to finish.",
+          );
+          return;
+        }
+      } catch {
+        // Keep the current selections available for another attempt.
       }
+      setSaveError(
+        "We couldn’t save your services. Your selections are still here. Try again.",
+      );
     });
-  };
-
-  // Render step content
-  const renderStep = () => {
-    switch (currentStep) {
-      case 1:
-        return <Step1Category />;
-      case 2:
-        return <Step2Services />;
-      case 3:
-        return <Step3Pricing />;
-      case 4:
-        return <Step4ServiceAreas />;
-      case 5:
-        return <Step5DescriptionImages />;
-      case 6:
-        return <Step6Review />;
-      default:
-        return null;
-    }
-  };
+  }
 
   return (
-    <div className="min-h-screen bg-gray-50 flex flex-col">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          <h1 className="text-lg font-semibold text-gray-900">Add Services</h1>
-          <button
-            onClick={() => router.push("/dashboard/provider/services")}
-            className="text-sm text-gray-500 hover:text-gray-700"
-          >
-            Cancel
-          </button>
-        </div>
+    <article className={styles.page} aria-labelledby="add-services">
+      <header>
+        <Link className={styles.backLink} href={servicesPath}>
+          <ArrowLeft size={16} aria-hidden="true" /> My services
+        </Link>
+        <h1 id="add-services">Add services</h1>
+        <ol className={styles.progress} aria-label="Listing progress">
+          {WIZARD_STEPS.map(({ id, shortTitle }) => (
+            <li
+              key={id}
+              aria-current={id === currentStep ? "step" : undefined}
+              data-complete={id <= currentStep}
+            >
+              <span>{shortTitle}</span>
+            </li>
+          ))}
+        </ol>
       </header>
 
-      {/* Progress */}
-      <div className="bg-white border-b border-gray-200 px-6 py-4">
-        <div className="max-w-4xl mx-auto">
-          {/* Step indicators */}
-          <div className="flex items-center justify-between mb-2">
-            {WIZARD_STEPS.map((step, index) => {
-              const isActive = step.id === currentStep;
-              const isCompleted = step.id < currentStep;
-              return (
-                <div key={step.id} className="flex items-center gap-2">
-                  {/* Step number/check */}
-                  <div
-                    className={cn(
-                      "w-7 h-7 rounded-full flex items-center justify-center text-sm font-medium",
-                      isCompleted
-                        ? "bg-teal-600 text-white"
-                        : isActive
-                          ? "bg-teal-600 text-white"
-                          : "bg-gray-200 text-gray-500",
-                    )}
-                  >
-                    {step.id}
-                  </div>
-                  {/* Step title */}
-                  <span
-                    className={cn(
-                      "text-sm hidden sm:block",
-                      isActive ? "font-medium text-gray-900" : "text-gray-500",
-                    )}
-                  >
-                    {step.shortTitle}
-                  </span>
-                  {/* Connector line */}
-                  {index < WIZARD_STEPS.length - 1 && (
-                    <div
-                      className={cn(
-                        "flex-1 h-0.5 mx-2 min-w-[20px] sm:min-w-[40px]",
-                        isCompleted ? "bg-teal-600" : "bg-gray-200",
-                      )}
-                    />
-                  )}
-                </div>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+      <section
+        className={styles.step}
+        key={currentStep}
+        aria-labelledby="wizard-step"
+      >
+        <p className={styles.stepCount}>
+          Step {currentStep} of {TOTAL_STEPS}
+        </p>
+        <h2 id="wizard-step" tabIndex={-1} ref={heading}>
+          {step.title}
+        </h2>
+        <p className={styles.intro}>{step.description}</p>
 
-      {/* Step Content */}
-      <main className="flex-1 px-6 py-8 overflow-auto">{renderStep()}</main>
+        {StepContent && <StepContent />}
+        {currentStep === 5 && <Step5DescriptionImages onBusy={setUploading} />}
+        {lastStep && <Step6Review onEdit={goToStep} disabled={busy} />}
+      </section>
 
-      {/* Navigation Footer */}
-      <footer className="bg-white border-t border-gray-200 px-6 py-4">
-        <div className="max-w-4xl mx-auto flex items-center justify-between">
-          {/* Back Button */}
+      {saveError && lastStep && (
+        <p role="alert" className={styles.error}>
+          {saveError}
+        </p>
+      )}
+      <footer className={styles.footer}>
+        <div>
+          {currentStep > 1 && (
+            <button
+              className={styles.secondary}
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                setSaveError("");
+                prevStep();
+              }}
+            >
+              <ArrowLeft size={17} aria-hidden="true" /> Back
+            </button>
+          )}
           <button
-            onClick={handleBack}
-            className={cn(
-              "inline-flex items-center gap-2 px-4 min-h-[44px] rounded-lg",
-              "text-gray-600 hover:text-gray-900 hover:bg-gray-100",
-              "transition-colors text-sm font-medium",
-            )}
+            className={`${styles.primary} action-primary`}
+            type="button"
+            disabled={busy || !canProceed()}
+            onClick={continueWizard}
           >
-            <ArrowLeft className="w-4 h-4" />
-            {isFirstStep ? "Cancel" : "Back"}
-          </button>
-
-          {/* Continue/Submit Button */}
-          <button
-            onClick={handleContinue}
-            disabled={!canProceed() || isSubmitting || isPending}
-            className={cn(
-              "inline-flex items-center gap-2 px-5 min-h-[44px] rounded-lg",
-              "text-white font-medium text-sm transition-all",
-              canProceed() && !isSubmitting && !isPending
-                ? "action-primary"
-                : "bg-gray-300 cursor-not-allowed",
-            )}
-          >
-            {isSubmitting || isPending ? (
-              <>
-                <Loader2 className="w-4 h-4 animate-spin" />
-                Saving...
-              </>
-            ) : isLastStep ? (
-              "Add Services"
-            ) : (
-              "Continue"
-            )}
+            {isPending
+              ? "Saving…"
+              : uploading
+                ? "Uploading…"
+                : lastStep
+                  ? "Add services"
+                  : "Continue"}
+            {!busy && <ArrowRight size={17} aria-hidden="true" />}
           </button>
         </div>
       </footer>
-    </div>
+    </article>
   );
 }

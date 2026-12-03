@@ -42,7 +42,6 @@ type WizardAction =
     }
   | { type: "SET_ERRORS"; errors: Record<string, string> }
   | { type: "CLEAR_ERRORS" }
-  | { type: "SET_SUBMITTING"; isSubmitting: boolean }
   | { type: "RESET" };
 
 // =============================================================================
@@ -113,10 +112,6 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
         draft.errors = {};
         break;
 
-      case "SET_SUBMITTING":
-        draft.isSubmitting = action.isSubmitting;
-        break;
-
       case "RESET":
         return DEFAULT_WIZARD_STATE;
     }
@@ -146,7 +141,6 @@ interface WizardContextValue {
   isServiceSelected: (serviceId: string) => boolean;
 
   // Submission
-  setSubmitting: (isSubmitting: boolean) => void;
   reset: () => void;
 }
 
@@ -218,10 +212,6 @@ export function WizardProvider({ children }: WizardProviderProps) {
   );
 
   // Submission
-  const setSubmitting = useCallback((isSubmitting: boolean) => {
-    dispatch({ type: "SET_SUBMITTING", isSubmitting });
-  }, []);
-
   const reset = useCallback(() => {
     dispatch({ type: "RESET" });
   }, []);
@@ -237,7 +227,6 @@ export function WizardProvider({ children }: WizardProviderProps) {
     removeService,
     updateService,
     isServiceSelected,
-    setSubmitting,
     reset,
   };
 

@@ -211,7 +211,7 @@ export async function deleteServiceImage(
 
 export async function addProviderServices(
   input: AddServicesInput,
-): Promise<ActionResult> {
+): Promise<ActionResult<{ servicesSaved: boolean }>> {
   try {
     const { providerId, error: authError } = await getProviderId();
     if (authError || !providerId) {
@@ -252,73 +252,60 @@ export async function addProviderServices(
       };
     }
 
-    // -----------------------------------------------------------------------
-    // Persist service areas (Step 4) to provider_service_areas
-    // Uses admin client — table has RLS. Merges with existing areas
-    // (does NOT delete areas added via profile wizard).
-    // -----------------------------------------------------------------------
+    revalidatePath("/dashboard/provider/services");
+
     if (input.serviceAreas?.bulk?.length) {
       try {
         const adminClient = createAdminClient();
-
-        // Look up neighborhood names by UUID
-        const { data: neighborhoods, error: nError } = await adminClient
-          .from("neighborhoods")
-          .select("id, name")
-          .in("id", input.serviceAreas.bulk);
-
-        if (nError || !neighborhoods?.length) {
-          console.error(
-            "[addProviderServices] Neighborhood lookup failed:",
-            nError,
-          );
-          // Services saved — area persistence is best-effort, don't roll back
-        } else {
-          // Fetch existing global areas (service_id IS NULL) to avoid duplicates.
-          // PostgreSQL UNIQUE constraints treat NULLs as distinct, so we
-          // de-duplicate in application code.
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const { data: existingAreas } = await (adminClient as any)
+        const ids = [...new Set(input.serviceAreas.bulk)];
+        const [
+          { data: neighborhoods, error: lookupError },
+          { data: existingAreas, error: areasError },
+        ] = await Promise.all([
+          adminClient
+            .from("neighborhoods")
+            .select("id, name")
+            .in("id", ids)
+            .eq("is_active", true),
+          adminClient
             .from("provider_service_areas")
             .select("area_name")
             .eq("provider_id", providerId)
-            .is("service_id", null);
+            .is("service_id", null),
+        ]);
 
-          const existingNames = new Set(
-            (existingAreas || []).map(
-              (a: { area_name: string }) => a.area_name,
-            ),
+        if (lookupError || areasError || neighborhoods?.length !== ids.length) {
+          throw (
+            lookupError ||
+            areasError ||
+            new Error("Selected service areas unavailable")
           );
-
-          const newAreas = (neighborhoods as { id: string; name: string }[])
-            .filter((n) => !existingNames.has(n.name))
-            .map((n) => ({
-              provider_id: providerId,
-              area_name: n.name,
-              area_type: "neighborhood",
-              is_primary_area: false,
-            }));
-
-          if (newAreas.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const { error: areaError } = await (adminClient as any)
-              .from("provider_service_areas")
-              .insert(newAreas);
-
-            if (areaError) {
-              console.error(
-                "[addProviderServices] Area insert failed:",
-                areaError,
-              );
-            }
-          }
         }
-      } catch (areaErr) {
-        console.error("[addProviderServices] Area persistence error:", areaErr);
+
+        const existingNames = new Set(
+          existingAreas.map(({ area_name }) => area_name),
+        );
+        const newAreas = [...new Set(neighborhoods.map(({ name }) => name))]
+          .filter((name) => !existingNames.has(name))
+          .map((name) => ({
+            provider_id: providerId,
+            area_name: name,
+            area_type: "neighborhood",
+            is_primary_area: false,
+          }));
+
+        if (newAreas.length) {
+          const { error } = await adminClient
+            .from("provider_service_areas")
+            .insert(newAreas);
+          if (error) throw error;
+        }
+      } catch (error) {
+        console.error("[addProviderServices] Could not save areas:", error);
+        return { success: false, data: { servicesSaved: true } };
       }
     }
 
-    revalidatePath("/dashboard/provider/services");
     return { success: true };
   } catch (error) {
     console.error("Error in addProviderServices:", error);
