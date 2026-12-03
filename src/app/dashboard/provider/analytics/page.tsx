@@ -1,52 +1,70 @@
-/**
- * Provider Analytics Page
- *
- * Server component that fetches analytics data and renders the dashboard.
- * Auth is handled by the parent layout (provider/layout.tsx), so we only
- * need to fetch the analytics-specific data here.
- *
- * URL: /dashboard/provider/analytics
- */
-
-import { Metadata } from "next";
-import { getProviderAnalytics } from "./actions";
+import type { Metadata } from "next";
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
+import { homeFont } from "@/components/landing/home-font";
+import { getProviderAnalytics, type AnalyticsRange } from "./actions";
 import { AnalyticsDashboard } from "./AnalyticsDashboard";
-import { BarChart3 } from "lucide-react";
+import headerStyles from "../jobs/[id]/job-detail.module.css";
+import styles from "./analytics.module.css";
 
 export const metadata: Metadata = {
   title: "Analytics | MitaSafi Provider",
-  description: "View your performance analytics, conversion rates, and trends.",
+  robots: { index: false, follow: false },
 };
 
-export default async function ProviderAnalyticsPage() {
-  const { success, data, error } = await getProviderAnalytics();
+const path = "/dashboard/provider/analytics";
+const ranges = [3, 6] as const;
+
+export default async function ProviderAnalyticsPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ months?: string | string[] }>;
+}) {
+  const { months } = await searchParams;
+  const range: AnalyticsRange = months === "3" ? 3 : 6;
+  const data = await getProviderAnalytics(range);
 
   return (
-    <div className="max-w-6xl mx-auto space-y-6">
-      {/* Header */}
-      <div>
-        <h1 className="text-2xl font-semibold text-gray-900">Analytics</h1>
-        <p className="text-gray-500 mt-1 text-sm">
-          Track your performance over the last 6 months.
-        </p>
-      </div>
-
-      {/* Error state */}
-      {!success || !data ? (
-        <div className="bg-white border border-gray-200 rounded-xl p-12 text-center">
-          <div className="p-3 rounded-full bg-gray-100 w-12 h-12 flex items-center justify-center mx-auto mb-4">
-            <BarChart3 className="w-5 h-5 text-gray-400" />
-          </div>
-          <h3 className="text-sm font-medium text-gray-900 mb-1">
-            Unable to load analytics
-          </h3>
-          <p className="text-xs text-gray-500 max-w-sm mx-auto">
-            {error || "Something went wrong. Please try again later."}
-          </p>
+    <article
+      className={`${homeFont.variable} ${headerStyles.page} ${styles.page}`}
+      aria-labelledby="analytics-title"
+    >
+      <header className={`${headerStyles.heading} ${styles.heading}`}>
+        <div>
+          <Link href="/dashboard/provider" className={headerStyles.back}>
+            <ArrowLeft size={17} aria-hidden="true" /> Dashboard
+          </Link>
+          <h1 id="analytics-title">Analytics</h1>
         </div>
-      ) : (
+        <nav className={styles.filters} aria-label="Reporting period">
+          {ranges.map((value) => (
+            <Link
+              key={value}
+              href={value === 6 ? path : `${path}?months=${value}`}
+              aria-current={range === value ? "page" : undefined}
+              prefetch={false}
+            >
+              {value} months
+            </Link>
+          ))}
+        </nav>
+      </header>
+      {data ? (
         <AnalyticsDashboard data={data} />
+      ) : (
+        <section className={styles.panel}>
+          <h2>Analytics unavailable</h2>
+          <p className={styles.note}>
+            Try again to load your performance data.
+          </p>
+          <form method="get" action={path}>
+            {range === 3 && <input type="hidden" name="months" value="3" />}
+            <button type="submit" className={styles.link}>
+              Reload analytics
+            </button>
+          </form>
+        </section>
       )}
-    </div>
+    </article>
   );
 }

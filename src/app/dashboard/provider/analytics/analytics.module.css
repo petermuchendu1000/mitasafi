@@ -1,0 +1,535 @@
+.page {
+  max-width: 975px;
+}
+
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: end;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin-bottom: 12px;
+}
+.filters {
+  display: flex;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.filters a,
+.link {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand-link);
+  font-size: 0.86rem;
+  font-weight: 630;
+}
+.filters a {
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  margin-bottom: -1px;
+  padding-inline: 3px;
+}
+.filters a[aria-current="page"] {
+  color: var(--brand-link);
+  border-bottom-color: currentColor;
+}
+.link {
+  text-underline-offset: 4px;
+}
+.link:hover,
+.filters a:hover {
+  text-decoration: underline;
+}
+.link svg {
+  flex: none;
+}
+
+.period,
+.note {
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.totals,
+.panel {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+}
+
+.totals {
+  display: grid;
+  padding-inline: 13px;
+  margin-block: 14px 23px;
+  animation: enter 290ms ease-out both;
+}
+.totals > div {
+  display: flex;
+  flex-wrap: wrap;
+  min-width: 0;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 3px 11px;
+  padding-block: 10px;
+}
+.totals > div + div {
+  border-top: 1px solid var(--line);
+}
+.totals dt {
+  font-size: 0.86rem;
+  color: var(--muted);
+}
+.totals dd {
+  font-weight: 690;
+  font-size: clamp(1rem, 2.8vw, 1.38rem);
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+
+.retry {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0 12px;
+  margin-bottom: 12px;
+}
+.sections {
+  display: grid;
+  align-items: start;
+  gap: 16px;
+}
+.sections + .sections,
+.sections + .panel {
+  margin-top: 16px;
+}
+.panel {
+  padding: clamp(13px, 2.5vw, 19px);
+}
+.panelHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 0 10px;
+}
+.panel h2 {
+  font-size: 1.13rem;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+  line-height: 1.32;
+}
+.panel .note {
+  margin-top: 6px;
+}
+
+.track {
+  grid-column: 1 / -1;
+  width: 100%;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--soft);
+  overflow: hidden;
+}
+.track span {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--brand-link);
+  transform-origin: left;
+  animation: reveal 400ms ease-out both;
+}
+.rows {
+  margin-top: 10px;
+}
+.rows > :is(li, div) {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 3px 12px;
+  padding-block: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+.rows strong,
+.rows dd {
+  font-weight: 650;
+}
+.ratingDetails {
+  display: grid;
+  gap: 14px;
+}
+
+@media (min-width: 575px) {
+  .totals {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 0;
+    padding-inline: 0;
+  }
+  .totals > div {
+    display: grid;
+    padding: 14px;
+  }
+  .totals > div + div {
+    border-top: 0;
+    border-inline-start: 1px solid var(--line);
+  }
+}
+
+@media (min-width: 1000px) {
+  .sections {
+    grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr);
+  }
+}
+
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@keyframes reveal {
+  from {
+    transform: scaleX(0.02);
+  }
+}
+.chart {
+  --series: var(--brand-link);
+  min-width: 0;
+  margin: 14px 0 0;
+}
+
+.chart[data-metric="jobs"] {
+  --series: var(--action-hover-bg);
+}
+
+.chartReadout {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 3px 10px;
+  margin-bottom: 15px;
+}
+
+.chartReadout strong {
+  font-size: clamp(1.14rem, 2.5vw, 1.45rem);
+  font-weight: 690;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.chartReadout span,
+.yAxis,
+.monthLabel {
+  color: var(--muted);
+  font-size: 0.75rem;
+}
+
+.chartBody {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 7px;
+}
+
+.yAxis {
+  position: relative;
+  text-align: end;
+  margin-bottom: 34px;
+  font-variant-numeric: tabular-nums;
+}
+
+.yAxis::before {
+  content: "888.8K";
+  visibility: hidden;
+}
+
+.chart[data-metric="jobs"] .yAxis::before {
+  content: "888";
+}
+
+.yAxis span {
+  position: absolute;
+  transform: translateY(-50%);
+  inset-inline-end: 0;
+  white-space: nowrap;
+}
+
+.plot {
+  position: relative;
+  --plot-height: clamp(116px, 24vw, 160px);
+}
+
+.gridLines,
+.areaChart {
+  position: absolute;
+  inset: 0 0 auto;
+  height: var(--plot-height);
+  width: 100%;
+  pointer-events: none;
+}
+
+.gridLines span {
+  position: absolute;
+  width: 100%;
+  border-top: 1px dashed var(--line);
+}
+
+.gridLines span[data-zero="true"] {
+  border-top-style: solid;
+}
+
+.areaChart {
+  color: var(--series);
+  overflow: visible;
+  animation: draw-area 420ms ease-out both;
+}
+
+.line {
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2.3;
+  vector-effect: non-scaling-stroke;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.chartHitArea {
+  display: grid;
+}
+
+.chartMonth {
+  position: relative;
+  min-width: 0;
+  min-height: calc(var(--plot-height) + 34px);
+  border-radius: 5px;
+  display: grid;
+  grid-template-rows: var(--plot-height) 34px;
+  padding: 0;
+  color: var(--series);
+}
+
+.plotColumn {
+  position: relative;
+  display: block;
+}
+
+.monthLabel {
+  align-self: center;
+  text-align: center;
+  font-weight: 550;
+}
+
+.chartMonth[aria-pressed="true"] .monthLabel {
+  color: var(--series);
+  font-weight: 700;
+}
+
+.chartMonth:focus-visible,
+.legend button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
+}
+
+.point {
+  position: absolute;
+  inset-inline-start: 50%;
+  width: 7px;
+  height: 7px;
+  transform: translate(-50%, -50%);
+  border: 1.5px solid var(--series);
+  border-radius: 50%;
+  background: var(--paper);
+}
+
+.chartMonth:hover .point,
+.chartMonth[aria-pressed="true"] .point {
+  width: 10px;
+  height: 10px;
+  border-width: 2px;
+  background: var(--series);
+  box-shadow: 0 0 0 2px var(--paper);
+}
+
+.bar {
+  position: absolute;
+  inset: auto 0 0;
+  width: min(58%, 36px);
+  margin-inline: auto;
+  border-radius: 4px 4px 0 0;
+  background: var(--series);
+  opacity: 0.72;
+  transform-origin: bottom;
+  animation: draw-bar 400ms ease-out both;
+}
+
+.chartMonth:hover .bar,
+.chartMonth[aria-pressed="true"] .bar {
+  opacity: 1;
+}
+
+.ranked {
+  margin-top: 10px;
+}
+
+.ranked > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 6px 12px;
+  padding-block: 9px;
+  border-top: 1px solid var(--line);
+  font-size: 0.88rem;
+  overflow-wrap: anywhere;
+}
+
+.ranked strong {
+  font-weight: 650;
+}
+
+.ratingChart {
+  display: grid;
+  grid-template-columns: minmax(106px, 0.9fr) minmax(116px, 1fr);
+  align-items: center;
+  gap: clamp(9px, 3vw, 19px);
+  margin-top: 12px;
+}
+
+.ring {
+  position: relative;
+  width: min(100%, 162px);
+  aspect-ratio: 1;
+  margin-inline: auto;
+}
+
+.ring svg {
+  width: 100%;
+  height: 100%;
+  fill: none;
+  stroke-width: 13;
+  transform: rotate(-90deg);
+}
+
+.ringTrack {
+  stroke: var(--line);
+}
+
+.ringSegment {
+  stroke: var(--segment-color);
+  animation: draw-area 360ms ease-out both;
+  transition: opacity 160ms ease-out;
+}
+
+.ringSegment[data-muted="true"] {
+  opacity: 0.22;
+  animation: none;
+}
+
+.ringSegment,
+.swatch {
+  --segment-color: #64748b;
+}
+
+.ratingChart [data-rating="5"] {
+  --segment-color: var(--brand-link);
+}
+.ratingChart [data-rating="4"] {
+  --segment-color: var(--action-hover-bg);
+}
+.ratingChart [data-rating="3"] {
+  --segment-color: #345689;
+}
+.ratingChart [data-rating="2"] {
+  --segment-color: #744b82;
+}
+
+.ringValue {
+  position: absolute;
+  inset: 20%;
+  display: grid;
+  align-content: center;
+  text-align: center;
+  gap: 2px;
+  pointer-events: none;
+}
+
+.ringValue strong {
+  font-size: clamp(1rem, 4vw, 1.35rem);
+  font-weight: 690;
+  letter-spacing: -0.035em;
+}
+
+.ringValue span {
+  color: var(--muted);
+  font-size: 0.7rem;
+  line-height: 1.2;
+}
+
+.legend button {
+  display: grid;
+  width: 100%;
+  min-height: 44px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 7px;
+  padding-inline: 4px;
+  border-bottom: 1px solid var(--line);
+  text-align: start;
+  font-size: 0.84rem;
+}
+
+.legend button:last-child {
+  border-bottom: 0;
+}
+
+.legend button:disabled {
+  color: var(--muted);
+}
+
+.legend button[aria-pressed="true"] {
+  font-weight: 680;
+}
+
+.legend strong {
+  font-weight: 650;
+}
+
+.swatch {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--segment-color);
+}
+
+@media (min-width: 1000px) {
+  .ratingDetails {
+    grid-template-columns: 1.2fr 1fr;
+    gap: 25px;
+    align-items: center;
+  }
+}
+
+@keyframes draw-area {
+  from {
+    opacity: 0;
+  }
+}
+
+@keyframes draw-bar {
+  from {
+    transform: scaleY(0.02);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .totals,
+  .track span,
+  .areaChart,
+  .bar,
+  .ringSegment {
+    animation: none;
+    transition: none;
+  }
+}

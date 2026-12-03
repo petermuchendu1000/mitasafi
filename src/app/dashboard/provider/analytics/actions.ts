@@ -1,450 +1,242 @@
-/**
- * Provider Analytics — Server Actions
- *
- * Pure data-fetching functions for the analytics dashboard.
- * The queries use:
- *   - Parallel Supabase queries via Promise.all
- *   - Client-side aggregation (Supabase JS doesn't support GROUP BY)
- *   - Regular client (RLS-scoped to authenticated user)
- *   - getCachedProviderId() for auth
- *
- * URL: /dashboard/provider/analytics
- */
+import "server-only";
 
-"use server";
-
-import { createClient } from "@/lib/supabase/server";
+import { cache } from "react";
 import { getCachedProviderId } from "@/lib/cache/queries";
+import { getVisitFields, parseVisitTime } from "@/lib/booking-time";
+import { PROVIDER_JOB_STATUS_TABS } from "@/lib/constants/booking";
+import { createClient } from "@/lib/supabase/server";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+export type AnalyticsRange = 3 | 6;
 
-export interface MonthlyDataPoint {
-  /** ISO month string, e.g. "2026-02" */
-  month: string;
-  /** Human-readable label, e.g. "Feb" */
-  label: string;
-  value: number;
+const monthLabel = new Intl.DateTimeFormat("en-KE", {
+  month: "short",
+  year: "numeric",
+  timeZone: "UTC",
+});
+
+export function analyticsMonths(range: AnalyticsRange, now: Date) {
+  const [year, month] = getVisitFields(now).date.split("-").map(Number);
+  return Array.from({ length: range }, (_, index) => {
+    const date = new Date(Date.UTC(year, month - range + index, 1));
+    const key = date.toISOString().slice(0, 7);
+    const start = parseVisitTime(`${key}-01`, "00:00")!.toISOString();
+    return { key, start, label: monthLabel.format(date) };
+  });
 }
 
-export interface TopService {
-  serviceId: string;
-  serviceName: string;
-  completedJobs: number;
-  revenue: number;
+async function readRows<T extends { id: string }>(
+  label: string,
+  read: (
+    after: string | undefined,
+    limit: number,
+  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
+) {
+  const rows: T[] = [];
+  let cursor: string | undefined;
+  const limit = 500;
+  try {
+    while (true) {
+      const { data, error } = await read(cursor, limit);
+      if (error || !data) throw error ?? new Error("No data returned");
+      rows.push(...data);
+      if (data.length < limit) return rows;
+      cursor = data[data.length - 1].id;
+    }
+  } catch (error) {
+    console.error(`[Provider analytics] Could not load ${label}:`, error);
+    return null;
+  }
 }
 
-export interface ConversionFunnel {
-  totalRequests: number;
-  quoted: number;
-  accepted: number;
-  completed: number;
-}
-
-export interface RatingBreakdown {
-  overall: number;
-  totalReviews: number;
-  distribution: Record<1 | 2 | 3 | 4 | 5, number>;
-  dimensions: {
-    quality: number;
-    communication: number;
-    timeliness: number;
-    professionalism: number;
-    value: number;
+function reviewSummary(
+  reviews: Array<{
+    rating: string | null;
+    quality_rating: string | null;
+    communication_rating: string | null;
+    timeliness_rating: string | null;
+    professionalism_rating: string | null;
+    value_rating: string | null;
+  }>,
+) {
+  const ratings = reviews
+    .map((review) => Number(review.rating))
+    .filter((rating) => Number.isInteger(rating) && rating >= 1 && rating <= 5);
+  const dimensions = [
+    ["Quality", "quality_rating"],
+    ["Communication", "communication_rating"],
+    ["Timeliness", "timeliness_rating"],
+    ["Professionalism", "professionalism_rating"],
+    ["Value", "value_rating"],
+  ] as const;
+  return {
+    count: ratings.length,
+    average: ratings.length
+      ? ratings.reduce((total, value) => total + value, 0) / ratings.length
+      : 0,
+    distribution: [5, 4, 3, 2, 1].map((value) => ({
+      value,
+      count: ratings.filter((rating) => rating === value).length,
+    })),
+    dimensions: dimensions.flatMap(([label, key]) => {
+      const values = reviews
+        .map((review) => Number(review[key]))
+        .filter(
+          (rating) => Number.isInteger(rating) && rating >= 1 && rating <= 5,
+        );
+      return values.length
+        ? [
+            {
+              label,
+              value:
+                values.reduce((total, value) => total + value, 0) /
+                values.length,
+            },
+          ]
+        : [];
+    }),
   };
 }
 
-export interface ResponseTimeStats {
-  /** Average minutes from booking creation to provider first response */
-  averageMinutes: number;
-  /** Median minutes */
-  medianMinutes: number;
-  /** Number of bookings sampled */
-  sampleSize: number;
-}
+export const getProviderAnalytics = cache(async (range: AnalyticsRange) => {
+  const { providerId, error } = await getCachedProviderId();
+  if (error || !providerId) return null;
 
-export interface AnalyticsData {
-  monthlyJobs: MonthlyDataPoint[];
-  monthlyRevenue: MonthlyDataPoint[];
-  topServices: TopService[];
-  funnel: ConversionFunnel;
-  ratingBreakdown: RatingBreakdown;
-  responseTime: ResponseTimeStats;
-}
-
-export interface AnalyticsResult {
-  success: boolean;
-  data: AnalyticsData | null;
-  error?: string;
-}
-
-// =============================================================================
-// HELPERS
-// =============================================================================
-
-/**
- * Build an array of the last N months as { start, end, month, label }.
- * Months are in descending order (most recent first) but the returned
- * array is reversed to ascending for chart rendering.
- */
-function getMonthBoundaries(count: number): Array<{
-  start: string;
-  end: string;
-  month: string;
-  label: string;
-}> {
   const now = new Date();
-  const months: Array<{
-    start: string;
-    end: string;
-    month: string;
-    label: string;
-  }> = [];
-
-  for (let i = count - 1; i >= 0; i--) {
-    const d = new Date(now.getFullYear(), now.getMonth() - i, 1);
-    const nextMonth = new Date(d.getFullYear(), d.getMonth() + 1, 1);
-    months.push({
-      start: d.toISOString(),
-      end: nextMonth.toISOString(),
-      month: `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}`,
-      label: d.toLocaleDateString("en-KE", { month: "short" }),
-    });
-  }
-
-  return months;
-}
-
-/** Parse a review_rating enum ('1'..'5') to number, defaulting to 0 */
-function parseRating(r: string | null | undefined): number {
-  if (!r) return 0;
-  const n = parseInt(r, 10);
-  return isNaN(n) ? 0 : n;
-}
-
-/** Compute average from array, returning 0 for empty */
-function avg(nums: number[]): number {
-  if (nums.length === 0) return 0;
-  return nums.reduce((s, n) => s + n, 0) / nums.length;
-}
-
-/** Compute median from sorted array */
-function median(sorted: number[]): number {
-  if (sorted.length === 0) return 0;
-  const mid = Math.floor(sorted.length / 2);
-  return sorted.length % 2 === 0
-    ? (sorted[mid - 1] + sorted[mid]) / 2
-    : sorted[mid];
-}
-
-// =============================================================================
-// COMPLETED STATUSES
-// =============================================================================
-
-/** Statuses that count as "completed" for revenue/job counting */
-const COMPLETED_STATUSES = ["completed", "customer_confirmed"] as const;
-
-/**
- * Statuses meaning the provider actively quoted / engaged.
- * Used for funnel "quoted" step.
- */
-const QUOTED_STATUSES = [
-  "quote_sent",
-  "quote_accepted",
-  "confirmed",
-  "scheduled",
-  "in_progress",
-  "partially_completed",
-  "completed",
-  "customer_confirmed",
-  "requires_followup",
-  "rework_required",
-  "payment_pending",
-] as const;
-
-/**
- * Statuses meaning the quote was accepted / job is in progress or done.
- * Used for funnel "accepted" step.
- */
-const ACCEPTED_STATUSES = [
-  "confirmed",
-  "scheduled",
-  "in_progress",
-  "partially_completed",
-  "completed",
-  "customer_confirmed",
-  "requires_followup",
-  "rework_required",
-  "payment_pending",
-] as const;
-
-// =============================================================================
-// MAIN QUERY
-// =============================================================================
-
-export async function getProviderAnalytics(): Promise<AnalyticsResult> {
-  const { providerId, error: authError } = await getCachedProviderId();
-
-  if (authError || !providerId) {
-    return {
-      success: false,
-      data: null,
-      error: authError || "Provider not found",
-    };
-  }
-
-  const months = getMonthBoundaries(6);
-  const sixMonthsAgo = months[0].start;
-
-  try {
-    const supabase = await createClient();
-
-    // All queries in parallel — 5 independent data fetches
-    const [
-      completedBookingsResult,
-      allBookingsResult,
-      reviewsResult,
-      respondedBookingsResult,
-    ] = await Promise.all([
-      // 1. Completed bookings in last 6 months (for monthly jobs + revenue + top services)
-      supabase
+  const months = analyticsMonths(range, now);
+  const start = months[0].start;
+  const end = now.toISOString();
+  const supabase = await createClient();
+  const [jobs, payments, requests, reviews] = await Promise.all([
+    readRows("completed jobs", (after, limit) => {
+      const query = supabase
         .from("bookings")
-        .select("id, status, agreed_price, completed_at, service_id, metadata")
+        .select(
+          "id, completed_at, service_id, service:services!service_id(name)",
+        )
         .eq("provider_id", providerId)
-        .in("status", [...COMPLETED_STATUSES])
-        .gte("completed_at", sixMonthsAgo)
-        .order("completed_at", { ascending: true }),
-
-      // 2. All bookings for this provider (for funnel)
-      supabase
+        .in("status", PROVIDER_JOB_STATUS_TABS.completed)
+        .gte("completed_at", start)
+        .lte("completed_at", end)
+        .order("id")
+        .limit(limit);
+      return after ? query.gt("id", after) : query;
+    }),
+    readRows("settled payments", (after, limit) => {
+      const query = supabase
+        .from("booking_payments")
+        .select("id, confirmed_at, provider_amount")
+        .eq("provider_id", providerId)
+        .eq("status", "completed")
+        .gte("confirmed_at", start)
+        .lte("confirmed_at", end)
+        .order("id")
+        .limit(limit);
+      return after ? query.gt("id", after) : query;
+    }),
+    readRows("requests", (after, limit) => {
+      const query = supabase
         .from("bookings")
-        .select("id, status")
-        .eq("provider_id", providerId),
-
-      // 3. All reviews for this provider (for rating breakdown)
-      supabase
+        .select("id, status, created_at, provider_responded_at")
+        .eq("provider_id", providerId)
+        .neq("status", "draft")
+        .gte("created_at", start)
+        .lte("created_at", end)
+        .order("id")
+        .limit(limit);
+      return after ? query.gt("id", after) : query;
+    }),
+    readRows("reviews", (after, limit) => {
+      const query = supabase
         .from("reviews")
         .select(
-          "rating, quality_rating, communication_rating, timeliness_rating, professionalism_rating, value_rating",
+          "id, rating, quality_rating, communication_rating, timeliness_rating, professionalism_rating, value_rating",
         )
         .eq("provider_id", providerId)
-        .eq("is_hidden", false),
+        .eq("is_hidden", false)
+        .gte("created_at", start)
+        .lte("created_at", end)
+        .order("id")
+        .limit(limit);
+      return after ? query.gt("id", after) : query;
+    }),
+  ]);
 
-      // 4. Bookings with response timestamps (for response time)
-      supabase
-        .from("bookings")
-        .select("created_at, provider_responded_at")
-        .eq("provider_id", providerId)
-        .not("provider_responded_at", "is", null)
-        .gte("created_at", sixMonthsAgo),
-    ]);
-
-    // ── Monthly Jobs ──────────────────────────────────────────────────────
-    const completedBookings: Array<{
-      id: string;
-      status: string | null;
-      agreed_price: number | null;
-      completed_at: string | null;
-      service_id: string;
-      metadata: unknown;
-    }> = completedBookingsResult.data || [];
-
-    const monthlyJobs: MonthlyDataPoint[] = months.map((m) => {
-      const count = completedBookings.filter(
-        (b) =>
-          b.completed_at != null &&
-          b.completed_at >= m.start &&
-          b.completed_at < m.end,
-      ).length;
-      return { month: m.month, label: m.label, value: count };
-    });
-
-    // ── Monthly Revenue ───────────────────────────────────────────────────
-    const monthlyRevenue: MonthlyDataPoint[] = months.map((m) => {
-      const total = completedBookings
-        .filter(
-          (b) =>
-            b.completed_at != null &&
-            b.completed_at >= m.start &&
-            b.completed_at < m.end,
-        )
-        .reduce((sum, b) => sum + (b.agreed_price || 0), 0);
-      return { month: m.month, label: m.label, value: Math.round(total) };
-    });
-
-    // ── Top Services by Revenue ───────────────────────────────────────────
-    const serviceMap = new Map<
-      string,
-      { serviceId: string; revenue: number; count: number }
-    >();
-
-    for (const b of completedBookings) {
-      const sid = b.service_id;
-      const existing = serviceMap.get(sid) || {
-        serviceId: sid,
-        revenue: 0,
-        count: 0,
-      };
-      existing.revenue += b.agreed_price || 0;
-      existing.count += 1;
-      serviceMap.set(sid, existing);
-    }
-
-    // Resolve service names in a single batch query
-    const serviceIds = [...serviceMap.keys()];
-    let serviceNameMap: Record<string, string> = {};
-
-    if (serviceIds.length > 0) {
-      const { data: servicesData } = await supabase
-        .from("services")
-        .select("id, name")
-        .in("id", serviceIds);
-
-      if (servicesData) {
-        for (const s of servicesData as Array<{ id: string; name: string }>) {
-          serviceNameMap[s.id] = s.name;
-        }
-      }
-    }
-
-    const topServices: TopService[] = [...serviceMap.values()]
-      .sort((a, b) => b.revenue - a.revenue)
-      .slice(0, 5)
-      .map((s) => ({
-        serviceId: s.serviceId,
-        serviceName: serviceNameMap[s.serviceId] || "Unknown Service",
-        completedJobs: s.count,
-        revenue: Math.round(s.revenue),
-      }));
-
-    // ── Conversion Funnel ─────────────────────────────────────────────────
-    const allBookings: Array<{ id: string; status: string | null }> =
-      allBookingsResult.data || [];
-
-    const funnel: ConversionFunnel = {
-      totalRequests: allBookings.length,
-      quoted: allBookings.filter(
-        (b) =>
-          b.status != null &&
-          (QUOTED_STATUSES as readonly string[]).includes(b.status),
-      ).length,
-      accepted: allBookings.filter(
-        (b) =>
-          b.status != null &&
-          (ACCEPTED_STATUSES as readonly string[]).includes(b.status),
-      ).length,
-      completed: allBookings.filter(
-        (b) =>
-          b.status != null &&
-          (COMPLETED_STATUSES as readonly string[]).includes(b.status),
-      ).length,
-    };
-
-    // ── Rating Breakdown ──────────────────────────────────────────────────
-    const reviews: Array<{
-      rating: string;
-      quality_rating: string | null;
-      communication_rating: string | null;
-      timeliness_rating: string | null;
-      professionalism_rating: string | null;
-      value_rating: string | null;
-    }> = reviewsResult.data || [];
-
-    const distribution: Record<1 | 2 | 3 | 4 | 5, number> = {
-      1: 0,
-      2: 0,
-      3: 0,
-      4: 0,
-      5: 0,
-    };
-
-    const dimArrays = {
-      quality: [] as number[],
-      communication: [] as number[],
-      timeliness: [] as number[],
-      professionalism: [] as number[],
-      value: [] as number[],
-    };
-
-    for (const r of reviews) {
-      const rating = parseRating(r.rating) as 1 | 2 | 3 | 4 | 5;
-      if (rating >= 1 && rating <= 5) {
-        distribution[rating]++;
-      }
-
-      const q = parseRating(r.quality_rating);
-      if (q > 0) dimArrays.quality.push(q);
-
-      const c = parseRating(r.communication_rating);
-      if (c > 0) dimArrays.communication.push(c);
-
-      const t = parseRating(r.timeliness_rating);
-      if (t > 0) dimArrays.timeliness.push(t);
-
-      const p = parseRating(r.professionalism_rating);
-      if (p > 0) dimArrays.professionalism.push(p);
-
-      const v = parseRating(r.value_rating);
-      if (v > 0) dimArrays.value.push(v);
-    }
-
-    const ratings = reviews
-      .map((r) => parseRating(r.rating))
-      .filter((n) => n > 0);
-
-    const ratingBreakdown: RatingBreakdown = {
-      overall: ratings.length > 0 ? Math.round(avg(ratings) * 10) / 10 : 0,
-      totalReviews: reviews.length,
-      distribution,
-      dimensions: {
-        quality: Math.round(avg(dimArrays.quality) * 10) / 10,
-        communication: Math.round(avg(dimArrays.communication) * 10) / 10,
-        timeliness: Math.round(avg(dimArrays.timeliness) * 10) / 10,
-        professionalism: Math.round(avg(dimArrays.professionalism) * 10) / 10,
-        value: Math.round(avg(dimArrays.value) * 10) / 10,
-      },
-    };
-
-    // ── Response Time ─────────────────────────────────────────────────────
-    const respondedBookings: Array<{
-      created_at: string | null;
-      provider_responded_at: string | null;
-    }> = respondedBookingsResult.data || [];
-
-    const responseTimes = respondedBookings
-      .filter((b) => b.created_at != null && b.provider_responded_at != null)
-      .map((b) => {
-        const created = new Date(b.created_at!).getTime();
-        const responded = new Date(b.provider_responded_at!).getTime();
-        return Math.max(0, (responded - created) / 60_000); // minutes
-      })
-      .sort((a, b) => a - b);
-
-    const responseTime: ResponseTimeStats = {
-      averageMinutes: Math.round(avg(responseTimes)),
-      medianMinutes: Math.round(median(responseTimes)),
-      sampleSize: responseTimes.length,
-    };
-
-    return {
-      success: true,
-      data: {
-        monthlyJobs,
-        monthlyRevenue,
-        topServices,
-        funnel,
-        ratingBreakdown,
-        responseTime,
-      },
-    };
-  } catch (error) {
-    console.error("[Analytics] Query error:", error);
-    return {
-      success: false,
-      data: null,
-      error:
-        error instanceof Error ? error.message : "Failed to load analytics",
-    };
+  const jobsByMonth = new Map<string, number>();
+  const paymentCents = new Map<string, number>();
+  const services = new Map<
+    string,
+    { id: string; name: string; count: number }
+  >();
+  for (const job of jobs ?? []) {
+    if (!job.completed_at) continue;
+    const key = getVisitFields(new Date(job.completed_at)).date.slice(0, 7);
+    jobsByMonth.set(key, (jobsByMonth.get(key) ?? 0) + 1);
+    const service = Array.isArray(job.service) ? job.service[0] : job.service;
+    const existing = services.get(job.service_id);
+    if (existing) existing.count += 1;
+    else
+      services.set(job.service_id, {
+        id: job.service_id,
+        name: service?.name || "Home service",
+        count: 1,
+      });
   }
-}
+  for (const payment of payments ?? []) {
+    if (!payment.confirmed_at) continue;
+    const key = getVisitFields(new Date(payment.confirmed_at)).date.slice(0, 7);
+    paymentCents.set(
+      key,
+      (paymentCents.get(key) ?? 0) + Math.round(payment.provider_amount * 100),
+    );
+  }
+
+  const responseMinutes = (requests ?? [])
+    .flatMap((request) => {
+      if (!request.created_at || !request.provider_responded_at) return [];
+      const minutes =
+        (Date.parse(request.provider_responded_at) -
+          Date.parse(request.created_at)) /
+        60_000;
+      return Number.isFinite(minutes) && minutes >= 0 ? [minutes] : [];
+    })
+    .sort((a, b) => a - b);
+  const middle = Math.floor(responseMinutes.length / 2);
+  const median =
+    responseMinutes.length === 0
+      ? null
+      : responseMinutes.length % 2
+        ? responseMinutes[middle]
+        : (responseMinutes[middle - 1] + responseMinutes[middle]) / 2;
+
+  return {
+    months: months.map(({ label, key }) => ({
+      label,
+      key,
+      jobs: jobs === null ? null : (jobsByMonth.get(key) ?? 0),
+      earnings: payments === null ? null : (paymentCents.get(key) ?? 0) / 100,
+    })),
+    completedJobs: jobs?.length ?? null,
+    settledEarnings:
+      payments === null
+        ? null
+        : [...paymentCents.values()].reduce(
+            (total, value) => total + value,
+            0,
+          ) / 100,
+    topServices:
+      jobs === null
+        ? null
+        : [...services.values()]
+            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
+            .slice(0, 5),
+    requests:
+      requests === null
+        ? null
+        : {
+            total: requests.length,
+            recordedResponses: responseMinutes.length,
+            medianMinutes: median,
+          },
+    reviews: reviews === null ? null : reviewSummary(reviews),
+  };
+});
