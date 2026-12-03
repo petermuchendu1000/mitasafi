@@ -469,6 +469,7 @@ export async function submitProviderResponse(
     // 6. Revalidate caches
     revalidatePath(`/dashboard/provider/reviews`);
     revalidatePath(`/dashboard/bookings/${review.booking_id}`);
+    revalidatePath(`/services/provider/${providerId}`);
 
     return { success: true, reviewId };
   } catch (err) {
@@ -868,7 +869,8 @@ export interface CustomerReviewItem {
  */
 export async function getProviderReviewsWithVotes(
   params: ReviewQueryParams,
-): Promise<PaginatedResponse<ReviewWithReviewer>> {
+  reportErrors = false,
+): Promise<PaginatedResponse<ReviewWithReviewer> & { errorCode?: string }> {
   const {
     providerId,
     page = 1,
@@ -931,13 +933,17 @@ export async function getProviderReviewsWithVotes(
         break;
     }
 
-    query = query.range(offset, offset + pageSize - 1);
+    query = query
+      .order("id", { ascending: sortBy === "oldest" })
+      .range(offset, offset + pageSize - 1);
 
     const { data: reviews, error, count } = await query;
 
     if (error) {
       console.error("[Reviews] getProviderReviewsWithVotes error:", error);
-      return emptyResult;
+      return reportErrors
+        ? { ...emptyResult, errorCode: error.code || "unavailable" }
+        : emptyResult;
     }
 
     if (!reviews || reviews.length === 0) {
@@ -1058,7 +1064,9 @@ export async function getProviderReviewsWithVotes(
     };
   } catch (err) {
     console.error("[Reviews] getProviderReviewsWithVotes unexpected:", err);
-    return emptyResult;
+    return reportErrors
+      ? { ...emptyResult, errorCode: "unavailable" }
+      : emptyResult;
   }
 }
 
