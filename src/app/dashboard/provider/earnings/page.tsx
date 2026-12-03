@@ -10,6 +10,7 @@ import {
 } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
+import { minimumPayout } from "@/lib/payments/payout";
 import { formatVisitDateTime } from "@/lib/booking-time";
 import {
   getProviderEarnings,
@@ -25,7 +26,6 @@ export const metadata: Metadata = {
 };
 
 const path = "/dashboard/provider/earnings";
-const minimumPayout = 100;
 const filters = [
   { value: "all", label: "All activity" },
   { value: "payment", label: "Payments" },

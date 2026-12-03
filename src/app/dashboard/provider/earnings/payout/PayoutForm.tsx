@@ -1,226 +1,334 @@
-/**
- * PayoutForm — Client component for requesting a payout.
- *
- * Calls the requestPayout server action.
- * Validates amount (min KES 100, max wallet balance).
- */
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
 import {
-  Loader2,
-  Phone,
-  Wallet,
-  AlertCircle,
-  CheckCircle2,
-} from "lucide-react";
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
+import Link from "next/link";
+import { ArrowRight, CheckCircle2, Wallet } from "lucide-react";
 import { requestPayout } from "@/lib/services/payments";
+import {
+  displayPayoutPhone,
+  formatPayoutAmount,
+  maximumPayout,
+  minimumPayout,
+  payoutAmountError,
+  payoutPhone,
+} from "@/lib/payments/payout";
+import styles from "./payout.module.css";
 
-interface PayoutFormProps {
-  walletBalance: number;
+const activity = "/dashboard/provider/earnings?type=payout#activity";
+const uncertainMessage =
+  "We couldn’t confirm the request. Check your payout activity before trying again.";
+
+export function PayoutForm({
+  walletBalance,
+  pendingPayouts,
+  defaultPhone,
+}: {
+  walletBalance: number | null;
+  pendingPayouts: number | null;
   defaultPhone: string;
-}
-
-function isValidKenyanPhone(phone: string): boolean {
-  const cleaned = phone.replace(/[\s\-+]/g, "");
-  return /^(?:254|0)?[17]\d{8}$/.test(cleaned);
-}
-
-export function PayoutForm({ walletBalance, defaultPhone }: PayoutFormProps) {
-  const router = useRouter();
-  const [isPending, startTransition] = useTransition();
-
+}) {
   const [amount, setAmount] = useState("");
-  const [phone, setPhone] = useState(defaultPhone || "");
-  const [error, setError] = useState<string | null>(null);
-  const [success, setSuccess] = useState(false);
+  const [phone, setPhone] = useState(defaultPhone);
+  const [errors, setErrors] = useState({ amount: "", phone: "" });
+  const [step, setStep] = useState<
+    "details" | "review" | "submitted" | "check"
+  >("details");
+  const [error, setError] = useState("");
+  const [receipt, setReceipt] = useState<{
+    reference?: string;
+    balanceAfter?: number | null;
+  }>({});
+  const [pending, startTransition] = useTransition();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const amountField = useRef<HTMLInputElement>(null);
+  const phoneField = useRef<HTMLInputElement>(null);
+  const sending = useRef(false);
+  const previous = useRef(step);
+  const balance = walletBalance ?? 0;
+  const limit = Math.min(balance, maximumPayout);
+  const value = Number(amount);
+  const number = payoutPhone(phone);
+  const remaining = (Math.round(balance * 100) - Math.round(value * 100)) / 100;
 
-  const parsedAmount = parseFloat(amount) || 0;
-  const isValidAmount = parsedAmount >= 100 && parsedAmount <= walletBalance;
-  const isValidPhone = isValidKenyanPhone(phone);
-  const canSubmit = isValidAmount && isValidPhone && !isPending && !success;
-
-  const handleSubmit = (e: React.FormEvent) => {
-    e.preventDefault();
-    setError(null);
-
-    if (!isValidAmount) {
-      setError(
-        parsedAmount < 100
-          ? "Minimum payout is KES 100."
-          : `Maximum available is KES ${walletBalance.toLocaleString()}.`,
-      );
-      return;
+  useEffect(() => {
+    if (previous.current !== step) {
+      previous.current = step;
+      heading.current?.focus();
     }
+  }, [step]);
 
-    if (!isValidPhone) {
-      setError("Please enter a valid Kenyan phone number.");
-      return;
-    }
+  function review(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const amountError = amount
+      ? payoutAmountError(value, balance)
+      : "Enter a payout amount.";
+    const phoneError = number ? "" : "Enter a valid Kenyan M-Pesa number.";
+    setErrors({ amount: amountError || "", phone: phoneError });
+    if (amountError) amountField.current?.focus();
+    else if (phoneError) phoneField.current?.focus();
+    else setStep("review");
+  }
 
+  function confirm() {
+    if (sending.current || !number) return;
+    sending.current = true;
+    setError("");
     startTransition(async () => {
-      const result = await requestPayout(parsedAmount, "mpesa", phone);
-
-      if (!result.success) {
-        setError(result.error || "Payout request failed. Please try again.");
-        return;
+      try {
+        const result = await requestPayout(value, "mpesa", number);
+        if (result.success) {
+          setReceipt(result);
+          setStep("submitted");
+        } else if (result.checkActivity) {
+          setStep("check");
+        } else {
+          setError(result.error || "Couldn’t request a payout. Try again.");
+        }
+      } catch {
+        setStep("check");
+      } finally {
+        sending.current = false;
       }
-
-      setSuccess(true);
-      // Brief delay then navigate back to earnings
-      setTimeout(() => {
-        router.push("/dashboard/provider/earnings");
-        router.refresh();
-      }, 2000);
     });
-  };
+  }
 
-  // Success state
-  if (success) {
+  if (step === "submitted" || step === "check") {
+    const submitted = step === "submitted";
     return (
-      <div className="bg-white rounded-xl border border-gray-200 px-5 py-8">
-        <div className="flex flex-col items-center text-center space-y-3">
-          <div className="w-12 h-12 bg-emerald-50 rounded-full flex items-center justify-center">
-            <CheckCircle2 className="w-6 h-6 text-emerald-600" />
-          </div>
+      <section className={styles.card} aria-labelledby="payout-result">
+        {submitted && (
+          <CheckCircle2
+            size={24}
+            className={styles.success}
+            aria-hidden="true"
+          />
+        )}
+        <h2 id="payout-result" tabIndex={-1} ref={heading}>
+          {submitted ? "Payout requested" : "Check payout activity"}
+        </h2>
+        <p className={styles.hint}>
+          {submitted
+            ? "Your request is pending. Follow its status in Earnings."
+            : uncertainMessage}
+        </p>
+        {submitted && (
+          <dl className={styles.summary}>
+            <div>
+              <dt>Amount requested</dt>
+              <dd>{formatPayoutAmount(value)}</dd>
+            </div>
+            {number && (
+              <div>
+                <dt>M-Pesa number</dt>
+                <dd>{displayPayoutPhone(number)}</dd>
+              </div>
+            )}
+            {receipt.reference && (
+              <div>
+                <dt>Request reference</dt>
+                <dd>{receipt.reference}</dd>
+              </div>
+            )}
+            {receipt.balanceAfter != null && (
+              <div>
+                <dt>Remaining balance</dt>
+                <dd>{formatPayoutAmount(receipt.balanceAfter)}</dd>
+              </div>
+            )}
+          </dl>
+        )}
+        <Link href={activity} className={styles.link}>
+          View payout activity <ArrowRight size={17} aria-hidden="true" />
+        </Link>
+      </section>
+    );
+  }
+
+  const unavailable = walletBalance == null || pendingPayouts == null;
+  const inProgress = pendingPayouts != null && pendingPayouts > 0;
+  if (
+    step === "details" &&
+    (unavailable || inProgress || balance < minimumPayout)
+  ) {
+    return (
+      <section className={styles.card} aria-labelledby="payout-unavailable">
+        <h2 id="payout-unavailable">
+          {unavailable
+            ? "Payout details unavailable"
+            : inProgress
+              ? "A payout is in progress"
+              : "Balance below the payout minimum"}
+        </h2>
+        <p className={styles.hint}>
+          {unavailable
+            ? "Check your earnings and try again."
+            : inProgress
+              ? "You can request another payout once this one is processed."
+              : `You have ${formatPayoutAmount(balance)} available. The minimum payout is KES ${minimumPayout}.`}
+        </p>
+        <Link
+          className={styles.link}
+          href={inProgress ? activity : "/dashboard/provider/earnings"}
+        >
+          {inProgress ? "View payout activity" : "Back to earnings"}
+        </Link>
+      </section>
+    );
+  }
+
+  if (step === "review") {
+    return (
+      <section className={styles.card} aria-labelledby="review-payout">
+        <h2 id="review-payout" tabIndex={-1} ref={heading}>
+          Check your payout details
+        </h2>
+        <dl className={styles.summary}>
           <div>
-            <p className="text-sm font-medium text-gray-900">
-              Payout request submitted
-            </p>
-            <p className="text-xs text-gray-500 mt-1">
-              KES {parsedAmount.toLocaleString()} will be sent to your M-Pesa
-              account. This usually takes a few minutes.
-            </p>
+            <dt>Amount requested</dt>
+            <dd>{formatPayoutAmount(value)}</dd>
           </div>
+          {number && (
+            <div>
+              <dt>M-Pesa number</dt>
+              <dd>{displayPayoutPhone(number)}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Estimated remaining balance</dt>
+            <dd>{formatPayoutAmount(remaining)}</dd>
+          </div>
+        </dl>
+        <p className={styles.hint}>
+          The amount will be deducted from your wallet when you submit the
+          request.
+        </p>
+        {error && (
+          <p role="alert" className={styles.error}>
+            {error}
+          </p>
+        )}
+        <div className={styles.actions}>
+          <button
+            type="button"
+            className={styles.link}
+            disabled={pending}
+            onClick={() => {
+              setError("");
+              setStep("details");
+            }}
+          >
+            Edit details
+          </button>
+          <button
+            type="button"
+            className={`${styles.primary} action-primary`}
+            disabled={pending}
+            onClick={confirm}
+          >
+            {pending ? "Submitting…" : "Confirm request"}{" "}
+            <ArrowRight size={17} aria-hidden="true" />
+          </button>
         </div>
-      </div>
+      </section>
     );
   }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200">
-      <div className="px-5 py-4 border-b border-gray-100">
-        <h2 className="font-medium text-gray-900">Payout Details</h2>
-        <p className="text-xs text-gray-500 mt-0.5">
-          Funds will be sent to your M-Pesa within minutes.
+    <div className={styles.details}>
+      <section className={styles.balance} aria-label="Available balance">
+        <p>
+          <Wallet size={19} aria-hidden="true" /> Available balance
         </p>
-      </div>
-
-      <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
-        {/* Amount Input */}
+        <strong>{formatPayoutAmount(balance)}</strong>
+      </section>
+      <form
+        className={styles.form}
+        onSubmit={review}
+        noValidate
+        aria-labelledby="payout-details"
+      >
+        <h2 id="payout-details" ref={heading} tabIndex={-1}>
+          Payout details
+        </h2>
         <div>
-          <label
-            htmlFor="payout-amount"
-            className="block text-sm font-medium text-gray-700 mb-1.5"
-          >
-            Amount (KES)
-          </label>
-          <div className="relative">
-            <Wallet className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              id="payout-amount"
-              type="number"
-              inputMode="numeric"
-              min={100}
-              max={walletBalance}
-              step={1}
-              placeholder="Enter amount"
-              value={amount}
-              onChange={(e) => setAmount(e.target.value)}
-              disabled={isPending}
-              className={`block w-full pl-10 pr-4 min-h-[44px] border rounded-lg text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-teal-500 focus:border-teal-500 ${
-                amount && !isValidAmount ? "border-red-300" : "border-gray-300"
-              }`}
-            />
-          </div>
-          <div className="flex items-center justify-between mt-1">
-            <p className="text-xs text-gray-400">Min: KES 100</p>
+          <div className={styles.labelRow}>
+            <label htmlFor="payout-amount">Amount in KES</label>
             <button
               type="button"
-              onClick={() => setAmount(String(walletBalance))}
-              className="text-xs text-teal-600 hover:text-teal-700 font-medium"
+              className={styles.link}
+              onClick={() => {
+                setAmount(String(limit));
+                setErrors({ ...errors, amount: "" });
+                amountField.current?.focus();
+              }}
             >
-              Withdraw all
+              {limit < balance ? "Use limit" : "Use available balance"}
             </button>
           </div>
-        </div>
-
-        {/* Phone Input */}
-        <div>
-          <label
-            htmlFor="payout-phone"
-            className="block text-sm font-medium text-gray-700 mb-1.5"
-          >
-            M-Pesa Phone Number
-          </label>
-          <div className="relative">
-            <Phone className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
-            <input
-              id="payout-phone"
-              type="tel"
-              inputMode="numeric"
-              placeholder="0712 345 678"
-              value={phone}
-              onChange={(e) => setPhone(e.target.value)}
-              disabled={isPending}
-              className={`block w-full pl-10 pr-4 min-h-[44px] border rounded-lg text-gray-900 placeholder-gray-400 focus:ring-2 focus:ring-teal-500 focus:border-teal-500 ${
-                phone && !isValidPhone ? "border-red-300" : "border-gray-300"
-              }`}
-            />
-          </div>
-          <p className="text-xs text-gray-400 mt-1">
-            The payout will be sent to this M-Pesa number.
-          </p>
-        </div>
-
-        {/* Summary */}
-        {isValidAmount && (
-          <div className="bg-gray-50 border border-gray-200 rounded-lg px-4 py-3 space-y-2">
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Payout amount</span>
-              <span className="font-medium text-gray-900">
-                KES {parsedAmount.toLocaleString()}
-              </span>
-            </div>
-            <div className="flex justify-between text-sm">
-              <span className="text-gray-600">Remaining balance</span>
-              <span className="text-gray-700">
-                KES {(walletBalance - parsedAmount).toLocaleString()}
-              </span>
-            </div>
-          </div>
-        )}
-
-        {/* Error */}
-        {error && (
-          <div className="flex items-center gap-2 rounded-lg bg-red-50 border border-red-200 px-4 py-3">
-            <AlertCircle className="w-4 h-4 text-red-500 shrink-0" />
-            <p className="text-sm text-red-700">{error}</p>
-          </div>
-        )}
-
-        {/* Submit */}
-        <button
-          type="submit"
-          disabled={!canSubmit}
-          className="w-full flex items-center justify-center gap-2 action-primary text-sm font-semibold rounded-xl py-3 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
-        >
-          {isPending ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Processing…
-            </>
-          ) : (
-            "Request Payout"
+          <input
+            id="payout-amount"
+            ref={amountField}
+            type="number"
+            step="0.01"
+            min={minimumPayout}
+            max={limit}
+            inputMode="decimal"
+            value={amount}
+            placeholder="e.g. 1,000"
+            aria-invalid={!!errors.amount}
+            aria-describedby={
+              errors.amount ? "payout-amount-error" : "payout-limit"
+            }
+            onChange={(event) => {
+              setAmount(event.target.value);
+              setErrors({ ...errors, amount: "" });
+            }}
+          />
+          <p
+            id="payout-limit"
+            className={styles.hint}
+          >{`Minimum KES ${minimumPayout.toLocaleString("en-KE")} · Maximum ${formatPayoutAmount(limit)}`}</p>
+          {errors.amount && (
+            <p id="payout-amount-error" role="alert" className={styles.error}>
+              {errors.amount}
+            </p>
           )}
-        </button>
+        </div>
 
-        {/* Warning */}
-        <p className="text-xs text-gray-400 text-center">
-          Once submitted, the amount will be deducted from your wallet. Payouts
-          are typically processed within a few minutes.
-        </p>
+        <div>
+          <label htmlFor="payout-phone">M-Pesa number</label>
+          <input
+            id="payout-phone"
+            ref={phoneField}
+            type="tel"
+            autoComplete="tel"
+            value={phone}
+            placeholder="e.g. 0712 345 678"
+            aria-invalid={!!errors.phone}
+            aria-describedby={errors.phone ? "payout-phone-error" : undefined}
+            onChange={(event) => {
+              setPhone(event.target.value);
+              setErrors({ ...errors, phone: "" });
+            }}
+          />
+          {errors.phone && (
+            <p id="payout-phone-error" role="alert" className={styles.error}>
+              {errors.phone}
+            </p>
+          )}
+        </div>
+
+        <div className={styles.actions}>
+          <button type="submit" className={`${styles.primary} action-primary`}>
+            Review payout <ArrowRight size={17} aria-hidden="true" />
+          </button>
+        </div>
       </form>
     </div>
   );

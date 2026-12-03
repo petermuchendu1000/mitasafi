@@ -276,6 +276,9 @@ export interface PaymentStatusResult {
 export interface PayoutRequestResult {
   success: boolean;
   payoutId?: string;
+  reference?: string;
+  balanceAfter?: number | null;
+  checkActivity?: boolean;
   error?: string;
 }
 

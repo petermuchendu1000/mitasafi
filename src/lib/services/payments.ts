@@ -51,6 +51,7 @@ import type { BookingStatus } from "@/types/bookings";
 import { setAuditContext } from "@/lib/services/audit-context";
 import { PAYABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getVisitFields, parseVisitTime } from "@/lib/booking-time";
+import { formatPayoutAmount, payoutAmountError, payoutPhone } from "@/lib/payments/payout";
 
 // =============================================================================
 // 1. INITIATE PAYMENT
@@ -823,64 +824,32 @@ export async function requestPayout(
       return { success: false, error: "Provider profile not found." };
     }
 
-    // Validate amount
-    if (amount < 100) {
-      return { success: false, error: "Minimum payout amount is KES 100." };
+    if (typeof amount !== "number") {
+      return { success: false, error: "Enter a valid payout amount." };
     }
-    if (amount > 150000) {
-      return {
-        success: false,
-        error: "Maximum payout amount is KES 150,000 per transaction.",
-      };
+    const amountError = payoutAmountError(amount);
+    if (amountError) return { success: false, error: amountError };
+    if (payoutMethod !== "mpesa") {
+      return { success: false, error: "Choose M-Pesa for this payout." };
     }
 
     const admin = createAdminClient();
 
-    // Check wallet balance
     const { data: provider, error: providerFetchError } = await admin
       .from("service_providers")
-      .select("wallet_balance, phone")
+      .select("phone")
       .eq("id", providerId)
       .single();
-
     if (providerFetchError || !provider) {
-      return { success: false, error: "Provider data not found." };
+      return { success: false, error: "Couldn’t open your provider account. Try again." };
+    }
+    const number = mpesaPhone ?? provider.phone;
+    const normalizedPhone = typeof number === "string" ? payoutPhone(number) : null;
+    if (!normalizedPhone) {
+      return { success: false, error: "Enter a valid Kenyan M-Pesa number." };
     }
 
-    if (provider.wallet_balance < amount) {
-      return {
-        success: false,
-        error: `Insufficient balance. Available: KES ${provider.wallet_balance.toLocaleString()}`,
-      };
-    }
-
-    // Check for existing pending payout
-    const { data: existingPayout } = await admin
-      .from("provider_payouts")
-      .select("id")
-      .eq("provider_id", providerId)
-      .in("status", ["pending", "processing"])
-      .maybeSingle();
-
-    if (existingPayout) {
-      return {
-        success: false,
-        error:
-          "You already have a pending payout. Please wait for it to be processed.",
-      };
-    }
-
-    // Determine phone for M-Pesa payout
-    const payoutPhone = mpesaPhone || provider.phone;
-    if (payoutMethod === "mpesa" && !payoutPhone) {
-      return {
-        success: false,
-        error: "Please provide an M-Pesa phone number for the payout.",
-      };
-    }
-
-    // Generate reference
-    const reference = `PO-${Date.now().toString(36).toUpperCase()}`;
+    const reference = `PO-${crypto.randomUUID().replace(/-/g, "").slice(0, 12).toUpperCase()}`;
 
     // One transaction: balance check under a row lock, payout row, wallet
     // debit, and the ledger entry. All of it, or none of it.
@@ -903,7 +872,7 @@ export async function requestPayout(
         p_provider_id: providerId,
         p_amount: amount,
         p_payout_method: payoutMethod,
-        p_mpesa_phone: payoutPhone,
+        p_mpesa_phone: normalizedPhone,
         p_reference: reference,
       },
     );
@@ -912,7 +881,8 @@ export async function requestPayout(
       console.error("[Payments] Payout request error:", payoutError);
       return {
         success: false,
-        error: "Failed to process payout. Please try again.",
+        checkActivity: true,
+        error: "We couldn’t confirm the request. Check your payout activity before trying again.",
       };
     }
 
@@ -920,12 +890,13 @@ export async function requestPayout(
       outcome?: string;
       payout_id?: string;
       available?: number;
+      balance_after?: number;
     } | null;
 
     if (result?.outcome === "insufficient_balance") {
       return {
         success: false,
-        error: `Insufficient balance. Available: KES ${Number(result.available ?? 0).toLocaleString()}`,
+        error: `Your available balance is ${formatPayoutAmount(Number(result.available ?? 0))}. Choose a lower amount.`,
       };
     }
 
@@ -939,17 +910,23 @@ export async function requestPayout(
 
     if (result?.outcome !== "requested" || !result.payout_id) {
       console.error("[Payments] Unexpected payout outcome:", result);
-      return { success: false, error: "Failed to create payout request." };
+      return { success: false, checkActivity: true, error: "We couldn’t confirm the request. Check your payout activity before trying again." };
     }
 
     revalidatePath("/dashboard/provider/earnings");
 
-    return { success: true, payoutId: result.payout_id };
+    return {
+      success: true,
+      payoutId: result.payout_id,
+      reference,
+      balanceAfter: typeof result.balance_after === "number" ? result.balance_after : null,
+    };
   } catch (err) {
     console.error("[Payments] requestPayout error:", err);
     return {
       success: false,
-      error: err instanceof Error ? err.message : "Payout request failed.",
+      checkActivity: true,
+      error: "We couldn’t confirm the request. Check your payout activity before trying again.",
     };
   }
 }
