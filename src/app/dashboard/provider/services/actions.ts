@@ -12,6 +12,14 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedProviderId } from "@/lib/cache/queries";
 import type { AddServicesInput } from "./new/types";
+import {
+  editPriceTypes,
+  maxPhotoBytes,
+  maxServicePhotos,
+  servicePhotoTypes,
+  servicePhotoUrls,
+  type EditPriceType,
+} from "./[id]/edit/service-edit-data";
 
 // Local ActionResult with optional generic
 interface ActionResult<T = unknown> {
@@ -124,24 +132,29 @@ export async function uploadServiceImage(
       return { success: false, error: authError || "Authentication failed" };
     }
 
-    const file = formData.get("file") as File | null;
-    const serviceId = formData.get("serviceId") as string | null;
-
-    if (!file || !serviceId) {
-      return { success: false, error: "Missing file or serviceId" };
+    const file = formData.get("file");
+    const serviceId = formData.get("serviceId");
+    if (
+      !(file instanceof File) ||
+      typeof serviceId !== "string" ||
+      !/^[a-z0-9-]+$/i.test(serviceId)
+    ) {
+      return { success: false, error: "Choose a photo and try again." };
     }
-
-    // Validate file type & size (max 5MB)
-    if (!file.type.startsWith("image/")) {
-      return { success: false, error: "Only image files are allowed" };
-    }
-    if (file.size > 5 * 1024 * 1024) {
-      return { success: false, error: "Image must be under 5MB" };
+    if (
+      !servicePhotoTypes.includes(file.type) ||
+      file.size === 0 ||
+      file.size > maxPhotoBytes
+    ) {
+      return {
+        success: false,
+        error: "Choose a JPG, PNG, or WebP up to 5 MB.",
+      };
     }
 
     const admin = createAdminClient();
-    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const fileName = `service-images/${providerId}/${serviceId}_${Date.now()}.${fileExt}`;
+    const extension = file.type.split("/")[1];
+    const fileName = `service-images/${providerId}/${serviceId}_${crypto.randomUUID()}.${extension}`;
 
     const { data, error: uploadError } = await admin.storage
       .from("provider-public")
@@ -162,49 +175,6 @@ export async function uploadServiceImage(
     return { success: true, data: { url: publicUrl } };
   } catch (error) {
     console.error("Error in uploadServiceImage:", error);
-    return { success: false, error: "An unexpected error occurred" };
-  }
-}
-
-/**
- * Delete a service image from Supabase Storage.
- * Extracts the storage path from the public URL.
- */
-export async function deleteServiceImage(
-  publicUrl: string,
-): Promise<ActionResult> {
-  try {
-    const { providerId, error: authError } = await getProviderId();
-    if (authError || !providerId) {
-      return { success: false, error: authError || "Authentication failed" };
-    }
-
-    // Extract storage path from public URL
-    // URL format: https://<ref>.supabase.co/storage/v1/object/public/provider-documents/<path>
-    const marker = "/provider-documents/";
-    const idx = publicUrl.indexOf(marker);
-    if (idx === -1) return { success: false, error: "Invalid image URL" };
-
-    const storagePath = publicUrl.slice(idx + marker.length);
-
-    // Verify the path belongs to this provider
-    if (!storagePath.startsWith(`service-images/${providerId}/`)) {
-      return { success: false, error: "Not authorized to delete this image" };
-    }
-
-    const admin = createAdminClient();
-    const { error: deleteError } = await admin.storage
-      .from("provider-public")
-      .remove([storagePath]);
-
-    if (deleteError) {
-      console.error("Error deleting service image:", deleteError);
-      return { success: false, error: "Failed to delete image" };
-    }
-
-    return { success: true };
-  } catch (error) {
-    console.error("Error in deleteServiceImage:", error);
     return { success: false, error: "An unexpected error occurred" };
   }
 }
@@ -372,63 +342,152 @@ export async function setProviderServiceActive(
 export async function updateProviderService(
   providerServiceId: string,
   data: {
-    priceType: string;
+    priceType: EditPriceType;
     price: number | null;
-    description: string | null;
+    description: string;
     imageUrls: string[];
+    updatedAt: string | null;
   },
-): Promise<ActionResult> {
+): Promise<ActionResult<{ updatedAt: string | null }>> {
   try {
-    const { providerId, error: authError } = await getProviderId();
-    if (authError || !providerId) {
-      return { success: false, error: authError || "Authentication failed" };
+    if (
+      !data ||
+      !editPriceTypes.some(({ id }) => id === data.priceType) ||
+      (data.priceType !== "quote" &&
+        (typeof data.price !== "number" ||
+          !Number.isFinite(data.price) ||
+          data.price <= 0)) ||
+      typeof data.description !== "string" ||
+      !Array.isArray(data.imageUrls) ||
+      !data.imageUrls.every((url) => typeof url === "string" && !!url.trim()) ||
+      !data.imageUrls.length ||
+      (data.updatedAt !== null &&
+        (typeof data.updatedAt !== "string" ||
+          !Number.isFinite(Date.parse(data.updatedAt))))
+    ) {
+      return {
+        success: false,
+        error: "Check your price and photos before saving.",
+      };
     }
+
+    const { providerId, error: authError } = await getProviderId();
+    if (authError || !providerId)
+      return { success: false, error: "Sign in to save your changes." };
 
     const supabase = await createClient();
-
-    // Verify ownership
     const { data: existing, error: fetchError } = await supabase
       .from("provider_services")
-      .select("id, provider_id")
+      .select("custom_pricing, updated_at")
       .eq("id", providerServiceId)
-      .single();
+      .eq("provider_id", providerId)
+      .maybeSingle();
 
-    const service = existing as { id: string; provider_id: string } | null;
-    if (fetchError || !service) {
-      return { success: false, error: "Service not found" };
-    }
-    if (service.provider_id !== providerId) {
-      return { success: false, error: "Not authorized" };
+    if (fetchError || !existing)
+      return {
+        success: false,
+        error: "Couldn’t open this service. Try again.",
+      };
+
+    const previous = existing.custom_pricing;
+    const pricing =
+      previous && typeof previous === "object" && !Array.isArray(previous)
+        ? previous
+        : {};
+    const previousPhotos = servicePhotoUrls(pricing.image_urls);
+    const imageUrls = [...new Set(data.imageUrls)];
+    const description = data.description.trim();
+    const previousLength =
+      typeof pricing.description === "string" ? pricing.description.length : 0;
+    if (
+      imageUrls.length > Math.max(maxServicePhotos, previousPhotos.length) ||
+      description.length > Math.max(200, previousLength)
+    ) {
+      return {
+        success: false,
+        error: "Check the photo count and description length.",
+      };
     }
 
-    // Build custom_pricing JSON — single source of truth
-    const customPricing: Record<string, unknown> = {
-      amount: data.price,
-      type: data.priceType || "fixed",
-      description: data.description || null,
-      image_urls: data.imageUrls.length > 0 ? data.imageUrls : null,
+    const storageBase = (process.env.NEXT_PUBLIC_SUPABASE_URL || "").replace(
+      /\/$/,
+      "",
+    );
+    const photoPrefix = `${storageBase}/storage/v1/object/public/provider-public/service-images/${providerId}/${providerServiceId}_`;
+    if (
+      imageUrls.some(
+        (url) =>
+          !previousPhotos.includes(url) &&
+          (!url.startsWith(photoPrefix) ||
+            !/^[a-z0-9-]+\.(?:jpeg|png|webp)$/i.test(
+              url.slice(photoPrefix.length),
+            )),
+      )
+    ) {
+      return { success: false, error: "Use photos uploaded for this service." };
+    }
+
+    const customPricing = {
+      ...pricing,
+      amount: data.priceType === "quote" ? null : data.price,
+      type: data.priceType,
+      description: description || null,
+      image_urls: imageUrls,
     };
+    const conflict = {
+      success: false,
+      error:
+        "This service changed while you were editing. Open the latest version before saving again.",
+    };
+    if (existing.updated_at !== data.updatedAt) {
+      // A retry after a lost response can safely confirm the same saved values.
+      if (
+        pricing.type === customPricing.type &&
+        pricing.amount === customPricing.amount &&
+        pricing.description === customPricing.description &&
+        previousPhotos.length === imageUrls.length &&
+        previousPhotos.every((url, index) => url === imageUrls[index])
+      ) {
+        return { success: true, data: { updatedAt: existing.updated_at } };
+      }
+      return conflict;
+    }
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error: updateError } = await (supabase as any)
+    const update = supabase
       .from("provider_services")
       .update({
         custom_pricing: customPricing,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", providerServiceId);
-
-    if (updateError) {
-      console.error("Error updating service:", updateError);
-      return { success: false, error: "Failed to update service" };
+      .eq("id", providerServiceId)
+      .eq("provider_id", providerId);
+    const { data: saved, error } = await (
+      data.updatedAt === null
+        ? update.is("updated_at", null)
+        : update.eq("updated_at", data.updatedAt)
+    )
+      .select("updated_at")
+      .maybeSingle();
+    if (error) {
+      console.error("[Service edit] Update failed:", error);
+      return {
+        success: false,
+        error: "Couldn’t save your changes. Try again.",
+      };
     }
+    if (!saved) return conflict;
 
     revalidatePath("/dashboard/provider/services");
+    revalidatePath(`/dashboard/provider/services/${providerServiceId}`);
     revalidatePath(`/dashboard/provider/services/${providerServiceId}/edit`);
-    return { success: true };
+    revalidatePath(`/services/provider/${providerId}`);
+    revalidatePath(
+      `/services/provider/${providerId}/service/${providerServiceId}`,
+    );
+    return { success: true, data: { updatedAt: saved.updated_at } };
   } catch (error) {
-    console.error("Error in updateProviderService:", error);
-    return { success: false, error: "An unexpected error occurred" };
+    console.error("[Service edit] Update failed:", error);
+    return { success: false, error: "Couldn’t save your changes. Try again." };
   }
 }
 
@@ -740,13 +799,12 @@ export async function getServicePreview(
 
 export interface ServiceEditData {
   id: string;
-  service_id: string;
+  updated_at: string | null;
   custom_pricing: Record<string, unknown> | null;
   service: {
-    id: string;
     name: string;
-    subcategory_name: string;
-    category_name: string;
+    subcategory_name: string | null;
+    category_name: string | null;
   };
 }
 
@@ -760,56 +818,39 @@ export async function getServiceForEdit(
     }
 
     const supabase = await createClient();
-
-    // Use materialized view — same proven pattern as getProviderServices
     const { data, error } = await supabase
       .from("provider_services")
       .select(
-        `
-        id,
-        service_id,
-        custom_pricing,
-        provider_id,
-        service:services_with_categories!service_id (
-          id,
-          name,
-          category_name,
-          subcategory_name
-        )
-      `,
+        "id, updated_at, custom_pricing, service:services_with_categories!service_id(name, category_name, subcategory_name)",
       )
       .eq("id", providerServiceId)
       .eq("provider_id", providerId)
-      .single();
+      .maybeSingle();
 
-    if (error || !data) {
-      return { service: null, error: "Service not found" };
-    }
+    if (error || !data) return { service: null, error: "Service not found" };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = data as any;
-    const svc = Array.isArray(raw.service) ? raw.service[0] : raw.service;
-
-    if (!svc) {
-      return { service: null, error: "Service details not found" };
-    }
-
+    const service = Array.isArray(data.service)
+      ? data.service[0]
+      : data.service;
+    const pricing = data.custom_pricing;
     return {
       service: {
-        id: raw.id,
-        service_id: raw.service_id,
-        custom_pricing: raw.custom_pricing,
+        id: data.id,
+        updated_at: data.updated_at,
+        custom_pricing:
+          pricing && typeof pricing === "object" && !Array.isArray(pricing)
+            ? pricing
+            : null,
         service: {
-          id: svc.id,
-          name: svc.name,
-          subcategory_name: svc.subcategory_name || "",
-          category_name: svc.category_name || "Other",
+          name: service?.name || "Home service",
+          subcategory_name: service?.subcategory_name ?? null,
+          category_name: service?.category_name ?? null,
         },
       },
       error: null,
     };
   } catch (error) {
-    console.error("Error in getServiceForEdit:", error);
-    return { service: null, error: "An unexpected error occurred" };
+    console.error("[Service edit] Could not open the service:", error);
+    return { service: null, error: "Couldn’t load service details" };
   }
 }

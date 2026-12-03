@@ -1,0 +1,244 @@
+.page {
+  max-width: 740px;
+  min-height: calc(100dvh - 104px);
+  padding-bottom: 0;
+}
+.heading {
+  margin-bottom: 24px;
+}
+.heading h1 {
+  margin-top: 5px;
+  font-size: clamp(1.8rem, 4vw, 2.9rem);
+  line-height: 1.12;
+  letter-spacing: -0.046em;
+  font-weight: 710;
+}
+.service {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-top: 8px;
+  font-size: 0.95rem;
+  font-weight: 620;
+  overflow-wrap: anywhere;
+}
+.service span {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 450;
+}
+.link,
+.save,
+.upload {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.9rem;
+  font-weight: 630;
+}
+.link,
+.upload {
+  color: var(--brand-link);
+  text-underline-offset: 4px;
+}
+.link:hover,
+.upload:hover {
+  text-decoration: underline;
+}
+.link svg,
+.upload svg,
+.saved svg {
+  flex: none;
+}
+.fields {
+  display: grid;
+  min-width: 0;
+  gap: 22px;
+  animation: enter 260ms ease-out both;
+}
+.section {
+  min-width: 0;
+  border-top: 1px solid var(--line);
+  padding-top: 15px;
+}
+.section h2,
+.dialog h2 {
+  font-size: 1.13rem;
+  font-weight: 680;
+  letter-spacing: -0.023em;
+}
+.sectionTitle,
+.footerRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+}
+.field {
+  display: grid;
+  gap: 5px;
+  margin-top: 12px;
+  font-size: 0.875rem;
+  font-weight: 590;
+}
+.field select,
+.field input,
+.section textarea {
+  min-height: 46px;
+  width: 100%;
+  border: 1px solid var(--control-line);
+  border-radius: 9px;
+  padding: 8px 11px;
+  background: var(--paper);
+  font-size: 1rem;
+  font-weight: 450;
+  color: var(--ink);
+}
+.section textarea {
+  display: block;
+  margin-top: 8px;
+  resize: vertical;
+}
+.hint,
+.count,
+.dialog p {
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.count {
+  text-align: end;
+  font-variant-numeric: tabular-nums;
+}
+.photos {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin-top: 11px;
+}
+.thumbnail {
+  position: relative;
+  display: grid;
+  place-items: center;
+  aspect-ratio: 1.22;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+.thumbnail img {
+  object-fit: cover;
+}
+.thumbnail span {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
+  padding: 4px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 0.72rem;
+  overflow-wrap: anywhere;
+}
+.photoTools {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 44px;
+  font-size: 0.76rem;
+  color: var(--muted);
+}
+.icon {
+  display: inline-grid;
+  place-items: center;
+  min-height: 44px;
+  min-width: 44px;
+  margin-inline-start: auto;
+  color: var(--brand-link);
+  border-radius: 8px;
+}
+.icon:hover {
+  background: var(--soft);
+}
+.upload {
+  margin-top: 4px;
+  cursor: pointer;
+}
+.upload:focus-within {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+.error,
+.saved {
+  font-size: 0.875rem;
+  line-height: 1.45;
+}
+.error {
+  margin-block: 7px;
+  color: #b91c1c;
+}
+.saved {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand-link);
+}
+.footer {
+  margin-top: 24px;
+  border-top: 1px solid var(--line);
+  padding-block: 9px max(9px, env(safe-area-inset-bottom));
+  background: var(--paper);
+}
+.save {
+  justify-content: center;
+  padding-inline: 15px;
+  border-radius: 8px;
+}
+.save:disabled {
+  background: var(--soft);
+  color: var(--muted);
+}
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 32px), 410px);
+  margin: auto;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 19px;
+}
+.dialog::backdrop {
+  background: rgb(17 24 39 / 45%);
+}
+.dialog .footerRow {
+  margin-top: 10px;
+}
+.loading {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+@media (min-width: 600px) {
+  .photos {
+    grid-template-columns: repeat(3, minmax(0, 142px));
+    gap: 12px;
+  }
+  .field {
+    max-width: 330px;
+  }
+}
+@keyframes enter {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .fields {
+    animation: none;
+  }
+}
