@@ -622,43 +622,24 @@ export async function getProviderServices(): Promise<{
 
 export interface ServicePreviewData {
   id: string;
-  service_id: string;
   custom_pricing: Record<string, unknown> | null;
   is_active: boolean;
-  created_at: string;
-  experience_years: number | null;
-  has_certification: boolean;
-  certification_type: string | null;
   service: {
-    id: string;
     name: string;
     description: string | null;
-    subcategory_name: string;
-    category_name: string;
+    subcategory_name: string | null;
+    category_name: string | null;
   };
   provider: {
     id: string;
     business_name: string | null;
-    bio: string | null;
-    profile_photo_url: string | null;
-    is_verified: boolean;
-    verification_badge: string | null;
-    tier: string | null;
+    account_status: string | null;
+    is_active: boolean | null;
+    is_verified: boolean | null;
     primary_location: string | null;
-    service_radius_km: number | null;
-    years_in_business: number | null;
-    years_experience: string | null;
     rating_average: number | null;
     rating_count: number | null;
     total_jobs_completed: number | null;
-    response_time_minutes: number | null;
-    response_time: string | null;
-    phone: string | null;
-    email: string | null;
-    whatsapp: string | null;
-    member_since: string | null;
-    last_active_at: string | null;
-    emergency_available: boolean;
     service_areas: string[];
   };
 }
@@ -673,137 +654,83 @@ export async function getServicePreview(
     }
 
     const supabase = await createClient();
-
-    // Parallel: fetch service details + provider profile + areas
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const results: any[] = await Promise.all([
+    const [listingResult, providerResult, areasResult] = await Promise.all([
       supabase
         .from("provider_services")
         .select(
-          `
-          id,
-          service_id,
-          custom_pricing,
-          is_active,
-          created_at,
-          provider_id,
-          experience_years,
-          has_certification,
-          certification_type,
-          service:services_with_categories!service_id (
-            id,
-            name,
-            description,
-            category_name,
-            subcategory_name
-          )
-        `,
+          "id, service_id, custom_pricing, is_active, service:services_with_categories!service_id(name, description, category_name, subcategory_name)",
         )
         .eq("id", providerServiceId)
         .eq("provider_id", providerId)
-        .single(),
+        .maybeSingle(),
       supabase
         .from("service_providers")
         .select(
-          "id, business_name, bio, profile_photo_url, is_verified, verification_badge, primary_location, service_radius_km, years_in_business, years_experience, average_rating, total_reviews, total_jobs_completed, response_time_minutes, response_time, phone, email, whatsapp, created_at, last_active_at, emergency_capacity_reserved",
+          "id, business_name, account_status, is_active, is_verified, primary_location, average_rating, total_reviews, total_jobs_completed",
         )
         .eq("id", providerId)
         .single(),
       supabase
         .from("provider_service_areas")
         .select("area_name")
-        .eq("provider_id", providerId),
+        .eq("provider_id", providerId)
+        .order("area_name"),
     ]);
 
-    const serviceResult = results[0];
-    const providerResult = results[1];
-    const areasResult = results[2];
-
-    if (serviceResult.error || !serviceResult.data) {
+    const listing = listingResult.data;
+    const provider = providerResult.data;
+    if (listingResult.error || providerResult.error || areasResult.error) {
       console.error(
-        "[getServicePreview] serviceResult error:",
-        serviceResult.error,
+        "[Service preview] Could not load preview:",
+        listingResult.error ?? providerResult.error ?? areasResult.error,
       );
-      return {
-        data: null,
-        error: serviceResult.error?.message || "Service not found",
-      };
+      return { data: null, error: "Couldn’t load service preview" };
     }
-    if (providerResult.error || !providerResult.data) {
-      console.error(
-        "[getServicePreview] providerResult error:",
-        providerResult.error,
-      );
-      return {
-        data: null,
-        error: providerResult.error?.message || "Provider not found",
-      };
-    }
+    if (!listing || !provider)
+      return { data: null, error: "Service not found" };
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const raw = serviceResult.data as any;
-    const svc = Array.isArray(raw.service) ? raw.service[0] : raw.service;
-
-    if (!svc) {
-      return { data: null, error: "Service details not found" };
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const prov = providerResult.data as any;
-
-    // Extract area names
-    const areaNames = (areasResult.data || [])
-      .map((a: any) => a.area_name)
-      .filter(Boolean) as string[];
-
+    const service = Array.isArray(listing.service)
+      ? listing.service[0]
+      : listing.service;
+    const pricing = listing.custom_pricing;
     return {
       data: {
-        id: raw.id,
-        service_id: raw.service_id,
-        custom_pricing: raw.custom_pricing,
-        is_active: raw.is_active,
-        created_at: raw.created_at,
-        experience_years: raw.experience_years,
-        has_certification: raw.has_certification ?? false,
-        certification_type: raw.certification_type,
+        id: listing.id,
+        custom_pricing:
+          pricing && typeof pricing === "object" && !Array.isArray(pricing)
+            ? pricing
+            : null,
+        is_active: listing.is_active ?? false,
         service: {
-          id: svc.id,
-          name: svc.name,
-          description: svc.description || null,
-          subcategory_name: svc.subcategory_name || "",
-          category_name: svc.category_name || "Other",
+          name: service?.name || "Home service",
+          description: service?.description ?? null,
+          subcategory_name: service?.subcategory_name ?? null,
+          category_name: service?.category_name ?? null,
         },
         provider: {
-          id: prov.id,
-          business_name: prov.business_name,
-          bio: prov.bio,
-          profile_photo_url: prov.profile_photo_url,
-          is_verified: prov.is_verified ?? false,
-          verification_badge: prov.verification_badge,
-          tier: null, // column doesn't exist in live DB yet
-          primary_location: prov.primary_location ?? null,
-          service_radius_km: prov.service_radius_km ?? null,
-          years_in_business: prov.years_in_business ?? null,
-          years_experience: prov.years_experience ?? null,
-          rating_average: prov.average_rating,
-          rating_count: prov.total_reviews,
-          total_jobs_completed: prov.total_jobs_completed,
-          response_time_minutes: prov.response_time_minutes,
-          response_time: prov.response_time ?? null,
-          phone: prov.phone,
-          email: prov.email,
-          whatsapp: prov.whatsapp,
-          member_since: prov.created_at,
-          last_active_at: prov.last_active_at,
-          emergency_available: (prov.emergency_capacity_reserved ?? 0) > 0,
-          service_areas: areaNames,
+          id: provider.id,
+          business_name: provider.business_name,
+          account_status: provider.account_status,
+          is_active: provider.is_active,
+          is_verified: provider.is_verified,
+          primary_location: provider.primary_location,
+          rating_average: provider.average_rating,
+          rating_count: provider.total_reviews,
+          total_jobs_completed: provider.total_jobs_completed,
+          service_areas: [
+            ...new Set(
+              (areasResult.data ?? [])
+                .map(({ area_name }) => area_name.trim())
+                .filter(Boolean),
+            ),
+          ],
         },
       },
       error: null,
     };
   } catch (error) {
-    console.error("Error in getServicePreview:", error);
-    return { data: null, error: "An unexpected error occurred" };
+    console.error("[Service preview] Could not load preview:", error);
+    return { data: null, error: "Couldn’t load service preview" };
   }
 }
 

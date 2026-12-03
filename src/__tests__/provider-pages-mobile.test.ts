@@ -167,28 +167,20 @@ describe("provider dashboard, mobile", () => {
   });
 
   describe("the service preview", () => {
-    const preview = SOURCES.find((s) =>
-      s.file.endsWith("ServicePreviewClient.tsx"),
-    )!;
+    const preview = SOURCES.find((s) => s.file.endsWith("ServicePreview.tsx"))!;
 
     it("says on screen that it is a preview", () => {
-      // The docblock has always claimed a preview banner. There was
-      // none, so a provider saw Book Now, WhatsApp and Call rendered as
-      // a customer sees them, tapped one, and nothing happened.
-      expect(preview.src).toMatch(
-        /Preview\. This is how customers see this service\./,
-      );
+      expect(preview.src).toContain("Service preview");
     });
 
-    it("keeps the mock controls out of the tab order", () => {
-      // They stay inert, because a provider booking their own service
-      // would be nonsense, but they no longer invite a keyboard or a
-      // screen reader to try.
-      // Counted on each attribute separately: prettier puts them on
-      // their own lines, so a pattern with a space between them matches
-      // nothing and would have passed by finding nothing to disagree with.
-      expect(preview.src.match(/aria-disabled="true"/g)).toHaveLength(3);
-      expect(preview.src.match(/tabIndex=\{-1\}/g)).toHaveLength(3);
+    it("links to editing and shows the public listing link for an active service", () => {
+      expect(preview.src).toContain("Edit service");
+      expect(preview.src).toMatch(
+        /status === "Active"[\s\S]+View public listing/,
+      );
+      expect(preview.src).not.toMatch(
+        /Book Now|wa\.me|tel:|aria-disabled="true"/,
+      );
     });
   });
 });
