@@ -9,16 +9,49 @@
 // WIZARD CONFIGURATION
 // =============================================================================
 
-export const TOTAL_STEPS = 6;
-
 export const WIZARD_STEPS = [
-  { id: 1, title: "Select Category", shortTitle: "Category" },
-  { id: 2, title: "Choose Services", shortTitle: "Services" },
-  { id: 3, title: "Set Pricing", shortTitle: "Pricing" },
-  { id: 4, title: "Service Areas", shortTitle: "Areas" },
-  { id: 5, title: "Description & Photos", shortTitle: "Details" },
-  { id: 6, title: "Review & Publish", shortTitle: "Review" },
+  {
+    id: 1,
+    title: "What kind of work do you do?",
+    shortTitle: "Categories",
+    description: "Choose up to five categories that fit your work.",
+  },
+  {
+    id: 2,
+    title: "Choose the services you offer",
+    shortTitle: "Services",
+    description: "Pick the jobs customers can contact you about.",
+  },
+  {
+    id: 3,
+    title: "Set your prices",
+    shortTitle: "Pricing",
+    description:
+      "Use a set price, a starting price, or give a quote for each job.",
+  },
+  {
+    id: 4,
+    title: "Where do you work?",
+    shortTitle: "Areas",
+    description:
+      "Choose the areas you can serve. They apply to all services you add here.",
+  },
+  {
+    id: 5,
+    title: "Show customers your work",
+    shortTitle: "Photos",
+    description:
+      "Add at least one photo for each service. A short description is optional.",
+  },
+  {
+    id: 6,
+    title: "Review your services",
+    shortTitle: "Review",
+    description: "Check your prices, photos, and service areas before saving.",
+  },
 ] as const;
+
+export const TOTAL_STEPS = WIZARD_STEPS.length;
 
 // =============================================================================
 // PRICE TYPES
@@ -109,13 +142,12 @@ export interface ServiceFormData {
 
   // Step 4: Service Areas
   serviceAreas?: {
-    bulk?: string[]; // Area IDs when bulk applying
-    perService?: Record<string, string[]>; // serviceId -> area IDs
-    canTravelOutside?: boolean;
+    bulk: string[];
+    names: string[];
   };
 
   // Step 5: Service image URLs (uploaded to Supabase Storage)
-  serviceImages?: Record<string, { description: string; imageUrls: string[] }>;
+  serviceImages?: Record<string, { imageUrls: string[] }>;
 }
 
 export const DEFAULT_FORM_DATA: ServiceFormData = {
@@ -131,14 +163,12 @@ export const DEFAULT_FORM_DATA: ServiceFormData = {
 export interface WizardState {
   currentStep: number;
   formData: ServiceFormData;
-  isSubmitting: boolean;
   errors: Record<string, string>;
 }
 
 export const DEFAULT_WIZARD_STATE: WizardState = {
   currentStep: 1,
   formData: DEFAULT_FORM_DATA,
-  isSubmitting: false,
   errors: {},
 };
 
@@ -168,31 +198,21 @@ export function validateStep(
     case 3:
       // Validate pricing for each selected service
       formData.selectedServices.forEach((service, index) => {
-        if (service.priceType !== "quote" && !service.customPrice) {
+        if (
+          service.priceType !== "quote" &&
+          (service.customPrice == null ||
+            !Number.isFinite(service.customPrice) ||
+            service.customPrice <= 0)
+        ) {
           errors[`price_${index}`] =
             `Please set a price for ${service.serviceName}`;
-        }
-        if (service.customPrice && service.customPrice < 0) {
-          errors[`price_${index}`] = "Price cannot be negative";
         }
       });
       break;
 
     case 4:
-      // Validate service areas
-      if (!formData.serviceAreas) {
+      if (!formData.serviceAreas?.bulk.length) {
         errors.serviceAreas = "Please select at least one service area";
-      } else if (formData.serviceAreas.bulk) {
-        if (formData.serviceAreas.bulk.length === 0) {
-          errors.serviceAreas = "Please select at least one service area";
-        }
-      } else if (formData.serviceAreas.perService) {
-        const allEmpty = Object.values(formData.serviceAreas.perService).every(
-          (areas) => areas.length === 0,
-        );
-        if (allEmpty) {
-          errors.serviceAreas = "Please select areas for at least one service";
-        }
       }
       break;
 
@@ -228,7 +248,6 @@ export interface AddServicesInput {
   /** Neighborhood UUIDs selected in Step 4 — persisted to provider_service_areas */
   serviceAreas?: {
     bulk?: string[];
-    canTravelOutside?: boolean;
   };
 }
 

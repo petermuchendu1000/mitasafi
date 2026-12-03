@@ -11,7 +11,7 @@ import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedProviderId } from "@/lib/cache/queries";
-import type { AddServicesInput, PriceType } from "./new/types";
+import type { AddServicesInput } from "./new/types";
 
 // Local ActionResult with optional generic
 interface ActionResult<T = unknown> {
@@ -23,10 +23,6 @@ interface ActionResult<T = unknown> {
 // =============================================================================
 // HELPER TYPES (to handle Supabase inference)
 // =============================================================================
-
-interface ProviderIdRow {
-  id: string;
-}
 
 interface NeighborhoodRow {
   id: string;
@@ -87,12 +83,6 @@ export async function getNeighborhoodsGrouped(): Promise<{
         err instanceof Error ? err.message : "Failed to load neighborhoods",
     };
   }
-}
-
-interface ProviderServiceRow {
-  id: string;
-  provider_id: string;
-  is_active: boolean;
 }
 
 // =============================================================================
@@ -221,7 +211,7 @@ export async function deleteServiceImage(
 
 export async function addProviderServices(
   input: AddServicesInput,
-): Promise<ActionResult> {
+): Promise<ActionResult<{ servicesSaved: boolean }>> {
   try {
     const { providerId, error: authError } = await getProviderId();
     if (authError || !providerId) {
@@ -262,73 +252,60 @@ export async function addProviderServices(
       };
     }
 
-    // -----------------------------------------------------------------------
-    // Persist service areas (Step 4) to provider_service_areas
-    // Uses admin client — table has RLS. Merges with existing areas
-    // (does NOT delete areas added via profile wizard).
-    // -----------------------------------------------------------------------
+    revalidatePath("/dashboard/provider/services");
+
     if (input.serviceAreas?.bulk?.length) {
       try {
         const adminClient = createAdminClient();
-
-        // Look up neighborhood names by UUID
-        const { data: neighborhoods, error: nError } = await adminClient
-          .from("neighborhoods")
-          .select("id, name")
-          .in("id", input.serviceAreas.bulk);
-
-        if (nError || !neighborhoods?.length) {
-          console.error(
-            "[addProviderServices] Neighborhood lookup failed:",
-            nError,
-          );
-          // Services saved — area persistence is best-effort, don't roll back
-        } else {
-          // Fetch existing global areas (service_id IS NULL) to avoid duplicates.
-          // PostgreSQL UNIQUE constraints treat NULLs as distinct, so we
-          // de-duplicate in application code.
-          // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          const { data: existingAreas } = await (adminClient as any)
+        const ids = [...new Set(input.serviceAreas.bulk)];
+        const [
+          { data: neighborhoods, error: lookupError },
+          { data: existingAreas, error: areasError },
+        ] = await Promise.all([
+          adminClient
+            .from("neighborhoods")
+            .select("id, name")
+            .in("id", ids)
+            .eq("is_active", true),
+          adminClient
             .from("provider_service_areas")
             .select("area_name")
             .eq("provider_id", providerId)
-            .is("service_id", null);
+            .is("service_id", null),
+        ]);
 
-          const existingNames = new Set(
-            (existingAreas || []).map(
-              (a: { area_name: string }) => a.area_name,
-            ),
+        if (lookupError || areasError || neighborhoods?.length !== ids.length) {
+          throw (
+            lookupError ||
+            areasError ||
+            new Error("Selected service areas unavailable")
           );
-
-          const newAreas = (neighborhoods as { id: string; name: string }[])
-            .filter((n) => !existingNames.has(n.name))
-            .map((n) => ({
-              provider_id: providerId,
-              area_name: n.name,
-              area_type: "neighborhood",
-              is_primary_area: false,
-            }));
-
-          if (newAreas.length > 0) {
-            // eslint-disable-next-line @typescript-eslint/no-explicit-any
-            const { error: areaError } = await (adminClient as any)
-              .from("provider_service_areas")
-              .insert(newAreas);
-
-            if (areaError) {
-              console.error(
-                "[addProviderServices] Area insert failed:",
-                areaError,
-              );
-            }
-          }
         }
-      } catch (areaErr) {
-        console.error("[addProviderServices] Area persistence error:", areaErr);
+
+        const existingNames = new Set(
+          existingAreas.map(({ area_name }) => area_name),
+        );
+        const newAreas = [...new Set(neighborhoods.map(({ name }) => name))]
+          .filter((name) => !existingNames.has(name))
+          .map((name) => ({
+            provider_id: providerId,
+            area_name: name,
+            area_type: "neighborhood",
+            is_primary_area: false,
+          }));
+
+        if (newAreas.length) {
+          const { error } = await adminClient
+            .from("provider_service_areas")
+            .insert(newAreas);
+          if (error) throw error;
+        }
+      } catch (error) {
+        console.error("[addProviderServices] Could not save areas:", error);
+        return { success: false, data: { servicesSaved: true } };
       }
     }
 
-    revalidatePath("/dashboard/provider/services");
     return { success: true };
   } catch (error) {
     console.error("Error in addProviderServices:", error);
@@ -345,57 +322,46 @@ export async function addProviderServices(
 // TOGGLE SERVICE ACTIVE STATUS
 // =============================================================================
 
-export async function toggleServiceActive(
+export async function setProviderServiceActive(
   providerServiceId: string,
+  active: boolean,
 ): Promise<ActionResult> {
   try {
+    if (typeof active !== "boolean") {
+      return {
+        success: false,
+        error: "Choose whether to pause or resume this service",
+      };
+    }
+
     const { providerId, error: authError } = await getProviderId();
     if (authError || !providerId) {
       return { success: false, error: authError || "Authentication failed" };
     }
 
     const supabase = await createClient();
-
-    // Get current status and verify ownership
-    const { data, error: fetchError } = await supabase
+    const { data, error } = await supabase
       .from("provider_services")
-      .select("id, provider_id, is_active")
+      .update({ is_active: active, updated_at: new Date().toISOString() })
       .eq("id", providerServiceId)
-      .single();
+      .eq("provider_id", providerId)
+      .select("id")
+      .maybeSingle();
 
-    const service = data as ProviderServiceRow | null;
-
-    if (fetchError || !service) {
-      return { success: false, error: "Service not found" };
-    }
-
-    if (service.provider_id !== providerId) {
+    if (error || !data) {
+      if (error) console.error("Error updating service visibility:", error);
       return {
         success: false,
-        error: "You don't have permission to modify this service",
+        error: "Couldn’t update the service. Try again.",
       };
     }
 
-    // Toggle the status
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error: updateError } = await (supabase as any)
-      .from("provider_services")
-      .update({
-        is_active: !service.is_active,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", providerServiceId);
-
-    if (updateError) {
-      console.error("Error toggling service:", updateError);
-      return { success: false, error: "Failed to update service" };
-    }
-
     revalidatePath("/dashboard/provider/services");
-    return { success: true, data: { isActive: !service.is_active } };
+    revalidatePath(`/dashboard/provider/services/${providerServiceId}`);
+    return { success: true };
   } catch (error) {
-    console.error("Error in toggleServiceActive:", error);
-    return { success: false, error: "An unexpected error occurred" };
+    console.error("Error in setProviderServiceActive:", error);
+    return { success: false, error: "Couldn’t update the service. Try again." };
   }
 }
 
@@ -481,56 +447,53 @@ export async function deleteProviderService(
 
     const supabase = await createClient();
 
-    // Fetch service with custom_pricing (need image_urls for cleanup)
-    const { data, error: fetchError } = await supabase
+    const { data, error: deleteError } = await supabase
       .from("provider_services")
-      .select("id, provider_id, custom_pricing")
+      .delete()
       .eq("id", providerServiceId)
-      .single();
+      .eq("provider_id", providerId)
+      .select("custom_pricing")
+      .maybeSingle();
 
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const service = data as any;
-
-    if (fetchError || !service) {
-      return { success: false, error: "Service not found" };
-    }
-
-    if (service.provider_id !== providerId) {
+    if (deleteError || !data) {
+      if (deleteError) console.error("Error deleting service:", deleteError);
       return {
         success: false,
-        error: "You don't have permission to delete this service",
+        error: "Couldn’t delete the service. Try again.",
       };
     }
 
-    // Clean up storage images before deleting DB record
-    const imageUrls = (service.custom_pricing?.image_urls as string[]) || [];
-    if (imageUrls.length > 0) {
-      const admin = createAdminClient();
-      const marker = "/provider-documents/";
-      const paths = imageUrls
-        .map((url: string) => {
-          const idx = url.indexOf(marker);
-          return idx !== -1 ? url.slice(idx + marker.length) : null;
+    const pricing = data.custom_pricing;
+    const urls =
+      pricing && typeof pricing === "object" && !Array.isArray(pricing)
+        ? pricing.image_urls
+        : null;
+    const paths = Array.isArray(urls)
+      ? urls.flatMap((url) => {
+          if (typeof url !== "string") return [];
+          const marker =
+            /\/storage\/v1\/object\/public\/provider-(?:public|documents)\//;
+          const path = url.split(marker)[1];
+          return path?.startsWith(`service-images/${providerId}/`)
+            ? [path]
+            : [];
         })
-        .filter((p): p is string => p !== null);
+      : [];
 
-      if (paths.length > 0) {
-        await admin.storage.from("provider-public").remove(paths);
+    if (paths.length > 0) {
+      try {
+        const { error } = await createAdminClient()
+          .storage.from("provider-public")
+          .remove(paths);
+        if (error)
+          console.error("Error removing deleted service photos:", error);
+      } catch (error) {
+        console.error("Error removing deleted service photos:", error);
       }
     }
 
-    // Delete the service
-    const { error: deleteError } = await supabase
-      .from("provider_services")
-      .delete()
-      .eq("id", providerServiceId);
-
-    if (deleteError) {
-      console.error("Error deleting service:", deleteError);
-      return { success: false, error: "Failed to delete service" };
-    }
-
     revalidatePath("/dashboard/provider/services");
+    revalidatePath(`/dashboard/provider/services/${providerServiceId}`);
     return { success: true };
   } catch (error) {
     console.error("Error in deleteProviderService:", error);
@@ -565,63 +528,20 @@ export interface ProviderServiceWithDetails {
   };
 }
 
-/** Provider-level meta for card display */
-export interface ProviderCardMeta {
-  primary_location: string | null;
-  rating_average: number | null;
-  rating_count: number | null;
-  member_since: string | null;
-}
-
-/**
- * Get all services for a provider
- * OPTIMIZED: Uses React cache() + materialized view for 15x faster queries
- */
+/** Returns the signed-in provider's active and paused listings. */
 export async function getProviderServices(): Promise<{
   services: ProviderServiceWithDetails[];
-  providerMeta: ProviderCardMeta | null;
   error: string | null;
 }> {
   try {
+    const { providerId, error: providerError } = await getProviderId();
+    if (providerError || !providerId) {
+      return {
+        services: [],
+        error: providerError || "Provider profile not found",
+      };
+    }
     const supabase = await createClient();
-
-    // Get current user's provider ID
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
-    if (authError || !user) {
-      return {
-        services: [],
-        providerMeta: null,
-        error: authError?.message || "Not authenticated",
-      };
-    }
-
-    const { data: providerData, error: pidError } = await supabase
-      .from("service_providers")
-      .select("id, primary_location, average_rating, total_reviews, created_at")
-      .eq("user_id", user.id)
-      .single();
-
-    if (pidError || !providerData) {
-      return {
-        services: [],
-        providerMeta: null,
-        error: pidError?.message || "Provider profile not found",
-      };
-    }
-
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const prov = providerData as any;
-    const pid = prov.id;
-
-    const providerMeta: ProviderCardMeta = {
-      primary_location: prov.primary_location ?? null,
-      rating_average: prov.average_rating ?? null,
-      rating_count: prov.total_reviews ?? null,
-      member_since: prov.created_at ?? null,
-    };
 
     // Query ALL services (active + paused) — dashboard needs full list
     const { data, error } = await supabase
@@ -644,11 +564,11 @@ export async function getProviderServices(): Promise<{
         )
       `,
       )
-      .eq("provider_id", pid)
+      .eq("provider_id", providerId)
       .order("created_at", { ascending: false });
 
     if (error) {
-      return { services: [], providerMeta, error: error.message };
+      return { services: [], error: error.message };
     }
 
     // Transform materialized view flat structure → nested
@@ -656,7 +576,11 @@ export async function getProviderServices(): Promise<{
     const services = (data || []).map((item: any) => {
       const svc = Array.isArray(item.service) ? item.service[0] : item.service;
       const pricing = item.custom_pricing as Record<string, unknown> | null;
-      const imageUrls = (pricing?.image_urls as string[] | null) || [];
+      const imageUrls = Array.isArray(pricing?.image_urls)
+        ? pricing.image_urls.filter(
+            (url): url is string => typeof url === "string" && url.length > 0,
+          )
+        : [];
 
       return {
         id: item.id,
@@ -667,27 +591,26 @@ export async function getProviderServices(): Promise<{
         created_at: item.created_at,
         image_urls: imageUrls,
         service: {
-          id: svc.id,
-          name: svc.name,
-          description: svc.description,
+          id: svc?.id ?? item.service_id,
+          name: svc?.name ?? "Home service",
+          description: svc?.description ?? null,
           subcategory: {
-            id: svc.subcategory_id || "",
-            name: svc.subcategory_name || "",
+            id: svc?.subcategory_id || "",
+            name: svc?.subcategory_name || "",
             category: {
-              id: svc.category_id || "",
-              name: svc.category_name || "Other",
+              id: svc?.category_id || "",
+              name: svc?.category_name || "Other",
             },
           },
         },
       };
     });
 
-    return { services, providerMeta, error: null };
+    return { services, error: null };
   } catch (error) {
     console.error("Error in getProviderServices:", error);
     return {
       services: [],
-      providerMeta: null,
       error: "An unexpected error occurred",
     };
   }

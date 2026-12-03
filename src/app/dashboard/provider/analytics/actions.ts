@@ -2,7 +2,7 @@
  * Provider Analytics — Server Actions
  *
  * Pure data-fetching functions for the analytics dashboard.
- * All queries follow the established getCachedDashboardStats pattern:
+ * The queries use:
  *   - Parallel Supabase queries via Promise.all
  *   - Client-side aggregation (Supabase JS doesn't support GROUP BY)
  *   - Regular client (RLS-scoped to authenticated user)

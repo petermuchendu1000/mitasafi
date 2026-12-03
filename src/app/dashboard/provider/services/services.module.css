@@ -1,0 +1,324 @@
+.heading {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 14px 24px;
+}
+
+.action {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 620;
+  text-underline-offset: 4px;
+}
+
+.action:hover:not(:disabled) {
+  text-decoration: underline;
+}
+
+.action svg {
+  flex: none;
+}
+
+.action:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.add {
+  min-height: 46px;
+  padding-inline: 16px;
+  border-radius: 9px;
+  color: var(--action-text);
+}
+
+.add:hover {
+  color: var(--action-hover-text);
+}
+
+.heading .add:hover,
+.dangerButton:hover {
+  text-decoration: none;
+}
+
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  margin-block: 0 27px;
+  border-bottom: 1px solid var(--line);
+}
+
+.filter {
+  display: inline-flex;
+  min-height: 46px;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: -1px;
+  padding-inline: 5px;
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 580;
+}
+
+.filter[aria-pressed="true"] {
+  border-color: var(--brand-link);
+  color: var(--brand-link);
+  font-weight: 660;
+}
+
+.filter span {
+  font-variant-numeric: tabular-nums;
+  font-size: 0.8rem;
+}
+
+.category + .category {
+  margin-top: clamp(27px, 4vw, 40px);
+}
+
+.category > h2,
+.empty h2,
+.dialog h2 {
+  font-size: clamp(1.13rem, 2.2vw, 1.38rem);
+  font-weight: 690;
+  letter-spacing: -0.027em;
+}
+
+.grid {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  margin-top: 11px;
+  animation: arrive 320ms ease-out both;
+}
+
+.card {
+  min-width: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding-inline: 13px;
+}
+
+.cardBody {
+  display: grid;
+  min-height: 100px;
+  grid-template-columns: 64px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  padding-block: 13px;
+}
+
+.thumb {
+  position: relative;
+  display: grid;
+  aspect-ratio: 1;
+  place-items: center;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  color: var(--muted);
+}
+
+.thumb img {
+  object-fit: cover;
+}
+
+.serviceDetails {
+  display: grid;
+  gap: 3px;
+  overflow-wrap: anywhere;
+}
+
+.serviceDetails h3 {
+  font-size: 1rem;
+  font-weight: 680;
+  letter-spacing: -0.017em;
+  line-height: 1.24;
+}
+
+.status {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--muted);
+  font-size: 0.775rem;
+  font-weight: 600;
+}
+
+.status::before {
+  border: 1px solid currentColor;
+  border-radius: 50%;
+  content: "";
+  flex: none;
+  width: 6px;
+  height: 6px;
+}
+
+.status[data-active="true"] {
+  color: var(--brand-link);
+}
+
+.status[data-active="true"]::before {
+  background: currentColor;
+}
+
+.price {
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 550;
+}
+
+.cardActions,
+.more {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 13px;
+  border-top: 1px solid var(--line);
+}
+
+.cardActions {
+  justify-content: space-between;
+}
+
+.more[hidden] {
+  display: none;
+}
+
+.cardActions .action {
+  min-width: 44px;
+}
+
+.cardActions .action[aria-expanded="true"] svg {
+  transform: rotate(180deg);
+}
+
+.verify,
+.empty {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  padding: clamp(15px, 3vw, 23px);
+}
+
+.verify {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0 10px;
+  margin-bottom: 18px;
+}
+
+.verify > svg,
+.empty > svg {
+  color: var(--brand-link);
+}
+
+.verify h2 {
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+.verify p,
+.empty p,
+.dialog p {
+  margin-top: 5px;
+  color: var(--muted);
+  font-size: 0.9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
+}
+
+.verify .action {
+  grid-column: 2;
+  justify-self: start;
+}
+
+.empty > svg {
+  margin-bottom: 8px;
+}
+
+.dialog {
+  position: fixed;
+  inset: 0;
+  width: min(calc(100% - 32px), 400px);
+  margin: auto;
+  max-height: calc(100dvh - 32px);
+  border: 1px solid var(--line);
+  border-radius: 16px;
+  padding: clamp(16px, 5vw, 24px);
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(17 24 39 / 48%);
+}
+
+.dialogActions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px 16px;
+  margin-top: 15px;
+}
+
+.dangerLink,
+.dialog p.dangerLink {
+  color: #b91c1c;
+}
+
+.dangerButton {
+  border-radius: 8px;
+  padding-inline: 13px;
+  background: #b91c1c;
+  color: white;
+}
+
+.dangerButton:hover:not(:disabled) {
+  background: #991b1b;
+}
+
+@media (min-width: 600px) {
+  .grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .verify {
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    align-items: center;
+  }
+
+  .verify .action {
+    grid-column: auto;
+  }
+
+  .cardBody {
+    grid-template-columns: 76px minmax(0, 1fr);
+    min-height: 110px;
+  }
+}
+
+@media (min-width: 768px) and (max-width: 919px) {
+  .grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@keyframes arrive {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .grid {
+    animation: none;
+  }
+}

@@ -567,17 +567,18 @@ export interface CalendarBooking {
 
 /**
  * Fetch bookings for a provider within a date range that have a scheduled_start.
- * Used by the calendar view.
+ * The dashboard can request a shorter list with a single status.
  */
 export async function getProviderScheduledBookings(
   providerId: string,
   rangeStart: string,
   rangeEnd: string,
+  options?: { status: BookingStatus; limit: number },
 ): Promise<{ bookings: CalendarBooking[]; error: string | null }> {
   try {
     const supabase = await createClient();
 
-    const { data, error } = await supabase
+    const query = supabase
       .from("bookings")
       .select(
         `
@@ -594,22 +595,25 @@ export async function getProviderScheduledBookings(
       .not("scheduled_start", "is", null)
       .gte("scheduled_start", rangeStart)
       .lt("scheduled_start", rangeEnd)
-      .in("status", [
-        "confirmed",
-        "scheduled",
-        "in_progress",
-        "partially_completed",
-        "requires_followup",
-        "rework_required",
-        "completed",
-        "customer_confirmed",
-        "payment_pending",
-        "payment_failed",
-        "disputed",
-        "resolved",
-      ])
       .order("scheduled_start", { ascending: true })
       .order("id", { ascending: true });
+
+    const { data, error } = await (options
+      ? query.eq("status", options.status).limit(options.limit)
+      : query.in("status", [
+          "confirmed",
+          "scheduled",
+          "in_progress",
+          "partially_completed",
+          "requires_followup",
+          "rework_required",
+          "completed",
+          "customer_confirmed",
+          "payment_pending",
+          "payment_failed",
+          "disputed",
+          "resolved",
+        ]));
 
     if (error) {
       console.error("[Bookings] getProviderScheduledBookings error:", error);

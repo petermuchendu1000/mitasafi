@@ -17,7 +17,6 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
-import type { SupabaseClient } from "@supabase/supabase-js";
 import {
   readActiveRoles,
   hasRole,
@@ -473,232 +472,24 @@ export const getCachedAllServices = cache(
 );
 
 // =============================================================================
-// CACHED QUERY: Dashboard Stats (Provider Home Page)
+// CACHED QUERY: Provider dashboard totals
 // =============================================================================
-// Fetches all KPI data for the provider dashboard in parallel.
-// Uses aggregate columns on service_providers + counts from service_jobs.
 
-export interface DashboardStats {
-  completedJobs: number;
-  activeJobs: number;
-  totalEarnings: number;
-  thisMonthEarnings: number;
-  lastMonthEarnings: number;
-  thisMonthCompletedJobs: number;
-  averageRating: number;
-  totalReviews: number;
-  responseRate: number;
-  pendingQuotes: number;
-}
+export const getCachedProviderDashboardTotals = cache(
+  async (providerId: string) => {
+    const supabase = await createClient();
+    const { data, error } = await supabase
+      .from("service_providers")
+      .select("average_rating, total_reviews, total_jobs_completed, total_earnings")
+      .eq("id", providerId)
+      .single();
 
-export const getCachedDashboardStats = cache(
-  async (
-    providerId: string,
-  ): Promise<{ stats: DashboardStats; error: string | null }> => {
-    const emptyStats: DashboardStats = {
-      completedJobs: 0,
-      activeJobs: 0,
-      totalEarnings: 0,
-      thisMonthEarnings: 0,
-      lastMonthEarnings: 0,
-      thisMonthCompletedJobs: 0,
-      averageRating: 0,
-      totalReviews: 0,
-      responseRate: 0,
-      pendingQuotes: 0,
-    };
-
-    try {
-      const supabase = await createClient();
-
-      // Date boundaries for this month and last month
-      const now = new Date();
-      const thisMonthStart = new Date(
-        now.getFullYear(),
-        now.getMonth(),
-        1,
-      ).toISOString();
-      const lastMonthStart = new Date(
-        now.getFullYear(),
-        now.getMonth() - 1,
-        1,
-      ).toISOString();
-      const lastMonthEnd = thisMonthStart; // last month ends where this month starts
-
-      // Run all queries in parallel
-      const [
-        providerResult,
-        activeJobsResult,
-        totalEarningsResult,
-        thisMonthEarningsResult,
-        lastMonthEarningsResult,
-        thisMonthCompletedResult,
-        pendingQuotesResult,
-      ] = (await Promise.all([
-        // 1. Provider aggregate stats (stored on service_providers)
-        supabase
-          .from("service_providers")
-          .select(
-            "average_rating, total_reviews, total_jobs_completed, acceptance_rate",
-          )
-          .eq("id", providerId)
-          .single(),
-
-        // 2. Active jobs count (confirmed + in_progress)
-        supabase
-          .from("bookings")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .in("status", ["confirmed", "in_progress"]),
-
-        // 3. Total earnings (all completed bookings)
-        supabase
-          .from("bookings")
-          .select("agreed_price")
-          .eq("provider_id", providerId)
-          .eq("status", "completed"),
-
-        // 4. This month's earnings (completed bookings this month)
-        supabase
-          .from("bookings")
-          .select("agreed_price")
-          .eq("provider_id", providerId)
-          .eq("status", "completed")
-          .gte("completed_at", thisMonthStart),
-
-        // 5. Last month's earnings (for growth calculation)
-        supabase
-          .from("bookings")
-          .select("agreed_price")
-          .eq("provider_id", providerId)
-          .eq("status", "completed")
-          .gte("completed_at", lastMonthStart)
-          .lt("completed_at", lastMonthEnd),
-
-        // 6. This month's completed jobs count
-        supabase
-          .from("bookings")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .eq("status", "completed")
-          .gte("completed_at", thisMonthStart),
-
-        // 7. Pending quotes count
-        supabase
-          .from("booking_quotes")
-          .select("id", { count: "exact", head: true })
-          .eq("provider_id", providerId)
-          .eq("status", "sent"),
-      ])) as any;
-
-      // Extract provider aggregate data
-      const providerData = providerResult.data;
-
-      // Sum earnings from arrays of { agreed_price }
-      const sumAmounts = (rows: any[] | null): number =>
-        (rows || []).reduce(
-          (sum: number, r: any) => sum + (r.agreed_price || 0),
-          0,
-        );
-
-      const stats: DashboardStats = {
-        completedJobs: providerData?.total_jobs_completed || 0,
-        activeJobs: activeJobsResult.count || 0,
-        totalEarnings: sumAmounts(totalEarningsResult.data),
-        thisMonthEarnings: sumAmounts(thisMonthEarningsResult.data),
-        lastMonthEarnings: sumAmounts(lastMonthEarningsResult.data),
-        thisMonthCompletedJobs: thisMonthCompletedResult.count || 0,
-        averageRating: providerData?.average_rating || 0,
-        totalReviews: providerData?.total_reviews || 0,
-        responseRate: providerData?.acceptance_rate || 0,
-        pendingQuotes: pendingQuotesResult.count || 0,
-      };
-
-      return { stats, error: null };
-    } catch (err) {
-      console.error("[Cache] getCachedDashboardStats error:", err);
-      return {
-        stats: emptyStats,
-        error: err instanceof Error ? err.message : "Unknown error",
-      };
+    if (error) {
+      console.error("[Cache] Provider dashboard totals:", error);
+      return null;
     }
-  },
-);
 
-// =============================================================================
-// CACHED QUERY: Recent Jobs (Provider Home Page)
-// =============================================================================
-// Fetches recent job requests for the provider's dashboard feed.
-
-export interface RecentJob {
-  id: string;
-  title: string;
-  status: string;
-  area: string;
-  priority: string | null;
-  final_amount: number | null;
-  quoted_amount: number | null;
-  created_at: string;
-  completed_at: string | null;
-  scheduled_at: string | null;
-  category_name: string | null;
-}
-
-export const getCachedRecentJobs = cache(
-  async (
-    providerId: string,
-    limit: number = 5,
-  ): Promise<{ jobs: RecentJob[]; error: string | null }> => {
-    try {
-      const supabase = await createClient();
-
-      const { data, error } = await supabase
-        .from("bookings")
-        .select(
-          `
-        id,
-        status,
-        agreed_price,
-        quoted_price,
-        created_at,
-        completed_at,
-        scheduled_start,
-        customer_notes,
-        service:services!service_id (
-          name
-        )
-      `,
-        )
-        .eq("provider_id", providerId)
-        .order("created_at", { ascending: false })
-        .limit(limit);
-
-      if (error) {
-        return { jobs: [], error: error.message };
-      }
-
-      const jobs: RecentJob[] = (data || []).map((job: any) => ({
-        id: job.id,
-        title: job.service?.name || "Service",
-        status: job.status || "draft",
-        area: "", // Not stored in bookings table
-        priority: null,
-        final_amount: job.agreed_price,
-        quoted_amount: job.quoted_price,
-        created_at: job.created_at,
-        completed_at: job.completed_at,
-        scheduled_at: job.scheduled_start,
-        category_name: null,
-      }));
-
-      return { jobs, error: null };
-    } catch (err) {
-      console.error("[Cache] getCachedRecentJobs error:", err);
-      return {
-        jobs: [],
-        error: err instanceof Error ? err.message : "Unknown error",
-      };
-    }
+    return data;
   },
 );
 
