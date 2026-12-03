@@ -1,49 +1,42 @@
-/**
- * Service Edit Page
- *
- * Focused edit form that matches what the DB actually stores:
- *  - Price (amount + type)
- *  - Description (text)
- *  - Images (view / add / remove from custom_pricing.image_urls)
- *
- * No phantom fields — every input persists.
- */
-
+import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { homeFont } from "@/components/landing/home-font";
 import { getServiceForEdit } from "../../actions";
+import headerStyles from "../../../jobs/[id]/job-detail.module.css";
 import { ServiceEditForm } from "./ServiceEditForm";
+import { readServiceEdit } from "./service-edit-data";
+import styles from "./service-edit.module.css";
 
-interface PageProps {
+export const metadata: Metadata = {
+  title: "Edit service | MitaSafi Provider",
+  robots: { index: false, follow: false },
+};
+
+export default async function EditServicePage({
+  params,
+}: {
   params: Promise<{ id: string }>;
-}
-
-export default async function EditServicePage({ params }: PageProps) {
+}) {
   const { id } = await params;
-  const { service, error } = await getServiceForEdit(id);
-
-  if (error || !service) {
-    redirect("/dashboard/provider/services");
-  }
-
-  const cp = service.custom_pricing as Record<string, unknown> | null;
+  const { service } = await getServiceForEdit(id);
+  if (!service) redirect("/dashboard/provider/services");
 
   return (
-    <div className="p-6 max-w-2xl">
+    <article
+      className={`${homeFont.variable} ${headerStyles.page} ${styles.page}`}
+      aria-labelledby="edit-service"
+    >
       <ServiceEditForm
-        providerServiceId={service.id}
-        serviceName={service.service.name}
-        subcategoryName={service.service.subcategory_name}
-        categoryName={service.service.category_name}
-        initialPrice={(cp?.amount as number) || null}
-        initialPriceType={
-          ((cp?.type as string) || "fixed") as
-            | "fixed"
-            | "starting_from"
-            | "quote"
+        serviceId={service.id}
+        name={service.service.name}
+        category={
+          service.service.subcategory_name ||
+          service.service.category_name ||
+          ""
         }
-        initialDescription={(cp?.description as string) || ""}
-        initialImageUrls={(cp?.image_urls as string[]) || []}
+        initial={readServiceEdit(service.custom_pricing)}
+        version={service.updated_at}
       />
-    </div>
+    </article>
   );
 }

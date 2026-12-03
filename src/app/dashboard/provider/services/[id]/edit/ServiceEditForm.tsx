@@ -1,332 +1,451 @@
-/**
- * ServiceEditForm — focused edit for a single provider service.
- *
- * Editable fields (all persist to custom_pricing JSON):
- *  - Price type (fixed / starting_from / quote)
- *  - Price amount (KES)
- *  - Description (200 chars)
- *  - Images (view / add / remove, max 3)
- */
-
 "use client";
 
-import { useState, useTransition } from "react";
-import { useRouter } from "next/navigation";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowLeft, Upload, X, Loader2, Check } from "lucide-react";
-import { cn } from "@/lib/utils";
 import {
-  updateProviderService,
-  uploadServiceImage,
-  deleteServiceImage,
-} from "../../actions";
+  ArrowLeft,
+  ArrowUpRight,
+  Check,
+  ImageIcon,
+  Upload,
+  X,
+} from "lucide-react";
+import { updateProviderService, uploadServiceImage } from "../../actions";
+import {
+  editPriceTypes,
+  maxPhotoBytes,
+  maxServicePhotos,
+  readServiceEdit,
+  servicePhotoTypes,
+  type EditPriceType,
+} from "./service-edit-data";
+import styles from "./service-edit.module.css";
 
-type PriceType = "fixed" | "starting_from" | "quote";
+type DraftPhoto = { src: string; file?: File; uploadedUrl?: string };
+type InitialValues = ReturnType<typeof readServiceEdit>;
+const maxDescriptionLength = 200;
 
-const PRICE_TYPES: { id: PriceType; label: string; hint: string }[] = [
-  { id: "fixed", label: "Fixed price", hint: "Same price for every job" },
-  {
-    id: "starting_from",
-    label: "Starting from",
-    hint: "Price may vary with scope",
-  },
-  { id: "quote", label: "Request a quote", hint: "Customer asks, you decide" },
-];
-
-interface ServiceEditFormProps {
-  providerServiceId: string;
-  serviceName: string;
-  subcategoryName: string;
-  categoryName: string;
-  initialPrice: number | null;
-  initialPriceType: PriceType;
-  initialDescription: string;
-  initialImageUrls: string[];
+function Photo({ src, name }: { src: string; name: string }) {
+  const [failed, setFailed] = useState(false);
+  const safeSource =
+    src.startsWith("blob:") ||
+    src.startsWith("https://") ||
+    src.startsWith("http://") ||
+    /^\/(?!\/)/.test(src);
+  return (
+    <div className={styles.thumbnail}>
+      {safeSource && !failed ? (
+        <Image
+          src={src}
+          fill
+          sizes="160px"
+          unoptimized
+          alt={name}
+          onError={() => setFailed(true)}
+        />
+      ) : (
+        <span>
+          <ImageIcon size={20} aria-hidden="true" /> Photo unavailable
+        </span>
+      )}
+    </div>
+  );
 }
 
 export function ServiceEditForm({
-  providerServiceId,
-  serviceName,
-  subcategoryName,
-  categoryName,
-  initialPrice,
-  initialPriceType,
-  initialDescription,
-  initialImageUrls,
-}: ServiceEditFormProps) {
-  const router = useRouter();
+  serviceId,
+  name,
+  category,
+  initial,
+  version,
+}: {
+  serviceId: string;
+  name: string;
+  category: string;
+  initial: InitialValues;
+  version: string | null;
+}) {
+  const preview = `/dashboard/provider/services/${serviceId}`;
+  const [baseline, setBaseline] = useState(initial);
+  const [updatedAt, setUpdatedAt] = useState(version);
+  const [type, setType] = useState(initial.type);
+  const [price, setPrice] = useState(initial.price);
+  const [description, setDescription] = useState(initial.description);
+  const [photos, setPhotos] = useState<DraftPhoto[]>(
+    initial.photos.map((src) => ({ src })),
+  );
   const [isPending, startTransition] = useTransition();
+  const [status, setStatus] = useState("");
+  const [formError, setFormError] = useState("");
+  const [photoError, setPhotoError] = useState("");
+  const [priceError, setPriceError] = useState("");
+  const [leaveTarget, setLeaveTarget] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const objectUrls = useRef(new Set<string>());
+  const priceField = useRef<HTMLInputElement>(null);
+  const photosField = useRef<HTMLLabelElement>(null);
+  const submitting = useRef(false);
+  const dirty =
+    type !== baseline.type ||
+    (type !== "quote" && price !== baseline.price) ||
+    description !== baseline.description ||
+    photos.length !== baseline.photos.length ||
+    photos.some(({ src }, index) => src !== baseline.photos[index]);
 
-  const [priceType, setPriceType] = useState<PriceType>(initialPriceType);
-  const [price, setPrice] = useState<string>(initialPrice?.toString() || "");
-  const [description, setDescription] = useState(initialDescription);
-  const [imageUrls, setImageUrls] = useState<string[]>(initialImageUrls);
-  const [uploading, setUploading] = useState(false);
-  const [saved, setSaved] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    const urls = objectUrls.current;
+    return () => urls.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
 
-  const hasChanges =
-    priceType !== initialPriceType ||
-    price !== (initialPrice?.toString() || "") ||
-    description !== initialDescription ||
-    JSON.stringify(imageUrls) !== JSON.stringify(initialImageUrls);
-
-  // --- Image upload ---
-  const handleImageSelect = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const files = Array.from(e.target.files || []);
-    if (!files.length) return;
-
-    const available = 3 - imageUrls.length;
-    const toUpload = files.slice(0, available);
-    if (!toUpload.length) return;
-
-    setUploading(true);
-    for (const file of toUpload) {
-      const fd = new FormData();
-      fd.append("file", file);
-      fd.append("serviceId", providerServiceId);
-
-      const result = await uploadServiceImage(fd);
-      if (result.success && result.data?.url) {
-        setImageUrls((prev) => [...prev, result.data!.url]);
+  function addPhotos(files: FileList | null) {
+    if (!files?.length) return;
+    setStatus("");
+    const additions: DraftPhoto[] = [];
+    const issues: string[] = [];
+    for (const file of Array.from(files)) {
+      if (photos.length + additions.length >= maxServicePhotos) {
+        issues.push("You can add up to 3 photos.");
+        break;
       }
+      if (
+        !servicePhotoTypes.includes(file.type) ||
+        !file.size ||
+        file.size > maxPhotoBytes
+      ) {
+        issues.push(`Choose a JPG, PNG, or WebP up to 5 MB for ${file.name}.`);
+        continue;
+      }
+      const src = URL.createObjectURL(file);
+      objectUrls.current.add(src);
+      additions.push({ src, file });
     }
-    setUploading(false);
-    e.target.value = "";
-  };
+    setPhotos([...photos, ...additions]);
+    setPhotoError(issues.join(" "));
+  }
 
-  const handleImageRemove = async (index: number) => {
-    const url = imageUrls[index];
-    setImageUrls((prev) => prev.filter((_, i) => i !== index));
-    // Fire-and-forget storage cleanup
-    deleteServiceImage(url).catch(() => {});
-  };
+  function removePhoto(index: number) {
+    const src = photos[index].src;
+    if (objectUrls.current.delete(src)) URL.revokeObjectURL(src);
+    setPhotos(photos.filter((_, position) => position !== index));
+    setPhotoError("");
+    setStatus("");
+    if (photos.length === maxServicePhotos)
+      requestAnimationFrame(() =>
+        photosField.current?.querySelector("input")?.focus(),
+      );
+  }
 
-  // --- Save ---
-  const handleSave = () => {
-    setError(null);
-    setSaved(false);
-
-    if (priceType !== "quote" && (!price || Number(price) <= 0)) {
-      setError("Please enter a valid price");
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!dirty || submitting.current) return;
+    setFormError("");
+    setStatus("");
+    const amount = type === "quote" ? null : Number(price);
+    if (amount !== null && (!Number.isFinite(amount) || amount <= 0)) {
+      setPriceError("Enter a price greater than zero.");
+      priceField.current?.focus();
+      return;
+    }
+    if (!photos.length) {
+      setPhotoError("Add at least one photo before saving.");
+      photosField.current?.querySelector("input")?.focus();
       return;
     }
 
-    if (imageUrls.length === 0) {
-      setError("At least one photo is required");
-      return;
-    }
-
+    submitting.current = true;
     startTransition(async () => {
-      const result = await updateProviderService(providerServiceId, {
-        priceType,
-        price: priceType === "quote" ? null : Number(price),
-        description: description.trim() || null,
-        imageUrls,
-      });
+      try {
+        const imageUrls: string[] = [];
+        for (const photo of photos) {
+          if (!photo.file || photo.uploadedUrl) {
+            imageUrls.push(photo.uploadedUrl || photo.src);
+            continue;
+          }
+          const payload = new FormData();
+          payload.set("file", photo.file);
+          payload.set("serviceId", serviceId);
+          const result = await uploadServiceImage(payload);
+          if (!result.success || !result.data) {
+            setFormError(
+              `Couldn’t upload ${photo.file.name}. Your changes are still here. Try again.`,
+            );
+            return;
+          }
+          const url = result.data.url;
+          imageUrls.push(url);
+          setPhotos((items) =>
+            items.map((item) =>
+              item.src === photo.src ? { ...item, uploadedUrl: url } : item,
+            ),
+          );
+        }
 
-      if (result.success) {
-        setSaved(true);
-        setTimeout(() => setSaved(false), 2000);
-      } else {
-        setError(result.error || "Failed to save");
+        const result = await updateProviderService(serviceId, {
+          priceType: type,
+          price: amount,
+          description,
+          imageUrls,
+          updatedAt,
+        });
+        if (!result.success || !result.data) {
+          setFormError(
+            result.error || "Couldn’t save your changes. Please try again.",
+          );
+          return;
+        }
+        const next = {
+          type,
+          price: amount == null ? "" : String(amount),
+          photos: imageUrls,
+          description: description.trim(),
+        };
+        setPhotos(imageUrls.map((src) => ({ src })));
+        for (const src of objectUrls.current) URL.revokeObjectURL(src);
+        objectUrls.current.clear();
+        setUpdatedAt(result.data.updatedAt);
+        setPrice(next.price);
+        setDescription(next.description);
+        setBaseline(next);
+        setStatus("Changes saved");
+      } catch {
+        setFormError(
+          "Couldn’t save your changes. Your draft is still here. Try again.",
+        );
+      } finally {
+        submitting.current = false;
       }
     });
-  };
+  }
+
+  function leave(event: React.MouseEvent<HTMLAnchorElement>, href: string) {
+    if (isPending || dirty) event.preventDefault();
+    if (!isPending && dirty) {
+      setLeaveTarget(href);
+      dialog.current?.showModal();
+    }
+  }
 
   return (
-    <div className="space-y-8">
-      {/* Header */}
-      <div>
+    <>
+      <header className={styles.heading}>
         <Link
-          href="/dashboard/provider/services"
-          className="inline-flex items-center gap-1.5 text-sm text-gray-500 hover:text-gray-700 mb-4"
+          className={styles.link}
+          href={preview}
+          onClick={(event) => leave(event, preview)}
         >
-          <ArrowLeft className="w-4 h-4" />
-          Back to services
+          <ArrowLeft size={16} aria-hidden="true" /> Service preview
         </Link>
-        <h1 className="text-2xl font-bold text-gray-900">{serviceName}</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          {subcategoryName} • {categoryName}
+        <h1 id="edit-service">Edit service</h1>
+        <p className={styles.service}>
+          {name}
+          <span>{category}</span>
         </p>
-      </div>
+      </header>
 
-      {/* Pricing */}
-      <section className="space-y-4">
-        <h2 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">
-          Pricing
-        </h2>
-
-        <div className="grid grid-cols-3 gap-2">
-          {PRICE_TYPES.map((pt) => (
-            <button
-              key={pt.id}
-              type="button"
-              onClick={() => setPriceType(pt.id)}
-              className={cn(
-                "p-3 rounded-lg border-2 text-left transition-colors",
-                priceType === pt.id
-                  ? "border-teal-600 bg-teal-50"
-                  : "border-gray-200 hover:border-gray-300",
-              )}
-            >
-              <p className="text-sm font-medium text-gray-900">{pt.label}</p>
-              <p className="text-xs text-gray-500 mt-0.5">{pt.hint}</p>
-            </button>
-          ))}
-        </div>
-
-        {priceType !== "quote" && (
-          <div>
-            <label className="block text-sm font-medium text-gray-700 mb-1.5">
-              Price (KES)
-            </label>
-            <div className="relative max-w-xs">
-              <span className="absolute left-3 top-1/2 -translate-y-1/2 text-sm text-gray-500">
-                KES
-              </span>
-              <input
-                type="number"
-                min="0"
-                step="50"
-                value={price}
-                onChange={(e) => setPrice(e.target.value)}
-                placeholder="0"
-                className="w-full pl-12 pr-4 py-2.5 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent text-sm min-h-[44px]"
-              />
-            </div>
-          </div>
-        )}
-      </section>
-
-      {/* Description */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">
-          Description
-        </h2>
-        <textarea
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          maxLength={200}
-          rows={3}
-          placeholder='Briefly describe what&apos;s included (e.g. "Assembly of wardrobes and cupboards. Price depends on size.")'
-          className="w-full px-4 py-3 border border-gray-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent resize-none text-sm"
-        />
-        <p className="text-xs text-gray-400 text-right">
-          {description.length}/200
-        </p>
-      </section>
-
-      {/* Photos */}
-      <section className="space-y-3">
-        <h2 className="text-sm font-semibold text-gray-900 uppercase tracking-wider">
-          Photos <span className="text-red-500">*</span>
-        </h2>
-        <p className="text-xs text-gray-500">
-          At least 1 photo required. Max 3 per service. Show completed work, not
-          stock photos.
-        </p>
-
-        <div className="grid grid-cols-3 gap-3">
-          {imageUrls.map((url, i) => (
-            <div
-              key={url}
-              className="relative aspect-square rounded-lg border-2 border-gray-200 overflow-hidden bg-gray-50"
-            >
-              <Image
-                src={url}
-                alt={`Photo ${i + 1}`}
-                fill
-                sizes="200px"
-                className="object-cover"
-              />
-              <button
-                onClick={() => handleImageRemove(i)}
-                className="absolute top-1.5 right-1.5 min-w-[44px] min-h-[44px] grid place-items-center bg-red-500 text-white rounded-full hover:bg-red-600 shadow-sm"
+      <form className={styles.form} onSubmit={save} noValidate>
+        <fieldset disabled={isPending} className={styles.fields}>
+          <section className={styles.section} aria-labelledby="pricing-title">
+            <h2 id="pricing-title">Pricing</h2>
+            <label className={styles.field}>
+              Pricing type
+              <select
+                value={type}
+                onChange={(event) => {
+                  setType(event.target.value as EditPriceType);
+                  setPriceError("");
+                  setStatus("");
+                }}
+                aria-describedby="pricing-help"
               >
-                <X className="w-3 h-3" />
-              </button>
-            </div>
-          ))}
-
-          {imageUrls.length < 3 && (
-            <label
-              className={cn(
-                "aspect-square rounded-lg border-2 border-dashed cursor-pointer flex flex-col items-center justify-center transition-colors",
-                uploading
-                  ? "border-teal-400 bg-teal-50 cursor-wait"
-                  : "border-gray-300 hover:border-teal-500 bg-gray-50 hover:bg-teal-50",
-              )}
-            >
-              {uploading ? (
-                <>
-                  <Loader2 className="w-6 h-6 text-teal-500 mb-1 animate-spin" />
-                  <span className="text-xs text-teal-600">Uploading…</span>
-                </>
-              ) : (
-                <>
-                  <Upload className="w-6 h-6 text-gray-400 mb-1" />
-                  <span className="text-xs text-gray-500">Add photo</span>
-                </>
-              )}
-              <input
-                type="file"
-                accept="image/*"
-                multiple
-                onChange={handleImageSelect}
-                className="hidden"
-                disabled={uploading}
-              />
+                {editPriceTypes.map(({ id, label }) => (
+                  <option key={id} value={id}>
+                    {label}
+                  </option>
+                ))}
+              </select>
             </label>
-          )}
+            <p className={styles.hint} id="pricing-help">
+              {editPriceTypes.find(({ id }) => id === type)?.description}
+            </p>
+            {type !== "quote" && (
+              <label className={styles.field}>
+                {type === "starting_from"
+                  ? "Starting price in KES"
+                  : "Price in KES"}
+                <input
+                  ref={priceField}
+                  type="number"
+                  min="0.01"
+                  step="any"
+                  inputMode="decimal"
+                  value={price}
+                  aria-invalid={!!priceError}
+                  aria-describedby={priceError ? "edit-price-error" : undefined}
+                  onChange={(event) => {
+                    setPrice(event.target.value);
+                    setPriceError("");
+                    setStatus("");
+                  }}
+                />
+              </label>
+            )}
+            {priceError && (
+              <p className={styles.error} id="edit-price-error" role="alert">
+                {priceError}
+              </p>
+            )}
+          </section>
 
-          {/* Fill empty slots when < 3 images and no upload slot shown */}
-          {imageUrls.length === 3 && null}
+          <section
+            className={styles.section}
+            aria-labelledby="description-title"
+          >
+            <h2 id="description-title">
+              <label htmlFor="edit-description">Description</label>
+            </h2>
+            <p className={styles.hint} id="description-help">
+              Tell customers what’s included.
+            </p>
+            <textarea
+              id="edit-description"
+              rows={4}
+              value={description}
+              aria-describedby="description-help description-count"
+              maxLength={Math.max(
+                maxDescriptionLength,
+                baseline.description.length,
+              )}
+              onChange={(event) => {
+                setDescription(event.target.value);
+                setStatus("");
+              }}
+            />
+            <p id="description-count" className={styles.count}>
+              {description.length} /{" "}
+              {Math.max(maxDescriptionLength, baseline.description.length)}
+            </p>
+          </section>
+
+          <section className={styles.section} aria-labelledby="photos-title">
+            <div className={styles.sectionTitle}>
+              <h2 id="photos-title">Photos</h2>
+              <span className={styles.hint}>
+                {photos.length} of{" "}
+                {Math.max(maxServicePhotos, baseline.photos.length)}
+              </span>
+            </div>
+            <p id="photos-hint" className={styles.hint}>
+              Add 1 to 3 photos of your work, up to 5 MB each.
+            </p>
+            {photos.length > 0 && (
+              <ol className={styles.photos}>
+                {photos.map(({ src }, index) => (
+                  <li key={src}>
+                    <Photo src={src} name={`Service photo ${index + 1}`} />
+                    <div className={styles.photoTools}>
+                      {index === 0 && <span>Cover</span>}
+                      <button
+                        type="button"
+                        className={styles.icon}
+                        aria-label={`Remove photo ${index + 1}`}
+                        onClick={() => removePhoto(index)}
+                      >
+                        <X size={17} aria-hidden="true" />
+                      </button>
+                    </div>
+                  </li>
+                ))}
+              </ol>
+            )}
+            {photos.length < maxServicePhotos && (
+              <label className={styles.upload} ref={photosField}>
+                <input
+                  type="file"
+                  className="sr-only"
+                  accept={servicePhotoTypes.join(",")}
+                  multiple
+                  aria-describedby="photos-hint"
+                  onChange={(event) => {
+                    addPhotos(event.currentTarget.files);
+                    event.currentTarget.value = "";
+                  }}
+                />
+                <Upload size={16} aria-hidden="true" /> Add photos
+              </label>
+            )}
+            {photoError && (
+              <p className={styles.error} role="alert">
+                {photoError}
+              </p>
+            )}
+          </section>
+        </fieldset>
+
+        <footer className={styles.footer}>
+          {formError && (
+            <p className={styles.error} role="alert">
+              {formError}
+            </p>
+          )}
+          <div className={styles.footerRow}>
+            {status ? (
+              <p className={styles.saved} role="status">
+                <Check size={16} aria-hidden="true" /> {status}
+              </p>
+            ) : (
+              <Link
+                className={styles.link}
+                href={preview}
+                onClick={(event) => leave(event, preview)}
+              >
+                Cancel
+              </Link>
+            )}
+            {status && !dirty ? (
+              <Link className={styles.link} href={preview}>
+                View preview <ArrowUpRight size={16} aria-hidden="true" />
+              </Link>
+            ) : (
+              <button
+                className={`${styles.save} action-primary`}
+                type="submit"
+                disabled={!dirty || isPending}
+              >
+                {isPending ? "Saving…" : "Save changes"}
+              </button>
+            )}
+          </div>
+        </footer>
+      </form>
+
+      <dialog
+        ref={dialog}
+        className={styles.dialog}
+        aria-labelledby="discard-service-edit"
+        aria-describedby="discard-edit-help"
+      >
+        <h2 id="discard-service-edit">Discard your changes?</h2>
+        <p id="discard-edit-help">Your saved listing will stay as it is.</p>
+        <div className={styles.footerRow}>
+          <button
+            type="button"
+            className={styles.link}
+            onClick={() => dialog.current?.close()}
+          >
+            Keep editing
+          </button>
+          <Link className={styles.link} href={leaveTarget || preview}>
+            Discard changes
+          </Link>
         </div>
-      </section>
-
-      {/* Error / Success */}
-      {error && (
-        <div className="p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">
-          {error}
-        </div>
-      )}
-
-      {/* Actions */}
-      <div className="flex items-center gap-3 pt-2 border-t border-gray-100">
-        <button
-          onClick={handleSave}
-          disabled={isPending || !hasChanges}
-          className={cn(
-            "inline-flex items-center gap-2 px-5 min-h-[44px] text-sm font-semibold rounded-lg transition-colors",
-            saved
-              ? "bg-emerald-600 text-white"
-              : "action-primary",
-            (isPending || !hasChanges) && "opacity-50 cursor-not-allowed",
-          )}
-        >
-          {isPending ? (
-            <>
-              <Loader2 className="w-4 h-4 animate-spin" />
-              Saving…
-            </>
-          ) : saved ? (
-            <>
-              <Check className="w-4 h-4" />
-              Saved
-            </>
-          ) : (
-            "Save Changes"
-          )}
-        </button>
-        <Link
-          href="/dashboard/provider/services"
-          className="px-4 py-2.5 text-sm font-medium text-gray-600 hover:text-gray-800 inline-flex items-center min-h-[44px]"
-        >
-          Cancel
-        </Link>
-      </div>
-    </div>
+      </dialog>
+    </>
   );
 }
