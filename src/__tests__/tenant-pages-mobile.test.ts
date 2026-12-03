@@ -88,7 +88,10 @@ describe("tenant pages and the listing detail", () => {
       "utf8",
     ),
     detail: fs.readFileSync(
-      path.join(process.cwd(), "src/app/listings/[slug]/listing-detail.module.css"),
+      path.join(
+        process.cwd(),
+        "src/app/listings/[slug]/listing-detail.module.css",
+      ),
       "utf8",
     ),
   };
@@ -129,7 +132,9 @@ describe("tenant pages and the listing detail", () => {
     });
 
     it("sizes both arrows and the button that opens the viewer", () => {
-      expect(CODE.gallery.match(/className=\{styles\.photoControl\}/g)).toHaveLength(2);
+      expect(
+        CODE.gallery.match(/className=\{styles\.photoControl\}/g),
+      ).toHaveLength(2);
       expect(CODE.gallery).toContain("className={styles.viewPhotos}");
     });
   });
@@ -150,9 +155,15 @@ describe("tenant pages and the listing detail", () => {
   describe("the mobile action bar", () => {
     it("lets the price shrink and keeps the actions touch-sized", () => {
       expect(CODE.listingDetail).toContain("className={styles.mobileBar}");
-      expect(CSS.detail).toMatch(/\.mobilePrice \{[^}]*flex: 1;[^}]*min-width: 0/);
-      expect(CSS.detail).toMatch(/\.mobilePrice strong \{[^}]*overflow-wrap: anywhere/);
-      expect(CSS.detail).toMatch(/\.mobileBar button \{[^}]*flex: none;[^}]*min-height: 44px/);
+      expect(CSS.detail).toMatch(
+        /\.mobilePrice \{[^}]*flex: 1;[^}]*min-width: 0/,
+      );
+      expect(CSS.detail).toMatch(
+        /\.mobilePrice strong \{[^}]*overflow-wrap: anywhere/,
+      );
+      expect(CSS.detail).toMatch(
+        /\.mobileBar button \{[^}]*flex: none;[^}]*min-height: 44px/,
+      );
     });
   });
 
@@ -206,12 +217,41 @@ describe("tenant pages and the listing detail", () => {
       );
     });
 
+    /**
+     * The bookings tabs moved from Tailwind utilities to bookings.module.css
+     * in "Redesign My bookings for mobile". The requirement did not move: the
+     * tab row is still a row of controls and each one still needs a 44px box.
+     *
+     * Asserted against the stylesheet that now sizes them, and by reading the
+     * declared lengths rather than matching a class string. That is stronger
+     * than the utility pin it replaces: it fails if the box shrinks below 44
+     * in either axis, if the anchor stops being a flex box, or if the tab row
+     * stops using the rule at all.
+     */
     it("sizes the bookings tabs", () => {
-      // pb-3 is not a py- utility, so the padding rule cannot catch this
-      // one either, ring or no ring.
-      expect(CODE.bookings).toMatch(
-        /inline-flex items-center min-h-\[44px\] pb-3 text-sm font-medium border-b-2/,
+      const css = fs.readFileSync(
+        path.join(
+          process.cwd(),
+          "src/app/dashboard/bookings/bookings.module.css",
+        ),
+        "utf8",
       );
+      // The markup is <nav className={styles.filters}><Link/>…</nav>, so the
+      // rule that sizes one tab is `.filters a`.
+      const rule = /\.filters\s+a\s*\{([^}]*)\}/.exec(css);
+      expect(rule).not.toBeNull();
+      const body = rule![1];
+      const px = (prop: string): number => {
+        const found = new RegExp(`${prop}\\s*:\\s*(\\d+(?:\\.\\d+)?)px`).exec(
+          body,
+        );
+        return found ? Number(found[1]) : 0;
+      };
+      expect(px("min-height")).toBeGreaterThanOrEqual(44);
+      expect(px("min-width")).toBeGreaterThanOrEqual(44);
+      expect(body).toMatch(/display\s*:\s*inline-flex/);
+      // Vacuous unless the tab row actually carries the class.
+      expect(CODE.bookings).toMatch(/className=\{styles\.filters\}/);
     });
   });
 });
