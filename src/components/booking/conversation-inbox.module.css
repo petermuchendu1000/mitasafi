@@ -4,6 +4,15 @@
   padding-block: clamp(16px, 4vw, 42px) 64px;
 }
 
+.providerWrap {
+  max-width: 680px;
+}
+
+.providerWrap :is(a, button):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
 .header {
   margin-bottom: clamp(18px, 4vw, 28px);
 }
@@ -138,7 +147,7 @@
   color: var(--ink);
 }
 
-.thread:hover .provider {
+.thread:hover .name {
   color: var(--brand-link);
   text-decoration: underline;
   text-underline-offset: 3px;
@@ -149,13 +158,13 @@
   overflow-wrap: anywhere;
 }
 
-.provider {
+.name {
   font-size: 1.0625rem;
   font-weight: 650;
   line-height: 1.34;
 }
 
-.thread[data-unread="true"] .provider {
+.thread[data-unread="true"] .name {
   font-weight: 740;
 }
 

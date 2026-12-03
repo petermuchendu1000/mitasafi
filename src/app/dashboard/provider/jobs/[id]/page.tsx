@@ -316,11 +316,18 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
         </div>
 
         <div className={styles.messages}>
-          <BookingChat
-            bookingId={booking.id}
-            currentUserId={user.id}
-            bookingStatus={status}
-          />
+          <section
+            id="job-messages"
+            tabIndex={-1}
+            className={styles.chat}
+            aria-label="Booking messages"
+          >
+            <BookingChat
+              bookingId={booking.id}
+              currentUserId={user.id}
+              bookingStatus={status}
+            />
+          </section>
           <JobPhotos
             bookingId={booking.id}
             media={media}

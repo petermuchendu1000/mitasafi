@@ -347,6 +347,16 @@ export interface BookingWithDetails extends Booking {
   media?: BookingMedia[];
 }
 
+export interface ConversationSummary {
+  bookingId: string;
+  otherPartyName: string;
+  serviceName: string;
+  preview: string;
+  sentByViewer: boolean;
+  lastMessageAt: string | null;
+  unreadCount: number;
+}
+
 /** Data shape for the booking request form. */
 export interface BookingRequestFormData {
   providerServiceId: string;
