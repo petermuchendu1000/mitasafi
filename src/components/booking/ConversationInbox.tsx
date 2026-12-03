@@ -3,17 +3,21 @@
 import { useRef, useState } from "react";
 import Link from "next/link";
 import { ChevronRight, Search, X } from "lucide-react";
-import styles from "./messages.module.css";
+import type { ConversationSummary } from "@/types/bookings";
+import styles from "./conversation-inbox.module.css";
 
-export interface ConversationSummary {
-  bookingId: string;
-  providerName: string;
-  serviceName: string;
-  preview: string;
-  sentByCustomer: boolean;
-  lastMessageAt: string | null;
-  unreadCount: number;
-}
+const inbox = {
+  customer: {
+    party: "provider",
+    route: "/dashboard/bookings",
+    anchor: "booking-messages",
+  },
+  provider: {
+    party: "customer",
+    route: "/dashboard/provider/jobs",
+    anchor: "job-messages",
+  },
+} as const;
 
 const messageDate = new Intl.DateTimeFormat("en-KE", {
   day: "numeric",
@@ -30,9 +34,12 @@ function normalize(value: string) {
 
 export function ConversationInbox({
   conversations,
+  viewer,
 }: {
   conversations: ConversationSummary[];
+  viewer: keyof typeof inbox;
 }) {
+  const { party, route, anchor } = inbox[viewer];
   const [query, setQuery] = useState("");
   const [unreadOnly, setUnreadOnly] = useState(false);
   const search = useRef<HTMLInputElement>(null);
@@ -43,7 +50,7 @@ export function ConversationInbox({
   const searchTerms = normalize(query.trim()).split(/\s+/).filter(Boolean);
   const visible = conversations.filter((thread) => {
     if (unreadOnly && thread.unreadCount === 0) return false;
-    const text = normalize(`${thread.providerName} ${thread.serviceName}`);
+    const text = normalize(`${thread.otherPartyName} ${thread.serviceName}`);
     return searchTerms.every((term) => text.includes(term));
   });
 
@@ -63,8 +70,8 @@ export function ConversationInbox({
         <input
           ref={search}
           type="search"
-          aria-label="Search by provider or service"
-          placeholder="Search provider or service"
+          aria-label={`Search by ${party} or service`}
+          placeholder={`Search ${party} or service`}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
         />
@@ -119,22 +126,23 @@ export function ConversationInbox({
             return (
               <li key={thread.bookingId}>
                 <Link
-                  href={`/dashboard/bookings/${thread.bookingId}#booking-messages`}
+                  href={`${route}/${thread.bookingId}#${anchor}`}
+                  prefetch={false}
                   className={styles.thread}
                   data-unread={unread}
-                  aria-labelledby={`${rowId}-provider ${rowId}-service${unread ? ` ${rowId}-unread` : ""}`}
+                  aria-labelledby={`${rowId}-name ${rowId}-service${unread ? ` ${rowId}-unread` : ""}`}
                   aria-describedby={description || undefined}
                 >
                   <div className={styles.threadBody}>
-                    <p className={styles.provider} id={`${rowId}-provider`}>
-                      {thread.providerName}
+                    <p className={styles.name} id={`${rowId}-name`}>
+                      {thread.otherPartyName}
                     </p>
                     <p className={styles.service} id={`${rowId}-service`}>
                       {thread.serviceName}
                     </p>
                     {thread.preview && (
                       <p className={styles.preview} id={`${rowId}-preview`}>
-                        {thread.sentByCustomer && <span>You: </span>}
+                        {thread.sentByViewer && <span>You: </span>}
                         {thread.preview}
                       </p>
                     )}
