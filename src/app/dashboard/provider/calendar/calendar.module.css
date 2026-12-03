@@ -1,0 +1,272 @@
+.page {
+  max-width: 790px;
+}
+
+.page a:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.week {
+  border-top: 1px solid var(--line);
+}
+
+.weekHeading,
+.agendaHeading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 14px;
+}
+
+.weekHeading {
+  padding-block: 12px 10px;
+}
+
+.weekHeading h2,
+.agendaHeading h2 {
+  color: var(--ink);
+  font-size: clamp(1.125rem, 4.6vw, 1.4rem);
+  line-height: 1.25;
+  letter-spacing: -0.025em;
+  font-weight: 695;
+}
+
+.weekHeading p {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.weekNav {
+  display: inline-flex;
+  align-items: center;
+}
+
+.weekNav a,
+.textLink {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-width: 44px;
+  min-height: 44px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 640;
+}
+
+.textLink:hover,
+.weekNav a:hover {
+  color: var(--brand-strong);
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.weekNav a:first-child:hover,
+.weekNav a:last-child:hover {
+  background: var(--soft);
+  border-radius: 6px;
+}
+
+.days {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
+}
+
+.days a {
+  display: grid;
+  grid-template-rows: auto auto 5px;
+  justify-items: center;
+  align-content: start;
+  gap: 3px;
+  min-height: 74px;
+  padding-block: 6px;
+  border-bottom: 2px solid transparent;
+  margin-bottom: -1px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  line-height: 1.3;
+  font-variant-numeric: tabular-nums;
+}
+
+.days strong {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  min-height: 26px;
+  border-radius: 50%;
+  border: 1px solid transparent;
+  color: var(--ink);
+  font-size: 0.95rem;
+  font-weight: 670;
+}
+
+.days a[data-today="true"] strong {
+  border-color: var(--brand-link);
+  color: var(--brand-strong);
+}
+
+.days a[aria-current="page"],
+.days a:hover {
+  color: var(--brand-strong);
+}
+
+.days a[aria-current="page"] {
+  border-bottom-color: var(--brand-link);
+  font-weight: 680;
+}
+
+.dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  background: var(--brand-link);
+}
+
+.agenda {
+  margin-top: 20px;
+}
+
+.agendaHeading {
+  min-height: 44px;
+  margin-bottom: 3px;
+}
+
+.agendaDay {
+  padding-top: 10px;
+}
+
+.agendaDay + .agendaDay {
+  margin-top: 8px;
+}
+
+.agendaDay h3,
+.empty h3 {
+  font-size: 0.9375rem;
+  font-weight: 680;
+  line-height: 1.4;
+}
+
+.agendaDay h3 {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 4px 9px;
+  padding-bottom: 9px;
+  border-bottom: 1px solid var(--line);
+}
+
+.agendaDay h3 span {
+  color: var(--brand-link);
+  font-size: 0.8125rem;
+}
+
+.agendaDay ul {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.agendaDay li {
+  border-bottom: 1px solid var(--line);
+}
+
+.visit {
+  display: grid;
+  grid-template-columns: minmax(75px, 24%) minmax(0, 1fr) auto;
+  align-items: start;
+  gap: 9px;
+  min-height: 75px;
+  padding-block: 12px;
+}
+
+.visit:hover .service {
+  color: var(--brand-link);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.slot,
+.visitDetails {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.slot {
+  padding-top: 1px;
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.slot > span {
+  display: block;
+  margin-top: 2px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 450;
+}
+
+.service {
+  color: var(--ink);
+  font-size: 1rem;
+  line-height: 1.35;
+  font-weight: 680;
+}
+
+.status,
+.location {
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.4;
+}
+
+.location {
+  display: flex;
+  gap: 5px;
+}
+
+.location svg {
+  flex: 0 0 auto;
+  margin-top: 1px;
+}
+
+.arrow {
+  align-self: center;
+  color: var(--muted);
+}
+
+.empty {
+  display: grid;
+  justify-items: start;
+  gap: 5px;
+  padding-block: 15px 20px;
+}
+
+.empty svg {
+  color: var(--brand-link);
+}
+
+.empty p {
+  color: var(--muted);
+  font-size: 0.9375rem;
+}
+
+@media (min-width: 600px) {
+  .days a {
+    font-size: 0.875rem;
+  }
+
+  .visit {
+    grid-template-columns: minmax(105px, 23%) minmax(0, 1fr) auto;
+    gap: 15px;
+    padding-inline: 2px;
+  }
+}
