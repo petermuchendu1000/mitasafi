@@ -5,6 +5,8 @@
  * Follows KISS principle - minimal, focused types.
  */
 
+import { servicePriceError } from "@/lib/services/service-price";
+
 // =============================================================================
 // WIZARD CONFIGURATION
 // =============================================================================
@@ -198,14 +200,13 @@ export function validateStep(
     case 3:
       // Validate pricing for each selected service
       formData.selectedServices.forEach((service, index) => {
-        if (
-          service.priceType !== "quote" &&
-          (service.customPrice == null ||
-            !Number.isFinite(service.customPrice) ||
-            service.customPrice <= 0)
-        ) {
-          errors[`price_${index}`] =
-            `Please set a price for ${service.serviceName}`;
+        if (service.priceType === "quote") return;
+        // The same rule the column enforces, so a price that cannot be stored
+        // is caught here rather than failing the save. See
+        // lib/services/service-price.
+        const priceError = servicePriceError(service.customPrice);
+        if (priceError) {
+          errors[`price_${index}`] = `${service.serviceName}: ${priceError}`;
         }
       });
       break;

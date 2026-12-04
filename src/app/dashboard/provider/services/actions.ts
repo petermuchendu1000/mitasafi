@@ -12,6 +12,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedProviderId } from "@/lib/cache/queries";
 import type { AddServicesInput } from "./new/types";
+import { servicePriceError } from "@/lib/services/service-price";
 import {
   editPriceTypes,
   maxPhotoBytes,
@@ -188,6 +189,21 @@ export async function addProviderServices(
       return { success: false, error: authError || "Authentication failed" };
     }
 
+    if (!Array.isArray(input?.services) || input.services.length === 0) {
+      return { success: false, error: "Choose at least one service." };
+    }
+
+    // Same price rule as the edit path. The wizard checks this too, but the
+    // action is reachable on its own, and without it a price the column
+    // cannot hold reaches the database and fails the whole upsert.
+    for (const service of input.services) {
+      if (service.priceType === "quote") continue;
+      const priceError = servicePriceError(service.customPrice);
+      if (priceError) {
+        return { success: false, error: priceError };
+      }
+    }
+
     const supabase = await createClient();
 
     // Prepare the records to insert
@@ -350,13 +366,16 @@ export async function updateProviderService(
   },
 ): Promise<ActionResult<{ updatedAt: string | null }>> {
   try {
+    // The price is checked against the shape the column actually accepts, so
+    // a value the database would refuse is named here instead of coming back
+    // as a generic save failure. See lib/services/service-price.
+    const priceError =
+      data && data.priceType !== "quote" ? servicePriceError(data.price) : null;
+    if (priceError) return { success: false, error: priceError };
+
     if (
       !data ||
       !editPriceTypes.some(({ id }) => id === data.priceType) ||
-      (data.priceType !== "quote" &&
-        (typeof data.price !== "number" ||
-          !Number.isFinite(data.price) ||
-          data.price <= 0)) ||
       typeof data.description !== "string" ||
       !Array.isArray(data.imageUrls) ||
       !data.imageUrls.every((url) => typeof url === "string" && !!url.trim()) ||

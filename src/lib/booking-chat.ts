@@ -10,6 +10,21 @@ const megabyte = 1024 * 1024;
 export const CHAT_VIDEO_LIMIT = 25 * megabyte;
 const imageLimit = 8 * megabyte;
 
+/**
+ * The statuses in which the two parties can still write to each other.
+ *
+ * `disputed` and `resolved` are in this set deliberately. They used to be
+ * missing, so raising a dispute closed the conversation at the one moment the
+ * customer and the provider most need to explain themselves to each other, and
+ * the thread stayed shut after the dispute was settled. The booking status
+ * trigger already carries the mirror of this reasoning, where resolved ->
+ * disputed was carved out because paying removed the customer's ability to
+ * raise a dispute exactly when they had most reason to.
+ *
+ * What stays closed is a booking that never started or will not continue:
+ * draft, both cancellations, both no-shows, needs_reassignment and abandoned.
+ * A thread is readable in every status; this set governs writing only.
+ */
 const openStatuses = new Set<BookingStatus>([
   "submitted",
   "provider_viewed",
@@ -27,6 +42,8 @@ const openStatuses = new Set<BookingStatus>([
   "customer_confirmed",
   "payment_pending",
   "payment_failed",
+  "disputed",
+  "resolved",
 ]);
 
 export function canSendBookingMessage(status: BookingStatus) {

@@ -19,6 +19,10 @@ import {
 } from "lucide-react";
 import { updateProviderService, uploadServiceImage } from "../../actions";
 import {
+  MAX_SERVICE_PRICE,
+  servicePriceError,
+} from "@/lib/services/service-price";
+import {
   editPriceTypes,
   maxPhotoBytes,
   maxServicePhotos,
@@ -148,8 +152,11 @@ export function ServiceEditForm({
     setFormError("");
     setStatus("");
     const amount = type === "quote" ? null : Number(price);
-    if (amount !== null && (!Number.isFinite(amount) || amount <= 0)) {
-      setPriceError("Enter a price greater than zero.");
+    // The same rule the column enforces, so a price it cannot hold is named
+    // here instead of coming back as a generic save failure.
+    const amountError = amount === null ? null : servicePriceError(amount);
+    if (amountError) {
+      setPriceError(amountError);
       priceField.current?.focus();
       return;
     }
@@ -283,7 +290,10 @@ export function ServiceEditForm({
                   ref={priceField}
                   type="number"
                   min="0.01"
-                  step="any"
+                  // Shillings and cents. step="any" invited the three-decimal
+                  // prices the column refuses.
+                  step="0.01"
+                  max={MAX_SERVICE_PRICE}
                   inputMode="decimal"
                   value={price}
                   aria-invalid={!!priceError}
