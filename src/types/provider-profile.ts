@@ -319,7 +319,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Add a professional photo',
       points: 15,
       isComplete: !!profile.profile_photo_url,
-      link: '/dashboard/provider/profile/photo',
+      link: '/dashboard/provider/profile?edit=photo',
     },
     {
       id: 'headline',
@@ -327,7 +327,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Create a catchy headline',
       points: 10,
       isComplete: !!profile.headline && profile.headline.length >= 10,
-      link: '/dashboard/provider/profile/basics',
+      link: '/dashboard/provider/profile?edit=about',
     },
     {
       id: 'bio',
@@ -335,7 +335,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Write about yourself (100+ chars)',
       points: 15,
       isComplete: !!profile.bio && profile.bio.length >= 100,
-      link: '/dashboard/provider/profile/basics',
+      link: '/dashboard/provider/profile?edit=about',
     },
     {
       id: 'experience',
@@ -343,7 +343,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Add your experience level',
       points: 5,
       isComplete: !!profile.years_experience,
-      link: '/dashboard/provider/profile/basics',
+      link: '/dashboard/provider/profile?edit=about',
     },
     {
       id: 'service_areas',
@@ -351,7 +351,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Select areas you serve',
       points: 10,
       isComplete: (profile.service_areas?.length || 0) >= 1,
-      link: '/dashboard/provider/profile/areas',
+      link: '/dashboard/provider/profile?edit=areas',
     },
     {
       id: 'working_hours',
@@ -359,7 +359,7 @@ export function getProfileCompletionChecklist(profile: ProviderProfileWithRelati
       description: 'Set your availability',
       points: 10,
       isComplete: (profile.working_hours?.filter(h => h.is_available).length || 0) >= 1,
-      link: '/dashboard/provider/profile/hours',
+      link: '/dashboard/provider/availability',
     },
     {
       id: 'services',
