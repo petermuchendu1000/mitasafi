@@ -20,25 +20,34 @@ import {
   buildWeeklyHours,
   readWeeklyHours,
 } from "@/lib/services/provider-working-hours";
-import { RESPONSE_TIME_OPTIONS } from "@/types/provider-profile";
+import {
+  RESPONSE_TIME_OPTIONS,
+  SOCIAL_PLATFORMS,
+} from "@/types/provider-profile";
 import type {
   Neighborhood,
   NeighborhoodCluster,
-  ProviderProfileWithRelations,
-  ProviderServiceArea,
   ProviderWorkingHours,
   ProfileBasicsFormData,
   WorkingHoursFormData,
+  ServiceAreasFormData,
+  SocialLinks,
 } from "@/types/provider-profile";
 
 // ============================================================================
 // TYPES
 // ============================================================================
 
-interface ServiceAreasFormData {
-  base_neighborhood_id: string;
-  service_area_ids: string[];
-  service_radius_km: number;
+type SavedServiceArea = {
+  area_name: string;
+  is_primary_area: boolean | null;
+  area_type: string | null;
+};
+
+function revalidateProfile(providerId: string) {
+  revalidatePath("/dashboard/provider");
+  revalidatePath("/dashboard/provider/profile");
+  revalidatePath(`/services/provider/${providerId}`);
 }
 
 // ============================================================================
@@ -115,88 +124,70 @@ export async function getAllNeighborhoods(): Promise<{
 // PROVIDER PROFILE
 // ============================================================================
 
-/**
- * Get current provider's full profile with relations
- */
+type ProfileDetails = {
+  id: string;
+  account_status: string | null;
+  business_name: string;
+  headline: string | null;
+  bio: string | null;
+  years_experience: string | null;
+  languages: string[] | null;
+  profile_photo_url: string | null;
+  service_radius_km: number | null;
+  social_links: SocialLinks;
+  working_hours: ProviderWorkingHours[];
+};
+
+/** Load the profile, provider-wide coverage and weekly hours. */
 export async function getProviderProfile(): Promise<{
-  profile: ProviderProfileWithRelations | null;
-  error: string | null;
+  profile: ProfileDetails | null;
+  areas: SavedServiceArea[];
 }> {
   try {
-    // Use cached auth - deduped across layout + page (0ms if already called)
-    const { user, error: authError } = await getCachedUser();
-
-    if (authError || !user) {
-      return { profile: null, error: authError || "Not authenticated" };
-    }
+    const { user } = await getCachedUser();
+    if (!user) return { profile: null, areas: [] };
 
     const supabase = await createClient();
-
-    // Step 1: Get provider profile first (need provider.id for subsequent queries)
     const { data: provider, error: providerError } = await supabase
       .from("service_providers")
-      .select("*")
+      .select(
+        "id, account_status, business_name, headline, bio, years_experience, languages, profile_photo_url, service_radius_km, social_links",
+      )
       .eq("user_id", user.id)
       .single();
+    if (providerError) throw providerError;
+    if (!provider) return { profile: null, areas: [] };
 
-    if (providerError) {
-      if (providerError.code === "PGRST116") {
-        return { profile: null, error: "Provider profile not found" };
-      }
-      throw providerError;
-    }
+    const [coverage, hours] = await Promise.all([
+      supabase
+        .from("provider_service_areas")
+        .select("area_name, is_primary_area, area_type")
+        .eq("provider_id", provider.id)
+        .is("service_id", null)
+        .order("is_primary_area", { ascending: false, nullsFirst: false })
+        .order("area_name"),
+      supabase
+        .from("provider_availability_intervals")
+        .select("*")
+        .eq("provider_id", provider.id)
+        .is("service_id", null)
+        .eq("is_exception", false)
+        .eq("is_active", true),
+    ]);
+    if (coverage.error) throw coverage.error;
+    if (hours.error) throw hours.error;
 
-    // Step 2: PARALLEL - Run all remaining queries simultaneously
-    // These queries are independent (only depend on provider.id)
-    const [serviceAreasResult, workingHoursResult, neighborhoodResult] =
-      await Promise.all([
-        // Service areas with nested neighborhood data
-        supabase
-          .from("provider_service_areas")
-          .select(`*, neighborhood:neighborhoods(*)`)
-          .eq("provider_id", provider.id),
-
-        // General weekly hours are shared with the availability page.
-        supabase
-          .from("provider_availability_intervals")
-          .select("*")
-          .eq("provider_id", provider.id)
-          .is("service_id", null)
-          .eq("is_exception", false)
-          .eq("is_active", true),
-
-        // Base neighborhood — look up from provider_service_areas (primary area)
-        // since base_neighborhood_id was removed from service_providers
-        (async () => {
-          const { data: primaryArea } = await supabase
-            .from("provider_service_areas")
-            .select("neighborhood:neighborhoods(*)")
-            .eq("provider_id", provider.id)
-            .eq("is_primary", true)
-            .limit(1)
-            .maybeSingle();
-          const neighborhood = primaryArea
-            ? (primaryArea as Record<string, unknown>).neighborhood
-            : null;
-          return { data: neighborhood };
-        })(),
-      ]);
-
-    const workingHours = readWeeklyHours(workingHoursResult.data ?? []);
-
-    const profile = {
-      ...provider,
-      base_neighborhood: neighborhoodResult.data as Neighborhood | null,
-      service_areas: (serviceAreasResult.data ||
-        []) as unknown as ProviderServiceArea[],
-      working_hours: workingHours,
-    } as unknown as ProviderProfileWithRelations;
-
-    return { profile, error: null };
+    return {
+      profile: {
+        ...provider,
+        social_links: (provider.social_links as SocialLinks | null) ?? {},
+        working_hours: readWeeklyHours(hours.data ?? []),
+      },
+      areas: coverage.data ?? [],
+    };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error("Error fetching provider profile:", errorMessage, error);
-    return { profile: null, error: errorMessage || "Failed to load profile" };
+    console.error("Error fetching provider profile:", error);
+    return { profile: null, areas: [] };
   }
 }
 
@@ -275,7 +266,7 @@ export async function updateProfileBasics(
       };
     }
 
-    revalidatePath("/dashboard/provider");
+    revalidateProfile(provider.id);
     return { success: true, error: null };
   } catch (error) {
     // Handle different error types properly
@@ -312,14 +303,21 @@ export async function updateSocialLinks(data: Record<string, string>): Promise<{
       return { success: false, error: authError || "Not authenticated" };
     }
 
-    // Validate URLs — each value should be a valid URL
-    for (const [, value] of Object.entries(data)) {
-      if (value) {
-        try {
-          new URL(value);
-        } catch {
-          return { success: false, error: `Invalid URL: ${value}` };
+    const links: Record<string, string> = {};
+    for (const platform of SOCIAL_PLATFORMS) {
+      const value = data[platform.key];
+      if (!value) continue;
+      try {
+        const url = new URL(value);
+        if (url.protocol !== "https:" && url.protocol !== "http:") {
+          throw new Error("Invalid protocol");
         }
+        links[platform.key] = url.href;
+      } catch {
+        return {
+          success: false,
+          error: `Enter a valid ${platform.label} link.`,
+        };
       }
     }
 
@@ -338,7 +336,7 @@ export async function updateSocialLinks(data: Record<string, string>): Promise<{
     const { error } = await supabase
       .from("service_providers")
       .update({
-        social_links: data,
+        social_links: links,
         updated_at: new Date().toISOString(),
       })
       .eq("id", provider.id);
@@ -350,7 +348,7 @@ export async function updateSocialLinks(data: Record<string, string>): Promise<{
       };
     }
 
-    revalidatePath("/dashboard/provider");
+    revalidateProfile(provider.id);
     return { success: true, error: null };
   } catch (error) {
     const errorMessage =
@@ -444,7 +442,7 @@ export async function uploadProfilePhoto(formData: FormData): Promise<{
       return { success: false, error: "Failed to save photo URL" };
     }
 
-    revalidatePath("/dashboard/provider");
+    revalidateProfile(provider.id);
     return { success: true, url: publicUrl, error: null };
   } catch (error) {
     console.error("Error uploading profile photo:", error);
@@ -453,311 +451,61 @@ export async function uploadProfilePhoto(formData: FormData): Promise<{
 }
 
 /**
- * Update profile photo URL
- */
-export async function updateProfilePhoto(photoUrl: string): Promise<{
-  success: boolean;
-  error: string | null;
-}> {
-  try {
-    const { user, error: authError } = await getCachedUser();
-
-    if (authError || !user) {
-      return { success: false, error: authError || "Not authenticated" };
-    }
-    const supabase = await createClient();
-
-    const { error } = await supabase
-      .from("service_providers")
-      .update({
-        profile_photo_url: photoUrl,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("user_id", user.id);
-
-    if (error) throw error;
-
-    revalidatePath("/dashboard/provider");
-    return { success: true, error: null };
-  } catch (error) {
-    console.error("Error updating profile photo:", error);
-    return { success: false, error: "Failed to update photo" };
-  }
-}
-
-// ============================================================================
-// SERVICE AREAS
-// ============================================================================
-
-/**
- * Update provider's service areas
+ * Save provider-wide coverage without changing any service-specific areas.
  */
 export async function updateServiceAreas(data: ServiceAreasFormData): Promise<{
   success: boolean;
   error: string | null;
 }> {
   try {
-    // Use cached auth for performance
-    const { user, error: authError } = await getCachedUser();
-
-    if (authError) {
-      console.error("[updateServiceAreas] Auth error:", authError);
-      return { success: false, error: `Authentication error: ${authError}` };
-    }
-
+    const { user } = await getCachedUser();
     if (!user) {
-      return { success: false, error: "Not authenticated" };
+      return { success: false, error: "Sign in to save your service areas." };
+    }
+    const { providerId } = await getCachedProviderId();
+    if (!providerId) {
+      return { success: false, error: "Provider profile not found." };
     }
 
-    console.log("[updateServiceAreas] User:", user.id);
-    console.log(
-      "[updateServiceAreas] Input data:",
-      JSON.stringify(data, null, 2),
-    );
-
-    // Use admin client for database operations (bypasses RLS)
-    const adminClient = createAdminClient();
-
-    // Get provider
-    const { data: provider, error: providerError } = await adminClient
-      .from("service_providers")
-      .select("id")
-      .eq("user_id", user.id)
-      .single();
-
-    if (providerError) {
-      console.error(
-        "[updateServiceAreas] Provider lookup error:",
-        providerError,
-      );
+    const areaIds = [...new Set(data.service_area_ids)];
+    if (!areaIds.includes(data.base_neighborhood_id) || areaIds.length > 10) {
       return {
         success: false,
-        error: `Provider lookup failed: ${providerError.message}`,
+        error: "Choose a base location and up to 10 service areas.",
+      };
+    }
+    const radius = data.service_radius_km;
+    if (!Number.isInteger(radius) || radius < 5 || radius > 50) {
+      return {
+        success: false,
+        error: "Choose a travel radius from 5 to 50 km.",
       };
     }
 
-    if (!provider) {
-      return { success: false, error: "Provider not found for this user" };
-    }
-
-    console.log("[updateServiceAreas] Provider ID:", provider.id);
-
-    // Validate
-    if (!data.base_neighborhood_id) {
-      return { success: false, error: "Please select your base location" };
-    }
-    if (data.service_area_ids.length === 0) {
+    const admin = createAdminClient();
+    const { error } = await admin.rpc("save_provider_profile_areas", {
+      p_provider_id: providerId,
+      p_base_id: data.base_neighborhood_id,
+      p_area_ids: areaIds,
+      p_radius: radius,
+    });
+    if (error) {
+      console.error("Error saving provider service areas:", error);
       return {
         success: false,
-        error: "Please select at least one service area",
+        error:
+          error.code === "22023"
+            ? "One of the selected areas is no longer available. Reload and try again."
+            : "We couldn’t save your service areas. Try again.",
       };
     }
-    if (data.service_area_ids.length > 10) {
-      return { success: false, error: "Maximum 10 service areas allowed" };
-    }
-
-    // Get base neighborhood name
-    const { data: baseNeighborhood, error: baseNeighborhoodError } =
-      await adminClient
-        .from("neighborhoods")
-        .select("id, name")
-        .eq("id", data.base_neighborhood_id)
-        .single();
-
-    if (baseNeighborhoodError) {
-      console.error(
-        "[updateServiceAreas] Base neighborhood error:",
-        baseNeighborhoodError,
-      );
-      return {
-        success: false,
-        error: `Base neighborhood lookup failed: ${baseNeighborhoodError.message}`,
-      };
-    }
-
-    console.log("[updateServiceAreas] Base neighborhood:", baseNeighborhood);
-
-    // Update provider with base location (using existing schema columns)
-    const { error: updateError } = await adminClient
-      .from("service_providers")
-      .update({
-        primary_location: baseNeighborhood?.name,
-        service_radius_km: data.service_radius_km,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", provider.id);
-
-    if (updateError) {
-      console.error("[updateServiceAreas] Provider update error:", updateError);
-      return {
-        success: false,
-        error: `Provider update failed: ${updateError.message}`,
-      };
-    }
-
-    console.log("[updateServiceAreas] Provider location updated");
-
-    // Delete existing service areas
-    const { error: deleteError } = await adminClient
-      .from("provider_service_areas")
-      .delete()
-      .eq("provider_id", provider.id);
-
-    if (deleteError) {
-      console.error(
-        "[updateServiceAreas] Delete service areas error:",
-        deleteError,
-      );
-      return {
-        success: false,
-        error: `Delete service areas failed: ${deleteError.message}`,
-      };
-    }
-
-    console.log("[updateServiceAreas] Existing service areas deleted");
-
-    // Fetch neighborhood names for selected IDs
-    const { data: neighborhoods, error: neighborhoodsError } = await adminClient
-      .from("neighborhoods")
-      .select("id, name")
-      .in("id", data.service_area_ids);
-
-    if (neighborhoodsError) {
-      console.error(
-        "[updateServiceAreas] Neighborhoods lookup error:",
-        neighborhoodsError,
-      );
-      return {
-        success: false,
-        error: `Neighborhoods lookup failed: ${neighborhoodsError.message}`,
-      };
-    }
-
-    if (!neighborhoods || neighborhoods.length === 0) {
-      console.error(
-        "[updateServiceAreas] No neighborhoods found for IDs:",
-        data.service_area_ids,
-      );
-      return { success: false, error: "Could not find selected neighborhoods" };
-    }
-
-    console.log(
-      "[updateServiceAreas] Found neighborhoods:",
-      neighborhoods.length,
-    );
-
-    // Insert new service areas with correct schema columns
-    const serviceAreas = neighborhoods.map(
-      (neighborhood: { id: string; name: string }) => ({
-        provider_id: provider.id,
-        area_name: neighborhood.name,
-        area_type: "neighborhood",
-        is_primary_area: neighborhood.id === data.base_neighborhood_id,
-      }),
-    );
-
-    console.log(
-      "[updateServiceAreas] Inserting service areas:",
-      JSON.stringify(serviceAreas, null, 2),
-    );
-
-    const { error: insertError } = await adminClient
-      .from("provider_service_areas")
-      .insert(serviceAreas);
-
-    if (insertError) {
-      console.error(
-        "[updateServiceAreas] Insert service areas error:",
-        insertError,
-      );
-      return {
-        success: false,
-        error: `Insert service areas failed: ${insertError.message}`,
-      };
-    }
-
-    console.log("[updateServiceAreas] Service areas inserted successfully");
-
-    revalidatePath("/dashboard/provider");
+    revalidateProfile(providerId);
     return { success: true, error: null };
   } catch (error) {
-    const errorMessage = error instanceof Error ? error.message : String(error);
-    console.error("[updateServiceAreas] Unexpected error:", error);
-    return { success: false, error: `Unexpected error: ${errorMessage}` };
-  }
-}
-
-/**
- * Get provider's current service areas
- * PERFORMANCE: Uses cached auth
- */
-export async function getProviderServiceAreas(): Promise<{
-  areas: ProviderServiceArea[];
-  baseNeighborhoodId: string | null;
-  serviceRadiusKm: number;
-  error: string | null;
-}> {
-  try {
-    // Use cached auth - deduped with layout
-    const { user, error: authError } = await getCachedUser();
-
-    if (authError || !user) {
-      return {
-        areas: [],
-        baseNeighborhoodId: null,
-        serviceRadiusKm: 10,
-        error: authError || "Not authenticated",
-      };
-    }
-
-    const supabase = await createClient();
-
-    const { data: provider } = await supabase
-      .from("service_providers")
-      .select("id, service_radius_km")
-      .eq("user_id", user.id)
-      .single();
-
-    if (!provider) {
-      return {
-        areas: [],
-        baseNeighborhoodId: null,
-        serviceRadiusKm: 10,
-        error: null,
-      };
-    }
-
-    const { data: areas } = await supabase
-      .from("provider_service_areas")
-      .select(
-        `
-        *,
-        neighborhood:neighborhoods(*)
-      `,
-      )
-      .eq("provider_id", provider.id);
-
-    // Derive base neighborhood from primary service area
-    const primaryArea = (areas || []).find(
-      (a: Record<string, unknown>) => a.is_primary === true,
-    ) as Record<string, unknown> | undefined;
-    const baseNeighborhoodId = primaryArea
-      ? (primaryArea.neighborhood_id as string | null)
-      : null;
-
+    console.error("Error saving provider service areas:", error);
     return {
-      areas: (areas || []) as unknown as ProviderServiceArea[],
-      baseNeighborhoodId,
-      serviceRadiusKm: provider.service_radius_km || 10,
-      error: null,
-    };
-  } catch (error) {
-    console.error("Error fetching service areas:", error);
-    return {
-      areas: [],
-      baseNeighborhoodId: null,
-      serviceRadiusKm: 10,
-      error: "Failed to load areas",
+      success: false,
+      error: "We couldn’t save your service areas. Try again.",
     };
   }
 }
@@ -841,10 +589,8 @@ export async function updateWorkingHours(data: WorkingHoursFormData): Promise<{
       };
     }
 
-    revalidatePath("/dashboard/provider");
-    revalidatePath("/dashboard/provider/profile");
+    revalidateProfile(providerId);
     revalidatePath("/dashboard/provider/availability");
-    revalidatePath(`/services/provider/${providerId}`);
     return { success: true, error: null };
   } catch (error) {
     console.error("[updateWorkingHours] Unexpected error:", error);

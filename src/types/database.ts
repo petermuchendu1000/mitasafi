@@ -8001,6 +8001,15 @@ export type Database = {
         };
         Returns: Json;
       };
+      save_provider_profile_areas: {
+        Args: {
+          p_provider_id: string;
+          p_base_id: string;
+          p_area_ids: string[];
+          p_radius: number;
+        };
+        Returns: undefined;
+      };
       save_provider_working_hours: {
         Args: {
           p_provider_id: string;
