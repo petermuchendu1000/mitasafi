@@ -177,7 +177,10 @@ export async function proxy(request: NextRequest) {
   ) {
     perf.start("redirect-to-login");
     const redirectUrl = new URL("/login", request.url);
-    redirectUrl.searchParams.set("redirectTo", pathname);
+    const destination = isAdminRoute(pathname)
+      ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
+      : pathname;
+    redirectUrl.searchParams.set("redirectTo", destination);
     perf.end("redirect-to-login");
     perf.logSummary(100);
     return withSession(NextResponse.redirect(redirectUrl), supabaseResponse);

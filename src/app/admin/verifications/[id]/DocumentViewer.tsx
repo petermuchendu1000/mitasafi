@@ -1,28 +1,15 @@
-/**
- * Document Viewer — Client component
- *
- * Renders a single verification document card.
- * Supports images (with click-to-zoom) and PDFs (with download link).
- */
-
 "use client";
 
-import { useState } from "react";
-import {
-  FileText,
-  ImageIcon,
-  ExternalLink,
-  X,
-  CheckCircle,
-  XCircle,
-  Clock,
-} from "lucide-react";
+import { ExternalLink, FileText, ImageOff, X, ZoomIn } from "lucide-react";
+import { useRouter } from "next/navigation";
+import { useId, useRef, useState, useTransition } from "react";
+import { documentName, reviewDate } from "./review-format";
+import styles from "./document-viewer.module.css";
 
 interface DocumentViewerProps {
   document: {
     id: string;
     documentType: string;
-    /** Short-lived signed URL, or null when the object could not be signed. */
     documentUrl: string | null;
     status: string;
     rejectionReason: string | null;
@@ -31,155 +18,228 @@ interface DocumentViewerProps {
   };
 }
 
-const statusConfig: Record<
-  string,
-  { icon: typeof Clock; label: string; className: string }
-> = {
-  pending: {
-    icon: Clock,
-    label: "Pending review",
-    className: "text-amber-600 bg-amber-50",
-  },
-  approved: {
-    icon: CheckCircle,
-    label: "Approved",
-    className: "text-green-600 bg-green-50",
-  },
-  rejected: {
-    icon: XCircle,
-    label: "Rejected",
-    className: "text-red-600 bg-red-50",
-  },
+const statusLabels: Record<string, string> = {
+  draft: "Draft",
+  pending: "Needs review",
+  approved: "Approved",
+  rejected: "Corrections requested",
 };
 
-export function DocumentViewer({ document: doc }: DocumentViewerProps) {
-  const [showLightbox, setShowLightbox] = useState(false);
-  // provider-documents is a private bucket: documentUrl is a short-lived signed
-  // URL minted at read time, and is null when signing failed (missing object or
-  // storage error). Render a placeholder rather than an empty <img src="">.
-  const url = doc.documentUrl;
-  const isImage = !!url && /\.(jpg|jpeg|png|webp|gif|svg)(\?|$)/i.test(url);
-  const isPdf = !!url && /\.pdf(\?|$)/i.test(url);
+function privateDocumentUrl(value: string | null): URL | null {
+  const storageBase = process.env.NEXT_PUBLIC_SUPABASE_URL;
+  if (!value || !storageBase) return null;
 
-  const statusCfg = statusConfig[doc.status] ?? statusConfig.pending;
-  const StatusIcon = statusCfg.icon;
+  try {
+    const url = new URL(value);
+    const storage = new URL(storageBase);
+    const signedPath = `${storage.pathname.replace(/\/$/, "")}/storage/v1/object/sign/provider-documents/`;
+    if (
+      (url.protocol !== "https:" && url.protocol !== "http:") ||
+      url.origin !== storage.origin ||
+      url.username ||
+      url.password ||
+      !url.pathname.startsWith(signedPath) ||
+      url.pathname.length === signedPath.length ||
+      !url.searchParams.get("token")
+    ) {
+      return null;
+    }
+
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+function DocumentTime({
+  label,
+  value,
+}: {
+  label: string;
+  value: string | null;
+}) {
+  if (!value) return null;
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return null;
 
   return (
-    <>
-      <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-        {/* Document preview */}
-        <div className="relative aspect-[4/3] bg-gray-50">
-          {isImage ? (
-            <button
-              onClick={() => setShowLightbox(true)}
-              className="block w-full h-full cursor-zoom-in"
-            >
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img
-                src={url}
-                alt={doc.documentType}
-                className="w-full h-full object-contain"
-              />
-            </button>
-          ) : isPdf ? (
-            <div className="flex flex-col items-center justify-center h-full gap-2">
-              <FileText className="w-12 h-12 text-gray-400" />
-              <a
-                href={url ?? "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm text-teal-600 hover:text-teal-700"
-              >
-                Open PDF <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          ) : !url ? (
-            <div className="flex flex-col items-center justify-center h-full gap-2">
-              <ImageIcon className="w-12 h-12 text-gray-300" />
-              <span className="text-sm text-gray-500">Document unavailable</span>
-            </div>
-          ) : (
-            <div className="flex flex-col items-center justify-center h-full gap-2">
-              <ImageIcon className="w-12 h-12 text-gray-400" />
-              <a
-                href={url ?? "#"}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex items-center gap-1 text-sm text-teal-600 hover:text-teal-700"
-              >
-                Open file <ExternalLink className="w-3.5 h-3.5" />
-              </a>
-            </div>
-          )}
+    <span>
+      {label} <time dateTime={value}>{reviewDate(value)}</time>
+    </span>
+  );
+}
+
+export function DocumentViewer({ document: doc }: DocumentViewerProps) {
+  const router = useRouter();
+  const [refreshing, startRefresh] = useTransition();
+  const [zoomOpen, setZoomOpen] = useState(false);
+  const [failedPreviewUrl, setFailedPreviewUrl] = useState<string | null>(null);
+  const titleId = useId();
+  const dialogTitleId = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const dialog = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
+
+  const name = documentName(doc.documentType);
+  const signed = privateDocumentUrl(doc.documentUrl);
+  const original = signed?.href;
+  const isImage = /\.(jpe?g|png|webp|gif|avif)$/i.test(signed?.pathname ?? "");
+  const isPdf = /\.pdf$/i.test(signed?.pathname ?? "");
+  const previewFailed = original !== undefined && failedPreviewUrl === original;
+
+  function zoom() {
+    const viewer = dialog.current;
+    if (!viewer || viewer.open) return;
+
+    viewer.showModal();
+    setZoomOpen(true);
+    closeButton.current?.focus();
+  }
+
+  function restoreFocus() {
+    setZoomOpen(false);
+    (trigger.current ?? title.current)?.focus({ preventScroll: true });
+  }
+
+  return (
+    <article className={styles.card} aria-labelledby={titleId}>
+      <header className={styles.cardHeader}>
+        <div className={styles.identity}>
+          <h3 id={titleId} ref={title} tabIndex={-1}>
+            {name}
+          </h3>
+          <DocumentTime label="Uploaded" value={doc.createdAt} />
         </div>
+        <span className={styles.status} data-status={doc.status}>
+          {statusLabels[doc.status] ?? "Unknown status"}
+        </span>
+      </header>
 
-        {/* Document info */}
-        <div className="p-4 border-t border-gray-100">
-          <div className="flex items-center justify-between mb-2">
-            <h3 className="font-medium text-gray-900 capitalize">
-              {doc.documentType.replace(/_/g, " ")}
-            </h3>
-            <span
-              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium ${statusCfg.className}`}
-            >
-              <StatusIcon className="w-3 h-3" />
-              {statusCfg.label}
-            </span>
-          </div>
-
-          <div className="text-xs text-gray-500">
-            Uploaded{" "}
-            {new Date(doc.createdAt).toLocaleDateString("en-KE", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-              hour: "2-digit",
-              minute: "2-digit",
-            })}
-          </div>
-
-          {doc.rejectionReason && (
-            <div className="mt-2 p-2 bg-red-50 rounded-lg text-xs text-red-700">
-              <span className="font-medium">Rejection reason:</span>{" "}
-              {doc.rejectionReason}
-            </div>
-          )}
-
-          {doc.reviewedAt && (
-            <div className="text-xs text-gray-400 mt-1">
-              Reviewed{" "}
-              {new Date(doc.reviewedAt).toLocaleDateString("en-KE", {
-                month: "short",
-                day: "numeric",
-                hour: "2-digit",
-                minute: "2-digit",
-              })}
-            </div>
-          )}
-        </div>
-      </div>
-
-      {/* Lightbox for images */}
-      {showLightbox && isImage && (
-        <div
-          className="fixed inset-0 z-50 bg-black/80 flex items-center justify-center p-4"
-          onClick={() => setShowLightbox(false)}
+      {original && isImage && !previewFailed ? (
+        <button
+          ref={trigger}
+          type="button"
+          className={styles.preview}
+          aria-haspopup="dialog"
+          aria-label={`Enlarge ${name}`}
+          onClick={zoom}
         >
-          <button
-            onClick={() => setShowLightbox(false)}
-            className="absolute top-4 right-4 text-white/80 hover:text-white"
-          >
-            <X className="w-8 h-8" />
-          </button>
           {/* eslint-disable-next-line @next/next/no-img-element */}
           <img
-            src={url}
-            alt={doc.documentType}
-            className="max-w-full max-h-[90vh] object-contain rounded-lg"
-            onClick={(e) => e.stopPropagation()}
+            src={original}
+            alt=""
+            loading="lazy"
+            decoding="async"
+            referrerPolicy="no-referrer"
+            onError={() => setFailedPreviewUrl(original)}
           />
+          <span className={styles.zoomHint}>
+            <ZoomIn size={16} aria-hidden="true" /> Enlarge
+          </span>
+        </button>
+      ) : (
+        <div
+          className={styles.placeholder}
+          role={previewFailed ? "status" : undefined}
+        >
+          {isPdf ? (
+            <FileText size={20} aria-hidden="true" />
+          ) : (
+            <ImageOff size={20} aria-hidden="true" />
+          )}
+          <p>
+            {isPdf
+              ? "PDF document"
+              : original
+                ? "Preview unavailable"
+                : "Document unavailable"}
+          </p>
         </div>
       )}
-    </>
+
+      {doc.rejectionReason && (
+        <div className={styles.correction}>
+          <p>Requested correction</p>
+          <p>{doc.rejectionReason}</p>
+        </div>
+      )}
+
+      <footer className={styles.footer}>
+        <DocumentTime label="Reviewed" value={doc.reviewedAt} />
+        <div className={styles.actions}>
+          {(!original || previewFailed) && (
+            <button
+              type="button"
+              className={styles.control}
+              disabled={refreshing}
+              onClick={() => startRefresh(() => router.refresh())}
+            >
+              {refreshing ? "Reloading…" : "Reload preview"}
+            </button>
+          )}
+          {original && (
+            <a
+              className={styles.control}
+              href={original}
+              target="_blank"
+              rel="noopener noreferrer"
+              aria-label={`Open original ${name} (opens in a new tab)`}
+            >
+              Open original <ExternalLink size={15} aria-hidden="true" />
+            </a>
+          )}
+        </div>
+      </footer>
+
+      {original && isImage && (
+        <dialog
+          ref={dialog}
+          className={styles.dialog}
+          aria-labelledby={dialogTitleId}
+          onClose={restoreFocus}
+          onCancel={(event) => {
+            event.preventDefault();
+            event.currentTarget.close();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget)
+              event.currentTarget.close();
+          }}
+        >
+          <div>
+            <header className={styles.dialogHeader}>
+              <h2 id={dialogTitleId}>{name} preview</h2>
+              <button
+                ref={closeButton}
+                type="button"
+                className={styles.close}
+                aria-label="Close preview"
+                onClick={() => dialog.current?.close()}
+              >
+                <X size={21} aria-hidden="true" />
+              </button>
+            </header>
+            {zoomOpen && (
+              <div className={styles.dialogPreview}>
+                {previewFailed ? (
+                  <p role="status">
+                    Preview unavailable. Close the preview to reload the file.
+                  </p>
+                ) : (
+                  // eslint-disable-next-line @next/next/no-img-element
+                  <img
+                    src={original}
+                    alt={name}
+                    referrerPolicy="no-referrer"
+                    onError={() => setFailedPreviewUrl(original)}
+                  />
+                )}
+              </div>
+            )}
+          </div>
+        </dialog>
+      )}
+    </article>
   );
 }

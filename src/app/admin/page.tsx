@@ -1,7 +1,11 @@
 import Link from "next/link";
+import { requireAdmin } from "@/lib/identity/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function AdminDashboardPage() {
+  const { error: authError } = await requireAdmin();
+  if (authError) return null;
+
   const { count, error } = await createAdminClient()
     .from("provider_verification_reviews")
     .select("provider_id", { count: "exact", head: true })

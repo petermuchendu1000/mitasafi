@@ -1,194 +1,185 @@
-/**
- * Admin Verification Detail Page
- *
- * Server component: loads a single provider's verification submission.
- * Shows all uploaded documents (images/PDFs) + approve/reject actions.
- */
-
-import { notFound } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
 import Link from "next/link";
-import { getVerificationDetail } from "@/lib/services/admin-verification";
-import { VerificationActions } from "./VerificationActions";
+import { notFound } from "next/navigation";
+import {
+  getVerificationDetail,
+  type VerificationDocument,
+} from "@/lib/services/admin-verification";
+import { queueHref, readQueueView, type QueueParams } from "../queue-view";
 import { DocumentViewer } from "./DocumentViewer";
-import { readQueueView, queueHref, type QueueParams } from "../queue-view";
+import { VerificationActions } from "./VerificationActions";
+import { reviewDate } from "./review-format";
+import styles from "./verification-detail.module.css";
 
-interface PageProps {
-  params: Promise<{ id: string }>;
-  searchParams: Promise<QueueParams>;
+const statusLabels: Record<string, string> = {
+  pending: "Needs review",
+  rejected: "Corrections requested",
+  approved: "Approved",
+};
+
+const providerTypes: Record<string, string> = {
+  individual: "Individual",
+  company: "Registered business",
+};
+
+function DocumentList({ documents }: { documents: VerificationDocument[] }) {
+  return (
+    <ul className={styles.documents} role="list">
+      {documents.map((document) => (
+        <li key={document.id}>
+          <DocumentViewer document={document} />
+        </li>
+      ))}
+    </ul>
+  );
 }
 
 export default async function VerificationDetailPage({
   params,
   searchParams,
-}: PageProps) {
+}: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<QueueParams>;
+}) {
   const [{ id: providerId }, queue] = await Promise.all([params, searchParams]);
   const { filter, page } = readQueueView(queue);
-  const { data: detail, error } = await getVerificationDetail(providerId);
+  const caseHref = queueHref(filter, page, providerId);
+  const result = await getVerificationDetail(providerId);
 
-  if (error || !detail) {
-    notFound();
-  }
+  if (result.error === "not-found") notFound();
 
-  const pendingDocs = detail.documents.filter((d) => d.status === "pending");
-  const rejectedDocs = detail.documents.filter((d) => d.status === "rejected");
-  const approvedDocs = detail.documents.filter((d) => d.status === "approved");
-  const isActionable =
-    detail.reviewStatus === "pending" && pendingDocs.length > 0;
+  const back = (
+    <Link href={queueHref(filter, page)} className={styles.back}>
+      <ArrowLeft size={17} aria-hidden="true" /> Back to verifications
+    </Link>
+  );
 
-  return (
-    <div>
-      {/* Breadcrumb */}
-      <nav className="text-sm text-gray-500 mb-6">
-        <Link
-          href={queueHref(filter, page)}
-          className="inline-flex min-h-11 items-center text-brand-700 hover:underline"
-        >
-          Back to verifications
-        </Link>
-        <span className="mx-2">/</span>
-        <span className="text-gray-900">{detail.providerName}</span>
-      </nav>
-
-      {/* Provider overview card */}
-      <div className="bg-white rounded-xl border border-gray-200 p-6 mb-6">
-        <div className="flex items-start gap-4">
-          {detail.profilePhotoUrl ? (
-            // eslint-disable-next-line @next/next/no-img-element
-            <img
-              src={detail.profilePhotoUrl}
-              alt=""
-              className="w-14 h-14 rounded-full object-cover"
-            />
-          ) : (
-            <div className="w-14 h-14 rounded-full bg-gray-200 flex items-center justify-center text-lg font-medium text-gray-500">
-              {detail.providerName.charAt(0).toUpperCase()}
-            </div>
-          )}
-          <div className="flex-1">
-            <h1 className="text-xl font-semibold text-gray-900">
-              {detail.providerName}
-            </h1>
-            <div className="text-sm text-gray-500 mt-1 space-y-0.5">
-              <p>{detail.providerEmail}</p>
-              {detail.providerPhone && <p>{detail.providerPhone}</p>}
-            </div>
-          </div>
-          <div className="text-right">
-            <ReviewStatusBadge status={detail.reviewStatus} />
-            <div className="text-xs text-gray-400 mt-1">
-              {detail.businessType ? (
-                <span className="capitalize">{detail.businessType}</span>
-              ) : (
-                "No type"
-              )}
-            </div>
-          </div>
-        </div>
-
-        {/* Meta grid */}
-        <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-4 border-t border-gray-100">
-          <MetaItem
-            label="Provider ID"
-            value={detail.providerId.slice(0, 8) + "..."}
-          />
-          <MetaItem label="User ID" value={detail.userId.slice(0, 8) + "..."} />
-          <MetaItem
-            label="Verification Level"
-            value={detail.verificationLevel || "none"}
-          />
-          <MetaItem
-            label="Created"
-            value={new Date(detail.createdAt).toLocaleDateString("en-KE", {
-              month: "short",
-              day: "numeric",
-              year: "numeric",
-            })}
-          />
+  if (result.error) {
+    return (
+      <div className={styles.page}>
+        {back}
+        <div className={styles.notice}>
+          <h1>Couldn’t load verification</h1>
+          <a className={styles.back} href={caseHref}>
+            Try again
+          </a>
         </div>
       </div>
+    );
+  }
 
-      {/* Documents */}
-      <h2 className="text-lg font-semibold text-gray-900 mb-4">
-        Uploaded Documents ({detail.documents.length})
-      </h2>
-
-      {detail.documents.length === 0 ? (
-        <div className="bg-white rounded-xl border border-gray-200 p-8 text-center text-gray-500">
-          No documents uploaded yet.
-        </div>
-      ) : (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 mb-8">
-          {detail.documents.map((doc) => (
-            <DocumentViewer key={doc.id} document={doc} />
-          ))}
-        </div>
-      )}
-
-      {/* Approve/Reject Actions */}
-      {isActionable && detail.submittedAt && (
-        <VerificationActions
-          providerId={detail.providerId}
-          submittedAt={detail.submittedAt}
-          documents={pendingDocs}
-        />
-      )}
-
-      {/* Already reviewed notice */}
-      {!isActionable && detail.documents.length > 0 && (
-        <div className="bg-gray-50 rounded-xl border border-gray-200 p-6 text-center">
-          <p className="text-gray-600 font-medium">
-            {detail.reviewStatus === "approved" && approvedDocs.length > 0
-              ? "All documents have been approved."
-              : rejectedDocs.length > 0
-                ? "Documents have been rejected. Awaiting provider re-submission."
-                : "No pending documents to review."}
-          </p>
-        </div>
-      )}
-    </div>
+  const { data: detail } = result;
+  const { reviewStatus, reviewUpdatedAt, submittedAt } = detail;
+  const matching = detail.documents.filter(
+    ({ status }) => status === reviewStatus,
   );
-}
-
-// ---------------------------------------------------------------------------
-// SMALL COMPONENTS
-// ---------------------------------------------------------------------------
-
-function ReviewStatusBadge({ status }: { status: string | null }) {
-  const map: Record<string, { label: string; cls: string }> = {
-    pending: {
-      label: "Pending Review",
-      cls: "bg-amber-50 text-amber-700 border-amber-200",
-    },
-    rejected: {
-      label: "Rejected",
-      cls: "bg-red-50 text-red-700 border-red-200",
-    },
-    approved: {
-      label: "Verified",
-      cls: "bg-green-50 text-green-700 border-green-200",
-    },
-  };
-  const cfg = map[status ?? ""] ?? {
-    label: status ?? "Unknown",
-    cls: "bg-gray-50 text-gray-700 border-gray-200",
-  };
+  const latestCorrections =
+    reviewStatus === "rejected"
+      ? matching.filter(({ reviewedAt }) => reviewedAt === reviewUpdatedAt)
+      : [];
+  const currentDocuments = latestCorrections.length
+    ? latestCorrections
+    : matching;
+  const currentIds = new Set(currentDocuments.map(({ id }) => id));
+  const earlierDocuments = detail.documents.filter(
+    ({ id }) => !currentIds.has(id),
+  );
+  const needsDecision = reviewStatus === "pending";
+  const providerType = providerTypes[detail.businessType ?? ""];
 
   return (
-    <span
-      className={`inline-flex items-center px-2.5 py-1 text-xs font-medium rounded-full border ${cfg.cls}`}
-    >
-      {cfg.label}
-    </span>
-  );
-}
+    <article className={styles.page} aria-labelledby="verification-title">
+      {back}
+      <header className={styles.header}>
+        <div className={styles.title}>
+          <h1 id="verification-title">{detail.providerName}</h1>
+          {reviewStatus && (
+            <span className={styles.status} data-status={reviewStatus}>
+              {statusLabels[reviewStatus] ?? "Status unavailable"}
+            </span>
+          )}
+        </div>
+        {(providerType || submittedAt) && (
+          <div className={styles.metadata}>
+            {providerType && <span>{providerType}</span>}
+            {submittedAt && (
+              <span>
+                Submitted{" "}
+                <time dateTime={submittedAt}>{reviewDate(submittedAt)}</time>
+              </span>
+            )}
+          </div>
+        )}
+      </header>
 
-function MetaItem({ label, value }: { label: string; value: string }) {
-  return (
-    <div>
-      <dt className="text-xs text-gray-400 uppercase tracking-wider">
-        {label}
-      </dt>
-      <dd className="text-sm text-gray-900 mt-0.5 font-mono">{value}</dd>
-    </div>
+      <div className={styles.layout}>
+        <section
+          className={styles.evidence}
+          aria-labelledby="submitted-documents"
+        >
+          <h2 id="submitted-documents">Submitted documents</h2>
+          {currentDocuments.length > 0 ? (
+            <DocumentList documents={currentDocuments} />
+          ) : (
+            <p className={styles.notice}>
+              No documents are available for this submission.
+            </p>
+          )}
+
+          {earlierDocuments.length > 0 && (
+            <details className={styles.disclosure}>
+              <summary>Earlier documents ({earlierDocuments.length})</summary>
+              <DocumentList documents={earlierDocuments} />
+            </details>
+          )}
+        </section>
+
+        <div className={styles.actions}>
+          {needsDecision && submittedAt && currentDocuments.length > 0 && (
+            <VerificationActions
+              providerId={detail.providerId}
+              submittedAt={submittedAt}
+              documents={currentDocuments}
+              canApprove={currentDocuments.every(({ documentUrl }) =>
+                Boolean(documentUrl),
+              )}
+              reloadHref={caseHref}
+            />
+          )}
+
+          {reviewStatus && reviewStatus !== "pending" && reviewUpdatedAt && (
+            <div className={styles.notice}>
+              <h2>Review outcome</h2>
+              <p>
+                {statusLabels[reviewStatus] ?? "Status unavailable"}{" "}
+                <time dateTime={reviewUpdatedAt}>
+                  {reviewDate(reviewUpdatedAt)}
+                </time>
+              </p>
+            </div>
+          )}
+
+          {(detail.providerEmail || detail.providerPhone) && (
+            <details className={styles.disclosure}>
+              <summary>Provider details</summary>
+              <dl className={styles.contacts}>
+                {detail.providerEmail && (
+                  <div>
+                    <dt>Email</dt>
+                    <dd>{detail.providerEmail}</dd>
+                  </div>
+                )}
+                {detail.providerPhone && (
+                  <div>
+                    <dt>Phone</dt>
+                    <dd>{detail.providerPhone}</dd>
+                  </div>
+                )}
+              </dl>
+            </details>
+          )}
+        </div>
+      </div>
+    </article>
   );
 }
