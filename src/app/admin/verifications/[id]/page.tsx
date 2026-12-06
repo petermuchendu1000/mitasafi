@@ -10,13 +10,19 @@ import Link from "next/link";
 import { getVerificationDetail } from "@/lib/services/admin-verification";
 import { VerificationActions } from "./VerificationActions";
 import { DocumentViewer } from "./DocumentViewer";
+import { readQueueView, queueHref, type QueueParams } from "../queue-view";
 
 interface PageProps {
   params: Promise<{ id: string }>;
+  searchParams: Promise<QueueParams>;
 }
 
-export default async function VerificationDetailPage({ params }: PageProps) {
-  const { id: providerId } = await params;
+export default async function VerificationDetailPage({
+  params,
+  searchParams,
+}: PageProps) {
+  const [{ id: providerId }, queue] = await Promise.all([params, searchParams]);
+  const { filter, page } = readQueueView(queue);
   const { data: detail, error } = await getVerificationDetail(providerId);
 
   if (error || !detail) {
@@ -33,8 +39,11 @@ export default async function VerificationDetailPage({ params }: PageProps) {
     <div>
       {/* Breadcrumb */}
       <nav className="text-sm text-gray-500 mb-6">
-        <Link href="/admin/verifications" className="hover:text-gray-700">
-          Verifications
+        <Link
+          href={queueHref(filter, page)}
+          className="inline-flex min-h-11 items-center text-brand-700 hover:underline"
+        >
+          Back to verifications
         </Link>
         <span className="mx-2">/</span>
         <span className="text-gray-900">{detail.providerName}</span>

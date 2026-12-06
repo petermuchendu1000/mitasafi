@@ -1,0 +1,204 @@
+.shell {
+  min-height: 100dvh;
+  background: var(--soft);
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+
+.sidebar {
+  min-width: 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.masthead,
+.account {
+  display: flex;
+  min-width: 0;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.masthead {
+  min-height: 60px;
+  padding: 0 16px;
+}
+
+.brand,
+.signOut {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  border-radius: 8px;
+  white-space: nowrap;
+}
+
+.brand {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 710;
+  letter-spacing: -0.025em;
+}
+
+.identity {
+  display: none;
+}
+
+.signOut {
+  padding-inline: 6px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 620;
+}
+
+.navigation {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+  padding: 0 16px 8px;
+}
+
+.navigation a {
+  display: flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  gap: 9px;
+  border-radius: 8px;
+  padding: 6px 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 620;
+  line-height: 1.25;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.navigation a svg {
+  display: none;
+}
+
+.navigation a[aria-current] {
+  background: var(--brand-tint);
+  color: var(--brand-link);
+  font-weight: 700;
+}
+
+.navigation a:not([aria-current]):hover,
+.signOut:hover {
+  background: var(--soft);
+  color: var(--brand-link);
+}
+
+.sidebar a:focus-visible,
+.skip:focus-visible,
+.main:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.main {
+  min-width: 0;
+}
+
+.main:focus-visible {
+  outline-offset: -2px;
+}
+
+.content {
+  width: 100%;
+  max-width: 75rem;
+  margin-inline: auto;
+  padding: clamp(24px, 4vw, 44px) clamp(16px, 3.4vw, 38px) 40px;
+}
+
+.skip {
+  position: fixed;
+  z-index: 10;
+  inset-block-start: 8px;
+  inset-inline-start: 16px;
+  border-radius: 8px;
+  padding: 12px;
+  background: var(--paper);
+  color: var(--brand-link);
+  font-weight: 670;
+}
+
+.skip:not(:focus) {
+  clip-path: inset(50%);
+}
+
+@media (min-width: 760px) {
+  .shell {
+    display: grid;
+    grid-template-columns: 224px minmax(0, 1fr);
+  }
+
+  .sidebar {
+    position: sticky;
+    inset-block-start: 0;
+    min-height: 100dvh;
+    max-height: 100dvh;
+    align-self: start;
+    overflow-y: auto;
+    border-bottom: 0;
+    border-inline-end: 1px solid var(--line);
+  }
+
+  .masthead {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
+    gap: 4px;
+    padding: 16px 16px 12px;
+  }
+
+  .account {
+    border-bottom: 1px solid var(--line);
+    padding-bottom: 5px;
+  }
+
+  .identity {
+    display: block;
+    min-width: 0;
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.8125rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .navigation {
+    grid-template-columns: minmax(0, 1fr);
+    padding: 0 12px 16px;
+  }
+
+  .navigation a {
+    justify-content: flex-start;
+    padding-inline: 12px;
+    text-align: start;
+  }
+
+  .navigation a svg {
+    display: block;
+    flex: none;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .navigation a,
+  .signOut {
+    transition:
+      background-color 150ms ease,
+      color 150ms ease;
+  }
+}
+
+@media (forced-colors: active) {
+  .navigation a[aria-current]:not(:focus-visible) {
+    outline: 1px solid LinkText;
+    outline-offset: -1px;
+  }
+}
