@@ -23,7 +23,11 @@
 // =============================================================================
 
 import { z } from "zod";
-import { getReviewPhotoUrls } from "@/lib/storage/review-photos";
+import {
+  getReviewPhotoLinks,
+  getReviewPhotoReferences,
+  reviewPhotoBucket,
+} from "@/lib/storage/review-photos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
@@ -136,8 +140,8 @@ export async function submitReview(
       };
     }
 
-    const photos = getReviewPhotoUrls(data.photoUrls, user.id);
-    if (data.photoUrls && photos.length !== data.photoUrls.length) {
+    const photos = data.photoUrls ?? [];
+    if (getReviewPhotoReferences(photos, user.id).length !== photos.length) {
       return {
         success: false,
         error: "Upload the photos again before submitting your review.",
@@ -642,7 +646,16 @@ export async function getReviewForBooking(
       return { review: null, error: error.message };
     }
 
-    return { review: data as Review | null, error: null };
+    if (!data) return { review: null, error: null };
+    const photos = getReviewPhotoLinks(
+      data.id,
+      data.review_photos,
+      data.reviewer_id,
+    );
+    return {
+      review: { ...data, review_photos: photos.length ? photos : null },
+      error: null,
+    };
   } catch (err) {
     console.error("[Reviews] getReviewForBooking unexpected:", err);
     return {
@@ -753,6 +766,7 @@ export async function getCustomerReviews(
     const enriched: CustomerReviewItem[] = reviews.map(
       (r: Record<string, unknown>) => {
         const provider = providerMap.get(r.provider_id as string);
+        const photos = getReviewPhotoLinks(r.id as string, r.review_photos, userId);
         return {
           id: r.id as string,
           booking_id: r.booking_id as string,
@@ -761,7 +775,7 @@ export async function getCustomerReviews(
           rating: r.rating as ReviewRatingEnum,
           title: (r.title as string | null) ?? null,
           review_text: (r.review_text as string | null) ?? null,
-          review_photos: (r.review_photos as string[] | null) ?? null,
+          review_photos: photos.length ? photos : null,
           provider_response: (r.provider_response as string | null) ?? null,
           provider_responded_at:
             (r.provider_responded_at as string | null) ?? null,
@@ -990,7 +1004,11 @@ export async function getProviderReviewsWithVotes(
     // Assemble enriched reviews
     const enrichedReviews: ReviewWithReviewer[] = reviews.map((review) => {
       const votes = voteCountMap.get(review.id);
-      const photos = getReviewPhotoUrls(review.review_photos, review.reviewer_id);
+      const photos = getReviewPhotoLinks(
+        review.id,
+        review.review_photos,
+        review.reviewer_id,
+      );
       return {
         ...review,
         review_photos: photos.length ? photos : null,
@@ -1126,7 +1144,7 @@ export async function getProviderReviewSummary(
 
 /**
  * Upload a review photo to Supabase Storage.
- * Returns the public URL of the uploaded image.
+ * Returns the private storage path for the review submission.
  */
 export async function uploadReviewPhoto(
   formData: FormData,
@@ -1158,12 +1176,13 @@ export async function uploadReviewPhoto(
 
     const admin = createAdminClient();
     const fileExt = file.type === "image/jpeg" ? "jpg" : file.type.slice(6);
-    const fileName = `review-photos/${user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+    const fileName = `review-photos/${user.id}/${crypto.randomUUID()}.${fileExt}`;
 
     const { data, error: uploadError } = await admin.storage
-      .from("provider-public")
+      .from(reviewPhotoBucket)
       .upload(fileName, file, {
         contentType: file.type,
+        cacheControl: "0",
         upsert: false,
       });
 
@@ -1172,11 +1191,7 @@ export async function uploadReviewPhoto(
       return { success: false, error: "Failed to upload photo." };
     }
 
-    const {
-      data: { publicUrl },
-    } = admin.storage.from("provider-public").getPublicUrl(data.path);
-
-    return { success: true, url: publicUrl };
+    return { success: true, url: data.path };
   } catch (err) {
     console.error("[Reviews] uploadReviewPhoto error:", err);
     return {

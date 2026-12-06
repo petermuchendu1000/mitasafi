@@ -122,8 +122,14 @@ function ReviewRow({ review }: { review: ReviewWithReviewer }) {
   const scores = dimensions.flatMap(({ key, label }) =>
     review[`${key}_rating`] ? [{ label, value: review[`${key}_rating`] }] : [],
   );
+  const photoPrefix = `/api/services/review-photos/${encodeURIComponent(review.id)}/`;
   const photos =
-    review.review_photos?.filter((url) => /^https?:\/\//i.test(url)) ?? [];
+    review.review_photos?.map((url) =>
+      url.startsWith(photoPrefix) &&
+      /^(0|[1-9]\d*)$/.test(url.slice(photoPrefix.length))
+        ? url
+        : null,
+    ) ?? [];
   const reviewTitle = `review-${review.id}`;
 
   return (
@@ -174,20 +180,25 @@ function ReviewRow({ review }: { review: ReviewWithReviewer }) {
           {photos.length > 0 && (
             <ul className={styles.photos} aria-label="Review photos">
               {photos.map((url, index) => (
-                <li key={`${url}-${index}`}>
-                  <a
-                    href={url}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    aria-label={`Open review photo ${index + 1} in a new tab`}
-                  >
-                    {/* eslint-disable-next-line @next/next/no-img-element */}
-                    <img
-                      src={url}
-                      alt={`Review photo ${index + 1}`}
-                      loading="lazy"
-                    />
-                  </a>
+                <li key={`${url ?? "unavailable"}-${index}`}>
+                  {url ? (
+                    <a
+                      href={url}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      aria-label={`Open review photo ${index + 1} in a new tab`}
+                    >
+                      {/* eslint-disable-next-line @next/next/no-img-element */}
+                      <img
+                        src={url}
+                        alt={`Review photo ${index + 1}`}
+                        loading="lazy"
+                        referrerPolicy="no-referrer"
+                      />
+                    </a>
+                  ) : (
+                    <p className={styles.muted}>Photo unavailable</p>
+                  )}
                 </li>
               ))}
             </ul>

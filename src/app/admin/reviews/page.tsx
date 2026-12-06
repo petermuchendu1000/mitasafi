@@ -57,6 +57,15 @@ function ModerationCard({ item }: { item: ReviewModerationItem }) {
   const title = item.title?.trim();
   const review = item.text?.trim();
   const reply = item.providerReply?.trim();
+  const photoPrefix = `/api/services/review-photos/${encodeURIComponent(item.reviewId)}/`;
+  const reportQuery = `?report=${encodeURIComponent(item.id)}`;
+  const photos = item.photos.map((url) =>
+    url.startsWith(photoPrefix) &&
+    url.endsWith(reportQuery) &&
+    /^(0|[1-9]\d*)$/.test(url.slice(photoPrefix.length, -reportQuery.length))
+      ? url
+      : null,
+  );
 
   return (
     <article className={styles.card} aria-labelledby={headingId}>
@@ -104,22 +113,28 @@ function ModerationCard({ item }: { item: ReviewModerationItem }) {
           ) : (
             !title && <p className={styles.date}>No written review</p>
           )}
-          {item.photos.length > 0 && (
+          {photos.length > 0 && (
             <details className={styles.details}>
-              <summary>Review photos ({item.photos.length})</summary>
+              <summary>Review photos ({photos.length})</summary>
               <ul className={styles.photos} role="list">
-                {item.photos.map((photo, index) => (
-                  <li key={`${photo}-${index}`}>
-                    <a href={photo} target="_blank" rel="noreferrer">
-                      <Image
-                        src={photo}
-                        alt={`Review photo ${index + 1}`}
-                        width={120}
-                        height={90}
-                        referrerPolicy="no-referrer"
-                        unoptimized
-                      />
-                    </a>
+                {photos.map((photo, index) => (
+                  <li key={`${photo ?? "unavailable"}-${index}`}>
+                    {photo ? (
+                      <a href={photo} target="_blank" rel="noreferrer">
+                        <Image
+                          src={photo}
+                          alt={`Review photo ${index + 1}`}
+                          width={120}
+                          height={90}
+                          referrerPolicy="no-referrer"
+                          unoptimized
+                        />
+                      </a>
+                    ) : (
+                      <p className={styles.photoUnavailable}>
+                        Photo unavailable
+                      </p>
+                    )}
                   </li>
                 ))}
               </ul>

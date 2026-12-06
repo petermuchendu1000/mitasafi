@@ -17,9 +17,13 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
 
+const reportId = "51816961-b307-4af7-8e3b-747081d80df1";
+const reviewId = "7db07574-5f2c-43d7-9acc-046078c7397c";
+const photo = `/api/services/review-photos/${reviewId}/0?report=${reportId}`;
+
 const report = {
-  id: "report-id",
-  reviewId: "review-id",
+  id: reportId,
+  reviewId,
   reason: "Review appears to be about a different job.",
   status: "pending",
   reportedAt: "2026-12-06T09:00:00Z",
@@ -29,9 +33,7 @@ const report = {
   warningTarget: null,
   restoredAt: null,
   restoreReason: null,
-  photos: [
-    "https://storage.example.test/storage/v1/object/public/provider-public/review-photos/customer/photo.jpg",
-  ],
+  photos: [photo],
   additionalReports: [
     {
       reason: "The job was never booked here.",
@@ -84,7 +86,14 @@ it("shows the report and evidence, and confirms before keeping the review public
     expect(screen.getByText(text)).toBeVisible();
   }
   fireEvent.click(screen.getByText("Review photos (1)"));
-  expect(screen.getByRole("img", { name: "Review photo 1" })).toBeVisible();
+  expect(screen.getByRole("img", { name: "Review photo 1" })).toHaveAttribute(
+    "src",
+    photo,
+  );
+  expect(screen.getByRole("link", { name: "Review photo 1" })).toHaveAttribute(
+    "href",
+    photo,
+  );
   fireEvent.click(screen.getByText("Additional reports (1)"));
   expect(screen.getByText(report.additionalReports[0].reason)).toBeVisible();
 
@@ -109,6 +118,30 @@ it("shows the report and evidence, and confirms before keeping the review public
     report.updatedAt,
   );
   expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("only renders photo links scoped to the current report and review", async () => {
+  queue.mockResolvedValue({
+    items: [
+      {
+        ...report,
+        photos: [
+          photo,
+          `https://legacy.example.test${photo}`,
+          `/api/services/review-photos/${reviewId}/1?report=another-report`,
+          `/api/services/review-photos/another-review/1?report=${reportId}`,
+        ],
+      },
+    ],
+    total: 1,
+    totalPages: 1,
+    page: 1,
+  });
+  render(await page());
+  fireEvent.click(screen.getByText("Review photos (4)"));
+  expect(screen.getAllByRole("img", { name: /Review photo/ })).toHaveLength(1);
+  expect(screen.getAllByRole("link", { name: /Review photo/ })).toHaveLength(1);
+  expect(screen.getAllByText("Photo unavailable")).toHaveLength(3);
 });
 
 it("selects the warning recipient explicitly, excludes report text and keeps focus after refreshing", async () => {
