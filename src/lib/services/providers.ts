@@ -14,6 +14,7 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isCatalogServicePublished } from "@/lib/services/catalog-publication";
+import { sanitizeSearchQuery, sanitizeUUID } from "@/lib/security/sanitize";
 import type {
   ServiceProviderCardData,
   ServiceProviderWithDetails,
@@ -284,7 +285,19 @@ export async function getProviders(
     // Category filter → !inner join on service_categories (slug-based).
     // Subcategory filter → !inner join on service_subcategories.
     // No filter → left joins (all providers, even those without services).
-    const needsCategoryFilter = !!filters.category;
+    const serviceId = sanitizeUUID(filters.serviceId);
+    const raw = serviceId ? "" : sanitizeSearchQuery(filters.search);
+    let matchingServices: string[] = [];
+    if (raw.length >= 2) {
+      const { data: matches, error: matchError } = await supabase.rpc(
+        "search_published_service_catalog",
+        { p_query: raw, p_limit: 80 },
+      );
+      if (matchError) throw matchError;
+      matchingServices = (matches ?? []).map(({ id }) => id);
+    }
+
+    const needsCategoryFilter = !!filters.category || !!serviceId;
     const needsSubcategoryFilter = !!filters.subcategory;
     const needsAreaFilter =
       Array.isArray(filters.area) && filters.area.length > 0;
@@ -299,7 +312,10 @@ export async function getProviders(
     }
     const areaJoin = needsAreaFilter ? AREA_JOIN_INNER : AREA_JOIN;
 
-    const selectParts = `${SP_BASE_COLUMNS}, ${psJoin}, ${areaJoin}`;
+    const offerSearch = matchingServices.length
+      ? ", matching_catalog:provider_services()"
+      : "";
+    const selectParts = `${SP_BASE_COLUMNS}, ${psJoin}, ${areaJoin}${offerSearch}`;
 
     // Build the query
     let query = supabase
@@ -308,34 +324,43 @@ export async function getProviders(
       .eq("account_status", "active")
       .eq("provider_services.is_active", true);
 
-    // Full-text search via GIN-indexed search_vector column (SC-7)
-    // Each word gets :* for prefix matching, joined with & (AND).
-    // Falls back to ILIKE for single-character queries where FTS is useless.
-    if (filters.search) {
-      const raw = filters.search.trim();
+    if (serviceId) {
+      query = query.eq("provider_services.service_id", serviceId);
+    } else if (raw) {
       const words = raw
-        .replace(/[^\p{L}\p{N}\s]/gu, "")
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 2);
+        .filter((word) => word.length >= 2);
+      const tsQuery = words.map((word) => `'${word}':*`).join(" & ");
 
-      if (words.length > 0) {
-        const tsQuery = words.map((w) => `'${w}':*`).join(" & ");
-        query = query.textSearch("search_vector", tsQuery, {
-          config: "english",
-        });
-      } else if (raw.length > 0) {
-        // Fallback for very short terms (< 2 chars per word)
+      if (matchingServices.length) {
+        query = query
+          .eq("matching_catalog.is_active", true)
+          .in("matching_catalog.service_id", matchingServices);
+        if (tsQuery) {
+          query = query.or(
+            `search_vector.fts(english).${tsQuery},matching_catalog.not.is.null`,
+          );
+        } else {
+          query = query.not("matching_catalog", "is", null);
+        }
+      } else if (tsQuery) {
+        query = query.textSearch("search_vector", tsQuery, { config: "english" });
+      } else {
         query = query.or(
           `business_name.ilike.%${raw}%,tagline.ilike.%${raw}%,bio.ilike.%${raw}%`,
         );
       }
     }
 
-    // Apply category filter via service_categories.slug (matches dbCategoryIds)
-    if (filters.category) {
+    if (needsCategoryFilter) {
       query = query
         .eq("provider_services.service.is_active", true)
         .eq("provider_services.service.category.is_active", true);
+    }
+
+    // Apply category filter via service_categories.slug (matches dbCategoryIds)
+    if (filters.category) {
       const majorCategory = SERVICE_CATEGORIES.find(
         (cat) => cat.id === filters.category,
       );

@@ -22,7 +22,7 @@ export function Step2Services() {
   const [query, setQuery] = useState("");
   const search = query.trim().toLowerCase();
   const matched = services?.filter((service) =>
-    [service.name, service.description, service.category_name].some((field) =>
+    [service.name, service.description, service.category_name, service.subcategory_name, ...(service.keywords ?? [])].some((field) =>
       field?.toLowerCase().includes(search),
     ),
   );

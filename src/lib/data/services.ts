@@ -5,6 +5,7 @@ export interface ServiceWithCategory {
   name: string;
   slug: string;
   description: string | null;
+  keywords?: string[];
   subcategory_id: string;
   subcategory_name: string;
   subcategory_slug: string;
@@ -33,7 +34,7 @@ export interface ServiceSubcategory {
 }
 
 const serviceColumns = `
-  id, name, slug, description, category_id, category_name, category_slug,
+  id, name, slug, description, keywords, category_id, category_name, category_slug,
   subcategory_id, subcategory_name, subcategory_slug, full_path
 `;
 
@@ -42,6 +43,7 @@ function selectableService(row: {
   name: string | null;
   slug: string | null;
   description: string | null;
+  keywords?: string[] | null;
   category_id: string | null;
   category_name: string | null;
   category_slug: string | null;
@@ -56,6 +58,7 @@ function selectableService(row: {
     name: row.name,
     slug: row.slug,
     description: row.description,
+    ...(row.keywords?.length ? { keywords: row.keywords } : {}),
     category_id: row.category_id,
     category_name: row.category_name ?? "",
     category_slug: row.category_slug ?? "",

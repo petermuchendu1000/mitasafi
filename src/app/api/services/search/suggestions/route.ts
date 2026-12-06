@@ -31,7 +31,9 @@ interface Suggestion {
   name: string;
   categoryId?: string;
   categoryName?: string;
+  categorySlug?: string;
   subcategoryId?: string;
+  subcategorySlug?: string;
   subcategoryName?: string;
 }
 
@@ -63,11 +65,10 @@ export async function GET(request: NextRequest) {
     const searchPattern = `%${query}%`;
 
     // 1. Search services (highest priority)
-    const { data: services, error: servicesError } = await supabase
-      .from("service_catalog_public")
-      .select("id, name, category_id, category_name, subcategory_id, subcategory_name")
-      .or(`name.ilike.${searchPattern},keywords.cs.{${query}}`)
-      .limit(MAX_SERVICES);
+    const { data: services, error: servicesError } = await supabase.rpc(
+      "search_published_service_catalog",
+      { p_query: query, p_limit: MAX_SERVICES },
+    );
 
     if (servicesError) {
       console.error("Error searching services:", servicesError);
@@ -80,7 +81,9 @@ export async function GET(request: NextRequest) {
           name: service.name,
           categoryId: service.category_id ?? undefined,
           categoryName: service.category_name ?? undefined,
+          categorySlug: service.category_slug ?? undefined,
           subcategoryId: service.subcategory_id ?? undefined,
+          subcategorySlug: service.subcategory_slug ?? undefined,
           subcategoryName: service.subcategory_name ?? undefined,
         });
       });
@@ -93,9 +96,11 @@ export async function GET(request: NextRequest) {
         .select(`
           id,
           name,
+          slug,
           category:service_categories!inner (
             id,
-            name
+            name,
+            slug
           )
         `)
         .eq("is_active", true)
@@ -110,13 +115,15 @@ export async function GET(request: NextRequest) {
         (subcategories as any[]).forEach((sub) => {
           // Avoid duplicates
           if (!suggestions.find((s) => s.type === "subcategory" && s.id === sub.id)) {
-            const category = sub.category as { id: string; name: string } | null;
+            const category = sub.category as { id: string; name: string; slug: string } | null;
             suggestions.push({
               id: sub.id,
               type: "subcategory",
               name: sub.name,
               categoryId: category?.id,
               categoryName: category?.name,
+              categorySlug: category?.slug,
+              subcategorySlug: sub.slug,
             });
           }
         });
@@ -167,6 +174,11 @@ export async function GET(request: NextRequest) {
 
     // Sort by relevance (exact match first, then starts with, then contains)
     suggestions.sort((a, b) => {
+      // The catalog ranks local aliases as well as names.
+      if (a.type === "service" || b.type === "service") {
+        if (a.type === b.type) return 0;
+        return a.type === "service" ? -1 : 1;
+      }
       const aLower = a.name.toLowerCase();
       const bLower = b.name.toLowerCase();
       const qLower = query.toLowerCase();

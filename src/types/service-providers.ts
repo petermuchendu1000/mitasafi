@@ -332,6 +332,7 @@ export interface ComparableProvider extends ServiceProviderCardData {
 // Filter state for services page
 export interface ServiceFiltersState {
   category: string | null;
+  serviceId?: string;
   subcategory: string | null;
   area: string[] | null;
   priceMin: number | null;

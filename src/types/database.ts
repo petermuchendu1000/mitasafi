@@ -7908,6 +7908,22 @@ export type Database = {
         };
         Returns: boolean;
       };
+      search_published_service_catalog: {
+        Args: {
+          p_limit?: number;
+          p_query: string;
+        };
+        Returns: {
+          id: string;
+          name: string;
+          category_id: string;
+          category_name: string;
+          category_slug: string;
+          subcategory_id: string | null;
+          subcategory_name: string | null;
+          subcategory_slug: string | null;
+        }[];
+      };
       save_service_catalog_entry: {
         Args: {
           p_admin_id: string;
