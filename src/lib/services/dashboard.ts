@@ -90,9 +90,7 @@ const UPCOMING_STATUSES = ["confirmed", "scheduled"] as const;
 // GET ACTIVE BOOKINGS (top 3)
 // =============================================================================
 
-async function getActiveBookings(
-  customerId: string
-): Promise<ActiveBooking[]> {
+async function getActiveBookings(customerId: string): Promise<ActiveBooking[]> {
   try {
     const admin = createAdminClient();
 
@@ -114,7 +112,7 @@ async function getActiveBookings(
           business_name,
           profile_photo_url
         )
-        `
+        `,
       )
       .eq("customer_id", customerId)
       .in("status", [...ACTIVE_STATUSES])
@@ -159,7 +157,7 @@ async function getActiveBookings(
 // =============================================================================
 
 async function getUpcomingBookings(
-  customerId: string
+  customerId: string,
 ): Promise<UpcomingBooking[]> {
   try {
     const admin = createAdminClient();
@@ -181,7 +179,7 @@ async function getUpcomingBookings(
           business_name,
           profile_photo_url
         )
-        `
+        `,
       )
       .eq("customer_id", customerId)
       .in("status", [...UPCOMING_STATUSES])
@@ -267,14 +265,14 @@ async function getSpendSummary(customerId: string): Promise<SpendSummary> {
     const thisMonthPayments = thisMonthResult.data ?? [];
     const spentThisMonth = thisMonthPayments.reduce(
       (sum: number, p: { amount: number }) => sum + (p.amount ?? 0),
-      0
+      0,
     );
 
     // Sum all-time
     const allPayments = totalResult.data ?? [];
     const totalSpent = allPayments.reduce(
       (sum: number, p: { amount: number }) => sum + (p.amount ?? 0),
-      0
+      0,
     );
 
     return {
@@ -293,9 +291,7 @@ async function getSpendSummary(customerId: string): Promise<SpendSummary> {
 // GET RECENT ACTIVITY (notifications + status changes, last 10)
 // =============================================================================
 
-async function getRecentActivity(
-  userId: string
-): Promise<ActivityEvent[]> {
+async function getRecentActivity(userId: string): Promise<ActivityEvent[]> {
   try {
     const admin = createAdminClient();
 
@@ -329,7 +325,7 @@ async function getRecentActivity(
         created_at: n.created_at,
         booking_id: n.booking_id,
         action_url: n.action_url,
-      })
+      }),
     );
   } catch (err) {
     console.error("[Dashboard] getRecentActivity unexpected:", err);
@@ -365,15 +361,30 @@ async function getSavedProvidersCount(userId: string): Promise<number> {
 // GET UNREAD MESSAGE COUNT (customer-wide)
 // =============================================================================
 
+/**
+ * Unread messages waiting for this customer.
+ *
+ * The join to bookings is what makes the number theirs. This runs on the admin
+ * client, which bypasses RLS, so without it the query counted every unread
+ * message on the platform that the user had not sent: the badge showed other
+ * people's conversations. An earlier comment here argued the join was
+ * unnecessary because "users only receive messages in bookings they participate
+ * in" -- true of the messages, but the filter was on the sender, not the
+ * recipient, so every message from every stranger qualified.
+ */
 export async function getCustomerUnreadMessageCount(
-  userId: string
+  userId: string,
 ): Promise<number> {
   try {
     const admin = createAdminClient();
 
     const { count, error } = await admin
       .from("booking_messages")
-      .select("id", { count: "exact", head: true })
+      .select("id, bookings!booking_id!inner(id)", {
+        count: "exact",
+        head: true,
+      })
+      .eq("bookings.customer_id", userId)
       .eq("is_read", false)
       .neq("sender_id", userId);
 
@@ -382,10 +393,6 @@ export async function getCustomerUnreadMessageCount(
       return 0;
     }
 
-    // Note: This counts all unread messages sent TO the user across all bookings.
-    // A more precise query would join bookings WHERE customer_id = userId,
-    // but for dashboard badge purposes this is efficient and sufficient since
-    // users only receive messages in bookings they participate in.
     return count ?? 0;
   } catch {
     return 0;
@@ -427,7 +434,7 @@ async function getActiveBookingsCount(customerId: string): Promise<number> {
  * run concurrently for minimum latency.
  */
 export async function getCustomerDashboardData(
-  userId: string
+  userId: string,
 ): Promise<CustomerDashboardData> {
   const [
     activeBookings,
@@ -479,7 +486,7 @@ export interface SavedProviderItem {
  * Joins provider details for display.
  */
 export async function getSavedProviders(
-  userId: string
+  userId: string,
 ): Promise<{ providers: SavedProviderItem[]; error: string | null }> {
   try {
     const admin = createAdminClient();
@@ -500,7 +507,7 @@ export async function getSavedProviders(
           total_reviews,
           is_verified
         )
-        `
+        `,
       )
       .eq("user_id", userId)
       .order("created_at", { ascending: false });
@@ -533,7 +540,7 @@ export async function getSavedProviders(
           provider_review_count: provider?.total_reviews ?? null,
           provider_is_verified: provider?.is_verified ?? false,
         };
-      }
+      },
     );
 
     return { providers, error: null };
@@ -564,14 +571,16 @@ export interface CustomerProfile {
  * Fetch the authenticated user's profile for the edit form.
  */
 export async function getCustomerProfile(
-  userId: string
+  userId: string,
 ): Promise<{ profile: CustomerProfile | null; error: string | null }> {
   try {
     const admin = createAdminClient();
 
     const { data, error } = await admin
       .from("profiles")
-      .select("id, full_name, email, phone, avatar_url, primary_role, created_at")
+      .select(
+        "id, full_name, email, phone, avatar_url, primary_role, created_at",
+      )
       .eq("id", userId)
       .single();
 
