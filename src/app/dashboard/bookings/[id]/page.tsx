@@ -150,7 +150,8 @@ export default async function BookingDetailPage({ params }: PageProps) {
     isCustomer && DISPUTABLE_BOOKING_STATUSES.includes(status);
   const [reviewResult, disputeResult] = await Promise.all([
     isCustomer ? getReviewForBooking(bookingId) : null,
-    status === "disputed" || status === "resolved" || canReportIssue
+    status === "disputed" || DISPUTABLE_BOOKING_STATUSES.includes(status) ||
+      history.some((event) => event.to_status === "disputed")
       ? getDisputeForBooking(bookingId)
       : null,
   ]);

@@ -423,6 +423,7 @@ export type Database = {
       booking_disputes: {
         Row: {
           booking_id: string;
+          booking_status_before_dispute: Database["public"]["Enums"]["booking_status"] | null;
           created_at: string | null;
           description: string;
           desired_resolution: string | null;
@@ -442,6 +443,7 @@ export type Database = {
         };
         Insert: {
           booking_id: string;
+          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
           created_at?: string | null;
           description: string;
           desired_resolution?: string | null;
@@ -461,6 +463,7 @@ export type Database = {
         };
         Update: {
           booking_id?: string;
+          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
           created_at?: string | null;
           description?: string;
           desired_resolution?: string | null;
@@ -7907,6 +7910,33 @@ export type Database = {
           p_warning_target?: string;
         };
         Returns: boolean;
+      };
+      review_booking_dispute: {
+        Args: {
+          p_dispute_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string | null;
+          p_action: "investigate" | "resolve" | "close";
+          p_resolution?: string | null;
+        };
+        Returns: boolean;
+      };
+      file_booking_dispute: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_dispute_id: string;
+          p_dispute_type: string;
+          p_description: string;
+          p_desired_resolution: string;
+          p_evidence_paths?: string[];
+        };
+        Returns: {
+          outcome: string;
+          dispute_id: string | null;
+          provider_id: string | null;
+          service_id: string | null;
+        }[];
       };
       search_published_service_catalog: {
         Args: {

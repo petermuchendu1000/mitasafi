@@ -8,6 +8,7 @@ import {
   Flag,
   LayoutDashboard,
   LogOut,
+  MessagesSquare,
   Users,
 } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
@@ -30,6 +31,7 @@ const navItems = [
   { href: "/admin/reviews", label: "Reviews", icon: Flag },
   { href: "/admin/providers", label: "Providers", icon: Users },
   { href: "/admin/services", label: "Catalog", icon: FolderTree },
+  { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
 ];
 
 export function AdminShell({

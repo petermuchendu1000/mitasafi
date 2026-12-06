@@ -1,0 +1,123 @@
+.statusFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 15px;
+}
+
+.statusFilters a {
+  padding-inline: 3px;
+}
+
+.filters {
+  display: grid;
+  gap: 10px;
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  min-width: 0;
+}
+
+.field label {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.field input,
+.field select {
+  min-width: 0;
+  min-height: 44px;
+  width: 100%;
+  padding-inline: 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background-color: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.field input[aria-invalid="true"] {
+  border-color: #922d28;
+}
+
+.button,
+.clear {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  padding: 6px 12px;
+  border-radius: 8px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.button {
+  border: 1px solid var(--control-line);
+  background: var(--paper);
+}
+
+.button:hover {
+  border-color: var(--brand-link);
+  background: var(--brand-tint);
+}
+
+.clear {
+  justify-self: start;
+  padding-inline: 2px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.field input:focus-visible,
+.field select:focus-visible,
+.button:focus-visible,
+.clear:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.error {
+  color: #922d28;
+  font-size: 0.875rem;
+}
+
+.urgency {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  color: #922d28;
+  font-size: 0.8125rem;
+  font-weight: 680;
+}
+
+.followUp {
+  color: #874500;
+  font-size: 0.8125rem;
+  font-weight: 680;
+}
+
+.urgency svg {
+  flex: none;
+}
+
+@media (min-width: 650px) {
+  .filters {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 170px) auto;
+    align-items: end;
+    column-gap: 13px;
+  }
+
+  .error,
+  .clear {
+    grid-column: 1 / -1;
+  }
+
+  .statusFilters {
+    column-gap: 21px;
+  }
+}

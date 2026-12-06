@@ -88,6 +88,12 @@ export default async function AdminDashboardPage() {
               Manage catalog <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section className={styles.overview} aria-labelledby="disputes-title">
+            <h2 id="disputes-title">Booking disputes</h2>
+            <Link className={styles.queueLink} href="/admin/disputes">
+              Open disputes <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">

@@ -3,14 +3,16 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { BookingChat } from "@/components/booking/BookingChat";
+import { DisputeStatusView } from "@/components/booking/DisputeStatus";
 import { JobPhotos } from "@/components/booking/JobPhotos";
 import { StatusTimeline } from "@/components/booking/StatusTimeline";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
-import { getBookingStatusConfig } from "@/lib/constants/booking";
+import { DISPUTABLE_BOOKING_STATUSES, getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BookingQuote, BookingStatus } from "@/types/bookings";
+import { getDisputeForBooking } from "@/app/dashboard/bookings/[id]/dispute/actions";
 import { JobActionButtons, type JobAcceptanceGate } from "./JobActionButtons";
 import styles from "./job-detail.module.css";
 
@@ -184,6 +186,12 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
   }
 
   const { status, service, customer, metadata: details } = booking;
+  const disputeResult = status === "disputed" || DISPUTABLE_BOOKING_STATUSES.includes(status) ||
+    booking.status_history?.some((event) => event.to_status === "disputed")
+    ? await getDisputeForBooking(bookingId)
+    : null;
+  const dispute = disputeResult?.dispute;
+  const activeDispute = dispute?.status === "open" || dispute?.status === "investigating";
   const statusConfig = getBookingStatusConfig(status);
   const current = overview[status] ?? {
     title: statusConfig.label,
@@ -282,16 +290,21 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
               </div>
             )}
           </dl>
-          <JobActionButtons
+          {!activeDispute && <JobActionButtons
             bookingId={booking.id}
             bookingStatus={status}
             hasActiveQuote={Boolean(activeQuote)}
             acceptanceGate={acceptanceGate}
             quotesUnavailable={accountStatus === "suspended"}
-          />
+          />}
         </section>
 
         <div className={styles.context}>
+          {dispute ? (
+            <DisputeStatusView dispute={dispute} photos={disputeResult?.photos} />
+          ) : disputeResult?.error ? (
+            <p className={styles.supporting} role="status">Couldn’t load issue updates. Reload to try again.</p>
+          ) : null}
           <section className={styles.section} aria-labelledby="job-request">
             <h2 id="job-request">Request details</h2>
             {booking.customer_notes && (

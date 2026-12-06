@@ -55,7 +55,7 @@
 
 .navigation {
   display: grid;
-  grid-template-columns: repeat(5, max-content);
+  grid-template-columns: repeat(6, max-content);
   justify-content: space-between;
   gap: 3px;
   padding: 0 12px 8px;
@@ -131,7 +131,7 @@
   clip-path: inset(50%);
 }
 
-@media (max-width: 379px) {
+@media (max-width: 479px) {
   .navigation {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }

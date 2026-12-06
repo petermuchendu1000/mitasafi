@@ -55,6 +55,10 @@ export function DisputeStatusView({
   const status = statuses[dispute.status] ?? statuses.open;
   const Icon = status.icon;
   const finished = dispute.status === "resolved" || dispute.status === "closed";
+  const receivedAt = dispute.created_at && Number.isFinite(Date.parse(dispute.created_at))
+    ? dispute.created_at : null;
+  const decidedAt = dispute.resolved_at && Number.isFinite(Date.parse(dispute.resolved_at))
+    ? dispute.resolved_at : null;
   const stages =
     dispute.status === "closed"
       ? ["Received", "Under review", "Closed"]
@@ -101,21 +105,21 @@ export function DisputeStatusView({
             >
               <span>
                 {stage}
-                {index === 0 && (
+                {index === 0 && receivedAt && (
                   <>
                     {" "}
                     ·{" "}
-                    <time dateTime={dispute.created_at}>
-                      {dateFormat.format(new Date(dispute.created_at))}
+                    <time dateTime={receivedAt}>
+                      {dateFormat.format(new Date(receivedAt))}
                     </time>
                   </>
                 )}
-                {index === 2 && dispute.resolved_at && (
+                {index === 2 && decidedAt && (
                   <>
                     {" "}
                     ·{" "}
-                    <time dateTime={dispute.resolved_at}>
-                      {dateFormat.format(new Date(dispute.resolved_at))}
+                    <time dateTime={decidedAt}>
+                      {dateFormat.format(new Date(decidedAt))}
                     </time>
                   </>
                 )}
