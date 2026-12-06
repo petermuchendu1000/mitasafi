@@ -1,43 +1,101 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import AdminDashboardPage from "@/app/admin/page";
 import { requireAdmin } from "@/lib/identity/require-admin";
-import { createAdminClient } from "@/lib/supabase/admin";
+import { getVerificationQueue } from "@/lib/services/admin-verification";
 
 jest.mock("@/lib/identity/require-admin");
-jest.mock("@/lib/supabase/admin");
+jest.mock("@/lib/services/admin-verification", () => ({
+  getVerificationQueue: jest.fn(),
+}));
 
-const mockedAdminGate = jest.mocked(requireAdmin);
-const mockedClient = jest.mocked(createAdminClient);
+const gate = jest.mocked(requireAdmin);
+const queue = jest.mocked(getVerificationQueue);
 
 beforeEach(() => {
   jest.resetAllMocks();
+  gate.mockResolvedValue({ userId: "admin-id", error: null });
 });
 
-it("authorizes the dashboard before reading an admin-only queue count", async () => {
-  mockedAdminGate.mockResolvedValue({
-    userId: null,
-    error: "Admin access required.",
-  });
+it("authorizes the dashboard before reading verification submissions", async () => {
+  gate.mockResolvedValue({ userId: null, error: "Admin access required." });
 
   expect(await AdminDashboardPage()).toBeNull();
-  expect(mockedClient).not.toHaveBeenCalled();
+  expect(queue).not.toHaveBeenCalled();
 });
 
-it("shows the authorized admin a live pending count and a link to its queue", async () => {
-  mockedAdminGate.mockResolvedValue({ userId: "admin-id", error: null });
-  const eq = jest.fn().mockResolvedValue({ count: 2, error: null });
-  const from = jest.fn().mockReturnValue({ select: () => ({ eq }) });
-  mockedClient.mockReturnValue({ from } as unknown as ReturnType<
-    typeof createAdminClient
-  >);
-
+it("shows the actual pending count and links to the next cases and their queue", async () => {
+  queue.mockResolvedValue({
+    data: [
+      {
+        providerId: "case-1",
+        providerName: "Juja Home Care",
+        businessType: "company",
+        reviewStatus: "pending",
+        pendingCount: 2,
+        submittedAt: "2026-12-01T09:00:00Z",
+      },
+      {
+        providerId: "case-2",
+        providerName: "Sam’s repairs",
+        businessType: "individual",
+        reviewStatus: "pending",
+        pendingCount: null,
+        submittedAt: "2026-12-01T11:00:00Z",
+      },
+    ],
+    pagination: { total: 22, totalPages: 5 },
+  });
   render(await AdminDashboardPage());
 
-  expect(from).toHaveBeenCalledWith("provider_verification_reviews");
-  expect(eq).toHaveBeenCalledWith("status", "pending");
+  expect(queue).toHaveBeenCalledWith(1, 5, "pending");
+  const overview = screen.getByRole("region", {
+    name: "Provider verification",
+  });
+  expect(within(overview).getByText("22")).toBeVisible();
+  expect(within(overview).getByText("awaiting review")).toBeVisible();
   expect(
-    screen.getByRole("link", {
-      name: "Provider verification 2 awaiting review",
-    }),
+    within(overview).getByRole("link", { name: "Open verification queue" }),
   ).toHaveAttribute("href", "/admin/verifications");
+  expect(
+    within(overview).getByRole("link", { name: "Corrections requested" }),
+  ).toHaveAttribute("href", "/admin/verifications?filter=rejected");
+
+  const list = screen.getByRole("list", { name: "Pending verification cases" });
+  const cases = within(list).getAllByRole("link");
+  expect(cases.map((row) => row.getAttribute("href"))).toEqual([
+    "/admin/verifications/case-1",
+    "/admin/verifications/case-2",
+  ]);
+  expect(cases[0]).toHaveTextContent("Registered business · 2 documents");
+  expect(cases[1]).toHaveTextContent("Individual");
+  expect(cases[1]).not.toHaveTextContent("0 documents");
+});
+
+it("shows a truthful empty state when no cases are pending", async () => {
+  queue.mockResolvedValue({
+    data: [],
+    pagination: { total: 0, totalPages: 0 },
+  });
+  render(await AdminDashboardPage());
+
+  expect(screen.getByText("0")).toBeVisible();
+  expect(screen.getByText("No submissions need review")).toBeVisible();
+  expect(
+    screen.queryByRole("list", { name: "Pending verification cases" }),
+  ).toBeNull();
+});
+
+it("shows a retry without presenting an outage as a zero-case count", async () => {
+  queue.mockResolvedValue({
+    data: [],
+    error: true,
+    pagination: { total: 0, totalPages: 0 },
+  });
+  render(await AdminDashboardPage());
+
+  expect(screen.getByText("Couldn’t load submissions")).toBeVisible();
+  expect(screen.queryByText("awaiting review")).toBeNull();
+  expect(
+    screen.getByRole("button", { name: "Try again" }).closest("form"),
+  ).toHaveAttribute("action", "/admin");
 });
