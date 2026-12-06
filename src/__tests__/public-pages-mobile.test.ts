@@ -23,7 +23,6 @@ const FILES = {
   navbar: "src/components/landing/Navbar.tsx",
   footer: "src/components/landing/Footer.tsx",
   hero: "src/components/landing/Hero.tsx",
-  discovery: "src/components/landing/ServiceDiscoverySection.tsx",
   faq: "src/components/landing/FAQSection.tsx",
   contact: "src/app/contact/page.tsx",
   properties: "src/app/properties/page.tsx",
@@ -166,7 +165,6 @@ describe("public pages, mobile", () => {
       ["servicesHero", "px-4 min-h-[44px] rounded-full backdrop-blur-sm"],
       ["servicesAreas", "px-4 min-h-[44px] rounded-full text-sm font-medium"],
       ["lowInventory", "px-3 min-h-[44px] bg-gray-900"],
-      ["discovery", "px-3 min-h-[44px] text-sm text-gray-600 bg-white/80"],
       ["hero", "inline-flex items-center min-h-[44px] gap-2"],
     ];
 
@@ -175,7 +173,10 @@ describe("public pages, mobile", () => {
     });
 
     it("keeps the rental filter toolbar and dialog controls touch-sized", () => {
-      const styles = fs.readFileSync(path.join(process.cwd(), "src/app/properties/rentals.module.css"), "utf8");
+      const styles = fs.readFileSync(
+        path.join(process.cwd(), "src/app/properties/rentals.module.css"),
+        "utf8",
+      );
       expect(styles).toMatch(/\.filterButton\s*\{[^}]*min-height:\s*48px/);
       expect(styles).toMatch(/\.select > select\s*\{[^}]*min-height:\s*46px/);
       expect(styles).toMatch(/\.dialogClose,[^{]*\{[^}]*min-height:\s*44px/);

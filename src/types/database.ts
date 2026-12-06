@@ -8017,6 +8017,15 @@ export type Database = {
         Args: { p_listing_id: string };
         Returns: Json;
       };
+      get_platform_stats: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          active_categories: number;
+          average_rating: number | null;
+          completed_jobs: number;
+          verified_providers: number;
+        }[];
+      };
       get_unit_payment_history: {
         Args: { p_months?: number; p_unit_id: string };
         Returns: {

@@ -1,43 +1,33 @@
 /**
- * ServicesTrustBar — Social Proof Statistics Strip
+ * ServicesTrustBar — platform statistics strip
  *
- * Horizontal bar of 4 platform statistics displayed immediately
- * below the hero. Builds instant credibility with real numbers.
+ * Four real numbers below the hero: verified providers, service categories,
+ * average rating, jobs completed. Read from the database, cached for ten
+ * minutes.
  *
- * Server component — pure static rendering with no client JS.
- * Stats are hardcoded for now; will be API-driven in a future milestone.
+ * This used to be a hardcoded list. 700+ providers, 4.8 stars and 50,000+ jobs
+ * were written by hand and shown to every visitor; the real figures at the time
+ * were 6, 4.3 and 104. A statistic nobody can trace is worse than no statistic,
+ * so a stat with no real value behind it is left out, and when fewer than two
+ * survive the bar does not render at all.
  *
- * @see SERVICES_LANDING_PAGE_SPECIFICATION.md §3 Section 2
+ * Async server component. No client JS.
  */
 
 import { Container } from "@/components/ui/Container";
-
-// =============================================================================
-// TRUST STATS DATA
-// =============================================================================
+import { getPlatformStats } from "@/lib/services/platform-stats";
 
 /**
- * Platform statistics for the trust bar.
- *
- * These are aspirational launch numbers. Once the platform has real data,
- * replace with a server-side fetch from aggregate views:
- *   - service_providers count (where status = 'active')
- *   - service_categories count
- *   - avg(average_rating) from providers
- *   - bookings count (where status = 'completed')
+ * Below this, a strip of one lonely number reads as an empty shelf. Showing
+ * nothing is better than showing that.
  */
-const TRUST_STATS = [
-  { value: "700+", label: "Verified Providers" },
-  { value: "20+", label: "Service Categories" },
-  { value: "4.8\u2605", label: "Average Rating" },
-  { value: "50,000+", label: "Jobs Completed" },
-] as const;
+const MINIMUM_STATS_TO_SHOW = 2;
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
+export async function ServicesTrustBar() {
+  const stats = await getPlatformStats();
 
-export function ServicesTrustBar() {
+  if (stats.length < MINIMUM_STATS_TO_SHOW) return null;
+
   return (
     <section
       className="bg-white border-y border-gray-100"
@@ -45,7 +35,7 @@ export function ServicesTrustBar() {
     >
       <Container size="wide">
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-6 py-8 lg:py-10">
-          {TRUST_STATS.map(({ value, label }) => (
+          {stats.map(({ value, label }) => (
             <div key={label} className="text-center">
               <p className="text-2xl sm:text-3xl font-bold text-gray-900">
                 {value}
