@@ -1,0 +1,253 @@
+.card {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  padding: clamp(12px, 2vw, 18px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.cardHeader,
+.footer,
+.dialogHeader {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 6px 12px;
+}
+
+.identity {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.identity h3,
+.dialogHeader h2 {
+  color: var(--ink);
+  font-size: 1rem;
+  font-weight: 680;
+  line-height: 1.35;
+}
+
+.identity > span,
+.footer > span {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  line-height: 1.5;
+}
+
+.status {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  align-self: flex-start;
+  padding: 4px 8px;
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 650;
+}
+
+.status::before {
+  width: 6px;
+  height: 6px;
+  flex: none;
+  border-radius: 50%;
+  background: currentColor;
+  content: "";
+}
+
+.status[data-status="pending"] {
+  background: #faf2e3;
+  color: #704b0d;
+}
+
+.status[data-status="approved"] {
+  background: var(--brand-tint);
+  color: var(--brand-link);
+}
+
+.status[data-status="rejected"] {
+  background: #fff1f0;
+  color: #972c27;
+}
+
+.preview,
+.placeholder {
+  display: grid;
+  place-items: center;
+  min-width: 0;
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--soft);
+}
+
+.preview {
+  position: relative;
+  min-height: 116px;
+  padding-block-end: 37px;
+  cursor: zoom-in;
+  transition:
+    border-color 150ms ease,
+    background-color 150ms ease;
+}
+
+.preview:hover {
+  border-color: var(--brand-link);
+  background: var(--brand-tint);
+}
+
+.preview img,
+.dialogPreview img {
+  display: block;
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  object-fit: contain;
+}
+
+.preview img {
+  max-height: clamp(114px, 23vw, 170px);
+}
+
+.zoomHint {
+  position: absolute;
+  inset: auto 10px 9px auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-link);
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.placeholder {
+  grid-template-columns: auto minmax(0, auto);
+  justify-content: center;
+  min-height: 68px;
+  gap: 8px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.placeholder svg {
+  color: var(--brand-link);
+}
+
+.correction {
+  display: grid;
+  gap: 3px;
+  padding: 9px 11px;
+  border-inline-start: 2px solid #ce8d89;
+  border-radius: 5px;
+  background: #fff5f4;
+  color: #7e2824;
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.correction p:first-child {
+  font-weight: 680;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 8px;
+  margin-inline-start: auto;
+}
+
+.control,
+.close {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  gap: 6px;
+  padding: 4px 8px;
+  border-radius: 7px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 650;
+  text-decoration: none;
+  transition: background-color 150ms ease;
+}
+
+.control:hover,
+.close:hover {
+  background: var(--brand-tint);
+}
+
+.control:disabled {
+  color: var(--muted);
+}
+
+.dialog {
+  width: min(880px, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100vh - 24px);
+  max-height: calc(100dvh - 24px);
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.dialog::backdrop {
+  background: rgb(14 24 28 / 72%);
+}
+
+.dialogHeader {
+  position: sticky;
+  top: 0;
+  flex-wrap: nowrap;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  background: var(--paper);
+}
+
+.close {
+  flex: none;
+  min-width: 44px;
+}
+
+.dialogPreview {
+  display: grid;
+  place-items: center;
+  padding: clamp(10px, 2vw, 20px);
+  background: var(--soft);
+  color: var(--muted);
+  text-align: center;
+}
+
+.dialogPreview img {
+  max-height: calc(100vh - 116px);
+  max-height: calc(100dvh - 116px);
+}
+
+.preview:focus-visible,
+.control:focus-visible,
+.close:focus-visible,
+.identity h3:focus-visible {
+  outline: 2px solid var(--brand-link);
+  outline-offset: 2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .preview,
+  .control,
+  .close {
+    transition: none;
+  }
+}

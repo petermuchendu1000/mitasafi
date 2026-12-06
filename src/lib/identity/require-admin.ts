@@ -54,6 +54,7 @@
  * already owns.
  */
 
+import { cache } from "react";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUser } from "@/lib/cache/queries";
 import {
@@ -69,32 +70,34 @@ import {
  * copies already had: on success `userId` is a string and `error` is null, so a
  * caller that checks `error` has a non-null userId without a second assertion.
  */
-export async function requireAdmin(): Promise<
-  { userId: string; error: null } | { userId: null; error: string }
-> {
-  const { user, error: authError } = await getCachedUser();
-  if (authError || !user) {
-    return { userId: null, error: "Authentication required." };
-  }
+export const requireAdmin = cache(
+  async (): Promise<
+    { userId: string; error: null } | { userId: null; error: string }
+  > => {
+    const { user, error: authError } = await getCachedUser();
+    if (authError || !user) {
+      return { userId: null, error: "Authentication required." };
+    }
 
-  const admin = createAdminClient();
-  const { roles, error: rolesError } = await readActiveRoles(
-    admin as unknown as RoleQueryClient,
-    user.id,
-  );
+    const admin = createAdminClient();
+    const { roles, error: rolesError } = await readActiveRoles(
+      admin as unknown as RoleQueryClient,
+      user.id,
+    );
 
-  // A failed read is NOT "not an admin". Distinguishing them matters: the first
-  // is an outage and should say so, the second is a routine denial. Collapsing
-  // both into a denial would hide a broken database behind a permissions
-  // message.
-  if (rolesError) {
-    console.error("[Admin] Role check error:", rolesError);
-    return { userId: null, error: "Failed to verify permissions." };
-  }
+    // A failed read is NOT "not an admin". Distinguishing them matters: the first
+    // is an outage and should say so, the second is a routine denial. Collapsing
+    // both into a denial would hide a broken database behind a permissions
+    // message.
+    if (rolesError) {
+      console.error("[Admin] Role check error:", rolesError);
+      return { userId: null, error: "Failed to verify permissions." };
+    }
 
-  if (!hasRole(roles, "admin")) {
-    return { userId: null, error: "Admin access required." };
-  }
+    if (!hasRole(roles, "admin")) {
+      return { userId: null, error: "Admin access required." };
+    }
 
-  return { userId: user.id, error: null };
-}
+    return { userId: user.id, error: null };
+  },
+);

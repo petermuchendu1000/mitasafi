@@ -62,7 +62,7 @@ const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
 const stripTs = (s: string) =>
   s
     .replace(/\/\*[\s\S]*?\*\//g, "")
-    .split("\n")
+    .split(/\r?\n/)
     .map((l) => l.replace(/\/\/.*$/, ""))
     .join("\n");
 

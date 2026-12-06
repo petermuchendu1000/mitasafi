@@ -1,0 +1,182 @@
+.page {
+  display: grid;
+  max-width: 70rem;
+  gap: clamp(18px, 3vw, 28px);
+}
+
+.back {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  color: var(--brand-link);
+  font-weight: 650;
+  font-size: 0.875rem;
+}
+
+.back:hover {
+  text-decoration: underline;
+}
+
+.header {
+  padding-bottom: clamp(16px, 2vw, 22px);
+  border-bottom: 1px solid var(--line);
+}
+
+.title {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 16px;
+}
+
+.title h1,
+.notice h1 {
+  color: var(--ink);
+  font-size: clamp(1.65rem, 4vw, 2.45rem);
+  line-height: 1.17;
+  font-weight: 720;
+  letter-spacing: -0.04em;
+  overflow-wrap: anywhere;
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 670;
+}
+
+.status::before {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  margin-inline-end: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  vertical-align: 0.1em;
+  content: "";
+}
+
+.status[data-status="pending"] {
+  color: #874500;
+}
+
+.status[data-status="approved"] {
+  color: var(--brand-link);
+}
+
+.metadata {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 15px;
+  margin-top: 7px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.layout,
+.evidence,
+.actions {
+  display: grid;
+  gap: 16px;
+  min-width: 0;
+  align-content: start;
+}
+
+.evidence h2,
+.notice h2 {
+  color: var(--ink);
+  font-size: 1.075rem;
+  font-weight: 680;
+}
+
+.documents {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 235px), 1fr));
+  gap: 12px;
+}
+
+.documents li {
+  min-width: 0;
+}
+
+.notice,
+.disclosure {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 15px;
+  background: var(--paper);
+}
+
+.notice {
+  display: grid;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+
+.notice time {
+  display: block;
+  margin-top: 4px;
+  font-size: 0.8125rem;
+}
+
+.disclosure summary {
+  min-height: 44px;
+  padding-block: 11px;
+  color: var(--brand-link);
+  font-weight: 640;
+  cursor: pointer;
+}
+
+.disclosure[open] summary {
+  margin-bottom: 10px;
+}
+
+.contacts {
+  display: grid;
+  gap: 8px;
+}
+
+.contacts dt {
+  color: var(--muted);
+  font-size: 0.8125rem;
+}
+
+.contacts dd {
+  color: var(--ink);
+  font-size: 0.9rem;
+  overflow-wrap: anywhere;
+}
+
+.back:focus-visible,
+.disclosure summary:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+@media (min-width: 1060px) {
+  .layout {
+    grid-template-columns: minmax(0, 1fr) minmax(290px, 34%);
+    gap: 22px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .layout {
+    animation: enter 180ms ease-out both;
+  }
+
+  @keyframes enter {
+    from {
+      opacity: 0;
+      transform: translateY(4px);
+    }
+
+    to {
+      opacity: 1;
+      transform: translateY(0);
+    }
+  }
+}

@@ -16,6 +16,7 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createSignedUrl } from "@/lib/storage/signed-url";
+import { providerDocumentPath } from "@/lib/storage/provider-verification";
 import { revalidatePath } from "next/cache";
 import {
   notifyProviderVerificationApproved,
@@ -72,11 +73,8 @@ export interface VerificationDetail {
   providerPhone: string | null;
   businessType: string | null;
   reviewStatus: string | null;
-  profilePhotoUrl: string | null;
-  userId: string;
-  createdAt: string;
   submittedAt: string | null;
-  verificationLevel: string | null;
+  reviewUpdatedAt: string | null;
   documents: VerificationDocument[];
 }
 
@@ -210,6 +208,15 @@ export async function getVerificationQueue(
   }
 }
 
+function signProviderDocument(pathOrUrl: string, userId: string) {
+  const path = providerDocumentPath(
+    pathOrUrl,
+    userId,
+    process.env.NEXT_PUBLIC_SUPABASE_URL,
+  );
+  return createSignedUrl("provider-documents", path);
+}
+
 // =============================================================================
 // GET VERIFICATION DETAIL
 // =============================================================================
@@ -222,11 +229,14 @@ export async function getVerificationQueue(
  */
 export async function getVerificationDetail(
   providerId: string,
-): Promise<{ data: VerificationDetail | null; error: string | null }> {
+): Promise<
+  | { data: VerificationDetail; error: null }
+  | { data: null; error: "not-found" | "load-failed" }
+> {
   try {
     const { error: authError } = await requireAdmin();
     if (authError) {
-      return { data: null, error: authError };
+      return { data: null, error: "not-found" };
     }
 
     const admin = createAdminClient();
@@ -241,34 +251,33 @@ export async function getVerificationDetail(
         business_name,
         business_type,
         phone,
-        profile_photo_url,
-        provider_verification_reviews(status, submitted_at),
-        created_at,
-        profiles!service_providers_user_id_fkey (
-          full_name,
-          email,
-          phone,
-          verification_level
-        )
+        provider_verification_reviews(status, submitted_at, updated_at),
+        profiles!service_providers_user_id_fkey (full_name, email, phone)
       `,
       )
       .eq("id", providerId)
-      .single();
+      .maybeSingle();
 
-    if (provError || !provider) {
-      return { data: null, error: "Provider not found." };
+    if (provError) {
+      if (provError.code === "22P02") return { data: null, error: "not-found" };
+      console.error("[Admin] Detail provider error:", provError);
+      return { data: null, error: "load-failed" };
     }
+    if (!provider) return { data: null, error: "not-found" };
 
     // Fetch all documents for this provider
     const { data: docs, error: docsError } = await admin
       .from("provider_documents")
-      .select("*")
+      .select(
+        "id, document_type, document_url, status, rejection_reason, reviewed_at, reviewed_by, created_at",
+      )
       .eq("provider_id", providerId)
       .neq("status", "draft")
       .order("created_at", { ascending: true });
 
     if (docsError) {
       console.error("[Admin] Detail docs error:", docsError);
+      return { data: null, error: "load-failed" };
     }
 
     const profile = Array.isArray(provider.profiles)
@@ -287,21 +296,17 @@ export async function getVerificationDetail(
       businessType: provider.business_type,
       reviewStatus: provider.provider_verification_reviews?.status ?? null,
       submittedAt: provider.provider_verification_reviews?.submitted_at ?? null,
-      profilePhotoUrl: provider.profile_photo_url,
-      userId: provider.user_id,
-      createdAt: provider.created_at ?? new Date().toISOString(),
-      verificationLevel:
-        (profile as { verification_level?: string })?.verification_level ||
-        null,
+      reviewUpdatedAt:
+        provider.provider_verification_reviews?.updated_at ?? null,
       documents: await Promise.all(
         (docs ?? []).map(async (d) => ({
           id: d.id,
           documentType: d.document_type,
           // document_url holds a storage PATH for the private KYC bucket.
           // Signed at read time; null renders as a placeholder.
-          documentUrl: await createSignedUrl(
-            "provider-documents",
+          documentUrl: await signProviderDocument(
             d.document_url,
+            provider.user_id,
           ),
           status: d.status,
           rejectionReason: d.rejection_reason,
@@ -315,7 +320,7 @@ export async function getVerificationDetail(
     return { data: detail, error: null };
   } catch (err) {
     console.error("[Admin] getVerificationDetail unexpected:", err);
-    return { data: null, error: "Failed to load verification detail." };
+    return { data: null, error: "load-failed" };
   }
 }
 
@@ -338,13 +343,50 @@ async function decideVerification(
     const { data: provider, error: lookupError } = await admin
       .from("service_providers")
       .select(
-        "user_id, business_name, provider_verification_reviews(booking_id, submitted_at)",
+        "user_id, business_name, provider_verification_reviews(booking_id, submitted_at, status)",
       )
       .eq("id", providerId)
       .maybeSingle();
 
     if (lookupError || !provider) {
       return { success: false, error: "Couldn’t load this provider." };
+    }
+
+    const review = provider.provider_verification_reviews;
+    if (review?.status !== "pending" || review.submitted_at !== submittedAt) {
+      return {
+        success: false,
+        error: "This review has changed. Refresh to see the latest submission.",
+      };
+    }
+
+    if (!reasons) {
+      const { data: files, error: filesError } = await admin
+        .from("provider_documents")
+        .select("document_url")
+        .eq("provider_id", providerId)
+        .eq("status", "pending");
+
+      if (filesError || !files?.length) {
+        return {
+          success: false,
+          error:
+            "Couldn’t load the submitted documents. Reload the review and try again.",
+        };
+      }
+
+      const previews = await Promise.all(
+        files.map(({ document_url }) =>
+          signProviderDocument(document_url, provider.user_id),
+        ),
+      );
+      if (previews.some((preview) => !preview)) {
+        return {
+          success: false,
+          error:
+            "A submitted document is unavailable. Reload the documents or request a correction.",
+        };
+      }
     }
 
     const { data: decided, error } = await admin.rpc(
@@ -371,9 +413,8 @@ async function decideVerification(
       };
     }
 
-    const review = provider.provider_verification_reviews;
     let bookingId: string | undefined;
-    if (review?.booking_id && review.submitted_at === submittedAt) {
+    if (review.booking_id) {
       const { data: booking } = await admin
         .from("bookings")
         .select("id")

@@ -139,6 +139,7 @@ export default async function VerificationQueuePage({
                   <Link
                     className={styles.row}
                     href={queueHref(filter, page, item.providerId)}
+                    prefetch={false}
                   >
                     <span className={styles.identity}>
                       <span className={styles.name}>{item.providerName}</span>
