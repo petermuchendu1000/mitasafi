@@ -12,7 +12,8 @@
   letter-spacing: -0.045em;
 }
 
-.workspace {
+.workspace,
+.queues {
   display: grid;
   gap: clamp(18px, 3vw, 26px);
   min-width: 0;

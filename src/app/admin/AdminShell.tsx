@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, LayoutDashboard, LogOut } from "lucide-react";
+import { ClipboardCheck, Flag, LayoutDashboard, LogOut } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { Logo } from "@/components/ui/Logo";
 import styles from "./admin-shell.module.css";
@@ -20,6 +20,7 @@ const navItems = [
     label: "Verifications",
     icon: ClipboardCheck,
   },
+  { href: "/admin/reviews", label: "Reviews", icon: Flag },
 ];
 
 export function AdminShell({
