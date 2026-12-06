@@ -1,52 +1,79 @@
-/**
- * Allow only photos uploaded to MitaSafi's review storage. Older records and
- * API inputs may contain arbitrary URLs, which should never load on a review.
- */
-export function getReviewPhotoUrls(
-  photos: unknown,
-  reviewerId?: string,
-): string[] {
+import { z } from "zod";
+
+export const reviewPhotoBucket = "review-photos";
+export const publicReviewPhotoBucket = "provider-public";
+
+const storedPath = /^review-photos\/([0-9a-f-]{36})\/[\w.-]+$/i;
+const legacyPrefix = `/storage/v1/object/public/${publicReviewPhotoBucket}/`;
+
+export const reviewEvidenceSchema = z.object({
+  rating: z.enum(["1", "2", "3", "4", "5"]),
+  title: z.string().nullable(),
+  review_text: z.string().nullable(),
+  review_photos: z.unknown(),
+  provider_response: z.string().nullable(),
+});
+
+export type ReviewPhotoReference = { path: string; legacyPublic: boolean };
+
+function parseReference(value: string): ReviewPhotoReference | null {
+  if (storedPath.test(value)) return { path: value, legacyPublic: false };
+
   const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  if (!Array.isArray(photos) || !supabaseUrl) return [];
+  if (!supabaseUrl) return null;
 
-  let origin: string;
   try {
-    origin = new URL(supabaseUrl).origin;
-  } catch {
-    return [];
-  }
+    const url = new URL(value);
+    if (
+      url.origin !== new URL(supabaseUrl).origin ||
+      url.username ||
+      url.password ||
+      url.search ||
+      url.hash ||
+      !url.pathname.startsWith(legacyPrefix)
+    ) {
+      return null;
+    }
 
-  const accepted: string[] = [];
-  const prefix = "/storage/v1/object/public/provider-public/review-photos/";
+    return {
+      path: url.pathname.slice(legacyPrefix.length),
+      legacyPublic: true,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Use only MitaSafi's review uploads from the reviewer's storage folder. */
+export function getReviewPhotoReferences(
+  photos: unknown,
+  reviewerId: string,
+): ReviewPhotoReference[] {
+  if (!Array.isArray(photos)) return [];
+
+  const references: ReviewPhotoReference[] = [];
   for (const value of photos) {
     if (typeof value !== "string") continue;
-    try {
-      const url = new URL(value);
-      if (
-        url.origin !== origin ||
-        url.username ||
-        url.password ||
-        url.search ||
-        url.hash ||
-        !url.pathname.startsWith(prefix)
-      ) {
-        continue;
-      }
-
-      const path = url.pathname.slice(prefix.length).split("/");
-      if (
-        path.length === 2 &&
-        /^[0-9a-f-]{36}$/i.test(path[0]) &&
-        /^[\w.-]+$/.test(path[1]) &&
-        (!reviewerId || path[0] === reviewerId)
-      ) {
-        accepted.push(url.href);
-        if (accepted.length === 5) break;
-      }
-    } catch {
-      // Ignore invalid URLs in older records.
+    const reference = parseReference(value);
+    const owner = reference ? storedPath.exec(reference.path)?.[1] : undefined;
+    if (reference && owner === reviewerId) {
+      references.push(reference);
+      if (references.length === 5) break;
     }
   }
 
-  return accepted;
+  return references;
+}
+
+export function getReviewPhotoLinks(
+  reviewId: string,
+  photos: unknown,
+  reviewerId: string,
+  reportId?: string,
+): string[] {
+  const base = `/api/services/review-photos/${reviewId}`;
+  const search = reportId ? `?report=${encodeURIComponent(reportId)}` : "";
+  return getReviewPhotoReferences(photos, reviewerId).map(
+    (_, index) => `${base}/${index}${search}`,
+  );
 }

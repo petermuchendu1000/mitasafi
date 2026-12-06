@@ -3,19 +3,17 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/identity/require-admin";
-import { getReviewPhotoUrls } from "@/lib/storage/review-photos";
+import { archivePublicReviewPhotos } from "@/lib/storage/review-photo-storage";
+import {
+  getReviewPhotoLinks,
+  getReviewPhotoReferences,
+  reviewEvidenceSchema,
+} from "@/lib/storage/review-photos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 const outcomes = z.enum(["kept", "hidden", "warned", "restored"]);
 const statuses = z.enum(["pending", ...outcomes.options]);
 const warningTargets = z.enum(["reviewer", "provider"]);
-const capturedReview = z.object({
-  rating: z.enum(["1", "2", "3", "4", "5"]),
-  title: z.string().nullable(),
-  review_text: z.string().nullable(),
-  review_photos: z.unknown(),
-  provider_response: z.string().nullable(),
-});
 const filterSchema = z.enum(["pending", "reviewed"]);
 const pageSize = 12;
 
@@ -117,7 +115,7 @@ export async function getReviewModerationQueue(
     for (const row of data ?? []) {
       const status = statuses.safeParse(row.status);
       if (!status.success) continue;
-      const snapshot = capturedReview.safeParse(row.reviewed_evidence);
+      const snapshot = reviewEvidenceSchema.safeParse(row.reviewed_evidence);
       const evidence = snapshot.success ? snapshot.data : row.review;
       const warningTarget = warningTargets.safeParse(row.warning_target);
       items.push({
@@ -136,9 +134,11 @@ export async function getReviewModerationQueue(
           reason: submission.reason,
           reportedAt: submission.reported_at,
         })),
-        photos: getReviewPhotoUrls(
+        photos: getReviewPhotoLinks(
+          row.review_id,
           evidence.review_photos,
           row.review.reviewer_id,
+          row.id,
         ),
         providerName:
           row.review.provider.business_name?.trim() || "Unnamed provider",
@@ -216,12 +216,40 @@ export async function decideReviewModeration(
     const admin = createAdminClient();
     const { data: report, error: lookupError } = await admin
       .from("review_reports")
-      .select("review:reviews!inner(provider_id, booking_id)")
+      .select(
+        "status, review:reviews!inner(provider_id, booking_id, review_photos, reviewer_id, updated_at)",
+      )
       .eq("id", decision.id)
       .maybeSingle();
     if (lookupError)
       return { success: false, error: "Couldn’t load this report. Try again." };
-    if (!report) return stale;
+    const expectedStatus =
+      decision.outcome === "restored" ? "hidden" : "pending";
+    if (!report || report.status !== expectedStatus) return stale;
+    const expectedUpdatedAt =
+      decision.expectedUpdatedAt || report.review.updated_at;
+    if (
+      decision.expectedUpdatedAt &&
+      Date.parse(decision.expectedUpdatedAt) !==
+        Date.parse(report.review.updated_at ?? "")
+    )
+      return stale;
+
+    if (decision.outcome === "hidden") {
+      try {
+        await archivePublicReviewPhotos(
+          getReviewPhotoReferences(
+            report.review.review_photos,
+            report.review.reviewer_id,
+          ),
+        );
+      } catch {
+        return {
+          success: false,
+          error: "Couldn’t secure the review photos. Try again.",
+        };
+      }
+    }
 
     const { data: decided, error } = await admin.rpc(
       "decide_service_review_report",
@@ -232,7 +260,7 @@ export async function decideReviewModeration(
         p_reason: decision.reason || undefined,
         p_warning_target:
           decision.outcome === "warned" ? decision.warningTarget : undefined,
-        p_expected_review_updated_at: decision.expectedUpdatedAt || undefined,
+        p_expected_review_updated_at: expectedUpdatedAt || undefined,
       },
     );
     if (error) {

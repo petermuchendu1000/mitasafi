@@ -7,7 +7,11 @@ import {
   getReviewModerationQueue,
 } from "@/lib/services/review-moderation";
 import { flagReview, submitProviderResponse } from "@/lib/services/reviews";
-import { getReviewPhotoUrls } from "@/lib/storage/review-photos";
+import { archivePublicReviewPhotos } from "@/lib/storage/review-photo-storage";
+import {
+  getReviewPhotoLinks,
+  getReviewPhotoReferences,
+} from "@/lib/storage/review-photos";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -17,6 +21,9 @@ jest.mock("@/lib/cache/queries", () => ({
 }));
 jest.mock("@/lib/identity/require-admin");
 jest.mock("@/lib/notifications/triggers", () => ({}));
+jest.mock("@/lib/storage/review-photo-storage", () => ({
+  archivePublicReviewPhotos: jest.fn(),
+}));
 jest.mock("@/lib/supabase/admin");
 jest.mock("@/lib/supabase/server");
 
@@ -226,7 +233,10 @@ it("requires a hide reason and refreshes the provider after a saved decision", a
 
   const { maybeSingle, rpc } = mockAdminDatabase();
   maybeSingle.mockResolvedValue({
-    data: { review: { provider_id: "provider-id", booking_id: "booking-id" } },
+    data: {
+      status: "pending",
+      review: { provider_id: "provider-id", booking_id: "booking-id" },
+    },
     error: null,
   });
   rpc.mockResolvedValue({ data: true, error: null });
@@ -257,7 +267,10 @@ it("requires an explicit warning recipient and forwards only the warning message
 
   const { maybeSingle, rpc } = mockAdminDatabase();
   maybeSingle.mockResolvedValue({
-    data: { review: { provider_id: "provider-id", booking_id: "booking-id" } },
+    data: {
+      status: "pending",
+      review: { provider_id: "provider-id", booking_id: "booking-id" },
+    },
     error: null,
   });
   rpc.mockResolvedValue({ data: true, error: null });
@@ -294,7 +307,10 @@ it("reports a stale restore without publishing the review or invalidating other 
 
   const { maybeSingle, rpc } = mockAdminDatabase();
   maybeSingle.mockResolvedValue({
-    data: { review: { provider_id: "provider-id", booking_id: "booking-id" } },
+    data: {
+      status: "hidden",
+      review: { provider_id: "provider-id", booking_id: "booking-id" },
+    },
     error: null,
   });
   rpc.mockResolvedValue({ data: false, error: null });
@@ -334,7 +350,7 @@ it("only accepts review photos from the configured storage and authorized folder
   const anotherPhoto = `${prefix}/${adminId}/example.webp`;
   try {
     expect(
-      getReviewPhotoUrls(
+      getReviewPhotoReferences(
         [
           ownPhoto,
           anotherPhoto,
@@ -345,9 +361,44 @@ it("only accepts review photos from the configured storage and authorized folder
         ],
         reporterId,
       ),
-    ).toEqual([ownPhoto]);
+    ).toEqual([
+      { path: `review-photos/${reporterId}/example.webp`, legacyPublic: true },
+    ]);
+    expect(
+      getReviewPhotoLinks(reviewId, [ownPhoto], reporterId, reportId),
+    ).toEqual([`/api/services/review-photos/${reviewId}/0?report=${reportId}`]);
   } finally {
     if (previous === undefined) delete process.env.NEXT_PUBLIC_SUPABASE_URL;
     else process.env.NEXT_PUBLIC_SUPABASE_URL = previous;
   }
+});
+
+it("leaves visibility and ratings unchanged when legacy photos cannot be removed from public storage", async () => {
+  const { maybeSingle, rpc } = mockAdminDatabase();
+  maybeSingle.mockResolvedValue({
+    data: {
+      status: "pending",
+      review: {
+        provider_id: "provider-id",
+        booking_id: "booking-id",
+        review_photos: [],
+      },
+    },
+    error: null,
+  });
+  jest
+    .mocked(archivePublicReviewPhotos)
+    .mockRejectedValue(new Error("Storage unavailable"));
+  await expect(
+    decideReviewModeration(
+      reportId,
+      "hidden",
+      "Contains personal information.",
+    ),
+  ).resolves.toEqual({
+    success: false,
+    error: "Couldn’t secure the review photos. Try again.",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
 });
