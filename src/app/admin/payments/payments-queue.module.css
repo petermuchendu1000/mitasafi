@@ -1,0 +1,147 @@
+.header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 4px 20px;
+}
+
+.refundLink {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.refundLink:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.statusFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 12px;
+}
+
+.statusFilters a {
+  min-width: 44px;
+  padding-inline: 5px;
+}
+
+.search,
+.searchField {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+}
+
+.searchField {
+  max-width: 37rem;
+}
+
+.searchField label {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.searchControls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+}
+
+.searchControls input,
+.searchButton,
+.clear {
+  min-height: 44px;
+  border-radius: 8px;
+}
+
+.searchControls input {
+  min-width: 0;
+  width: 100%;
+  padding-inline: 10px;
+  border: 1px solid var(--control-line);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.searchControls input[aria-invalid="true"] {
+  border-color: #922d28;
+}
+
+.searchButton,
+.clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.searchButton {
+  padding: 6px 14px;
+  border: 1px solid var(--control-line);
+  background: var(--paper);
+}
+
+.searchButton:hover {
+  border-color: var(--brand-link);
+  background: var(--brand-tint);
+}
+
+.clear {
+  justify-self: start;
+  padding-inline: 2px;
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.refundLink:focus-visible,
+.searchControls input:focus-visible,
+.searchButton:focus-visible,
+.clear:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.hint,
+.error {
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.hint {
+  color: var(--muted);
+}
+
+.error {
+  color: #922d28;
+}
+
+.flag,
+.reviewed {
+  font-size: 0.8125rem;
+  font-weight: 680;
+}
+
+.flag {
+  color: #874500;
+}
+
+.reviewed {
+  color: var(--brand-link);
+}
+
+@media (min-width: 800px) {
+  .statusFilters {
+    column-gap: 18px;
+  }
+}

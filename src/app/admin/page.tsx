@@ -94,6 +94,15 @@ export default async function AdminDashboardPage() {
               Open disputes <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="payment-reconciliation-title"
+          >
+            <h2 id="payment-reconciliation-title">Payment reconciliation</h2>
+            <Link className={styles.queueLink} href="/admin/payments">
+              Review payments <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">

@@ -843,6 +843,7 @@ export type Database = {
           provider_amount: number;
           provider_id: string;
           reconciliation_note: string | null;
+          reconciliation_reviewed_at: string | null;
           refunded_at: string | null;
           settlement_verified_by: string | null;
           status: Database["public"]["Enums"]["payment_transaction_status"];
@@ -881,6 +882,7 @@ export type Database = {
           provider_amount: number;
           provider_id: string;
           reconciliation_note?: string | null;
+          reconciliation_reviewed_at?: string | null;
           refunded_at?: string | null;
           settlement_verified_by?: string | null;
           status?: Database["public"]["Enums"]["payment_transaction_status"];
@@ -919,6 +921,7 @@ export type Database = {
           provider_amount?: number;
           provider_id?: string;
           reconciliation_note?: string | null;
+          reconciliation_reviewed_at?: string | null;
           refunded_at?: string | null;
           settlement_verified_by?: string | null;
           status?: Database["public"]["Enums"]["payment_transaction_status"];
@@ -7119,6 +7122,28 @@ export type Database = {
       };
     };
     Views: {
+      admin_booking_payment_queue: {
+        Row: {
+          payment_id: string | null;
+          booking_id: string | null;
+          amount: number | null;
+          currency: string | null;
+          payment_status: Database["public"]["Enums"]["payment_transaction_status"] | null;
+          created_at: string | null;
+          booking_status: Database["public"]["Enums"]["booking_status"] | null;
+          receipt_number: string | null;
+          checkout_request_id: string | null;
+          service_name: string | null;
+          provider_name: string | null;
+          awaiting_confirmation: boolean | null;
+          stale: boolean | null;
+          amount_mismatch: boolean | null;
+          booking_out_of_sync: boolean | null;
+          needs_review: boolean | null;
+          reviewed_at: string | null;
+        };
+        Relationships: [];
+      };
       booking_full_details: {
         Row: {
           actual_end: string | null;
@@ -7925,6 +7950,19 @@ export type Database = {
           p_action: "refer" | "decline";
           p_amount?: number | null;
           p_reason?: string | null;
+        };
+        Returns: string;
+      };
+      reconcile_booking_payment: {
+        Args: {
+          p_payment_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_action: "record_settlement" | "attach_receipt" | "sync_booking" | "dismiss_no_charge" | "flag_for_review" | "add_note";
+          p_reason: string;
+          p_receipt_number?: string | null;
+          p_amount?: number | null;
+          p_currency?: string | null;
         };
         Returns: string;
       };

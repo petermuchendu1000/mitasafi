@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { ArrowLeft, ExternalLink, Paperclip } from "lucide-react";
+import { ArrowLeft, ArrowRight, ExternalLink, Paperclip } from "lucide-react";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { DISPUTE_REASONS, DISPUTE_RESOLUTIONS } from "@/lib/constants/disputes";
 import { getAdminDisputeDetail } from "@/lib/services/admin-dispute-detail";
@@ -288,6 +288,13 @@ export default async function AdminDisputeCasePage({
                     {payment.currency} {number.format(payment.amount)}
                   </span>
                   <DateTime value={payment.created_at} />
+                    <Link
+                      className={styles.back}
+                      href={`/admin/payments/${payment.id}?status=all&reference=${report.booking_id}`}
+                      prefetch={false}
+                    >
+                      View payment <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
                 </li>
               ))}
             </ul>
