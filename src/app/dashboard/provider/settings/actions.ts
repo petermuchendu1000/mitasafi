@@ -195,7 +195,7 @@ export async function deactivateProviderAccount(): Promise<ActionResult> {
     // predicate below is the ONLY thing scoping it to the caller's own row.
     const admin = createAdminClient();
 
-    const { error } = await admin
+    const { data, error } = await admin
       .from("service_providers")
       .update({
         is_active: false,
@@ -203,7 +203,11 @@ export async function deactivateProviderAccount(): Promise<ActionResult> {
         updated_at: new Date().toISOString(),
       })
       .eq("id", providerId)
-      .eq("user_id", user.id); // Ownership guard (REQUIRED: RLS is bypassed here)
+      .eq("user_id", user.id)
+      .eq("account_status", "active")
+      .eq("is_active", true)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("[Settings] Failed to deactivate account:", error);
@@ -213,7 +217,15 @@ export async function deactivateProviderAccount(): Promise<ActionResult> {
       };
     }
 
+    if (!data) {
+      return {
+        success: false,
+        error: "Your profile status changed. Reload and try again.",
+      };
+    }
+
     revalidatePath("/dashboard/provider", "layout");
+    revalidatePath(`/services/provider/${providerId}`);
     return { success: true };
   } catch (err) {
     console.error(
@@ -258,7 +270,7 @@ export async function reactivateProviderAccount(): Promise<ActionResult> {
     // predicate below is the ONLY thing scoping it to the caller's own row.
     const admin = createAdminClient();
 
-    const { error } = await admin
+    const { data, error } = await admin
       .from("service_providers")
       .update({
         is_active: true,
@@ -266,7 +278,11 @@ export async function reactivateProviderAccount(): Promise<ActionResult> {
         updated_at: new Date().toISOString(),
       })
       .eq("id", providerId)
-      .eq("user_id", user.id); // Ownership guard (REQUIRED: RLS is bypassed here)
+      .eq("user_id", user.id)
+      .eq("account_status", "deactivated")
+      .eq("is_active", false)
+      .select("id")
+      .maybeSingle();
 
     if (error) {
       console.error("[Settings] Failed to reactivate account:", error);
@@ -276,7 +292,15 @@ export async function reactivateProviderAccount(): Promise<ActionResult> {
       };
     }
 
+    if (!data) {
+      return {
+        success: false,
+        error: "Your profile status changed. Reload and try again.",
+      };
+    }
+
     revalidatePath("/dashboard/provider", "layout");
+    revalidatePath(`/services/provider/${providerId}`);
     return { success: true };
   } catch (err) {
     console.error(

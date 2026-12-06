@@ -37,7 +37,7 @@ export interface ProviderSidebarProfile {
   role: "service_provider";
   hasUnreadNotifications: boolean;
   unreadMessageCount: number;
-  isAccountActive: boolean;
+  isProfilePaused: boolean;
 }
 
 export default async function ProviderDashboardLayout({
@@ -81,9 +81,11 @@ export default async function ProviderDashboardLayout({
       ? "phone"
       : verificationLevel;
 
-  // Provider is fully verified if EITHER the profile says so OR the provider record is verified
+  // Provider approval is recorded separately from the user profile.
   const isVerified =
-    effectiveVerificationLevel === "full" || !!provider.is_verified;
+    provider.is_verified &&
+    provider.account_status !== "pending_verification" &&
+    provider.account_status !== "rejected";
 
   // Check for unread notifications (cached per request)
   const hasUnreadNotifications = await getCachedUnreadNotifications(user.id);
@@ -102,7 +104,8 @@ export default async function ProviderDashboardLayout({
     role: "service_provider",
     hasUnreadNotifications,
     unreadMessageCount,
-    isAccountActive: provider.is_active,
+    isProfilePaused:
+      provider.account_status === "deactivated" && !provider.is_active,
   };
 
   return (

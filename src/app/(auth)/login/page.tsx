@@ -17,6 +17,7 @@ import {
 // stronger: it also blocks double-encoding, refuses /api/ and the auth routes,
 // filters query parameters, and allows /service-providers and /onboarding.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
 import {
   AuthCode,
@@ -306,11 +307,23 @@ function LoginPageContent() {
               onBlur={() => phoneNumber && setTouched(true)}
               onSubmit={handlePhoneSubmit}
             />
-            <p className={styles.switchPrompt}>
-              New to MitaSafi? <Link href={signupHref}>Create an account</Link>
-            </p>
           </>
         )}
+        <footer className={styles.switchPrompt}>
+          {!otpSent && !noAccountFound && (
+            <p>
+              New to MitaSafi? <Link href={signupHref}>Create an account</Link>
+            </p>
+          )}
+          <p>
+            Trouble signing in?{" "}
+            <a
+              href={`mailto:${SUPPORT_EMAIL}?subject=MitaSafi%20sign-in%20help`}
+            >
+              Email support
+            </a>
+          </p>
+        </footer>
       </section>
     </AuthPanel>
   );

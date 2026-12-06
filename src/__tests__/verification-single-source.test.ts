@@ -145,7 +145,7 @@ describe("profiles.is_verified is never written by application code", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("the four sites still write verification_level — the derivation's input", () => {
+  it("verification actions and admin decisions still write verification_level", () => {
     // Without this, the suite above could be satisfied by deleting the
     // verification logic entirely rather than by deriving the flag.
     const levelWriters = PROFILE_WRITERS.filter((f) =>
@@ -153,7 +153,12 @@ describe("profiles.is_verified is never written by application code", () => {
         /\bverification_level\s*:/.test(c),
       ),
     );
-    expect(levelWriters.length).toBeGreaterThanOrEqual(3);
+    expect(levelWriters).toEqual(
+      expect.arrayContaining([
+        "src/lib/services/admin-verification.ts",
+        "src/app/dashboard/verify-provider/actions.ts",
+      ]),
+    );
   });
 });
 

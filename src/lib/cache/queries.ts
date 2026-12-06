@@ -34,6 +34,7 @@ export interface ProviderProfile {
   user_id: string;
   business_type: "individual" | "company" | null;
   is_active: boolean;
+  account_status: string | null;
   is_verified: boolean;
   phone: string;
   email: string | null;
@@ -156,7 +157,7 @@ export const getProviderWithProfile = cache(
         supabase
           .from("service_providers")
           .select(
-            "id, user_id, business_type, is_active, is_verified, phone, email, whatsapp, profile_photo_url",
+            "id, user_id, business_type, is_active, account_status, is_verified, phone, email, whatsapp, profile_photo_url",
           )
           .eq("user_id", uid)
           .single(),
@@ -195,6 +196,7 @@ export const getProviderWithProfile = cache(
         user_id: providerResult.data.user_id,
         business_type: providerResult.data.business_type,
         is_active: providerResult.data.is_active,
+        account_status: providerResult.data.account_status,
         is_verified: providerResult.data.is_verified ?? false,
         phone: providerResult.data.phone,
         email: providerResult.data.email,

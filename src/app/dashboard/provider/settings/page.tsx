@@ -1,46 +1,62 @@
-/**
- * Provider Settings Page
- *
- * Server component that fetches notification preferences and account status,
- * then renders the interactive SettingsClient component.
- *
- * Auth is handled by the parent layout (provider/layout.tsx) — if we reach
- * this page, the user is already authenticated and has the service_provider role.
- * We still validate auth in server actions for defense-in-depth.
- */
-
 import type { Metadata } from "next";
-import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
+import Link from "next/link";
 import { redirect } from "next/navigation";
+import { ArrowLeft } from "lucide-react";
+import { homeFont } from "@/components/landing/home-font";
+import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
+import headerStyles from "../jobs/[id]/job-detail.module.css";
 import { getNotificationPreferences } from "./actions";
 import { SettingsClient } from "./SettingsClient";
+import styles from "./settings.module.css";
 
 export const metadata: Metadata = {
   title: "Settings | MitaSafi Provider",
+  robots: { index: false, follow: false },
 };
 
+const settingsPath = "/dashboard/provider/settings";
+
 export default async function SettingsPage() {
-  // Auth check (cached — shared with layout, zero extra DB cost)
-  const { user, error: authError } = await getCachedUser();
-  if (authError || !user) {
-    redirect("/login?redirectTo=/dashboard/provider/settings");
-  }
+  const { user } = await getCachedUser();
+  if (!user) redirect(`/login?redirectTo=${encodeURIComponent(settingsPath)}`);
 
-  // Provider data (cached — shared with layout)
-  const { data: providerData } = await getProviderWithProfile(user.id);
-  const isAccountActive = providerData?.provider.is_active ?? true;
+  const [{ data }, { error, ...preferences }] = await Promise.all([
+    getProviderWithProfile(user.id),
+    getNotificationPreferences(),
+  ]);
+  if (!data) redirect("/dashboard");
 
-  // Fetch notification preferences (separate query — not cached)
-  const preferences = await getNotificationPreferences();
+  const { provider } = data;
+  const visibility =
+    provider.account_status === "active" && provider.is_active
+      ? "visible"
+      : provider.account_status === "deactivated" && !provider.is_active
+        ? "paused"
+        : provider.account_status === "pending_verification"
+          ? "in-review"
+          : provider.account_status === "rejected"
+            ? "resubmit"
+            : provider.account_status === "pending"
+              ? "needs-verification"
+              : "hidden";
 
   return (
-    <SettingsClient
-      initialPreferences={{
-        email_notifications: preferences.email_notifications,
-        sms_notifications: preferences.sms_notifications,
-        push_notifications: preferences.push_notifications,
-      }}
-      isAccountActive={isAccountActive}
-    />
+    <article
+      className={`${homeFont.variable} ${headerStyles.page} ${styles.page}`}
+      aria-labelledby="settings-title"
+    >
+      <header className={headerStyles.heading}>
+        <Link href="/dashboard/provider" className={headerStyles.back}>
+          <ArrowLeft size={16} aria-hidden="true" /> Dashboard
+        </Link>
+        <h1 id="settings-title">Settings</h1>
+      </header>
+      <SettingsClient
+        initialPreferences={error ? null : preferences}
+        signInPhone={user.phone ? `+${user.phone.replace(/^\+/, "")}` : null}
+        signInEmail={user.email ?? null}
+        visibility={visibility}
+      />
+    </article>
   );
 }
