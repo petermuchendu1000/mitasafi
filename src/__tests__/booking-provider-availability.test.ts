@@ -40,7 +40,16 @@ function row(data: object | null) {
   };
 }
 
-function mockBookingTables(isActive: boolean, accountStatus: string) {
+function mockBookingTables(
+  isActive: boolean,
+  accountStatus: string,
+  catalog: {
+    is_active?: boolean;
+    category?: { is_active: boolean };
+    subcategory_id?: string;
+    subcategory?: { is_active: boolean; category_id: string } | null;
+  } = {},
+) {
   const insertBooking = jest.fn().mockReturnValue(row({ id: bookingId }));
   const insertLocation = jest.fn().mockReturnValue(
     row({
@@ -68,6 +77,12 @@ function mockBookingTables(isActive: boolean, accountStatus: string) {
         name: "Plumbing repair",
         service_type_id: "e623e7e4-c314-4809-a676-a3fd545d7234",
         service_type: { booking_flow: "standard" },
+        is_active: true,
+        category_id: "fixture-category",
+        subcategory_id: null,
+        category: { is_active: true },
+        subcategory: null,
+        ...catalog,
       },
     }),
     locations: { ...savedLocation, insert: insertLocation },
@@ -152,6 +167,58 @@ it("returns the same unavailable response if the provider is suspended before th
   });
   insertBooking.mockReturnValue(insertResult);
 
+  await expect(createBookingRequest(request)).resolves.toEqual({
+    success: false,
+    error: unavailable,
+  });
+  const response = await submitApiRequest();
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: unavailable });
+  expect(notifyProviderNewBooking).not.toHaveBeenCalled();
+});
+
+it.each([
+  { is_active: false },
+  { category: { is_active: false } },
+  {
+    subcategory_id: "fixture-subcategory",
+    subcategory: { is_active: false, category_id: "fixture-category" },
+  },
+  {
+    subcategory_id: "fixture-subcategory",
+    subcategory: { is_active: true, category_id: "another-category" },
+  },
+  { subcategory_id: "fixture-subcategory", subcategory: null },
+])(
+  "does not accept a booking for an unpublished service hierarchy %#",
+  async (catalog) => {
+    const unavailable = "This service is currently unavailable.";
+    const { insertBooking, insertLocation } = mockBookingTables(
+      true,
+      "active",
+      catalog,
+    );
+    await expect(createBookingRequest(request)).resolves.toEqual({
+      success: false,
+      error: unavailable,
+    });
+    const response = await submitApiRequest();
+    expect(response.status).toBe(422);
+    expect(await response.json()).toEqual({ error: unavailable });
+    expect(insertLocation).not.toHaveBeenCalled();
+    expect(insertBooking).not.toHaveBeenCalled();
+  },
+);
+
+it("returns a 422 availability response if the service is unpublished before the insert commits", async () => {
+  const { insertBooking } = mockBookingTables(true, "active");
+  const unavailable = "This service is currently unavailable.";
+  const insertResult = row({ id: bookingId });
+  insertResult.single.mockResolvedValue({
+    data: null,
+    error: { message: unavailable },
+  });
+  insertBooking.mockReturnValue(insertResult);
   await expect(createBookingRequest(request)).resolves.toEqual({
     success: false,
     error: unavailable,

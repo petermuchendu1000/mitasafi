@@ -14,6 +14,11 @@ import { getCachedProviderId } from "@/lib/cache/queries";
 import type { AddServicesInput } from "./new/types";
 import { servicePriceError } from "@/lib/services/service-price";
 import {
+  catalogPublicationSelect,
+  isCatalogServicePublished,
+  unavailableCatalogService,
+} from "@/lib/services/catalog-publication";
+import {
   editPriceTypes,
   maxPhotoBytes,
   maxServicePhotos,
@@ -206,6 +211,21 @@ export async function addProviderServices(
 
     const supabase = await createClient();
 
+    const ids = [...new Set(input.services.map(({ serviceId }) => serviceId))];
+    const { data: published, error: catalogError } = await supabase
+      .from("service_catalog_public")
+      .select("id")
+      .in("id", ids);
+    if (catalogError) {
+      return { success: false, error: "Couldn’t check the catalog. Try again." };
+    }
+    if (published.length !== ids.length) {
+      return {
+        success: false,
+        error: "One or more selected services are no longer available. Return to Choose services to update your draft.",
+      };
+    }
+
     // Prepare the records to insert
     const records = input.services.map((service) => ({
       provider_id: providerId,
@@ -231,6 +251,8 @@ export async function addProviderServices(
       });
 
     if (insertError) {
+      if (insertError.message === unavailableCatalogService)
+        return { success: false, error: unavailableCatalogService };
       console.error("Error adding services:", insertError);
       return {
         success: false,
@@ -335,6 +357,8 @@ export async function setProviderServiceActive(
       .maybeSingle();
 
     if (error || !data) {
+      if (error?.message === unavailableCatalogService)
+        return { success: false, error: unavailableCatalogService };
       if (error) console.error("Error updating service visibility:", error);
       return {
         success: false,
@@ -589,6 +613,7 @@ export interface ProviderServiceWithDetails {
   custom_pricing: Record<string, unknown> | null;
   experience_years: number | null;
   is_active: boolean;
+  catalog_is_published: boolean;
   created_at: string;
   image_urls: string[];
   service: {
@@ -632,6 +657,7 @@ export async function getProviderServices(): Promise<{
         experience_years,
         is_active,
         created_at,
+        catalog:services!service_id (${catalogPublicationSelect}),
         service:services_with_categories!service_id (
           id,
           name,
@@ -666,6 +692,7 @@ export async function getProviderServices(): Promise<{
         custom_pricing: pricing,
         experience_years: item.experience_years,
         is_active: item.is_active,
+        catalog_is_published: isCatalogServicePublished(item.catalog),
         created_at: item.created_at,
         image_urls: imageUrls,
         service: {
@@ -702,6 +729,7 @@ export interface ServicePreviewData {
   id: string;
   custom_pricing: Record<string, unknown> | null;
   is_active: boolean;
+  catalog_is_published: boolean;
   service: {
     name: string;
     description: string | null;
@@ -736,7 +764,9 @@ export async function getServicePreview(
       supabase
         .from("provider_services")
         .select(
-          "id, service_id, custom_pricing, is_active, service:services_with_categories!service_id(name, description, category_name, subcategory_name)",
+          `id, service_id, custom_pricing, is_active,
+          catalog:services!service_id (${catalogPublicationSelect}),
+          service:services_with_categories!service_id(name, description, category_name, subcategory_name)`,
         )
         .eq("id", providerServiceId)
         .eq("provider_id", providerId)
@@ -779,6 +809,7 @@ export async function getServicePreview(
             ? pricing
             : null,
         is_active: listing.is_active ?? false,
+        catalog_is_published: isCatalogServicePublished(listing.catalog),
         service: {
           name: service?.name || "Home service",
           description: service?.description ?? null,

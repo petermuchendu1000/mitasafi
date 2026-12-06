@@ -1,13 +1,3 @@
-/**
- * Service Data Fetching Utilities
- * 
- * PERFORMANCE OPTIMIZED:
- * - Uses materialized view (services_with_categories)
- * - 150ms → 10ms for service queries (15x faster)
- * - Pre-joined categories eliminate nested queries
- * - Full-text search capability via GIN index
- */
-
 import { createClient } from "@/lib/supabase/client";
 
 export interface ServiceWithCategory {
@@ -42,165 +32,76 @@ export interface ServiceSubcategory {
   category_id: string;
 }
 
-/**
- * Get all services with pre-joined categories
- * 
- * WORKAROUND: Direct query instead of materialized view
- * The materialized view has stale data (category_id is null)
- * because it was created before services were seeded with category_id.
- * 
- * TODO: Run migration 20260110060000_fix_services_view_category.sql
- * to recreate the view with correct joins, then revert to using the view.
- */
+const serviceColumns = `
+  id, name, slug, description, category_id, category_name, category_slug,
+  subcategory_id, subcategory_name, subcategory_slug, full_path
+`;
+
+function selectableService(row: {
+  id: string | null;
+  name: string | null;
+  slug: string | null;
+  description: string | null;
+  category_id: string | null;
+  category_name: string | null;
+  category_slug: string | null;
+  subcategory_id: string | null;
+  subcategory_name: string | null;
+  subcategory_slug: string | null;
+  full_path: string | null;
+}): ServiceWithCategory[] {
+  if (!row.id || !row.name || !row.slug || !row.category_id) return [];
+  return [{
+    id: row.id,
+    name: row.name,
+    slug: row.slug,
+    description: row.description,
+    category_id: row.category_id,
+    category_name: row.category_name ?? "",
+    category_slug: row.category_slug ?? "",
+    subcategory_id: row.subcategory_id ?? "",
+    subcategory_name: row.subcategory_name ?? "",
+    subcategory_slug: row.subcategory_slug ?? "",
+    full_path: row.full_path ?? "",
+  }];
+}
+
 export async function getAllServicesWithCategories(): Promise<{
   data: ServiceWithCategory[];
   error: string | null;
 }> {
   const supabase = createClient();
-  
-  // Direct query with join instead of materialized view
-  // This is a workaround until the view is fixed
-  // ORDER BY created_at to preserve canonical service ordering from seed script
   const { data, error } = await supabase
-    .from("services")
-    .select(`
-      id,
-      name,
-      slug,
-      description,
-      category_id,
-      subcategory_id,
-      created_at,
-      service_categories!services_category_id_fkey (
-        id,
-        name,
-        slug,
-        icon
-      )
-    `)
-    .order("created_at", { ascending: true });
+    .from("service_catalog_public")
+    .select(serviceColumns)
+    .order("category_id")
+    .order("created_at")
+    .order("id");
 
-  if (error) {
-    console.error("Error fetching services:", error);
-    return { data: [], error: error.message };
-  }
-
-  // Transform data to match ServiceWithCategory interface
-  const transformedData: ServiceWithCategory[] = (data || []).map((service: {
-    id: string;
-    name: string;
-    slug: string;
-    description: string | null;
-    category_id: string;
-    subcategory_id: string | null;
-    service_categories: {
-      id: string;
-      name: string;
-      slug: string;
-      icon: string | null;
-    } | null;
-  }) => ({
-    id: service.id,
-    name: service.name,
-    slug: service.slug,
-    description: service.description,
-    subcategory_id: service.subcategory_id || '',
-    subcategory_name: '', // No subcategories in current setup
-    subcategory_slug: '',
-    category_id: service.category_id,
-    category_name: service.service_categories?.name || '',
-    category_slug: service.service_categories?.slug || '',
-    full_path: `${service.service_categories?.slug || ''}/${service.slug}`,
-  }));
-
-  // Group by category, preserving insertion order within each category
-  // Services were seeded in canonical order, so created_at reflects priority
-  const byCategory = new Map<string, ServiceWithCategory[]>();
-  transformedData.forEach(service => {
-    const cat = service.category_id;
-    if (!byCategory.has(cat)) byCategory.set(cat, []);
-    byCategory.get(cat)!.push(service);
-  });
-  
-  // Flatten back, keeping services grouped by category but in insertion order
-  const orderedData = Array.from(byCategory.values()).flat();
-
-  return { data: orderedData, error: null };
+  if (error) return { data: [], error: error.message };
+  return { data: data.flatMap(selectableService), error: null };
 }
 
-/**
- * Get services filtered by category IDs (server-side filtering)
- * 
- * Used by the services wizard Step 2 to avoid downloading ALL 700+ services
- * when the provider only selected 1-2 categories.
- */
 export async function getServicesByCategoryIds(categoryIds: string[]): Promise<{
   data: ServiceWithCategory[];
   error: string | null;
 }> {
-  if (!categoryIds.length) {
-    return { data: [], error: null };
-  }
+  if (!categoryIds.length) return { data: [], error: null };
 
   const supabase = createClient();
-  
   const { data, error } = await supabase
-    .from("services")
-    .select(`
-      id,
-      name,
-      slug,
-      description,
-      category_id,
-      subcategory_id,
-      created_at,
-      service_categories!services_category_id_fkey (
-        id,
-        name,
-        slug,
-        icon
-      )
-    `)
+    .from("service_catalog_public")
+    .select(serviceColumns)
     .in("category_id", categoryIds)
-    .order("created_at", { ascending: true });
+    .order("created_at")
+    .order("id");
 
-  if (error) {
-    console.error("Error fetching services by category IDs:", error);
-    return { data: [], error: error.message };
-  }
-
-  const transformedData: ServiceWithCategory[] = (data || []).map((service: {
-    id: string;
-    name: string;
-    slug: string;
-    description: string | null;
-    category_id: string;
-    subcategory_id: string | null;
-    service_categories: {
-      id: string;
-      name: string;
-      slug: string;
-      icon: string | null;
-    } | null;
-  }) => ({
-    id: service.id,
-    name: service.name,
-    slug: service.slug,
-    description: service.description,
-    subcategory_id: service.subcategory_id || '',
-    subcategory_name: '',
-    subcategory_slug: '',
-    category_id: service.category_id,
-    category_name: service.service_categories?.name || '',
-    category_slug: service.service_categories?.slug || '',
-    full_path: `${service.service_categories?.slug || ''}/${service.slug}`,
-  }));
-
-  return { data: transformedData, error: null };
+  if (error) return { data: [], error: error.message };
+  return { data: data.flatMap(selectableService), error: null };
 }
 
 /**
- * Get services by category (uses materialized view index)
+ * Get published services by category
  */
 export async function getServicesByCategory(categorySlug: string): Promise<{
   data: ServiceWithCategory[];
@@ -209,8 +110,8 @@ export async function getServicesByCategory(categorySlug: string): Promise<{
   const supabase = createClient();
   
   const { data, error } = await supabase
-    .from("services_with_categories")
-    .select("*")
+    .from("service_catalog_public")
+    .select(serviceColumns)
     .eq("category_slug", categorySlug)
     .order("subcategory_name", { ascending: true })
     .order("name", { ascending: true });
@@ -220,11 +121,11 @@ export async function getServicesByCategory(categorySlug: string): Promise<{
     return { data: [], error: error.message };
   }
 
-  return { data: (data || []) as unknown as ServiceWithCategory[], error: null };
+  return { data: data.flatMap(selectableService), error: null };
 }
 
 /**
- * Get services by subcategory (uses materialized view index)
+ * Get published services by subcategory
  */
 export async function getServicesBySubcategory(subcategoryId: string): Promise<{
   data: ServiceWithCategory[];
@@ -233,8 +134,8 @@ export async function getServicesBySubcategory(subcategoryId: string): Promise<{
   const supabase = createClient();
   
   const { data, error } = await supabase
-    .from("services_with_categories")
-    .select("*")
+    .from("service_catalog_public")
+    .select(serviceColumns)
     .eq("subcategory_id", subcategoryId)
     .order("name", { ascending: true });
 
@@ -243,11 +144,11 @@ export async function getServicesBySubcategory(subcategoryId: string): Promise<{
     return { data: [], error: error.message };
   }
 
-  return { data: (data || []) as unknown as ServiceWithCategory[], error: null };
+  return { data: data.flatMap(selectableService), error: null };
 }
 
 /**
- * Search services using full-text search (GIN index on search_vector)
+ * Search published services using full-text search
  */
 export async function searchServices(query: string): Promise<{
   data: ServiceWithCategory[];
@@ -259,10 +160,9 @@ export async function searchServices(query: string): Promise<{
 
   const supabase = createClient();
   
-  // Use the search_vector column with GIN index for fast full-text search
   const { data, error } = await supabase
-    .from("services_with_categories")
-    .select("*")
+    .from("service_catalog_public")
+    .select(serviceColumns)
     .textSearch("search_vector", query, {
       type: "websearch",
       config: "english",
@@ -274,12 +174,11 @@ export async function searchServices(query: string): Promise<{
     return { data: [], error: error.message };
   }
 
-  return { data: (data || []) as unknown as ServiceWithCategory[], error: null };
+  return { data: data.flatMap(selectableService), error: null };
 }
 
 /**
- * Get unique categories (extract from materialized view)
- * OPTIMIZED: Uses DISTINCT on materialized view instead of separate query
+ * Get published categories
  */
 export async function getAllCategories(): Promise<{
   data: ServiceCategory[];
@@ -312,8 +211,10 @@ export async function getSubcategoriesByCategory(categoryId: string): Promise<{
   
   const { data, error } = await supabase
     .from("service_subcategories")
-    .select("id, name, description, category_id")
+    .select("id, name, description, category_id, category:service_categories!inner(id)")
     .eq("category_id", categoryId)
+    .eq("is_active", true)
+    .eq("category.is_active", true)
     .order("name", { ascending: true });
 
   if (error) {

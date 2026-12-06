@@ -232,3 +232,12 @@ it("keeps provider directory continuation within its supported search fields", (
     sanitizeRedirectUrl("/admin/providers?q=%3Coffer%3E&status=active"),
   ).toBe("/admin/providers?status=active");
 });
+
+it("preserves catalog search and entry selection through admin sign-in", () => {
+  const editId = "10000000-0000-4000-8000-000000000001";
+  const url = `/admin/services?kind=subcategory&q=Home+%26+garden&status=published&page=2&edit=${editId}`;
+  expect(sanitizeRedirectUrl(url)).toBe(url);
+  expect(
+    sanitizeRedirectUrl("/admin/services?kind=category&edit=unknown&new=1"),
+  ).toBe("/admin/services?kind=category&new=1");
+});

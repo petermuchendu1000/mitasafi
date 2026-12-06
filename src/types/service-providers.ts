@@ -221,6 +221,7 @@ export interface WorkingHoursEntry {
 // Provider service with service details
 export interface ProviderServiceWithDetails extends ProviderService {
   service: Service & {
+    category?: Pick<ServiceCategory, "id" | "name" | "slug" | "is_active">;
     subcategory?: ServiceSubcategory & {
       category?: ServiceCategory;
     };

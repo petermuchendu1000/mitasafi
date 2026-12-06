@@ -34,7 +34,7 @@ function getListingDetails(service: ProviderServiceWithDetails) {
   return {
     id: service.id,
     name: service.service?.name || "Service",
-    category: service.service?.subcategory?.name || service.service?.subcategory?.category?.name,
+    category: service.service?.subcategory?.name || service.service?.category?.name || service.service?.subcategory?.category?.name,
     description: providerDescription || description,
     hasProviderDescription: !!providerDescription,
     generalDescription: description,

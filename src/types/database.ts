@@ -7824,6 +7824,33 @@ export type Database = {
           },
         ];
       };
+      service_catalog_public: {
+        Row: {
+          category_icon: string | null;
+          category_id: string | null;
+          category_name: string | null;
+          category_slug: string | null;
+          created_at: string | null;
+          description: string | null;
+          full_path: string | null;
+          id: string | null;
+          is_active: boolean | null;
+          keywords: string[] | null;
+          meta_description: string | null;
+          meta_title: string | null;
+          name: string | null;
+          requires_site_visit: boolean | null;
+          search_vector: unknown;
+          service_type_id: string | null;
+          short_description: string | null;
+          slug: string | null;
+          subcategory_id: string | null;
+          subcategory_name: string | null;
+          subcategory_slug: string | null;
+          updated_at: string | null;
+        };
+        Relationships: [];
+      };
       services_with_categories: {
         Row: {
           category_icon: string | null;
@@ -7880,6 +7907,16 @@ export type Database = {
           p_warning_target?: string;
         };
         Returns: boolean;
+      };
+      save_service_catalog_entry: {
+        Args: {
+          p_admin_id: string;
+          p_expected_updated_at?: string;
+          p_id?: string;
+          p_kind: string;
+          p_values: Json;
+        };
+        Returns: string | null;
       };
       set_service_provider_account_status: {
         Args: {

@@ -85,6 +85,10 @@ export function Step2Services() {
         Loading services…
       </p>
     );
+  const availableIds = new Set(services?.map(({ id }) => id));
+  const unavailableSelections = formData.selectedServices.filter(
+    ({ serviceId }) => !availableIds.has(serviceId),
+  );
 
   return (
     <>
@@ -102,6 +106,21 @@ export function Step2Services() {
           {formData.selectedServices.length} selected
         </p>
       </div>
+      {unavailableSelections.length > 0 && (
+        <div className={styles.notice}>
+          <p>These services are no longer available to add. Remove them from this draft to continue.</p>
+          {unavailableSelections.map((service) => (
+            <button
+              key={service.serviceId}
+              type="button"
+              className={styles.secondary}
+              onClick={() => removeService(service.serviceId)}
+            >
+              Remove {service.serviceName}
+            </button>
+          ))}
+        </div>
+      )}
       <div className={styles.groups}>
         {formData.categoryIds.map((id) => {
           const group = matched.filter((service) => service.category_id === id);

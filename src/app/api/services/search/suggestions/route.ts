@@ -64,43 +64,24 @@ export async function GET(request: NextRequest) {
 
     // 1. Search services (highest priority)
     const { data: services, error: servicesError } = await supabase
-      .from("services")
-      .select(`
-        id,
-        name,
-        subcategory:service_subcategories (
-          id,
-          name,
-          category:service_categories (
-            id,
-            name
-          )
-        )
-      `)
-      .eq("is_active", true)
+      .from("service_catalog_public")
+      .select("id, name, category_id, category_name, subcategory_id, subcategory_name")
       .or(`name.ilike.${searchPattern},keywords.cs.{${query}}`)
       .limit(MAX_SERVICES);
 
     if (servicesError) {
       console.error("Error searching services:", servicesError);
     } else if (services) {
-      // Cast for Supabase type inference
-      (services as any[]).forEach((service) => {
-        // Type assertion for nested data
-        const subcategory = service.subcategory as {
-          id: string;
-          name: string;
-          category: { id: string; name: string } | null;
-        } | null;
-
+      services.forEach((service) => {
+        if (!service.id || !service.name) return;
         suggestions.push({
           id: service.id,
           type: "service",
           name: service.name,
-          categoryId: subcategory?.category?.id,
-          categoryName: subcategory?.category?.name,
-          subcategoryId: subcategory?.id,
-          subcategoryName: subcategory?.name,
+          categoryId: service.category_id ?? undefined,
+          categoryName: service.category_name ?? undefined,
+          subcategoryId: service.subcategory_id ?? undefined,
+          subcategoryName: service.subcategory_name ?? undefined,
         });
       });
     }
@@ -112,12 +93,13 @@ export async function GET(request: NextRequest) {
         .select(`
           id,
           name,
-          category:service_categories (
+          category:service_categories!inner (
             id,
             name
           )
         `)
         .eq("is_active", true)
+      .eq("category.is_active", true)
         .ilike("name", searchPattern)
         .limit(MAX_SUBCATEGORIES);
 

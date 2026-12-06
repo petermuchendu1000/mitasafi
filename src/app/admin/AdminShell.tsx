@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
   ClipboardCheck,
+  FolderTree,
   Flag,
   LayoutDashboard,
   LogOut,
@@ -28,6 +29,7 @@ const navItems = [
   },
   { href: "/admin/reviews", label: "Reviews", icon: Flag },
   { href: "/admin/providers", label: "Providers", icon: Users },
+  { href: "/admin/services", label: "Catalog", icon: FolderTree },
 ];
 
 export function AdminShell({

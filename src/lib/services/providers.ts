@@ -13,6 +13,7 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { isCatalogServicePublished } from "@/lib/services/catalog-publication";
 import type {
   ServiceProviderCardData,
   ServiceProviderWithDetails,
@@ -76,20 +77,26 @@ const SP_BASE_COLUMNS = `
 /** provider_services sub-select with service → category + subcategory joins */
 const PS_JOIN = `
   provider_services (
+    is_active,
     custom_pricing,
     service:services (
       name,
       slug,
-      category:service_categories (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -101,20 +108,26 @@ const PS_JOIN = `
  */
 const PS_JOIN_INNER_CATEGORY = `
   provider_services!inner (
+    is_active,
     custom_pricing,
     service:services!inner (
       name,
       slug,
-      category:service_categories!inner (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey!inner (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -122,20 +135,26 @@ const PS_JOIN_INNER_CATEGORY = `
 /** Inner join variant for subcategory filtering (requires subcategory) */
 const PS_JOIN_INNER_SUBCATEGORY = `
   provider_services!inner (
+    is_active,
     custom_pricing,
     service:services!inner (
       name,
       slug,
-      category:service_categories (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories!inner (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey!inner (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -163,6 +182,7 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (provider.provider_services || []).forEach((ps: any) => {
+    if (ps.is_active !== true || !isCatalogServicePublished(ps.service)) return;
     // Human-readable service name (e.g. "Pipe Repair", "Deep Cleaning")
     if (ps.service?.name) {
       serviceNames.add(ps.service.name as string);
@@ -198,12 +218,9 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
     }
   });
 
-  // Prefer the denormalized DB min_price (SC-7) — trigger-maintained and used
-  // for SQL-level filtering / sorting. Fall back to the computed value for
-  // backward-compatibility when the column hasn't been populated yet.
-  const dbMinPrice =
-    typeof provider.min_price === "number" ? provider.min_price : null;
-  const finalMinPrice = dbMinPrice ?? computedMinPrice;
+  // SQL maintains the published-offer minimum for sorting and filtering.
+  const minPrice =
+    typeof provider.min_price === "number" ? provider.min_price : computedMinPrice;
 
   // Extract unique area names from joined provider_service_areas
   const areaNames = new Set<string>();
@@ -236,7 +253,7 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
     total_jobs_completed: provider.total_jobs_completed ?? null,
     response_time_minutes: provider.response_time_minutes ?? null,
     tier: provider.verification_badge ?? null,
-    min_price: finalMinPrice,
+    min_price: minPrice,
     price_type: priceType,
     categories: Array.from(categories),
     subcategories: Array.from(subcategories),
@@ -288,7 +305,8 @@ export async function getProviders(
     let query = supabase
       .from("service_providers")
       .select(selectParts, { count: "exact" })
-      .eq("account_status", "active");
+      .eq("account_status", "active")
+      .eq("provider_services.is_active", true);
 
     // Full-text search via GIN-indexed search_vector column (SC-7)
     // Each word gets :* for prefix matching, joined with & (AND).
@@ -315,6 +333,9 @@ export async function getProviders(
 
     // Apply category filter via service_categories.slug (matches dbCategoryIds)
     if (filters.category) {
+      query = query
+        .eq("provider_services.service.is_active", true)
+        .eq("provider_services.service.category.is_active", true);
       const majorCategory = SERVICE_CATEGORIES.find(
         (cat) => cat.id === filters.category,
       );
@@ -335,10 +356,10 @@ export async function getProviders(
 
     // Apply subcategory filter via service_subcategories.slug
     if (filters.subcategory) {
-      query = query.eq(
-        "provider_services.service.subcategory.slug",
-        filters.subcategory,
-      );
+      query = query
+        .eq("provider_services.service.is_active", true)
+        .eq("provider_services.service.subcategory.is_active", true)
+        .eq("provider_services.service.subcategory.slug", filters.subcategory);
     }
 
     // Area filter — applied via !inner join on provider_service_areas
@@ -549,6 +570,7 @@ async function getProviderDetails(
           *,
           service:services (
             *,
+            category:service_categories!services_category_id_fkey (id, name, slug, is_active),
             subcategory:service_subcategories (
               *,
               category:service_categories (*)
@@ -621,16 +643,21 @@ async function getProviderDetails(
 
     // Cast to any for Supabase complex join type inference
     const providerData = data as any;
+    const listings = providerData.provider_services ?? [];
+    const visibleListings = "ownerId" in scope
+      ? listings
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      : listings.filter((listing: any) =>
+          listing.is_active === true && isCatalogServicePublished(listing.service),
+        );
 
     // Extract categories and subcategories
     const categoriesSet = new Set<string>();
     const subcategoriesSet = new Set<string>();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (providerData.provider_services || []).forEach((ps: any) => {
-      if (ps.service?.subcategory?.category?.id) {
-        categoriesSet.add(ps.service.subcategory.category.id);
-      }
+    visibleListings.forEach((ps: any) => {
+      if (ps.service?.category?.id) categoriesSet.add(ps.service.category.id);
       if (ps.service?.subcategory?.id) {
         subcategoriesSet.add(ps.service.subcategory.id);
       }
@@ -645,7 +672,8 @@ async function getProviderDetails(
 
     const provider: ServiceProviderWithDetails = {
       ...providerData,
-      services: providerData.provider_services || [],
+      provider_services: visibleListings,
+      services: visibleListings,
       categories: Array.from(categoriesSet),
       subcategories: Array.from(subcategoriesSet),
       service_areas: Array.from(areaNames),

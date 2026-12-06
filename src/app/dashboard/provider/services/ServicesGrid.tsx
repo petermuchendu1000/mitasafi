@@ -64,7 +64,7 @@ export function ServicesGrid({
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
 
   const enabledCount = services.filter((service) => service.is_active).length;
-  const enabledStatus = isProfileVisible ? "Active" : "Hidden";
+  const enabledStatus = "Enabled";
   const filters: { value: Filter; label: string; count: number }[] = [
     { value: "all", label: "All", count: services.length },
     {
@@ -197,7 +197,13 @@ export function ServicesGrid({
                 {group.map((service) => {
                   const name = service.service?.name || "Home service";
                   const path = `${basePath}/${service.id}`;
-                  const status = service.is_active ? enabledStatus : "Paused";
+                  const status = !service.catalog_is_published
+                    ? "Unavailable"
+                    : !service.is_active
+                      ? "Paused"
+                      : isProfileVisible
+                        ? "Active"
+                        : "Hidden";
                   const showActions = expanded === service.id;
 
                   return (
@@ -257,21 +263,23 @@ export function ServicesGrid({
                         id={`actions-${service.id}`}
                         hidden={!showActions}
                       >
-                        <button
-                          className={styles.action}
-                          type="button"
-                          disabled={isPending}
-                          onClick={() => changeStatus(service, name)}
-                        >
-                          {service.is_active ? (
-                            <Pause size={16} aria-hidden="true" />
-                          ) : (
-                            <Play size={16} aria-hidden="true" />
-                          )}
-                          {service.is_active
-                            ? "Pause service"
-                            : "Resume service"}
-                        </button>
+                        {(service.is_active || service.catalog_is_published) && (
+                          <button
+                            className={styles.action}
+                            type="button"
+                            disabled={isPending}
+                            onClick={() => changeStatus(service, name)}
+                          >
+                            {service.is_active ? (
+                              <Pause size={16} aria-hidden="true" />
+                            ) : (
+                              <Play size={16} aria-hidden="true" />
+                            )}
+                            {service.is_active
+                              ? "Pause service"
+                              : "Resume service"}
+                          </button>
+                        )}
                         <button
                           className={`${styles.action} ${styles.dangerLink}`}
                           type="button"

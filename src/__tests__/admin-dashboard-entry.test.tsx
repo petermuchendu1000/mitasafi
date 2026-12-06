@@ -79,6 +79,11 @@ it("shows the actual pending count and links to the next cases and their queue",
     within(providers).getByRole("link", { name: "Manage providers" }),
   ).toHaveAttribute("href", "/admin/providers");
 
+  const catalog = screen.getByRole("region", { name: "Service catalog" });
+  expect(
+    within(catalog).getByRole("link", { name: "Manage catalog" }),
+  ).toHaveAttribute("href", "/admin/services");
+
   const list = screen.getByRole("list", { name: "Pending verification cases" });
   const cases = within(list).getAllByRole("link");
   expect(cases.map((row) => row.getAttribute("href"))).toEqual([
