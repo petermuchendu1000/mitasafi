@@ -44,6 +44,11 @@
 
 import { spawnSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
+
+const require = createRequire(import.meta.url);
+const jestPath = require.resolve("jest/bin/jest");
+const normalizeLineEndings = (source) => source.replace(/\r\n/g, "\n");
 
 const PP = "src/lib/identity/provider-profile.ts";
 const SIGNUP = "src/app/(auth)/signup/page.tsx";
@@ -194,16 +199,21 @@ const CONTROLS = [
     file: PP,
     edit: (s) =>
       s.replace(
-        "/** The three columns that are NOT NULL with no default, per the live schema. */",
-        "/** Columns that are NOT NULL without a default. */",
+        "/** The fields used to create a provider profile with a contact number. */",
+        "/** Provider profile fields for creation with a contact number. */",
       ),
     suite: S_PROFILE,
   },
 ];
 
 function runSuite(suite) {
-  const r = spawnSync("npx", ["jest", suite, "--silent"], { encoding: "utf8" });
-  return r.status;
+  const { status, error } = spawnSync(
+    process.execPath,
+    [jestPath, suite, "--silent", "--runInBand"],
+    { encoding: "utf8" },
+  );
+  if (status === null) throw error ?? new Error(`Jest did not finish for ${suite}`);
+  return status;
 }
 
 /**
@@ -235,8 +245,9 @@ function assertTargetsClean(targets) {
 function withMutation(file, edit, suite) {
   const original = readFileSync(file, "utf8");
   try {
-    const mutated = edit(original);
-    if (mutated === original) return { status: null, reason: "anchor did not match" };
+    const source = normalizeLineEndings(original);
+    const mutated = edit(source);
+    if (mutated === source) return { status: null, reason: "anchor did not match" };
     writeFileSync(file, mutated);
     return { status: runSuite(suite), reason: null };
   } finally {
@@ -273,7 +284,7 @@ function main() {
   assertTargetsClean([...new Set(MUTANTS.map((m) => m.file))]);
   const results = [];
   for (const m of MUTANTS) {
-    const original = readFileSync(m.file, "utf8");
+    const original = normalizeLineEndings(readFileSync(m.file, "utf8"));
     const occurrences = original.split(m.find).length - 1;
     if (occurrences !== 1) {
       results.push({ ...m, verdict: "NOT-APPLIED", note: `anchor matched ${occurrences}x` });
