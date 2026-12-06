@@ -10,9 +10,17 @@ interface QuoteActionsProps {
   bookingId: string;
   quoteId: string;
   total: string;
+  acceptBlocked?: boolean;
+  quoteExpired?: boolean;
 }
 
-export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
+export function QuoteActions({
+  bookingId,
+  quoteId,
+  total,
+  acceptBlocked = false,
+  quoteExpired = false,
+}: QuoteActionsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [decision, setDecision] = useState<"accept" | "decline" | null>(null);
@@ -23,6 +31,7 @@ export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
   const acceptButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
   const previousDecision = useRef<typeof decision>(null);
+  const canAccept = !acceptBlocked && !quoteExpired;
 
   useEffect(() => {
     if (decision) {
@@ -37,7 +46,13 @@ export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
   }, [decision]);
 
   function saveResponse() {
-    if (!decision || submitted || isPending) return;
+    if (
+      !decision ||
+      submitted ||
+      isPending ||
+      (decision === "accept" && !canAccept)
+    )
+      return;
 
     setError(null);
     startTransition(async () => {
@@ -62,7 +77,7 @@ export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
 
   return (
     <section className={styles.response} aria-labelledby="quote-response">
-      {decision ? (
+      {decision && (decision !== "accept" || canAccept) ? (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -131,17 +146,23 @@ export function QuoteActions({ bookingId, quoteId, total }: QuoteActionsProps) {
         <>
           <h2 id="quote-response">Your response</h2>
           <p>
-            After you accept, the provider still needs to confirm the booking.
+            {quoteExpired
+              ? "This quote has expired. You can still decline it or message the provider."
+              : acceptBlocked
+                ? "This provider is currently unavailable. You can still decline the quote or message the provider."
+                : "After you accept, the provider still needs to confirm the booking."}
           </p>
           <div className={styles.actions}>
-            <button
-              type="button"
-              ref={acceptButton}
-              className={`action-primary ${styles.button}`}
-              onClick={() => setDecision("accept")}
-            >
-              Accept quote
-            </button>
+            {canAccept && (
+              <button
+                type="button"
+                ref={acceptButton}
+                className={`action-primary ${styles.button}`}
+                onClick={() => setDecision("accept")}
+              >
+                Accept quote
+              </button>
+            )}
             <button
               type="button"
               ref={declineButton}

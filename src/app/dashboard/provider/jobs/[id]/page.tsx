@@ -287,6 +287,7 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
             bookingStatus={status}
             hasActiveQuote={Boolean(activeQuote)}
             acceptanceGate={acceptanceGate}
+            quotesUnavailable={accountStatus === "suspended"}
           />
         </section>
 

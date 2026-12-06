@@ -8,8 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { getCachedUser } from "@/lib/cache/queries";
-import { getProviderById } from "@/lib/services/providers";
-import { createClient } from "@/lib/supabase/server";
+import { getOwnProviderByUserId } from "@/lib/services/providers";
 
 export const dynamic = "force-dynamic";
 
@@ -24,41 +23,25 @@ export async function GET() {
       );
     }
 
-    // 2. Look up the provider record for this user
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const supabase = await createClient() as any;
-    const { data: providerRecord, error: lookupError } = await supabase
-      .from("service_providers")
-      .select("id")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (lookupError) {
-      console.error("[/providers/me] Lookup error:", lookupError);
-      return NextResponse.json(
-        { error: "Failed to look up provider record" },
-        { status: 500 }
-      );
-    }
-
-    if (!providerRecord) {
+    const { provider, error } = await getOwnProviderByUserId(user.id);
+    if (error === "Provider not found") {
       return NextResponse.json(
         { error: "No provider profile found for this user" },
         { status: 404 }
       );
     }
 
-    // 3. Reuse getProviderById for full details (services, availability, etc.)
-    const { provider, error: fetchError } = await getProviderById(providerRecord.id);
-
-    if (fetchError || !provider) {
+    if (error || !provider) {
       return NextResponse.json(
-        { error: fetchError || "Provider not found" },
+        { error: "Couldn’t load your provider profile." },
         { status: 500 }
       );
     }
 
-    return NextResponse.json({ provider });
+    return NextResponse.json(
+      { provider },
+      { headers: { "Cache-Control": "private, no-store" } },
+    );
   } catch (error) {
     console.error("[/providers/me] Unhandled error:", error);
     return NextResponse.json(

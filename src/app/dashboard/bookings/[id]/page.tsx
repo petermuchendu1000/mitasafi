@@ -340,9 +340,13 @@ export default async function BookingDetailPage({ params }: PageProps) {
                     )}
                   </div>
                   <div className={styles.providerIdentity}>
-                    <Link href={`/services/provider/${provider.id}`}>
-                      {provider.business_name}
-                    </Link>
+                    {provider.profile_visible === false ? (
+                      <strong>{provider.business_name}</strong>
+                    ) : (
+                      <Link href={`/services/provider/${provider.id}`}>
+                        {provider.business_name}
+                      </Link>
+                    )}
                     {provider.average_rating != null && (
                       <span className={styles.rating}>
                         <Star size={14} aria-hidden="true" />

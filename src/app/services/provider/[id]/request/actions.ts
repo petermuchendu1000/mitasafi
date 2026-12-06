@@ -250,13 +250,14 @@ export async function createBookingRequest(
         .from("locations")
         .select("address_line1, area, city")
         .eq("id", locationId)
+        .eq("user_id", user.id)
         .single();
 
-      if (savedLoc) {
-        locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
-          .filter(Boolean)
-          .join(", ");
-      }
+      if (!savedLoc)
+        return { success: false, error: "Couldn’t use this saved address." };
+      locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
+        .filter(Boolean)
+        .join(", ");
     }
 
     // ── 5. Create booking ──
@@ -289,6 +290,9 @@ export async function createBookingRequest(
       .single();
 
     if (bookingError || !booking) {
+      if (bookingError?.message === "This provider is currently unavailable.") {
+        return { success: false, error: bookingError.message };
+      }
       console.error("[Booking] Insert failed:", bookingError);
       return {
         success: false,

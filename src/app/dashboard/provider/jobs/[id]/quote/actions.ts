@@ -36,6 +36,8 @@ import type { QuoteFormData, QuoteActionResult } from "@/types/bookings";
 import type { Json } from "@/types/database";
 import { setAuditContext } from "@/lib/services/audit-context";
 
+const unavailableMessage = "This provider is currently unavailable.";
+
 // =============================================================================
 // HELPERS
 // =============================================================================
@@ -115,6 +117,18 @@ export async function submitQuote(
 
     if (booking.provider_id !== providerId) {
       return { success: false, error: "This booking is not assigned to you." };
+    }
+
+    const { data: provider, error: availabilityError } = await admin
+      .from("service_providers")
+      .select("account_status")
+      .eq("id", providerId)
+      .single();
+    if (availabilityError || !provider) {
+      return { success: false, error: "Couldn’t load your provider account." };
+    }
+    if (provider.account_status === "suspended") {
+      return { success: false, error: unavailableMessage };
     }
 
     if (
@@ -227,6 +241,8 @@ export async function submitQuote(
         .eq("id", bookingId);
 
       if (step1Error) {
+        if (step1Error.message === unavailableMessage)
+          return { success: false, error: unavailableMessage };
         console.error("[Quote] Step 1 (→ quote_pending) error:", step1Error);
         return {
           success: false,
@@ -243,6 +259,8 @@ export async function submitQuote(
         .eq("id", bookingId);
 
       if (priceError) {
+        if (priceError.message === unavailableMessage)
+          return { success: false, error: unavailableMessage };
         console.error("[Quote] Update price error:", priceError);
         return {
           success: false,
@@ -288,6 +306,8 @@ export async function submitQuote(
         .eq("id", existingQuote.id);
 
       if (updateError) {
+        if (updateError.message === unavailableMessage)
+          return { success: false, error: unavailableMessage };
         console.error("[Quote] Revision UPDATE error:", updateError);
         return {
           success: false,
@@ -320,6 +340,8 @@ export async function submitQuote(
         .single();
 
       if (insertError) {
+        if (insertError.message === unavailableMessage)
+          return { success: false, error: unavailableMessage };
         console.error("[Quote] INSERT error:", insertError);
 
         // Handle duplicate key (UNIQUE constraint violation)
@@ -356,6 +378,8 @@ export async function submitQuote(
       .eq("id", bookingId);
 
     if (step3Error) {
+      if (step3Error.message === unavailableMessage)
+        return { success: false, error: unavailableMessage };
       console.error("[Quote] Step 3 (→ quote_sent) error:", step3Error);
       return {
         success: false,

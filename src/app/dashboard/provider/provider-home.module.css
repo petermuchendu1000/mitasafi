@@ -14,6 +14,25 @@
   font-weight: 500;
 }
 
+.accountNotice {
+  margin-block-end: var(--home-gap);
+  border: 1px solid var(--line);
+  border-inline-start: 3px solid #8f2525;
+  border-radius: 12px;
+  padding: 13px clamp(14px, 2.5vw, 22px) 6px;
+}
+
+.accountNotice h2 {
+  font-size: 1rem;
+  font-weight: 680;
+}
+
+.accountNotice p {
+  margin-block-start: 4px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
 .work {
   display: grid;
   align-items: start;

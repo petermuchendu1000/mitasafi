@@ -3,7 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
-import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
+import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
 import { QUOTABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
 import jobStyles from "../job-detail.module.css";
@@ -27,11 +27,13 @@ export default async function ProviderQuotePage({
     redirect(`/login?redirectTo=${encodeURIComponent(jobPath + "/quote")}`);
   }
 
-  const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) redirect("/dashboard");
+  const { data: providerData } = await getProviderWithProfile(user.id);
+  if (!providerData?.hasProviderRole) redirect("/dashboard");
 
   const { booking, error } = await getBookingWithQuotes(bookingId, user.id);
-  if (error || !booking || booking.provider_id !== providerId) notFound();
+  const { provider } = providerData;
+  if (error || !booking || booking.provider_id !== provider.id) notFound();
+  if (provider.account_status === "suspended") redirect(jobPath);
   if (!QUOTABLE_BOOKING_STATUSES.includes(booking.status)) redirect(jobPath);
 
   const quote = booking.quotes?.find((item) => !item.superseded_at);

@@ -281,13 +281,17 @@ export async function POST(request: NextRequest) {
         .from("locations")
         .select("address_line1, area, city")
         .eq("id", locationId)
+        .eq("user_id", user.id)
         .single();
 
-      if (savedLoc) {
-        locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
-          .filter(Boolean)
-          .join(", ");
-      }
+      if (!savedLoc)
+        return NextResponse.json(
+          { error: "Couldn’t use this saved address." },
+          { status: 422 },
+        );
+      locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
+        .filter(Boolean)
+        .join(", ");
     }
 
     // ── Create booking ──
@@ -316,6 +320,9 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (bookingErr || !booking) {
+      if (bookingErr?.message === "This provider is currently unavailable.") {
+        return NextResponse.json({ error: bookingErr.message }, { status: 422 });
+      }
       console.error("[API] Booking insert failed:", bookingErr);
       return NextResponse.json(
         { error: "Failed to create booking" },

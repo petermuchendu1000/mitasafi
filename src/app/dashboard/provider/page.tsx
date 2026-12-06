@@ -89,6 +89,7 @@ export default async function ProviderDashboardPage() {
   const { profile, provider } = data;
   const firstName = profile.full_name?.trim().split(/\s+/)[0];
 
+  const suspended = provider.account_status === "suspended";
   const now = new Date();
   const [attention, upcoming, totals] = await Promise.all([
     getProviderBookings({
@@ -120,6 +121,16 @@ export default async function ProviderDashboardPage() {
           {firstName ? `Welcome back, ${firstName}` : "Provider dashboard"}
         </h1>
       </header>
+
+      {suspended && (
+        <section className={styles.accountNotice} aria-labelledby="account-notice">
+          <h2 id="account-notice">Your provider account is suspended</h2>
+          <p>New requests are paused. You can still manage confirmed bookings.</p>
+          <Link href="/dashboard/notifications" className={styles.link}>
+            View account notice <ArrowRight size={15} aria-hidden="true" />
+          </Link>
+        </section>
+      )}
 
       <div className={styles.work}>
         <section className={styles.panel} aria-labelledby="attention-title">

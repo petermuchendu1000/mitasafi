@@ -10,6 +10,7 @@ import {
   getActiveQuoteForBooking,
   markQuoteAsViewed,
 } from "@/lib/services/quotes";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import type { BookingStatus, QuoteStatus } from "@/types/bookings";
 import { QuoteActions } from "./QuoteActions";
@@ -97,6 +98,20 @@ export default async function CustomerQuotePage({ params }: PageProps) {
   if (canRespond && quote.status === "sent") {
     void markQuoteAsViewed(quote.id);
   }
+  const validUntil = quote.valid_until ? new Date(quote.valid_until) : null;
+  const hasValidDate = validUntil && Number.isFinite(validUntil.getTime());
+  const quoteExpired = Boolean(validUntil && validUntil.getTime() <= Date.now());
+  let acceptBlocked = false;
+  if (canRespond && !quoteExpired) {
+    const { data: provider } = booking.provider_id
+      ? await createAdminClient()
+          .from("service_providers")
+          .select("account_status")
+          .eq("id", booking.provider_id)
+          .maybeSingle()
+      : { data: null };
+    acceptBlocked = !provider || provider.account_status === "suspended";
+  }
 
   const serviceName = booking.service?.name || "Home service";
   const providerName = booking.provider?.business_name;
@@ -105,8 +120,6 @@ export default async function CustomerQuotePage({ params }: PageProps) {
   const total = amount(quote.quoted_price);
   const breakdown = Array.isArray(quote.breakdown) ? quote.breakdown : [];
   const description = quote.description?.trim();
-  const validUntil = quote.valid_until ? new Date(quote.valid_until) : null;
-  const hasValidDate = validUntil && Number.isFinite(validUntil.getTime());
   const outcome = getOutcome(booking.status, quote.status);
 
   return (
@@ -190,6 +203,8 @@ export default async function CustomerQuotePage({ params }: PageProps) {
               bookingId={bookingId}
               quoteId={quote.id}
               total={total}
+              acceptBlocked={acceptBlocked}
+              quoteExpired={quoteExpired}
             />
           ) : (
             <section

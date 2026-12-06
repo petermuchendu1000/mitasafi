@@ -5994,6 +5994,7 @@ export type Database = {
         Row: {
           acceptance_rate: number | null;
           account_status: string | null;
+          account_status_changed_at: string | null;
           average_rating: number | null;
           bio: string | null;
           business_name: string;
@@ -6046,6 +6047,7 @@ export type Database = {
         Insert: {
           acceptance_rate?: number | null;
           account_status?: string | null;
+          account_status_changed_at?: string | null;
           average_rating?: number | null;
           bio?: string | null;
           business_name: string;
@@ -6098,6 +6100,7 @@ export type Database = {
         Update: {
           acceptance_rate?: number | null;
           account_status?: string | null;
+          account_status_changed_at?: string | null;
           average_rating?: number | null;
           bio?: string | null;
           business_name?: string;
@@ -7859,6 +7862,14 @@ export type Database = {
       };
     };
     Functions: {
+      accept_service_booking_quote: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_quote_id: string;
+        };
+        Returns: number;
+      };
       decide_service_review_report: {
         Args: {
           p_action: string;
@@ -7867,6 +7878,17 @@ export type Database = {
           p_reason?: string;
           p_report_id: string;
           p_warning_target?: string;
+        };
+        Returns: boolean;
+      };
+      set_service_provider_account_status: {
+        Args: {
+          p_admin_id: string;
+          p_expected_status: string;
+          p_expected_status_changed_at?: string;
+          p_provider_id: string;
+          p_reason: string;
+          p_target_status: string;
         };
         Returns: boolean;
       };

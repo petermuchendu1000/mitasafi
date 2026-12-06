@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { PROVIDER_JOB_STATUS_TABS } from "@/lib/constants/booking";
 import type {
   Booking,
@@ -14,6 +15,52 @@ import type {
   BookingWithDetails,
   BookingStatusHistory,
 } from "@/types/bookings";
+
+async function getUnavailableBookingProviders(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  bookings: BookingWithDetails[],
+  customerId: string,
+) {
+  const identities = new Map<
+    string,
+    NonNullable<BookingWithDetails["provider"]>
+  >();
+  const ids = new Set<string>();
+  for (const booking of bookings) {
+    if (
+      !booking.provider &&
+      booking.provider_id &&
+      booking.customer_id === customerId
+    )
+      ids.add(booking.provider_id);
+  }
+  if (!ids.size) return identities;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || user.id !== customerId) return identities;
+
+  // The authorized booking retains its counterparty identity when the
+  // marketplace provider row is no longer visible under public policies.
+  const { data, error } = await createAdminClient()
+    .from("service_providers")
+    .select("id, business_name, profile_photo_url")
+    .in("id", [...ids]);
+  if (error) {
+    console.error("[Bookings] Provider identity lookup failed:", error.code);
+    return identities;
+  }
+  for (const provider of data ?? []) {
+    identities.set(provider.id, {
+      ...provider,
+      phone: null,
+      average_rating: null,
+      profile_visible: false,
+    });
+  }
+  return identities;
+}
 
 // =============================================================================
 // GET CUSTOMER BOOKINGS (paginated)
@@ -104,9 +151,21 @@ export async function getCustomerBookings(
 
     const total = count ?? 0;
     const totalPages = Math.ceil(total / pageSize);
+    const bookings = (data ?? []) as BookingWithDetails[];
+    const unavailable = await getUnavailableBookingProviders(
+      supabase,
+      bookings,
+      customerId,
+    );
 
     return {
-      bookings: (data ?? []) as BookingWithDetails[],
+      bookings: bookings.map((booking) => {
+        const provider =
+          !booking.provider && booking.provider_id
+            ? unavailable.get(booking.provider_id)
+            : undefined;
+        return provider ? { ...booking, provider } : booking;
+      }),
       pagination: {
         page,
         pageSize,
@@ -196,8 +255,8 @@ export async function getBookingById(
       return { booking: null, error: "Unauthorized" };
     }
 
-    // Fetch status history + media in parallel
-    const [{ data: history }, { data: media }] = await Promise.all([
+    // Resolve private booking context without making the profile public.
+    const [{ data: history }, { data: media }, unavailable] = await Promise.all([
       supabase
         .from("booking_status_history")
         .select("*")
@@ -208,10 +267,19 @@ export async function getBookingById(
         .select("*")
         .eq("booking_id", bookingId)
         .order("created_at", { ascending: true }),
+      getUnavailableBookingProviders(
+        supabase,
+        [booking as BookingWithDetails],
+        userId,
+      ),
     ]);
 
     const result = {
       ...booking,
+      provider:
+        booking.provider ??
+        (booking.provider_id ? unavailable.get(booking.provider_id) : undefined) ??
+        booking.provider,
       status_history: (history ?? []) as BookingStatusHistory[],
       media: (media ?? []) as BookingMedia[],
     } as BookingWithDetails;
