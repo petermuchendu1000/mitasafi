@@ -103,6 +103,12 @@ export default async function AdminDashboardPage() {
               Review payments <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section className={styles.overview} aria-labelledby="payouts-title">
+            <h2 id="payouts-title">Provider payouts</h2>
+            <Link className={styles.queueLink} href="/admin/payouts">
+              Review payouts <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">

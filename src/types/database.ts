@@ -4518,6 +4518,8 @@ export type Database = {
           provider_id: string;
           reference: string | null;
           requested_at: string;
+          review_required: boolean;
+          reviewed_at: string | null;
           status: Database["public"]["Enums"]["payout_status"];
           updated_at: string;
         };
@@ -4540,6 +4542,8 @@ export type Database = {
           provider_id: string;
           reference?: string | null;
           requested_at?: string;
+          review_required?: boolean;
+          reviewed_at?: string | null;
           status?: Database["public"]["Enums"]["payout_status"];
           updated_at?: string;
         };
@@ -4562,6 +4566,8 @@ export type Database = {
           provider_id?: string;
           reference?: string | null;
           requested_at?: string;
+          review_required?: boolean;
+          reviewed_at?: string | null;
           status?: Database["public"]["Enums"]["payout_status"];
           updated_at?: string;
         };
@@ -7975,6 +7981,20 @@ export type Database = {
           p_resolution?: string | null;
         };
         Returns: boolean;
+      };
+      review_provider_payout: {
+        Args: {
+          p_payout_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_action: "add_note" | "flag_for_review" | "clear_flag" | "record_paid" | "record_no_transfer";
+          p_reason: string;
+          p_evidence_reference?: string | null;
+          p_amount?: number | null;
+          p_destination_last_four?: string | null;
+          p_statement_confirmed?: boolean;
+        };
+        Returns: string;
       };
       file_booking_dispute: {
         Args: {

@@ -11,6 +11,7 @@ import {
   LogOut,
   MessagesSquare,
   Users,
+  Wallet,
 } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { Logo } from "@/components/ui/Logo";
@@ -34,6 +35,7 @@ const navItems = [
   { href: "/admin/services", label: "Catalog", icon: FolderTree },
   { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
+  { href: "/admin/payouts", label: "Payouts", icon: Wallet },
 ];
 
 export function AdminShell({

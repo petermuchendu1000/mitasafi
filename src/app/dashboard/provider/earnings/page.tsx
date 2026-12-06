@@ -111,7 +111,7 @@ function Transaction({ tx }: { tx: EarningsTransaction }) {
           {amount}
         </p>
         <p className={styles.status} data-status={tx.status}>
-          {statuses[tx.status] ?? tx.status}
+          {tx.walletReturned ? "Returned to wallet" : statuses[tx.status] ?? tx.status}
         </p>
       </div>
     </li>

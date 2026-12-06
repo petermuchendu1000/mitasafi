@@ -55,8 +55,7 @@
 
 .navigation {
   display: grid;
-  grid-template-columns: repeat(7, max-content);
-  justify-content: space-between;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 0 12px 8px;
 }
@@ -131,15 +130,15 @@
   clip-path: inset(50%);
 }
 
-@media (max-width: 579px) {
-  .navigation {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-  }
-}
-
 @media (max-width: 379px) {
   .navigation {
     grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 640px) and (max-width: 759px) {
+  .navigation {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
   }
 }
 

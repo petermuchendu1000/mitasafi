@@ -18,8 +18,9 @@
  *     the M-Pesa callback route's IP whitelist, fail-closed config gate and
  *     body-size guard entirely.
  *
- * These tests fail if either function returns to the action module, or if the
- * internal module ever acquires the directive. They are deliberately textual:
+ * These tests fail if either function returns to the action module, if the old
+ * payout completion function is restored, or if the internal callback module
+ * ever acquires the directive. They are deliberately textual:
  * the property being protected is a property of the FILE, not of runtime
  * behaviour, and it cannot be observed by calling anything.
  */
@@ -69,11 +70,10 @@ describe("the Server Action boundary around payments", () => {
     }
   });
 
-  it("defines those operations in the internal module instead", () => {
+  it("keeps the callback internal and removes the retired payout operation", () => {
     const internal = read(INTERNAL_MODULE);
-    for (const fn of MUST_NOT_BE_ACTIONS) {
-      expect(internal).toMatch(new RegExp(`export\\s+async\\s+function\\s+${fn}\\b`));
-    }
+    expect(internal).toMatch(/export\s+async\s+function\s+processPaymentCallback\b/);
+    expect(internal).not.toMatch(/\bprocessPayoutCompletion\b/);
   });
 
   it("has the callback route import from the internal module", () => {

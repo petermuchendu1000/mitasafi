@@ -35,7 +35,6 @@ import {
   notifyProviderPaymentReceived,
   notifyCustomerPaymentConfirmed,
   notifyCustomerPaymentFailed,
-  notifyProviderPayoutCompleted,
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import type {
@@ -733,9 +732,12 @@ export async function getProviderTransactions(params?: {
     const payouts = admin
       .from("provider_payouts")
       .select(
-        "id, amount, status, mpesa_receipt_number, reference, created_at, payout_method",
+        `id, amount, status, mpesa_receipt_number, reference, created_at, payout_method,
+         wallet_returns:provider_wallet_ledger!provider_wallet_ledger_payout_id_fkey(amount)`,
       )
       .eq("provider_id", providerId)
+      .eq("wallet_returns.provider_id", providerId)
+      .eq("wallet_returns.entry_type", "reversal_payout")
       .order("created_at", { ascending: false })
       .order("id", { ascending: false })
       .limit(historyLimit + 1);
@@ -770,6 +772,8 @@ export async function getProviderTransactions(params?: {
         reference: item.mpesa_receipt_number || item.reference,
         bookingId: null,
         createdAt: item.created_at,
+        walletReturned: (item.status === "failed" || item.status === "cancelled") &&
+          item.wallet_returns.length === 1 && item.wallet_returns[0].amount === item.amount,
       })),
     ];
     items.sort(
@@ -930,13 +934,6 @@ export async function requestPayout(
     };
   }
 }
-
-// =============================================================================
-// 5b. PROCESS PAYOUT COMPLETION
-// =============================================================================
-
-// processPayoutCompletion moved to ./payments-internal.ts — it had no
-// authentication and this module's "use server" made it a public endpoint.
 
 // =============================================================================
 // 6. CUSTOMER PAYMENT HISTORY
