@@ -33,7 +33,6 @@ const APP = "src/app";
  */
 const KNOWN_MISSING: ReadonlyArray<string> = [
   "/about",
-  "/admin/reviews",
   "/app",
   "/auth/reset-password",
   "/blog",

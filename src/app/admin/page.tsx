@@ -1,65 +1,28 @@
-/**
- * Admin Dashboard — Index Page
- *
- * Shows a high-level overview: pending verifications count, flagged reviews, etc.
- * Each card links to the relevant admin section.
- */
-
 import Link from "next/link";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export default async function AdminDashboardPage() {
-  const admin = createAdminClient();
-
-  // Parallel queries for dashboard stats
-  const [pendingVerifications, flaggedReviews] = await Promise.all([
-    admin
-      .from("provider_verification_reviews")
-      .select("provider_id", { count: "exact", head: true })
-      .eq("status", "pending")
-      .then(({ count }) => count ?? 0),
-
-    admin
-      .from("reviews")
-      .select("id", { count: "exact", head: true })
-      .eq("is_flagged", true)
-      .eq("is_hidden", false)
-      .then(({ count }) => count ?? 0),
-  ]);
-
-  const stats = [
-    {
-      label: "Pending Verifications",
-      value: pendingVerifications,
-      href: "/admin/verifications",
-      color: "text-amber-600 bg-amber-50 border-amber-200",
-    },
-    {
-      label: "Flagged Reviews",
-      value: flaggedReviews,
-      href: "/admin/reviews",
-      color: "text-red-600 bg-red-50 border-red-200",
-    },
-  ];
+  const { count, error } = await createAdminClient()
+    .from("provider_verification_reviews")
+    .select("provider_id", { count: "exact", head: true })
+    .eq("status", "pending");
 
   return (
-    <div>
-      <h1 className="text-2xl font-semibold text-gray-900 mb-6">
-        Admin Dashboard
+    <section aria-labelledby="admin-dashboard-title">
+      <h1 id="admin-dashboard-title" className="mb-6 text-2xl font-semibold">
+        Admin dashboard
       </h1>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
-        {stats.map((stat) => (
-          <Link
-            key={stat.label}
-            href={stat.href}
-            className={`block rounded-xl border p-6 transition-shadow hover:shadow-md ${stat.color}`}
-          >
-            <div className="text-3xl font-bold mb-1">{stat.value}</div>
-            <div className="text-sm font-medium opacity-80">{stat.label}</div>
-          </Link>
-        ))}
-      </div>
-    </div>
+      <Link
+        href="/admin/verifications"
+        className="block max-w-sm rounded-xl border border-gray-200 bg-white p-5 hover:border-brand-500 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600"
+      >
+        <span className="block font-semibold">Provider verification</span>
+        <span className="mt-1 block text-sm text-gray-600">
+          {error
+            ? "Open the verification queue"
+            : `${count ?? 0} awaiting review`}
+        </span>
+      </Link>
+    </section>
   );
 }

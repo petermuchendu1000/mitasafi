@@ -31,29 +31,21 @@ export interface AdminActionResult {
   error?: string;
 }
 
+export type VerificationQueueFilter = "pending" | "rejected" | "all";
+
 export interface VerificationQueueItem {
   providerId: string;
   providerName: string;
-  providerEmail: string;
-  providerPhone: string | null;
   businessType: string | null;
-  reviewStatus: string | null;
-  profilePhotoUrl: string | null;
-  documentCount: number;
-  pendingCount: number;
+  reviewStatus: string;
+  pendingCount: number | null;
   submittedAt: string;
-  userId: string;
 }
 
 export interface VerificationQueueResult {
   data: VerificationQueueItem[];
-  pagination: {
-    page: number;
-    pageSize: number;
-    total: number;
-    totalPages: number;
-    hasMore: boolean;
-  };
+  error?: true;
+  pagination: { total: number; totalPages: number };
 }
 
 export interface VerificationDocument {
@@ -102,41 +94,33 @@ export interface VerificationDetail {
 // GET VERIFICATION QUEUE
 // =============================================================================
 
-/**
- * Fetch pending verification submissions for admin queue.
- *
- * Shows submitted reviews in submission order.
- *
- * @param page 1-based page number
- * @param pageSize Items per page
- * @param filter 'pending' | 'rejected' | 'all' (default: 'pending')
- */
+/** Return the admin queue in a stable order across pages. */
 export async function getVerificationQueue(
   page = 1,
   pageSize = 20,
-  filter: "pending" | "rejected" | "all" = "pending",
+  filter: VerificationQueueFilter = "pending",
 ): Promise<VerificationQueueResult> {
-  const emptyResult: VerificationQueueResult = {
+  const failed: VerificationQueueResult = {
     data: [],
-    pagination: { page, pageSize, total: 0, totalPages: 0, hasMore: false },
+    error: true,
+    pagination: { total: 0, totalPages: 0 },
   };
 
   try {
     const { error: authError } = await requireAdmin();
     if (authError) {
       console.error("[Admin] getVerificationQueue auth:", authError);
-      return emptyResult;
+      return failed;
     }
 
     const admin = createAdminClient();
-
     const reviewStatuses =
-      filter === "all" ? ["pending", "rejected"] : [filter];
+      filter === "all" ? ["pending", "rejected", "approved"] : [filter];
     const offset = (page - 1) * pageSize;
     const {
       data: reviews,
       count,
-      error: provError,
+      error,
     } = await admin
       .from("provider_verification_reviews")
       .select(
@@ -144,91 +128,85 @@ export async function getVerificationQueue(
         status,
         submitted_at,
         provider:service_providers!inner (
-          id, user_id, business_name, business_type, phone, profile_photo_url,
-          profile:profiles!service_providers_user_id_fkey (full_name, email, phone)
+          id, business_name, business_type,
+          profile:profiles!service_providers_user_id_fkey (full_name)
         )
-      `,
+        `,
         { count: "exact" },
       )
       .in("status", reviewStatuses)
-      .order("submitted_at", { ascending: true })
+      .order("submitted_at", { ascending: filter === "pending" })
       .order("provider_id", { ascending: true })
       .range(offset, offset + pageSize - 1);
+
+    if (error) {
+      // PostgREST omits the count in client results when the requested page
+      // has disappeared. Fetch the new count before correcting the URL.
+      if (page > 1 && error.code === "PGRST103") {
+        const { count: remaining, error: countError } = await admin
+          .from("provider_verification_reviews")
+          .select("provider_id", { count: "exact", head: true })
+          .in("status", reviewStatuses);
+        if (!countError && remaining !== null) {
+          return {
+            data: [],
+            pagination: {
+              total: remaining,
+              totalPages: Math.ceil(remaining / pageSize),
+            },
+          };
+        }
+      }
+      console.error("[Admin] Queue fetch error:", error);
+      return failed;
+    }
+
     const total = count ?? 0;
-    const totalPages = Math.ceil(total / pageSize);
+    const pagination = { total, totalPages: Math.ceil(total / pageSize) };
+    if (!reviews?.length) return { data: [], pagination };
 
-    if (provError) {
-      console.error("[Admin] Queue fetch error:", provError);
-      return emptyResult;
+    const pendingIds = reviews
+      .filter(({ status }) => status === "pending")
+      .map(({ provider }) => provider.id);
+    const docCounts = new Map<string, number>();
+    let countsAvailable = true;
+
+    if (pendingIds.length > 0) {
+      const { data: docs, error: countError } = await admin
+        .from("provider_documents")
+        .select("provider_id")
+        .in("provider_id", pendingIds)
+        .eq("status", "pending");
+
+      if (countError) {
+        console.error("[Admin] Queue document count error:", countError);
+        countsAvailable = false;
+      }
+      for (const { provider_id } of docs ?? []) {
+        docCounts.set(provider_id, (docCounts.get(provider_id) ?? 0) + 1);
+      }
     }
-
-    if (!reviews?.length) {
-      return {
-        ...emptyResult,
-        pagination: { page, pageSize, total, totalPages, hasMore: false },
-      };
-    }
-
-    // Fetch document counts for these providers
-    const providerIds = reviews.map(({ provider }) => provider.id);
-    const { data: docs, error: docsError } = await admin
-      .from("provider_documents")
-      .select("provider_id, status")
-      .in("provider_id", providerIds)
-      .neq("status", "draft");
-
-    if (docsError) {
-      console.error("[Admin] Docs count error:", docsError);
-    }
-
-    // Build count maps
-    const docCounts = new Map<string, { total: number; pending: number }>();
-    for (const doc of docs ?? []) {
-      const entry = docCounts.get(doc.provider_id) ?? { total: 0, pending: 0 };
-      entry.total++;
-      if (doc.status === "pending") entry.pending++;
-      docCounts.set(doc.provider_id, entry);
-    }
-
-    // Map to queue items
-    const data: VerificationQueueItem[] = reviews.map(
-      ({ provider: p, status, submitted_at }) => {
-        const profile = p.profile;
-        const counts = docCounts.get(p.id) ?? { total: 0, pending: 0 };
-
-        return {
-          providerId: p.id,
-          providerName:
-            (profile as { full_name?: string })?.full_name ||
-            p.business_name ||
-            "Unknown",
-          providerEmail: (profile as { email?: string })?.email || "",
-          providerPhone:
-            p.phone || (profile as { phone?: string })?.phone || null,
-          businessType: p.business_type,
-          reviewStatus: status,
-          profilePhotoUrl: p.profile_photo_url,
-          documentCount: counts.total,
-          pendingCount: counts.pending,
-          submittedAt: submitted_at,
-          userId: p.user_id,
-        };
-      },
-    );
 
     return {
-      data,
-      pagination: {
-        page,
-        pageSize,
-        total,
-        totalPages,
-        hasMore: page < totalPages,
-      },
+      data: reviews.map(({ provider, status, submitted_at }) => ({
+        providerId: provider.id,
+        providerName:
+          provider.business_name?.trim() ||
+          provider.profile?.full_name?.trim() ||
+          "Unnamed provider",
+        businessType: provider.business_type,
+        reviewStatus: status,
+        pendingCount:
+          status === "pending" && countsAvailable
+            ? (docCounts.get(provider.id) ?? 0)
+            : null,
+        submittedAt: submitted_at,
+      })),
+      pagination,
     };
-  } catch (err) {
-    console.error("[Admin] getVerificationQueue unexpected:", err);
-    return emptyResult;
+  } catch (error) {
+    console.error("[Admin] Queue read failed:", error);
+    return failed;
   }
 }
 
@@ -300,9 +278,9 @@ export async function getVerificationDetail(
     const detail: VerificationDetail = {
       providerId: provider.id,
       providerName:
-        (profile as { full_name?: string })?.full_name ||
-        provider.business_name ||
-        "Unknown",
+        provider.business_name?.trim() ||
+        profile?.full_name?.trim() ||
+        "Unnamed provider",
       providerEmail: (profile as { email?: string })?.email || "",
       providerPhone:
         provider.phone || (profile as { phone?: string })?.phone || null,
