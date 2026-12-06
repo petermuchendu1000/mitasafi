@@ -33,6 +33,28 @@ import { setAuditContext } from "@/lib/services/audit-context";
 interface ActionResult {
   success: boolean;
   error?: string;
+  code?: "verification-required";
+}
+
+const verificationMessage =
+  "Provider verification is required to accept bookings.";
+const inactiveMessage = "Provider account must be active to accept bookings.";
+
+function acceptanceError(message: string): ActionResult | null {
+  if (message === verificationMessage) {
+    return {
+      success: false,
+      code: "verification-required",
+      error: "Verify your account to accept this booking.",
+    };
+  }
+  if (message === inactiveMessage) {
+    return {
+      success: false,
+      error: "Your provider account must be active to accept bookings.",
+    };
+  }
+  return null;
 }
 
 // =============================================================================
@@ -58,6 +80,7 @@ async function verifyProviderOwnership(bookingId: string): Promise<
         service_id: string;
       };
       providerName: string;
+      acceptanceBlock: ActionResult | null;
     }
   | {
       valid: false;
@@ -94,18 +117,29 @@ async function verifyProviderOwnership(bookingId: string): Promise<
   }
 
   // Get provider name for notifications
-  const { data: providerData } = await admin
+  const { data: providerData, error: providerLookupError } = await admin
     .from("service_providers")
-    .select("business_name")
+    .select("business_name, is_active, account_status, is_verified")
     .eq("id", providerId)
     .single();
 
+  if (providerLookupError || !providerData) {
+    return { valid: false, error: "Couldn’t load your provider account." };
+  }
+
+  const acceptanceBlock =
+    providerData.is_active !== true || providerData.account_status !== "active"
+      ? acceptanceError(inactiveMessage)
+      : providerData.is_verified !== true
+        ? acceptanceError(verificationMessage)
+        : null;
   return {
     valid: true,
     userId: user.id,
     providerId,
     booking,
-    providerName: providerData?.business_name ?? "Your provider",
+    providerName: providerData.business_name ?? "Your provider",
+    acceptanceBlock,
   };
 }
 
@@ -140,6 +174,8 @@ export async function acceptBooking(bookingId: string): Promise<ActionResult> {
     if (!verification.valid) {
       return { success: false, error: verification.error };
     }
+
+    if (verification.acceptanceBlock) return verification.acceptanceBlock;
 
     const { userId, providerId, booking, providerName } = verification;
     const admin = createAdminClient();
@@ -260,18 +296,31 @@ export async function acceptBooking(bookingId: string): Promise<ActionResult> {
       },
     };
 
-    const { error: updateError } = await admin
+    const { data: updatedBooking, error: updateError } = await admin
       .from("bookings")
       .update(updatePayload)
-      .eq("id", bookingId);
+      .eq("id", bookingId)
+      .eq("provider_id", providerId)
+      .in("status", ["submitted", "provider_viewed"])
+      .select("id, status")
+      .maybeSingle();
 
     if (updateError) {
+      const blocked = acceptanceError(updateError.message);
+      if (blocked) return blocked;
       console.error("[Jobs] acceptBooking update error:", updateError);
       return {
         success: false,
         error: updateError.message.includes("Invalid transition")
           ? "This booking cannot be accepted in its current state."
           : "Failed to accept booking. Please try again.",
+      };
+    }
+
+    if (updatedBooking?.status !== "confirmed") {
+      return {
+        success: false,
+        error: "This booking changed. Refresh to see the latest status.",
       };
     }
 
@@ -408,7 +457,9 @@ export async function confirmBookingAfterQuote(
       return { success: false, error: verification.error };
     }
 
-    const { userId, booking, providerName } = verification;
+    if (verification.acceptanceBlock) return verification.acceptanceBlock;
+
+    const { userId, providerId, booking, providerName } = verification;
     const admin = createAdminClient();
 
     if (booking.status !== "quote_accepted") {
@@ -429,20 +480,34 @@ export async function confirmBookingAfterQuote(
     await setAuditContext(admin, userId, "provider");
 
     // Confirm the booking with the quoted price as agreed price
-    const { error: updateError } = await admin
+    const { data: updatedBooking, error: updateError } = await admin
       .from("bookings")
       .update({
         status: "confirmed",
         agreed_price: booking.quoted_price,
         provider_responded_at: new Date().toISOString(),
       })
-      .eq("id", bookingId);
+      .eq("id", bookingId)
+      .eq("provider_id", providerId)
+      .eq("status", "quote_accepted")
+      .eq("quoted_price", booking.quoted_price)
+      .select("id, status")
+      .maybeSingle();
 
     if (updateError) {
+      const blocked = acceptanceError(updateError.message);
+      if (blocked) return blocked;
       console.error("[Jobs] confirmBookingAfterQuote error:", updateError);
       return {
         success: false,
         error: "Failed to confirm booking. Please try again.",
+      };
+    }
+
+    if (updatedBooking?.status !== "confirmed") {
+      return {
+        success: false,
+        error: "This booking changed. Refresh to see the latest status.",
       };
     }
 

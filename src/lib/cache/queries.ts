@@ -32,11 +32,12 @@ import type { ActiveRole, RoleQueryClient } from "@/lib/identity/roles";
 export interface ProviderProfile {
   id: string;
   user_id: string;
-  business_type: "individual" | "company" | null;
+  business_type: string | null;
   is_active: boolean;
   account_status: string | null;
   is_verified: boolean;
-  phone: string;
+  verification_review_status: string | null;
+  phone: string | null;
   email: string | null;
   whatsapp: string | null;
   profile_photo_url: string | null;
@@ -137,7 +138,11 @@ export const getCachedRoles = cache(
 export const getProviderWithProfile = cache(
   async (
     userId?: string,
-  ): Promise<{ data: ProviderWithProfile | null; error: string | null }> => {
+  ): Promise<{
+    data: ProviderWithProfile | null;
+    error: string | null;
+    needsProviderSetup?: boolean;
+  }> => {
     try {
       // Get user if not provided
       let uid = userId;
@@ -153,14 +158,14 @@ export const getProviderWithProfile = cache(
 
       // PARALLEL QUERY EXECUTION
       // These 3 queries are independent — run simultaneously to save 2 round-trips
-      const [providerResult, profileResult, rolesResult] = (await Promise.all([
+      const [providerResult, profileResult, rolesResult] = await Promise.all([
         supabase
           .from("service_providers")
           .select(
-            "id, user_id, business_type, is_active, account_status, is_verified, phone, email, whatsapp, profile_photo_url",
+            "id, user_id, business_type, is_active, account_status, is_verified, phone, email, whatsapp, profile_photo_url, provider_verification_reviews(status)",
           )
           .eq("user_id", uid)
-          .single(),
+          .maybeSingle(),
         supabase
           .from("profiles")
           .select("id, email, full_name, avatar_url, verification_level, phone")
@@ -170,14 +175,14 @@ export const getProviderWithProfile = cache(
         // parallel queries. It was the fourth different column list for the same
         // question.
         readActiveRoles(supabase as unknown as RoleQueryClient, uid),
-      ])) as any;
+      ]);
 
       // Check provider result
-      if (providerResult.error || !providerResult.data) {
+      if (providerResult.error) {
         console.error("[Cache] Provider query error:", providerResult.error);
         return {
           data: null,
-          error: providerResult.error?.message || "Provider not found",
+          error: providerResult.error.message,
         };
       }
 
@@ -190,14 +195,26 @@ export const getProviderWithProfile = cache(
         };
       }
 
+      if (rolesResult.error) {
+        console.error("[Cache] Roles query error:", rolesResult.error);
+        return { data: null, error: rolesResult.error };
+      }
+
+      const hasProviderRole = hasRole(rolesResult.roles, "service_provider");
+      if (!providerResult.data) {
+        return { data: null, error: null, needsProviderSetup: hasProviderRole };
+      }
+
       // Type-safe extraction after validation
       const providerData: ProviderProfile = {
         id: providerResult.data.id,
         user_id: providerResult.data.user_id,
         business_type: providerResult.data.business_type,
-        is_active: providerResult.data.is_active,
+        is_active: providerResult.data.is_active ?? false,
         account_status: providerResult.data.account_status,
         is_verified: providerResult.data.is_verified ?? false,
+        verification_review_status:
+          providerResult.data.provider_verification_reviews?.status ?? null,
         phone: providerResult.data.phone,
         email: providerResult.data.email,
         whatsapp: providerResult.data.whatsapp,
@@ -206,23 +223,13 @@ export const getProviderWithProfile = cache(
 
       const profileData: UserProfile = {
         id: profileResult.data.id,
-        email: profileResult.data.email,
+        email: profileResult.data.email ?? "",
         full_name: profileResult.data.full_name,
         avatar_url: profileResult.data.avatar_url,
-        verification_level: profileResult.data.verification_level,
+        verification_level: profileResult.data
+          .verification_level as VerificationLevel | null,
         phone: profileResult.data.phone,
       };
-
-      // Roles can be empty (error is ok)
-      if (rolesResult.error) {
-        console.error("[Cache] Roles query error:", rolesResult.error);
-      }
-
-      // `.roles`, not `.data`: readActiveRoles returns { roles, error }, not the
-      // raw PostgREST shape. The `as any` on the Promise.all above hides this --
-      // reading `.data` here would silently yield [] and make hasProviderRole
-      // permanently false, with nothing failing to say so.
-      const hasProviderRole = hasRole(rolesResult.roles, "service_provider");
 
       // ProviderWithProfile declares `roles: UserRole[]`, and until now the value
       // put here was an array of ROW OBJECTS -- the declared type was simply
@@ -482,7 +489,9 @@ export const getCachedProviderDashboardTotals = cache(
     const supabase = await createClient();
     const { data, error } = await supabase
       .from("service_providers")
-      .select("average_rating, total_reviews, total_jobs_completed, total_earnings")
+      .select(
+        "average_rating, total_reviews, total_jobs_completed, total_earnings",
+      )
       .eq("id", providerId)
       .single();
 

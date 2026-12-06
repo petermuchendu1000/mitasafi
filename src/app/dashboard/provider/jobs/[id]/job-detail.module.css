@@ -176,6 +176,13 @@
   margin-top: 7px;
 }
 
+.acceptanceNote {
+  margin-top: 14px;
+  color: var(--muted);
+  font-size: 0.925rem;
+  line-height: 1.45;
+}
+
 .actions {
   display: flex;
   flex-wrap: wrap;

@@ -6,10 +6,8 @@ import {
   CalendarDays,
   CheckCircle2,
   ChevronRight,
-  Circle,
   Clock3,
   ClipboardList,
-  ShieldCheck,
   UserRound,
   Wrench,
 } from "lucide-react";
@@ -86,20 +84,10 @@ export default async function ProviderDashboardPage() {
   if (!user) redirect("/login?redirectTo=%2Fdashboard%2Fprovider");
 
   const { data } = await getProviderWithProfile(user.id);
-  if (!data || !data.hasProviderRole) redirect("/dashboard");
+  if (!data?.hasProviderRole) return null;
 
   const { profile, provider } = data;
   const firstName = profile.full_name?.trim().split(/\s+/)[0];
-  const level = profile.verification_level || "none";
-  const hasIdentity = level === "full" || provider.is_verified;
-  const verificationSteps = [
-    {
-      label: "Phone verified",
-      done: level !== "none" || !!(user.phone && user.phone_confirmed_at),
-    },
-    { label: "Account type selected", done: !!provider.business_type },
-    { label: "Identity verified", done: hasIdentity },
-  ];
 
   const now = new Date();
   const [attention, upcoming, totals] = await Promise.all([
@@ -132,40 +120,6 @@ export default async function ProviderDashboardPage() {
           {firstName ? `Welcome back, ${firstName}` : "Provider dashboard"}
         </h1>
       </header>
-
-      {!hasIdentity && (
-        <section
-          className={styles.verification}
-          aria-labelledby="verification-title"
-        >
-          <div className={styles.verificationBody}>
-            <ShieldCheck size={20} aria-hidden="true" />
-            <div>
-              <h2 id="verification-title">Finish verifying your account</h2>
-              <ul className={styles.steps} aria-label="Verification checklist">
-                {verificationSteps.map(({ label, done }) => {
-                  const Icon = done ? CheckCircle2 : Circle;
-                  return (
-                    <li key={label}>
-                      <Icon size={15} aria-hidden="true" />
-                      {label}
-                      <span className="sr-only">
-                        {done ? ", complete" : ", pending"}
-                      </span>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          </div>
-          <Link
-            href="/dashboard/verify-provider"
-            className={`${styles.primary} action-primary`}
-          >
-            Continue verification <ArrowRight size={16} aria-hidden="true" />
-          </Link>
-        </section>
-      )}
 
       <div className={styles.work}>
         <section className={styles.panel} aria-labelledby="attention-title">

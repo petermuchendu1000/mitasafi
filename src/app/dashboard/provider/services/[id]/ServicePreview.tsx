@@ -54,21 +54,18 @@ export function ServicePreview({ data }: { data: ServicePreviewData }) {
     typeof pricing?.description === "string" ? pricing.description.trim() : "";
   const description = customDescription || service.description?.trim();
   const { type, label: price } = getServiceListingPrice(pricing);
-  const verification = provider.is_verified;
-  const activeAccount =
+  const isProfileVisible =
     provider.is_active && provider.account_status === "active";
   const status = !data.is_active
     ? "Paused"
-    : activeAccount
+    : isProfileVisible
       ? "Active"
       : "Hidden";
-  const visibilityNote = !data.is_active
-    ? "Resume this service from My services to make it visible again."
-    : activeAccount
-      ? null
-      : verification
-        ? "Your provider account is currently hidden from customers."
-        : "Finish verifying your account so customers can find your services.";
+  const visibilityNote = !isProfileVisible
+    ? "Your provider profile is currently hidden from customers."
+    : !data.is_active
+      ? "Resume this service from My services to make it visible again."
+      : null;
   const editPath = `${servicesPath}/${data.id}/edit`;
   const publicPath = `/services/provider/${provider.id}/service/${data.id}`;
   const areaCount = provider.service_areas.length;
@@ -114,7 +111,7 @@ export function ServicePreview({ data }: { data: ServicePreviewData }) {
           <h1 id="preview-title">{service.name}</h1>
           <div className={styles.byline}>
             <span>{provider.business_name?.trim() || "Service provider"}</span>
-            {verification && (
+            {provider.is_verified && (
               <span className={styles.verified}>
                 <BadgeCheck size={17} aria-hidden="true" /> Verified provider
               </span>
@@ -139,11 +136,6 @@ export function ServicePreview({ data }: { data: ServicePreviewData }) {
           {status === "Active" && (
             <Link className={styles.link} href={publicPath} prefetch={false}>
               View public listing <ArrowUpRight size={16} aria-hidden="true" />
-            </Link>
-          )}
-          {status === "Hidden" && !verification && (
-            <Link className={styles.link} href="/dashboard/verify-provider">
-              Verify account <ArrowUpRight size={16} aria-hidden="true" />
             </Link>
           )}
         </aside>

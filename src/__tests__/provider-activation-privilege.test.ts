@@ -198,10 +198,8 @@ describe("B3: verification page is read-only", () => {
     }
   });
 
-  it("does not write either verification table during render", () => {
-    expect(source).not.toContain("createAdminClient");
-    expect(updateChains(source, "profiles")).toEqual([]);
-    expect(updateChains(source, "service_providers")).toEqual([]);
+  it("does not write any verification tables during render", () => {
+    expect(source).not.toMatch(/\.(update|upsert|insert|delete|rpc)\(/);
   });
 
   it("does not assert the promotion in memory", () => {
@@ -209,22 +207,25 @@ describe("B3: verification page is read-only", () => {
     expect(source).not.toMatch(/verificationLevel\s*=\s*"phone"/);
   });
 
-  it("renders from the state the database reports", () => {
-    expect(source).toContain(
-      'const verificationLevel = profile?.verification_level || "none"',
+  it("reads only the current provider's trusted phone proof", () => {
+    expect(flatten(source)).toContain(
+      '.from("phone_verifications") .select("id") .eq("user_id", user.id) .eq("status", "verified") .not("verified_at", "is", null)',
     );
-    expect(source).toContain('.select("id, phone, verification_level")');
   });
 
   it("leaves the OTP flow as the only path to 'phone'", () => {
     const actions = read("src/app/dashboard/verify-provider/actions.ts");
     expect(actions).toContain("export async function sendPhoneOTP");
     expect(actions).toContain("export async function verifyPhoneOTP");
-    // verifyPhoneOTP promotes with the service-role client, after checking the
-    // code, its expiry and its attempt count.
     expect(flatten(functionBody(actions, "verifyPhoneOTP"))).toContain(
-      'verification_level: "phone"',
+      'admin.rpc("verify_provider_phone"',
     );
+    const migration = read(
+      "supabase/migrations/20261206030000_verify_provider_phone_privately.sql",
+    );
+    expect(migration).toContain("public.verify_phone_otp(");
+    expect(migration).toMatch(/UPDATE public\.profiles[\s\S]+THEN 'phone'/);
+    expect(migration).not.toMatch(/UPDATE public\.service_providers/);
   });
 
   it("detects the patterns it forbids (guards the guard)", () => {

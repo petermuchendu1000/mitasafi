@@ -8,8 +8,8 @@ BEGIN
   SELECT id INTO v_stype FROM service_types LIMIT 1;
   INSERT INTO auth.users (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
   INSERT INTO profiles (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
-  INSERT INTO service_providers (user_id,business_name,phone,is_active)
-    VALUES (v_pu,'T','+254700000001',true) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id,business_name,phone,is_active,is_verified)
+    VALUES (v_pu,'T','+254700000001',true,true) RETURNING id INTO v_prov;
 
   -- P1: agreed_price DIFFERENT from snapshot.total must be REJECTED.
   -- Before this fix the guard read a 'total' nobody wrote, compared against

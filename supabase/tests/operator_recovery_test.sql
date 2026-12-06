@@ -9,8 +9,8 @@ BEGIN
   SELECT id INTO v_stype FROM service_types LIMIT 1;
   INSERT INTO auth.users (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid'),(v_op,'op@t.invalid');
   INSERT INTO profiles (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid'),(v_op,'op@t.invalid');
-  INSERT INTO service_providers (user_id,business_name,phone,is_active,wallet_balance,total_earnings)
-    VALUES (v_pu,'T','+254700000001',true,0,0) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id,business_name,phone,is_active,is_verified,wallet_balance,total_earnings)
+    VALUES (v_pu,'T','+254700000001',true,true,0,0) RETURNING id INTO v_prov;
 
   -- helper: a booking walked to payment_pending with an open payment
   CREATE TEMP TABLE IF NOT EXISTS _mk(bid uuid, pid uuid) ON COMMIT DROP;

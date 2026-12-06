@@ -52,3 +52,8 @@ export function isProtectedRoute(pathname: string): boolean {
 export function isAuthRoute(pathname: string): boolean {
   return authRoutes.some((route) => pathname.startsWith(route));
 }
+
+/** Admin pages use the admin role rather than marketplace roles. */
+export function isAdminRoute(pathname: string): boolean {
+  return pathname === '/admin' || pathname.startsWith('/admin/');
+}

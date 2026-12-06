@@ -6,12 +6,12 @@ import { BookingChat } from "@/components/booking/BookingChat";
 import { JobPhotos } from "@/components/booking/JobPhotos";
 import { StatusTimeline } from "@/components/booking/StatusTimeline";
 import { homeFont } from "@/components/landing/home-font";
-import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
+import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BookingQuote, BookingStatus } from "@/types/bookings";
-import { JobActionButtons } from "./JobActionButtons";
+import { JobActionButtons, type JobAcceptanceGate } from "./JobActionButtons";
 import styles from "./job-detail.module.css";
 
 interface PageProps {
@@ -116,11 +116,35 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
     );
   }
 
-  const { providerId, error: providerError } = await getCachedProviderId();
-  if (providerError || !providerId) redirect("/dashboard");
+  const { data: providerData } = await getProviderWithProfile(user.id);
+  if (!providerData?.hasProviderRole) redirect("/dashboard");
+  const { provider } = providerData;
 
   const { booking, error } = await getBookingWithQuotes(bookingId, user.id);
-  if (error || !booking || booking.provider_id !== providerId) notFound();
+  if (error || !booking || booking.provider_id !== provider.id) notFound();
+
+  const accountStatus = provider.account_status;
+  const active = provider.is_active && accountStatus === "active";
+  const legacyVerification =
+    accountStatus === "pending" ||
+    accountStatus === "pending_verification" ||
+    accountStatus === "rejected";
+  let acceptanceGate: JobAcceptanceGate | null = null;
+  if (!active && !legacyVerification) {
+    acceptanceGate = "unavailable";
+  } else if (
+    provider.verification_review_status === "pending" ||
+    accountStatus === "pending_verification"
+  ) {
+    acceptanceGate = "under-review";
+  } else if (
+    provider.verification_review_status === "rejected" ||
+    accountStatus === "rejected"
+  ) {
+    acceptanceGate = "rejected";
+  } else if (!provider.is_verified || !active) {
+    acceptanceGate = "required";
+  }
 
   if (booking.status === "submitted") {
     const admin = createAdminClient();
@@ -262,6 +286,7 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
             bookingId={booking.id}
             bookingStatus={status}
             hasActiveQuote={Boolean(activeQuote)}
+            acceptanceGate={acceptanceGate}
           />
         </section>
 

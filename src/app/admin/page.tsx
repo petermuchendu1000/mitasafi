@@ -14,9 +14,9 @@ export default async function AdminDashboardPage() {
   // Parallel queries for dashboard stats
   const [pendingVerifications, flaggedReviews] = await Promise.all([
     admin
-      .from("service_providers")
-      .select("id", { count: "exact", head: true })
-      .eq("account_status", "pending_verification")
+      .from("provider_verification_reviews")
+      .select("provider_id", { count: "exact", head: true })
+      .eq("status", "pending")
       .then(({ count }) => count ?? 0),
 
     admin

@@ -140,7 +140,7 @@ export const PROVIDER_TRUST_COLUMNS = [
  */
 export const PROVIDER_PHONE_FORMAT = /^\+?[0-9]{10,15}$/;
 
-/** The three columns that are NOT NULL with no default, per the live schema. */
+/** The fields used to create a provider profile with a contact number. */
 export interface ProviderProfileRecord {
   user_id: string;
   business_name: string;
@@ -148,14 +148,20 @@ export interface ProviderProfileRecord {
   business_type?: "individual" | "company";
 }
 
+type OnboardingProviderRecord = Omit<ProviderProfileRecord, "phone"> & {
+  phone: null;
+  is_active: true;
+  account_status: "active";
+};
+
 export type ProviderProfileFailure =
   | "missing-user-id"
   | "missing-business-name"
   | "missing-phone"
   | "invalid-phone";
 
-export type BuildProviderProfileResult =
-  | { ok: true; record: ProviderProfileRecord }
+export type BuildProviderProfileResult<Profile = ProviderProfileRecord> =
+  | { ok: true; record: Profile }
   | { ok: false; reason: ProviderProfileFailure; message: string };
 
 export interface BuildProviderProfileInput {
@@ -183,8 +189,16 @@ export interface BuildProviderProfileInput {
  * substituted a fake one at four separate call sites.
  */
 export function buildProviderProfile(
-  input: BuildProviderProfileInput,
-): BuildProviderProfileResult {
+  input: BuildProviderProfileInput & { onboarding: true },
+): BuildProviderProfileResult<OnboardingProviderRecord>;
+export function buildProviderProfile(
+  input: BuildProviderProfileInput & { onboarding?: false },
+): BuildProviderProfileResult;
+export function buildProviderProfile(
+  input: BuildProviderProfileInput & { onboarding?: boolean },
+): BuildProviderProfileResult<
+  ProviderProfileRecord | OnboardingProviderRecord
+> {
   const userId = input.userId?.trim();
   if (!userId) {
     return {
@@ -200,6 +214,20 @@ export function buildProviderProfile(
       ok: false,
       reason: "missing-business-name",
       message: "Please provide a business name.",
+    };
+  }
+
+  if (input.onboarding) {
+    return {
+      ok: true,
+      record: {
+        user_id: userId,
+        business_name: businessName,
+        business_type: input.businessType,
+        phone: null,
+        is_active: true,
+        account_status: "active",
+      },
     };
   }
 

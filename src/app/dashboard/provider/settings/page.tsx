@@ -24,7 +24,7 @@ export default async function SettingsPage() {
     getProviderWithProfile(user.id),
     getNotificationPreferences(),
   ]);
-  if (!data) redirect("/dashboard");
+  if (!data?.hasProviderRole) return null;
 
   const { provider } = data;
   const visibility =

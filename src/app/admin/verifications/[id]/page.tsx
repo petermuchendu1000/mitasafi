@@ -26,7 +26,8 @@ export default async function VerificationDetailPage({ params }: PageProps) {
   const pendingDocs = detail.documents.filter((d) => d.status === "pending");
   const rejectedDocs = detail.documents.filter((d) => d.status === "rejected");
   const approvedDocs = detail.documents.filter((d) => d.status === "approved");
-  const isActionable = pendingDocs.length > 0;
+  const isActionable =
+    detail.reviewStatus === "pending" && pendingDocs.length > 0;
 
   return (
     <div>
@@ -64,7 +65,7 @@ export default async function VerificationDetailPage({ params }: PageProps) {
             </div>
           </div>
           <div className="text-right">
-            <AccountStatusBadge status={detail.accountStatus} />
+            <ReviewStatusBadge status={detail.reviewStatus} />
             <div className="text-xs text-gray-400 mt-1">
               {detail.businessType ? (
                 <span className="capitalize">{detail.businessType}</span>
@@ -77,7 +78,10 @@ export default async function VerificationDetailPage({ params }: PageProps) {
 
         {/* Meta grid */}
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mt-6 pt-4 border-t border-gray-100">
-          <MetaItem label="Provider ID" value={detail.providerId.slice(0, 8) + "..."} />
+          <MetaItem
+            label="Provider ID"
+            value={detail.providerId.slice(0, 8) + "..."}
+          />
           <MetaItem label="User ID" value={detail.userId.slice(0, 8) + "..."} />
           <MetaItem
             label="Verification Level"
@@ -112,9 +116,10 @@ export default async function VerificationDetailPage({ params }: PageProps) {
       )}
 
       {/* Approve/Reject Actions */}
-      {isActionable && (
+      {isActionable && detail.submittedAt && (
         <VerificationActions
           providerId={detail.providerId}
+          submittedAt={detail.submittedAt}
           documents={pendingDocs}
         />
       )}
@@ -123,12 +128,11 @@ export default async function VerificationDetailPage({ params }: PageProps) {
       {!isActionable && detail.documents.length > 0 && (
         <div className="bg-gray-50 rounded-xl border border-gray-200 p-6 text-center">
           <p className="text-gray-600 font-medium">
-            {approvedDocs.length > 0
+            {detail.reviewStatus === "approved" && approvedDocs.length > 0
               ? "All documents have been approved."
               : rejectedDocs.length > 0
                 ? "Documents have been rejected. Awaiting provider re-submission."
-                : "No pending documents to review."
-            }
+                : "No pending documents to review."}
           </p>
         </div>
       )}
@@ -140,9 +144,9 @@ export default async function VerificationDetailPage({ params }: PageProps) {
 // SMALL COMPONENTS
 // ---------------------------------------------------------------------------
 
-function AccountStatusBadge({ status }: { status: string | null }) {
+function ReviewStatusBadge({ status }: { status: string | null }) {
   const map: Record<string, { label: string; cls: string }> = {
-    pending_verification: {
+    pending: {
       label: "Pending Review",
       cls: "bg-amber-50 text-amber-700 border-amber-200",
     },
@@ -150,7 +154,7 @@ function AccountStatusBadge({ status }: { status: string | null }) {
       label: "Rejected",
       cls: "bg-red-50 text-red-700 border-red-200",
     },
-    active: {
+    approved: {
       label: "Verified",
       cls: "bg-green-50 text-green-700 border-green-200",
     },

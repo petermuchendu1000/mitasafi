@@ -40,6 +40,8 @@ export type NotificationType =
   | 'system'
   // Booking notification types (from lib/notifications/triggers.ts)
   | 'booking_new'
+  | 'verification_approved'
+  | 'verification_rejected'
   | 'booking_accepted'
   | 'booking_cancelled'
   | 'booking_cancelled_by_customer'

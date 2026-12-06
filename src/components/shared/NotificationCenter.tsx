@@ -1,12 +1,18 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { useNotifications } from "@/hooks";
+import { useNotifications, type Notification } from "@/hooks";
 import { formatDistanceToNow } from "date-fns";
 import { Bell, Check, Trash2, X } from "lucide-react";
 import Link from "next/link";
 
-export function NotificationCenter({ triggerIcon }: { triggerIcon?: React.ReactNode }) {
+export function NotificationCenter({
+  triggerIcon,
+  onNotification,
+}: {
+  triggerIcon?: React.ReactNode;
+  onNotification?: (notification: Notification) => void;
+}) {
   const {
     notifications,
     unreadCount,
@@ -14,7 +20,7 @@ export function NotificationCenter({ triggerIcon }: { triggerIcon?: React.ReactN
     markAsRead,
     markAllAsRead,
     deleteNotification,
-  } = useNotifications();
+  } = useNotifications({ onNotification });
 
   const [isOpen, setIsOpen] = useState(false);
   const dropdownRef = useRef<HTMLDivElement>(null);

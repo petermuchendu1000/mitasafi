@@ -23,6 +23,9 @@ import {
 } from "@/lib/cache/queries";
 import { ProviderDashboardShell } from "./ProviderDashboardShell";
 
+const onboardingPath =
+  "/onboarding/provider-type?redirectTo=/dashboard/provider";
+
 interface ProviderLayoutProps {
   children: React.ReactNode;
 }
@@ -50,26 +53,33 @@ export default async function ProviderDashboardLayout({
     redirect("/login?redirectTo=/dashboard/provider");
   }
 
-  // Get provider with complete profile (cached — shared with page.tsx)
-  const { data: providerData, error: providerError } =
-    await getProviderWithProfile(user.id);
+  const {
+    data: providerData,
+    error: providerError,
+    needsProviderSetup,
+  } = await getProviderWithProfile(user.id);
 
-  // If no provider profile exists, they need to complete onboarding
-  if (providerError || !providerData) {
-    redirect("/dashboard");
+  if (providerError) {
+    return (
+      <main className="mx-auto max-w-lg space-y-4 px-4 py-10">
+        <h1 className="text-2xl font-semibold">
+          We couldn’t load your dashboard
+        </h1>
+        <p>Try again to open your provider dashboard.</p>
+        <a
+          href="/dashboard/provider"
+          className="inline-flex min-h-11 items-center font-semibold text-brand-700"
+        >
+          Reload dashboard
+        </a>
+      </main>
+    );
   }
+  if (needsProviderSetup) redirect(onboardingPath);
+  if (!providerData?.hasProviderRole) redirect("/dashboard");
 
-  const { provider, profile: userProfile, hasProviderRole } = providerData;
-
-  // Check if user has service_provider role
-  if (!hasProviderRole) {
-    redirect("/dashboard");
-  }
-
-  // Check if provider has selected their type (individual/company)
-  if (!provider.business_type) {
-    redirect("/onboarding/provider-type?redirectTo=/dashboard/provider");
-  }
+  const { provider, profile: userProfile } = providerData;
+  if (!provider.business_type) redirect(onboardingPath);
 
   // Get verification status
   const verificationLevel = userProfile.verification_level || "none";

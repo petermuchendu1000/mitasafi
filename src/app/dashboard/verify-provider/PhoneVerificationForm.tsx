@@ -1,20 +1,7 @@
-/**
- * Phone Verification Form
- *
- * Client component handling the phone verification flow:
- * 1. Enter/confirm phone number
- * 2. Send OTP
- * 3. Enter OTP code
- * 4. Verify and proceed
- *
- * Uses optimistic UI and handles all edge cases.
- */
-
 "use client";
 
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
 import { sendPhoneOTP, verifyPhoneOTP } from "./actions";
 
 interface PhoneVerificationFormProps {
@@ -22,42 +9,26 @@ interface PhoneVerificationFormProps {
   userId: string;
 }
 
-type Step = "phone" | "otp" | "success";
+const codeLength = 6;
+const resendDelay = 60;
 
-// Kenyan phone number formatting
+const inputClassName =
+  "block min-h-12 w-full rounded-lg border border-gray-300 px-4 py-2.5 text-base text-gray-900 focus:border-teal-600 focus:ring-2 focus:ring-teal-600 aria-[invalid=true]:border-red-500";
+const submitClassName =
+  "action-primary min-h-12 w-full rounded-lg px-4 py-2.5 font-semibold disabled:cursor-not-allowed disabled:opacity-50";
+
 function formatKenyanPhone(value: string): string {
-  // Remove all non-digits
   const digits = value.replace(/\D/g, "");
-
-  // Handle different input formats
-  if (digits.startsWith("254")) {
-    // Already has country code
-    return "+" + digits;
-  } else if (digits.startsWith("0")) {
-    // Kenyan local format (07...)
-    return "+254" + digits.slice(1);
-  } else if (digits.startsWith("7") || digits.startsWith("1")) {
-    // Just the number without 0
-    return "+254" + digits;
-  }
-
-  return digits ? "+" + digits : "";
+  if (digits.startsWith("0")) return `+254${digits.slice(1)}`;
+  if (digits.startsWith("7") || digits.startsWith("1")) return `+254${digits}`;
+  return digits ? `+${digits}` : "";
 }
 
-// Validate Kenyan phone number
-function isValidKenyanPhone(phone: string): boolean {
-  const cleaned = phone.replace(/\D/g, "");
-  // Must be 12 digits starting with 254
-  return cleaned.length === 12 && cleaned.startsWith("254");
-}
-
-// Format for display
 function formatPhoneDisplay(phone: string): string {
-  const cleaned = phone.replace(/\D/g, "");
-  if (cleaned.length === 12 && cleaned.startsWith("254")) {
-    return `+${cleaned.slice(0, 3)} ${cleaned.slice(3, 6)} ${cleaned.slice(6, 9)} ${cleaned.slice(9)}`;
-  }
-  return phone;
+  const digits = phone.replace(/\D/g, "");
+  return /^254\d{9}$/.test(digits)
+    ? `+${digits.slice(0, 3)} ${digits.slice(3, 6)} ${digits.slice(6, 9)} ${digits.slice(9)}`
+    : phone;
 }
 
 export function PhoneVerificationForm({
@@ -65,361 +36,230 @@ export function PhoneVerificationForm({
   userId,
 }: PhoneVerificationFormProps) {
   const router = useRouter();
-  const [step, setStep] = useState<Step>("phone");
-  const [phone, setPhone] = useState(
-    initialPhone ? formatKenyanPhone(initialPhone) : "",
-  );
-  const [displayPhone, setDisplayPhone] = useState(
+  const [step, setStep] = useState<"phone" | "otp" | "success">("phone");
+  const [displayPhone, setDisplayPhone] = useState(() =>
     initialPhone ? formatPhoneDisplay(formatKenyanPhone(initialPhone)) : "",
   );
-  const [otp, setOtp] = useState(["", "", "", "", "", ""]);
-  const [isLoading, setIsLoading] = useState(false);
+  const [otp, setOtp] = useState("");
+  const [pending, setPending] = useState<"send" | "resend" | "verify" | null>(
+    null,
+  );
   const [error, setError] = useState<string | null>(null);
   const [countdown, setCountdown] = useState(0);
-  // DEV MODE: Show OTP when SMS is disabled
-  const [devOtp, setDevOtp] = useState<string | null>(null);
+  const otpInput = useRef<HTMLInputElement>(null);
 
-  const otpRefs = useRef<(HTMLInputElement | null)[]>([]);
-
-  // Derived, not synchronised by an effect.
-  //
-  // canResend was state, flipped to true by the countdown effect below once the
-  // counter reached zero. It is a restatement of its own two inputs, so there was a
-  // render in between where countdown was already 0 and canResend was still false —
-  // and that render is the one that drew "Resend in 0s" instead of the Resend button.
-  // Deriving removes the gap: there is no render in which the two disagree.
-  //
-  // setCanResend(false) also appeared at both places that start a new countdown
-  // (handleSendOTP, handleResend) because state has to be put back by hand. Nothing
-  // puts this back; countdown going to 60 is what makes it false.
+  const phone = formatKenyanPhone(displayPhone);
   const canResend = step === "otp" && countdown === 0;
 
-  // Countdown timer for resend.
-  //
-  // setCountdown here is inside a setTimeout callback, so it is a write from a timer
-  // rather than a synchronous write during the effect body, which is why the rule
-  // never reported this one and why it correctly stays an effect.
   useEffect(() => {
-    if (countdown <= 0) return;
+    if (countdown <= 0 || step !== "otp") return;
     const timer = setTimeout(() => setCountdown(countdown - 1), 1000);
     return () => clearTimeout(timer);
-  }, [countdown]);
+  }, [countdown, step]);
 
-  // Handle phone input change
-  const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const value = e.target.value;
-    // Allow only digits, +, and spaces for display
-    const cleaned = value.replace(/[^\d+\s]/g, "");
-    setDisplayPhone(cleaned);
+  useEffect(() => {
+    if (step === "otp") otpInput.current?.focus();
+  }, [step]);
 
-    // Store clean version
-    const formatted = formatKenyanPhone(cleaned);
-    setPhone(formatted);
-    setError(null);
-  };
-
-  // Handle phone submission
-  const handleSendOTP = async () => {
-    setError(null);
-
-    if (!isValidKenyanPhone(phone)) {
-      setError("Please enter a valid Kenyan phone number (e.g., 0712 345 678)");
+  async function requestCode(action: "send" | "resend") {
+    if (pending || (action === "resend" && !canResend)) return;
+    if (!/^\+254\d{9}$/.test(phone)) {
+      setError("Enter a Kenyan phone number, for example 0712 345 678.");
       return;
     }
 
-    setIsLoading(true);
+    setPending(action);
+    setError(null);
+    setOtp("");
 
     try {
       const result = await sendPhoneOTP(phone, userId);
-
-      if (result.success) {
-        setStep("otp");
-        setCountdown(60); // 60 second countdown
-        // DEV MODE: Store OTP for display
-        if (result.devOtp) {
-          setDevOtp(result.devOtp);
-        }
-        // Focus first OTP input
-        setTimeout(() => otpRefs.current[0]?.focus(), 100);
-      } else {
-        setError(result.error || "Failed to send verification code");
+      if (!result.success) {
+        setError(result.error || "Couldn’t send the code. Try again.");
+        return;
       }
-    } catch (err) {
-      setError("Something went wrong. Please try again.");
+
+      setStep("otp");
+      setCountdown(resendDelay);
+      if (action === "resend") otpInput.current?.focus();
+    } catch {
+      setError("Couldn’t send the code. Try again.");
     } finally {
-      setIsLoading(false);
+      setPending(null);
     }
-  };
+  }
 
-  // Handle OTP input
-  const handleOtpChange = (index: number, value: string) => {
-    // Only allow single digit
-    const digit = value.replace(/\D/g, "").slice(-1);
+  async function verifyCode(code: string) {
+    if (pending || code.length !== codeLength) return;
 
-    const newOtp = [...otp];
-    newOtp[index] = digit;
-    setOtp(newOtp);
+    setPending("verify");
     setError(null);
-
-    // Auto-advance to next input
-    if (digit && index < 5) {
-      otpRefs.current[index + 1]?.focus();
-    }
-
-    // Auto-submit when all digits entered
-    if (digit && index === 5 && newOtp.every((d) => d)) {
-      handleVerifyOTP(newOtp.join(""));
-    }
-  };
-
-  // Handle OTP paste
-  const handleOtpPaste = (e: React.ClipboardEvent) => {
-    e.preventDefault();
-    const pastedData = e.clipboardData
-      .getData("text")
-      .replace(/\D/g, "")
-      .slice(0, 6);
-
-    if (pastedData.length === 6) {
-      const newOtp = pastedData.split("");
-      setOtp(newOtp);
-      // Focus last input and auto-submit
-      otpRefs.current[5]?.focus();
-      handleVerifyOTP(pastedData);
-    }
-  };
-
-  // Handle backspace in OTP
-  const handleOtpKeyDown = (index: number, e: React.KeyboardEvent) => {
-    if (e.key === "Backspace" && !otp[index] && index > 0) {
-      otpRefs.current[index - 1]?.focus();
-    }
-  };
-
-  // Handle OTP verification
-  const handleVerifyOTP = useCallback(
-    async (code: string) => {
-      if (code.length !== 6) return;
-
-      setIsLoading(true);
-      setError(null);
-
-      try {
-        const result = await verifyPhoneOTP(code, phone, userId);
-
-        if (result.success) {
-          setStep("success");
-          // Redirect after brief success message
-          setTimeout(() => {
-            router.push("/dashboard/provider");
-            router.refresh();
-          }, 1500);
-        } else {
-          setError(result.error || "Invalid verification code");
-          // Clear OTP on error
-          setOtp(["", "", "", "", "", ""]);
-          otpRefs.current[0]?.focus();
-        }
-      } catch (err) {
-        setError("Verification failed. Please try again.");
-      } finally {
-        setIsLoading(false);
-      }
-    },
-    [phone, userId, router],
-  );
-
-  // Handle resend
-  const handleResend = async () => {
-    if (!canResend) return;
-
-    setIsLoading(true);
-    setError(null);
-    setOtp(["", "", "", "", "", ""]);
-    setDevOtp(null);
 
     try {
-      const result = await sendPhoneOTP(phone, userId);
-
-      if (result.success) {
-        setCountdown(60);
-        // DEV MODE: Store OTP for display
-        if (result.devOtp) {
-          setDevOtp(result.devOtp);
-        }
-        otpRefs.current[0]?.focus();
-      } else {
-        setError(result.error || "Failed to resend code");
+      const result = await verifyPhoneOTP(code, phone, userId);
+      if (!result.success) {
+        setError(result.error || "Invalid verification code.");
+        setOtp("");
+        otpInput.current?.focus();
+        return;
       }
-    } catch (err) {
-      setError("Failed to resend. Please try again.");
-    } finally {
-      setIsLoading(false);
-    }
-  };
 
-  // Render phone input step
+      setStep("success");
+      router.refresh();
+    } catch {
+      setError("Couldn’t verify the code. Try again.");
+    } finally {
+      setPending(null);
+    }
+  }
+
   if (step === "phone") {
     return (
-      <div className="space-y-5">
-        {/* Phone Input */}
+      <form
+        className="space-y-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          void requestCode("send");
+        }}
+      >
         <div>
           <label
             htmlFor="phone"
-            className="block text-sm font-medium text-gray-700 mb-1.5"
+            className="mb-1.5 block text-sm font-medium text-gray-900"
           >
-            Phone Number
+            Phone number
           </label>
           <input
             id="phone"
             type="tel"
             value={displayPhone}
-            onChange={handlePhoneChange}
+            onChange={(event) => {
+              setDisplayPhone(event.target.value.replace(/[^\d+\s]/g, ""));
+              setError(null);
+            }}
+            className={inputClassName}
             placeholder="0712 345 678"
-            className={`
-              block w-full px-4 py-2.5
-              border rounded-lg
-              text-gray-900 placeholder-gray-400
-              focus:ring-2 focus:ring-teal-500 focus:border-teal-500
-              ${error ? "border-red-300" : "border-gray-300"}
-            `}
             autoComplete="tel"
-            autoFocus
+            aria-describedby={error ? "phone-error" : undefined}
+            aria-invalid={Boolean(error)}
+            readOnly={Boolean(pending)}
           />
         </div>
 
-        {/* Error Message */}
-        {error && <p className="text-sm text-red-600">{error}</p>}
-
-        {/* Submit Button */}
-        <button
-          onClick={handleSendOTP}
-          disabled={isLoading || !phone}
-          className={`
-            w-full py-2.5 rounded-lg font-medium transition-colors
-            ${
-              isLoading || !phone
-                ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                : "action-primary"
-            }
-          `}
-        >
-          {isLoading ? "Sending..." : "Send code"}
-        </button>
-
-        {/* Skip Option */}
-        <p className="text-center text-sm text-gray-500">
-          <a href="/auth/signout" className="hover:text-gray-700">
-            I&apos;ll do this later
-          </a>
-        </p>
-      </div>
-    );
-  }
-
-  // Render OTP input step
-  if (step === "otp") {
-    return (
-      <div className="space-y-5">
-        {/* Phone Display */}
-        <div className="text-center">
-          <p className="text-sm text-gray-600">
-            Code sent to{" "}
-            <span className="font-medium text-gray-900">
-              {formatPhoneDisplay(phone)}
-            </span>
+        {error && (
+          <p id="phone-error" role="alert" className="text-sm text-red-700">
+            {error}
           </p>
-          <button
-            onClick={() => setStep("phone")}
-            className="text-teal-600 text-sm hover:underline"
-          >
-            Change
-          </button>
-        </div>
-
-        {/* DEV MODE: Show OTP for testing */}
-        {devOtp && (
-          <div className="bg-amber-50 border border-amber-200 rounded-lg p-3 text-center">
-            <p className="text-xs text-amber-600 font-medium">
-              DEV MODE - SMS DISABLED
-            </p>
-            <p className="text-lg font-mono font-bold text-amber-800 tracking-wider mt-1">
-              {devOtp}
-            </p>
-          </div>
         )}
 
-        {/* OTP Input Grid */}
-        <div className="flex justify-center gap-2">
-          {otp.map((digit, index) => (
-            <input
-              key={index}
-              ref={(el) => {
-                otpRefs.current[index] = el;
-              }}
-              type="text"
-              inputMode="numeric"
-              maxLength={1}
-              value={digit}
-              onChange={(e) => handleOtpChange(index, e.target.value)}
-              onKeyDown={(e) => handleOtpKeyDown(index, e)}
-              onPaste={handleOtpPaste}
-              className={`
-                w-10 h-12 text-center text-lg font-semibold
-                border rounded-lg
-                focus:ring-2 focus:ring-teal-500 focus:border-teal-500
-                ${error ? "border-red-300" : digit ? "border-teal-500" : "border-gray-300"}
-              `}
-              disabled={isLoading}
-            />
-          ))}
-        </div>
-
-        {/* Error Message */}
-        {error && <p className="text-sm text-red-600 text-center">{error}</p>}
-
-        {/* Verify Button */}
         <button
-          onClick={() => handleVerifyOTP(otp.join(""))}
-          disabled={isLoading || otp.some((d) => !d)}
-          className={`
-            w-full py-2.5 rounded-lg font-medium transition-colors
-            ${
-              isLoading || otp.some((d) => !d)
-                ? "bg-gray-100 text-gray-400 cursor-not-allowed"
-                : "action-primary"
-            }
-          `}
+          type="submit"
+          disabled={Boolean(pending) || !phone}
+          className={submitClassName}
         >
-          {isLoading ? "Verifying..." : "Verify"}
+          {pending === "send" ? "Sending…" : "Send code"}
         </button>
-
-        {/* Resend Option */}
-        <p className="text-center text-sm text-gray-500">
-          {canResend ? (
-            <button
-              onClick={handleResend}
-              disabled={isLoading}
-              className="text-teal-600 hover:underline"
-            >
-              Resend code
-            </button>
-          ) : (
-            <>Resend in {countdown}s</>
-          )}
-        </p>
-      </div>
+      </form>
     );
   }
 
-  // Render success step
+  if (step === "success") {
+    return (
+      <p role="status" className="text-sm text-gray-700">
+        Phone verified. Loading document upload…
+      </p>
+    );
+  }
+
   return (
-    <div className="text-center py-6">
-      <div className="w-12 h-12 mx-auto mb-3 bg-green-100 rounded-full flex items-center justify-center">
-        <CheckCircle2 className="w-6 h-6 text-green-600" />
+    <form
+      className="space-y-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void verifyCode(otp);
+      }}
+    >
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <p id="otp-destination" className="text-sm text-gray-600">
+          Code sent to{" "}
+          <span className="font-medium text-gray-900">
+            {formatPhoneDisplay(phone)}
+          </span>
+        </p>
+        <button
+          type="button"
+          disabled={Boolean(pending)}
+          onClick={() => {
+            setError(null);
+            setStep("phone");
+          }}
+          className="min-h-11 text-sm font-semibold text-teal-700 hover:underline disabled:opacity-50"
+        >
+          Change number
+        </button>
       </div>
-      <p className="font-medium text-gray-900">Phone verified</p>
-      <p className="text-sm text-gray-500 mt-1">Redirecting...</p>
-    </div>
+
+      <div>
+        <label
+          htmlFor="phone-otp"
+          className="mb-1.5 block text-sm font-medium text-gray-900"
+        >
+          6-digit code
+        </label>
+        <input
+          id="phone-otp"
+          ref={otpInput}
+          type="text"
+          inputMode="numeric"
+          autoComplete="one-time-code"
+          value={otp}
+          onChange={(event) => {
+            const code = event.target.value
+              .replace(/\D/g, "")
+              .slice(0, codeLength);
+            if (code === otp) return;
+
+            setOtp(code);
+            setError(null);
+            if (code.length === codeLength) void verifyCode(code);
+          }}
+          className={`${inputClassName} font-mono tracking-widest`}
+          aria-describedby={
+            error ? "otp-destination otp-error" : "otp-destination"
+          }
+          aria-invalid={Boolean(error)}
+          readOnly={Boolean(pending)}
+        />
+      </div>
+
+      {error && (
+        <p id="otp-error" role="alert" className="text-sm text-red-700">
+          {error}
+        </p>
+      )}
+
+      <button
+        type="submit"
+        disabled={Boolean(pending) || otp.length !== codeLength}
+        className={submitClassName}
+      >
+        {pending === "verify" ? "Verifying…" : "Verify phone"}
+      </button>
+
+      <div className="flex min-h-11 items-center justify-center text-sm text-gray-600">
+        {canResend ? (
+          <button
+            type="button"
+            onClick={() => void requestCode("resend")}
+            disabled={Boolean(pending)}
+            className="min-h-11 font-semibold text-teal-700 hover:underline disabled:opacity-50"
+          >
+            {pending === "resend" ? "Resending…" : "Resend code"}
+          </button>
+        ) : (
+          <>Resend in {countdown}s</>
+        )}
+      </div>
+    </form>
   );
 }

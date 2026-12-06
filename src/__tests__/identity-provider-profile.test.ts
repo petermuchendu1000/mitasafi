@@ -134,7 +134,7 @@ describe("buildProviderProfile", () => {
     phoneCandidates: ["+254712345678"],
   };
 
-  it("builds the three NOT NULL columns from valid input", () => {
+  it("builds a provider profile with a valid contact number", () => {
     const result = buildProviderProfile(VALID);
     expect(result.ok).toBe(true);
     if (!result.ok) return;
@@ -142,6 +142,25 @@ describe("buildProviderProfile", () => {
       user_id: VALID.userId,
       business_name: "Acme Plumbing",
       phone: "+254712345678",
+    });
+  });
+
+  it("creates a public provider profile without a contact number", () => {
+    const result = buildProviderProfile({
+      ...VALID,
+      businessType: "company",
+      onboarding: true,
+    });
+    expect(result).toEqual({
+      ok: true,
+      record: {
+        user_id: VALID.userId,
+        business_name: VALID.businessName,
+        business_type: "company",
+        phone: null,
+        is_active: true,
+        account_status: "active",
+      },
     });
   });
 

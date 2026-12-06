@@ -15,12 +15,12 @@ import {
   getPrimaryRoleByHierarchy,
 } from "@/types/db-helpers";
 import {
+  hasRole,
   normalizeRoleParam,
   readActiveRoles,
   productRoleNames,
   type RoleQueryClient,
 } from "@/lib/identity/roles";
-import { buildProviderProfile } from "@/lib/identity/provider-profile";
 // The open-redirect control, from the one module that owns it. See the note in
 // login/page.tsx: this file held a byte-identical private copy.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
@@ -106,6 +106,14 @@ function SignupPageContent() {
     }
     // No role = go to browse page (home seekers don't have a dashboard)
     return "/properties";
+  };
+
+  const getRoleSetupDestination = (role: UserRole, destination: string) => {
+    if (role !== "service_provider") return destination;
+    const dashboard = /^\/dashboard(?:[/?]|$)/.test(destination)
+      ? destination
+      : "/dashboard/provider";
+    return `/onboarding/provider-type?redirectTo=${encodeURIComponent(dashboard)}`;
   };
 
   // Handle showWarning=true from auth callback (Google OAuth role upgrade flow)
@@ -342,60 +350,12 @@ function SignupPageContent() {
               // Add role without friction
               await addRoleToUser(data.user.id, userRole);
 
-              // For service providers, create the service_providers business profile if it doesn't exist
-              if (userRole === "service_provider") {
-                const { data: existingProvider } = await supabase
-                  .from("service_providers")
-                  .select("id")
-                  .eq("user_id", data.user.id)
-                  .maybeSingle();
-
-                if (!existingProvider) {
-                  const { data: profile } = await supabase
-                    .from("profiles")
-                    .select("full_name")
-                    .eq("id", data.user.id)
-                    .single();
-
-                  // This payload previously carried a `status` key set to
-                  // "pending" and no phone, so it failed on every call for two
-                  // independent reasons and the error was only logged. There is
-                  // no status column on service_providers; it is account_status.
-                  // fullPhone is the number OTP-verified moments ago in this
-                  // same handler, so it is the strongest candidate there is.
-                  const built = buildProviderProfile({
-                    userId: data.user.id,
-                    businessName:
-                      (profile as { full_name?: string } | null)?.full_name ||
-                      data.user.user_metadata?.full_name ||
-                      "My Business",
-                    phoneCandidates: [fullPhone, data.user.phone],
-                  });
-
-                  if (!built.ok) {
-                    setError(built.message);
-                    return;
-                  }
-
-                  const { error: providerError } = await supabase
-                    .from("service_providers")
-                    .insert(built.record as never);
-
-                  if (providerError) {
-                    console.error(
-                      "Error creating service provider profile for existing user:",
-                      providerError,
-                    );
-                    setError(
-                      "We could not finish setting up your provider profile. Please try again.",
-                    );
-                    return;
-                  }
-                }
-              }
-
-              const targetUrl = getIntentBasedRedirect(userRole);
-              router.push(targetUrl);
+              router.push(
+                getRoleSetupDestination(
+                  userRole,
+                  getIntentBasedRedirect(userRole),
+                ),
+              );
             }
           } else {
             // New user with role request - add it
@@ -408,41 +368,12 @@ function SignupPageContent() {
             // was just chosen, so signing up as a provider could lower the
             // primary_role of someone who was already a landlord.
 
-            // For service providers, create the service_providers business profile
-            // This is required before redirecting to provider onboarding
-            if (userRole === "service_provider") {
-              const built = buildProviderProfile({
-                userId: data.user.id,
-                businessName:
-                  data.user.user_metadata?.full_name ||
-                  data.user.user_metadata?.name ||
-                  data.user.email?.split("@")[0] ||
-                  "My Business",
-                phoneCandidates: [fullPhone, data.user.phone],
-              });
-
-              if (!built.ok) {
-                setError(built.message);
-                return;
-              }
-
-              const { error: providerError } = await supabase
-                .from("service_providers")
-                .insert(built.record as never);
-
-              if (providerError) {
-                console.error(
-                  "Error creating service provider profile during phone signup:",
-                  providerError,
-                );
-                setError(
-                  "We could not finish setting up your provider profile. Please try again.",
-                );
-                return;
-              }
-            }
-
-            router.push(getIntentBasedRedirect(userRole));
+            router.push(
+              getRoleSetupDestination(
+                userRole,
+                getIntentBasedRedirect(userRole),
+              ),
+            );
           }
         } else {
           // No role selected - basic user, just redirect
@@ -521,64 +452,15 @@ function SignupPageContent() {
         await addRoleToUser(existingUserId, targetRole);
       }
 
-      // For service providers, create the service_providers business profile if needed
+      // Confirm the provider role is active before opening account setup.
       if (targetRole === "service_provider") {
-        const { data: existingProvider } = await supabase
-          .from("service_providers")
-          .select("id")
-          .eq("user_id", existingUserId)
-          .maybeSingle();
-
-        if (!existingProvider) {
-          // `phone` is selected as well as full_name now. The previous payload
-          // passed a hardcoded number UNCONDITIONALLY, with a comment saying it
-          // "will be updated in onboarding" -- nothing updates it, and the
-          // number is the company's own support line, so the provider was
-          // published with Mitasafi's phone as their contact.
-          const { data: profile } = await supabase
-            .from("profiles")
-            .select("full_name, phone")
-            .eq("id", existingUserId)
-            .single();
-
-          const storedProfile = profile as {
-            full_name?: string | null;
-            phone?: string | null;
-          } | null;
-
-          // fullPhone is not in scope in this handler. Two candidates: the
-          // phone stored on the profile at signup, and the number typed into
-          // this page's own form -- which is populated on the phone-OTP path
-          // that reaches this modal, and empty on the Google OAuth path.
-          const typedPhone = phoneNumber
-            ? `+254${phoneNumber.replace(/\D/g, "")}`
-            : null;
-
-          const built = buildProviderProfile({
-            userId: existingUserId,
-            businessName: storedProfile?.full_name || "My Business",
-            phoneCandidates: [storedProfile?.phone, typedPhone],
-          });
-
-          if (!built.ok) {
-            setError(built.message);
-            return;
-          }
-
-          const { error: providerError } = await supabase
-            .from("service_providers")
-            .insert(built.record as never);
-
-          if (providerError) {
-            console.error(
-              "Error creating service provider profile during role upgrade:",
-              providerError,
-            );
-            setError(
-              "We could not finish setting up your provider profile. Please try again.",
-            );
-            return;
-          }
+        const { roles, error: rolesError } = await readActiveRoles(
+          supabase as unknown as RoleQueryClient,
+          existingUserId,
+        );
+        if (rolesError || !hasRole(roles, "service_provider")) {
+          setError("We couldn’t add your provider role. Please try again.");
+          return;
         }
       }
 
@@ -599,7 +481,7 @@ function SignupPageContent() {
         targetUrl.startsWith("/dashboard") && !targetUrl.includes("?")
           ? `${targetUrl}?newRole=${targetRole}`
           : targetUrl;
-      router.push(finalUrl);
+      router.push(getRoleSetupDestination(targetRole, finalUrl));
     } catch {
       setError("Failed to add role. Please try again.");
     } finally {
@@ -724,7 +606,9 @@ function SignupPageContent() {
                 {roleUpgradeWarning.cancelButton}
               </button>
             </div>
-            <p className={styles.terms}>{roleUpgradeWarning.footer}</p>
+            {roleUpgradeWarning.footer && (
+              <p className={styles.terms}>{roleUpgradeWarning.footer}</p>
+            )}
           </>
         ) : (
           <>

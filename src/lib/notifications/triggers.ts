@@ -921,50 +921,55 @@ export async function notifyProviderVerificationApproved(params: {
   providerUserId: string;
   providerId: string;
   providerName: string;
+  bookingId?: string;
 }): Promise<NotificationResult> {
   return createNotification({
     userId: params.providerUserId,
     userRole: "provider",
     type: "verification_approved",
-    title: "Verification approved!",
-    message: `Congratulations ${params.providerName}! Your identity has been verified. Your profile is now visible to customers.`,
+    title: "Your account is verified",
+    message: params.bookingId
+      ? "Your account is verified. Open your request to continue."
+      : "Your account is verified. You can now accept booking requests.",
     providerId: params.providerId,
-    actionUrl: "/dashboard/provider",
+    bookingId: params.bookingId,
+    actionUrl: params.bookingId
+      ? `/dashboard/provider/jobs/${params.bookingId}`
+      : "/dashboard/provider/jobs",
     inApp: true,
     email: true,
     sms: true,
     channelContext: {
       providerName: params.providerName,
+      bookingId: params.bookingId,
     },
   });
 }
 
-/**
- * Notify a provider that their verification has been rejected.
- *
- * Called from: admin rejectVerification server action.
- * Recipient: the provider whose documents were rejected.
- */
+/** Notify the provider and direct them to the private review feedback. */
 export async function notifyProviderVerificationRejected(params: {
   providerUserId: string;
   providerId: string;
   providerName: string;
-  reason: string;
+  bookingId?: string;
 }): Promise<NotificationResult> {
   return createNotification({
     userId: params.providerUserId,
     userRole: "provider",
     type: "verification_rejected",
-    title: "Verification update required",
-    message: `Hi ${params.providerName}, your verification documents need attention: ${params.reason}. Please re-upload corrected documents.`,
+    title: "Your verification needs an update",
+    message: "Open verification to see what to update and resubmit your documents.",
     providerId: params.providerId,
-    actionUrl: "/dashboard/verify-provider",
+    bookingId: params.bookingId,
+    actionUrl: params.bookingId
+      ? `/dashboard/verify-provider?booking=${params.bookingId}`
+      : "/dashboard/verify-provider",
     inApp: true,
     email: true,
     sms: true,
     channelContext: {
       providerName: params.providerName,
-      reason: params.reason,
+      bookingId: params.bookingId,
     },
   });
 }

@@ -17,6 +17,7 @@ import {
 
 interface VerificationActionsProps {
   providerId: string;
+  submittedAt: string;
   documents: Array<{
     id: string;
     documentType: string;
@@ -27,6 +28,7 @@ type Mode = "idle" | "confirming-approve" | "rejecting";
 
 export function VerificationActions({
   providerId,
+  submittedAt,
   documents,
 }: VerificationActionsProps) {
   const router = useRouter();
@@ -42,7 +44,7 @@ export function VerificationActions({
   const handleApprove = () => {
     setError(null);
     startTransition(async () => {
-      const result = await approveVerification(providerId);
+      const result = await approveVerification(providerId, submittedAt);
       if (result.success) {
         setSuccess("Provider approved successfully.");
         setMode("idle");
@@ -77,9 +79,13 @@ export function VerificationActions({
     }
 
     startTransition(async () => {
-      const result = await rejectVerification(providerId, reasonsPayload);
+      const result = await rejectVerification(
+        providerId,
+        submittedAt,
+        reasonsPayload,
+      );
       if (result.success) {
-        setSuccess("Verification rejected. Provider has been notified.");
+        setSuccess("Corrections requested.");
         setMode("idle");
         router.refresh();
       } else {
@@ -138,8 +144,9 @@ export function VerificationActions({
       {mode === "confirming-approve" && (
         <div>
           <p className="text-sm text-gray-600 mb-4">
-            This will approve all {documents.length} pending document(s),
-            verify the provider, and make their profile visible to customers.
+            This will approve all {documents.length} pending document(s), verify
+            the provider and allow them to accept bookings when their profile is
+            active.
           </p>
           <div className="flex gap-3">
             <button
@@ -169,8 +176,8 @@ export function VerificationActions({
       {mode === "rejecting" && (
         <div>
           <p className="text-sm text-gray-600 mb-4">
-            Provide a reason for each document, or a general reason.
-            The provider will see these reasons and can re-submit.
+            Provide a reason for each document, or a general reason. The
+            provider will see these reasons and can re-submit.
           </p>
 
           {/* Per-document reasons */}
