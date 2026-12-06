@@ -61,6 +61,7 @@ it("preserves validated queue state through the case link and pagination", async
         disputeType: "safety",
         severity: "high",
         status: "investigating",
+        refundStatus: null,
         createdAt: "2026-11-24T10:00:00Z",
       },
     ],
@@ -148,6 +149,7 @@ it("marks a closed case whose booking still needs follow-up", async () => {
         disputeType: "pricing",
         severity: "medium",
         status: "closed",
+        refundStatus: null,
         createdAt: null,
       },
     ],
@@ -166,3 +168,65 @@ it("marks a closed case whose booking still needs follow-up", async () => {
     "/admin/disputes/" + caseId + "?status=follow-up",
   );
 });
+
+it.each([
+  ["all", "pending", "Refund pending"],
+  ["refund-review", "approved", "Refund approved"],
+] as const)(
+  "shows a %s refund cue and preserves the queue context",
+  async (status, refundStatus, cue) => {
+    list.mockResolvedValue({
+      data: [
+        {
+          id: caseId,
+          bookingId,
+          bookingStatus: "resolved",
+          serviceName: "Kitchen pipe repair",
+          customerName: null,
+          providerName: null,
+          disputeType: "pricing",
+          severity: "medium",
+          status: "resolved",
+          refundStatus,
+          createdAt: null,
+        },
+      ],
+      total: 23,
+      error: null,
+    });
+    render(
+      await load({
+        status,
+        priority: "urgent",
+        reference: bookingId,
+        page: "2",
+      }),
+    );
+
+    const row = screen.getByRole("link", { name: /Price or charge/ });
+    expect(within(row).getByText(cue)).toBeVisible();
+    expect(row).toHaveAttribute(
+      "href",
+      "/admin/disputes/" +
+        caseId +
+        "?status=" +
+        status +
+        "&priority=urgent&reference=" +
+        bookingId +
+        "&page=2",
+    );
+    expect(list).toHaveBeenCalledWith({
+      status,
+      priority: "urgent",
+      reference: bookingId,
+      page: 2,
+      pageSize: 20,
+    });
+    if (status === "refund-review") {
+      expect(
+        screen.getByRole("link", { name: "Refund review" }),
+      ).toHaveAttribute("aria-current", "page");
+      expect(screen.getByText("Oldest first")).toBeVisible();
+    }
+  },
+);

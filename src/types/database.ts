@@ -431,6 +431,8 @@ export type Database = {
           evidence_urls: Json | null;
           id: string;
           refund_amount: number | null;
+          refund_payment_id: string | null;
+          refund_review_reason: string | null;
           refund_status: string | null;
           reported_by: string;
           reported_by_role: string;
@@ -451,6 +453,8 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_payment_id?: string | null;
+          refund_review_reason?: string | null;
           refund_status?: string | null;
           reported_by: string;
           reported_by_role: string;
@@ -471,6 +475,8 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_payment_id?: string | null;
+          refund_review_reason?: string | null;
           refund_status?: string | null;
           reported_by?: string;
           reported_by_role?: string;
@@ -7910,6 +7916,17 @@ export type Database = {
           p_warning_target?: string;
         };
         Returns: boolean;
+      };
+      record_dispute_refund_review: {
+        Args: {
+          p_dispute_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string | null;
+          p_action: "refer" | "decline";
+          p_amount?: number | null;
+          p_reason?: string | null;
+        };
+        Returns: string;
       };
       review_booking_dispute: {
         Args: {

@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { reviewDispute } from "./actions";
+import { reviewDispute, saveRefundReview } from "./actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/identity/require-admin", () => ({ requireAdmin: jest.fn() }));
@@ -78,4 +78,66 @@ test("asks the reviewer to reload when another admin made the decision first", a
     "stale",
   );
   expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+function refund(
+  action: string,
+  amount: string,
+  reason = "  Please review the confirmed payment.  ",
+) {
+  const form = new FormData();
+  form.set("refundAction", action);
+  form.set("refundAmount", amount);
+  form.set("refundReason", reason);
+  return saveRefundReview(
+    disputeId,
+    version,
+    { status: "idle", message: "" },
+    form,
+  );
+}
+
+test("refers a proposed amount in KES through the authenticated review RPC", async () => {
+  rpc.mockResolvedValue({ data: "referred", error: null });
+  expect((await refund("refer", "1250.50")).status).toBe("saved");
+  expect(rpc).toHaveBeenCalledWith("record_dispute_refund_review", {
+    p_dispute_id: disputeId,
+    p_admin_id: adminId,
+    p_expected_updated_at: version,
+    p_action: "refer",
+    p_amount: 1250.5,
+    p_reason: "Please review the confirmed payment.",
+  });
+  expect(revalidatePath).toHaveBeenCalledWith(
+    "/dashboard/bookings/[id]/dispute",
+    "page",
+  );
+});
+
+test("refuses a malformed amount or unknown action before using a privileged client", async () => {
+  expect((await refund("refer", "1e4")).status).toBe("error");
+  expect((await refund("refer", "22.001")).status).toBe("error");
+  expect((await refund("refer", "-1")).status).toBe("error");
+  expect((await refund("process", "44")).status).toBe("error");
+  expect((await refund("decline", "", " ")).status).toBe("error");
+  expect(createAdminClient).not.toHaveBeenCalled();
+});
+
+test("a decline ignores amount input and explains conflicts and payment blocks", async () => {
+  rpc.mockResolvedValueOnce({ data: "declined", error: null });
+  expect((await refund("decline", "10000")).status).toBe("saved");
+  expect(rpc).toHaveBeenLastCalledWith(
+    "record_dispute_refund_review",
+    expect.objectContaining({
+      p_action: "decline",
+      p_amount: null,
+    }),
+  );
+  rpc.mockResolvedValueOnce({ data: "conflict", error: null });
+  expect((await refund("refer", "500")).status).toBe("stale");
+  rpc.mockResolvedValueOnce({ data: "payment_review_required", error: null });
+  expect(await refund("refer", "500")).toMatchObject({
+    status: "error",
+    message: expect.stringContaining("confirmed M-Pesa"),
+  });
 });

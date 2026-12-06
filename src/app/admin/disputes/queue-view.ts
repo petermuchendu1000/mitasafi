@@ -28,6 +28,11 @@ export const disputeQueueStatuses = [
     label: "Booking follow-up",
     empty: "No bookings need follow-up",
   },
+  {
+    status: "refund-review",
+    label: "Refund review",
+    empty: "No refunds awaiting follow-up",
+  },
   { status: "all", label: "All", empty: "No disputes yet" },
 ] as const satisfies ReadonlyArray<{
   status: QueueView["status"];

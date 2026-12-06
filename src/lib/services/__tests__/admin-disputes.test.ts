@@ -64,6 +64,7 @@ it("filters by status, urgency and exact reference and projects only summary dat
           dispute_type: "safety",
           severity: "high",
           status: "open",
+          refund_status: null,
           created_at: null,
           booking: {
             status: "disputed",
@@ -89,6 +90,7 @@ it("filters by status, urgency and exact reference and projects only summary dat
         disputeType: "safety",
         severity: "high",
         status: "open",
+        refundStatus: null,
         createdAt: null,
         bookingStatus: "disputed",
         serviceName: "Kitchen pipe repair",
@@ -149,4 +151,24 @@ it("limits booking follow-up to terminal cases with a still-disputed booking", a
   expect(followUp.get("booking.status")).toBe("eq.disputed");
   expect(requests[1].searchParams.has("status")).toBe(false);
   expect(requests[1].searchParams.has("booking.status")).toBe(false);
+});
+
+it("finds pending or approved refunds by exact reference, oldest first", async () => {
+  const requests = withResponses(
+    Response.json([], { headers: { "Content-Range": "*/0" } }),
+  );
+
+  await listAdminDisputes({
+    ...filters,
+    status: "refund-review",
+    reference: bookingId,
+  });
+
+  const query = requests[0].searchParams;
+  expect(query.get("refund_status")).toBe("in.(pending,approved)");
+  expect(query.get("status")).toBeNull();
+  expect(query.get("order")).toBe("created_at.asc.nullslast,id.asc");
+  expect(query.getAll("or")).toContain(
+    "(id.eq." + bookingId + ",booking_id.eq." + bookingId + ")",
+  );
 });

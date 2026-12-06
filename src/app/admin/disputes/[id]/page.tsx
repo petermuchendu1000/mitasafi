@@ -12,6 +12,7 @@ import {
   type DisputeQueueParams,
 } from "../queue-view";
 import { DisputeDecision, ReloadDisputeCase } from "./DisputeDecision";
+import { RefundReviewForm } from "./RefundReviewForm";
 import styles from "./case.module.css";
 
 export const metadata: Metadata = { title: "Dispute details | MitaSafi Admin" };
@@ -37,7 +38,7 @@ const paymentLabels = new Map([
   ["refunded", "Refunded"],
 ]);
 const refundLabels = new Map([
-  ["pending", "Pending"],
+  ["pending", "Under review"],
   ["approved", "Approved"],
   ["rejected", "Declined"],
   ["processed", "Processed"],
@@ -46,6 +47,8 @@ const decisionLabels = new Map([
   ["booking_dispute_investigating", "Review started"],
   ["booking_dispute_resolved", "Outcome recorded"],
   ["booking_dispute_closed", "Case closed"],
+  ["booking_dispute_refund_referred", "Refund referred for review"],
+  ["booking_dispute_refund_declined", "Refund request declined"],
 ]);
 
 function DateTime({ value }: { value: string | null }) {
@@ -82,7 +85,15 @@ export default async function AdminDisputeCasePage({
     );
   }
 
-  const { report, evidenceCount, timeline, payments, decisions } = data;
+  const {
+    report,
+    evidenceCount,
+    timeline,
+    payments,
+    decisions,
+    refundSourceEligible,
+    refundCanDecline,
+  } = data;
   const { booking } = report;
   const status = report.status ?? "";
   const finished = status === "resolved" || status === "closed";
@@ -96,6 +107,11 @@ export default async function AdminDisputeCasePage({
     : "Other booking issue";
   const reviewerAction =
     status === "open" || status === "investigating" ? status : null;
+  const refundAwaitingDecision =
+    report.refund_status === "pending" || report.refund_status === "approved";
+  const refundWasRequested =
+    report.desired_resolution === "full_refund" ||
+    report.desired_resolution === "partial_refund";
   const bookingNeedsFollowUp = finished && booking?.status === "disputed";
   const hasPriority =
     report.dispute_type === "safety" || report.severity === "high";
@@ -278,14 +294,21 @@ export default async function AdminDisputeCasePage({
           )}
           {report.refund_status && (
             <div className={styles.refund}>
-              <strong>Recorded refund</strong>
+              <strong>
+                {report.refund_status === "processed"
+                  ? "Refund sent"
+                  : "Refund review"}
+              </strong>
               <span>
                 {refundLabels.get(report.refund_status) ??
                   "Check payment records"}
                 {report.refund_amount !== null
-                  ? ` · ${booking?.currency ?? "KES"} ${number.format(report.refund_amount)}`
+                  ? ` · ${booking?.currency ?? "KES"} ${number.format(report.refund_amount)}${report.refund_status === "pending" || report.refund_status === "rejected" ? " proposed" : ""}`
                   : ""}
               </span>
+              {report.refund_review_reason && (
+                <p className={styles.prose}>{report.refund_review_reason}</p>
+              )}
             </div>
           )}
         </section>
@@ -316,6 +339,10 @@ export default async function AdminDisputeCasePage({
                 </p>
               )}
             </>
+          ) : status === "investigating" && refundAwaitingDecision ? (
+            <p className={styles.followup}>
+              This case stays open while the refund is pending.
+            </p>
           ) : reviewerAction ? (
             <DisputeDecision
               key={`${status}-${report.updated_at}`}
@@ -326,6 +353,30 @@ export default async function AdminDisputeCasePage({
           ) : (
             <p role="status">Reload this case to check its review status.</p>
           )}
+          {status === "investigating" && refundCanDecline && (
+            <RefundReviewForm
+              key={report.updated_at}
+              id={report.id}
+              version={report.updated_at}
+              mode="decline"
+            />
+          )}
+          {status === "investigating" &&
+            report.refund_status === null &&
+            (refundSourceEligible ? (
+              <RefundReviewForm
+                key={report.updated_at}
+                id={report.id}
+                version={report.updated_at}
+                mode="refer"
+              />
+            ) : refundWasRequested ? (
+              <p className={styles.followup}>
+                {refundSourceEligible === null
+                  ? "Refund eligibility could not be checked. Reload the case to try again."
+                  : "Refund review requires one confirmed M-Pesa payment for this booking."}
+              </p>
+            ) : null)}
           {decisions === null ? (
             <p role="status">
               Case activity is unavailable. Reload to try again.

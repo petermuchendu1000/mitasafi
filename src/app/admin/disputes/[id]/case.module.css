@@ -230,7 +230,8 @@
   gap: 6px;
   font-weight: 650;
 }
-.message textarea {
+.message textarea,
+.message .amount {
   width: 100%;
   max-width: 100%;
   padding: 11px;
@@ -241,7 +242,23 @@
   font: inherit;
   font-size: 1rem;
   font-weight: 450;
+}
+.message textarea {
   resize: vertical;
+}
+.refundDisclosure {
+  border-top: 1px solid var(--line);
+  padding-top: 5px;
+}
+.refundDisclosure summary {
+  min-height: 44px;
+  padding-block: 12px;
+  color: var(--brand-link);
+  font-weight: 650;
+  cursor: pointer;
+}
+.refundDisclosure[open] .decision {
+  padding-top: 8px;
 }
 .decision small {
   font-size: 0.8125rem;
@@ -268,7 +285,7 @@
 .secondary:hover {
   border-color: var(--brand-link);
 }
-.workspace :is(a, button, input, textarea):focus-visible,
+.workspace :is(a, button, input, textarea, summary):focus-visible,
 .feedback:focus {
   outline: 2px solid var(--brand-focus);
   outline-offset: 3px;

@@ -59,6 +59,12 @@ function DisputeRow({
   const needsBookingFollowUp =
     item.bookingStatus === "disputed" &&
     (item.status === "resolved" || item.status === "closed");
+  const refundCue =
+    item.refundStatus === "pending"
+      ? "Refund pending"
+      : item.refundStatus === "approved"
+        ? "Refund approved"
+        : null;
   const date = item.createdAt ? new Date(item.createdAt) : null;
   const parties = [item.customerName, item.providerName].filter(Boolean);
 
@@ -92,6 +98,7 @@ function DisputeRow({
         {needsBookingFollowUp && (
           <span className={styles.followUp}>Booking follow-up</span>
         )}
+        {refundCue && <span className={styles.followUp}>{refundCue}</span>}
         {date && item.createdAt && Number.isFinite(date.getTime()) && (
           <time className={queueStyles.date} dateTime={item.createdAt}>
             {dateFormat.format(date)}

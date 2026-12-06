@@ -13,6 +13,7 @@ const filters = z.object({
     "resolved",
     "closed",
     "follow-up",
+    "refund-review",
     "all",
   ]),
   priority: z.enum(["all", "urgent"]),
@@ -33,6 +34,7 @@ export type AdminDisputeQueueItem = {
   disputeType: string;
   severity: Tables<"booking_disputes">["severity"];
   status: string | null;
+  refundStatus: Tables<"booking_disputes">["refund_status"];
   createdAt: string | null;
 };
 
@@ -59,7 +61,7 @@ export async function listAdminDisputes(
     const selection = createAdminClient()
       .from("booking_disputes")
       .select(
-        "id, booking_id, dispute_type, severity, status, created_at, booking:bookings!booking_disputes_booking_id_fkey!inner(status, service:services!bookings_service_id_fkey(name), customer:profiles!bookings_customer_id_fkey(full_name), provider:service_providers!bookings_provider_id_fkey(business_name))",
+        "id, booking_id, dispute_type, severity, status, refund_status, created_at, booking:bookings!booking_disputes_booking_id_fkey!inner(status, service:services!bookings_service_id_fkey(name), customer:profiles!bookings_customer_id_fkey(full_name), provider:service_providers!bookings_provider_id_fkey(business_name))",
         { count: "exact" },
       );
 
@@ -69,6 +71,8 @@ export async function listAdminDisputes(
       selection
         .in("status", ["resolved", "closed"])
         .eq("booking.status", "disputed");
+    } else if (status === "refund-review") {
+      selection.in("refund_status", ["pending", "approved"]);
     } else if (status !== "all") {
       selection.eq("status", status);
     }
@@ -112,6 +116,7 @@ export async function listAdminDisputes(
         disputeType: item.dispute_type,
         severity: item.severity,
         status: item.status,
+        refundStatus: item.refund_status,
         createdAt: item.created_at,
       })),
       total: count,

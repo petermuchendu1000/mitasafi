@@ -353,7 +353,7 @@ export async function getDisputeForBooking(bookingId: string): Promise<{
     const { data: dispute, error } = await supabase
       .from("booking_disputes")
       .select(
-        "id, booking_id, reported_by, reported_by_role, dispute_type, severity, description, evidence_urls, desired_resolution, status, resolution, resolved_at, refund_amount, refund_status, created_at, updated_at",
+        "id, booking_id, reported_by, reported_by_role, dispute_type, severity, description, evidence_urls, desired_resolution, status, resolution, resolved_at, refund_amount, refund_status, refund_review_reason, created_at, updated_at",
       )
       .eq("booking_id", id)
       .order("created_at", { ascending: false, nullsFirst: false })

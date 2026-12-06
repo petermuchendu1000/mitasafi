@@ -21,7 +21,7 @@ export async function getAdminDisputeDetail(disputeId: string) {
       .select(
         `
       id, booking_id, reported_by_role, dispute_type, severity, description,
-      desired_resolution, status, resolution, resolved_at, refund_amount, refund_status,
+      desired_resolution, status, resolution, resolved_at, refund_amount, refund_status, refund_review_reason, refund_payment_id,
       created_at, updated_at, evidence_urls,
       booking:bookings!booking_disputes_booking_id_fkey (
         status, agreed_price, currency, scheduled_start, completed_at,
@@ -39,7 +39,12 @@ export async function getAdminDisputeDetail(disputeId: string) {
     }
     if (!dispute) return missing;
 
-    const [timeline, payments, decisions] = await Promise.all([
+    const isRefundCandidate =
+      dispute.status === "investigating" &&
+      dispute.refund_status === null &&
+      !dispute.refund_amount &&
+      !dispute.refund_payment_id;
+    const [timeline, payments, decisions, refundSource] = await Promise.all([
       admin
         .from("booking_status_history")
         .select("id, from_status, to_status, created_at")
@@ -65,20 +70,50 @@ export async function getAdminDisputeDetail(disputeId: string) {
           "booking_dispute_investigating",
           "booking_dispute_resolved",
           "booking_dispute_closed",
+          "booking_dispute_refund_referred",
+          "booking_dispute_refund_declined",
         ])
         .order("created_at", { ascending: true, nullsFirst: false })
         .order("id"),
+      isRefundCandidate
+        ? admin
+            .from("booking_payments")
+            .select("id", { count: "exact", head: true })
+            .eq("booking_id", dispute.booking_id)
+            .eq("status", "completed")
+            .eq("payment_method", "mpesa")
+            .eq("currency", "KES")
+            .gt("amount", 0)
+            .eq("needs_reconciliation", false)
+            .eq("amount_mismatch", false)
+            .not("confirmed_at", "is", null)
+            .not("mpesa_receipt_number", "is", null)
+            .in("settlement_verified_by", [
+              "authoritative_query",
+              "manual_reconciliation",
+            ])
+        : null,
     ]);
 
-    if (timeline.error || payments.error || decisions.error) {
+    if (
+      timeline.error ||
+      payments.error ||
+      decisions.error ||
+      refundSource?.error
+    ) {
       console.error(
         "[Admin disputes] Context lookup incomplete",
         timeline.error?.code,
         payments.error?.code,
         decisions.error?.code,
+        refundSource?.error?.code,
       );
     }
-    const { evidence_urls: evidence, ...report } = dispute;
+    const {
+      evidence_urls: evidence,
+      refund_payment_id: refundPayment,
+      ...report
+    } = dispute;
     return {
       kind: "found",
       report,
@@ -86,6 +121,11 @@ export async function getAdminDisputeDetail(disputeId: string) {
       timeline: timeline.error ? null : timeline.data,
       payments: payments.error ? null : payments.data,
       decisions: decisions.error ? null : decisions.data,
+      refundSourceEligible:
+        refundSource && !refundSource.error ? refundSource.count === 1 : null,
+      refundCanDecline:
+        dispute.refund_status === "pending" &&
+        Boolean(refundPayment && dispute.refund_review_reason?.trim()),
     } as const;
   } catch (error) {
     console.error(
