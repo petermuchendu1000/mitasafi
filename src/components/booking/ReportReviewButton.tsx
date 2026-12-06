@@ -1,131 +1,146 @@
-/**
- * ReportReviewButton Component (M7)
- *
- * Flag/report a review for moderation. Shows a small "Report" button
- * that expands into a reason input form.
- */
-
 "use client";
 
-import { useState, useTransition } from "react";
-import { Flag, Loader2, CheckCircle2, X } from "lucide-react";
-import { cn } from "@/lib/utils";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { Check, Flag } from "lucide-react";
 import { flagReview } from "@/lib/services/reviews";
-
-// =============================================================================
-// TYPES
-// =============================================================================
 
 interface ReportReviewButtonProps {
   reviewId: string;
   isAuthenticated: boolean;
 }
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
+const triggerClass =
+  "inline-flex min-h-11 items-center gap-1.5 rounded-md px-2 text-sm text-[var(--muted)] hover:text-[var(--brand-link)] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]";
 
 export function ReportReviewButton({
   reviewId,
   isAuthenticated,
 }: ReportReviewButtonProps) {
+  const pathname = usePathname();
+  const fieldId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const input = useRef<HTMLTextAreaElement>(null);
   const [isPending, startTransition] = useTransition();
   const [showForm, setShowForm] = useState(false);
   const [reason, setReason] = useState("");
-  const [status, setStatus] = useState<"idle" | "success" | "error">("idle");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [message, setMessage] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(null);
 
-  if (status === "success") {
+  useEffect(() => {
+    if (showForm) input.current?.focus();
+  }, [showForm]);
+
+  if (message) {
     return (
-      <div className="flex items-center gap-1.5 text-xs text-teal-600">
-        <CheckCircle2 className="w-3.5 h-3.5" />
-        Reported
-      </div>
+      <p
+        role="status"
+        className="inline-flex min-h-11 items-center gap-1.5 text-sm text-[var(--brand-link)]"
+      >
+        <Check size={14} aria-hidden="true" /> {message}
+      </p>
+    );
+  }
+
+  if (!isAuthenticated) {
+    const returnPath = pathname || "/services/browse";
+    return (
+      <Link
+        href={`/login?redirectTo=${encodeURIComponent(returnPath)}`}
+        className={triggerClass}
+      >
+        <Flag size={14} aria-hidden="true" /> Sign in to report
+      </Link>
     );
   }
 
   if (!showForm) {
     return (
       <button
-        onClick={() => {
-          if (!isAuthenticated) return;
-          setShowForm(true);
-        }}
-        title={isAuthenticated ? "Report this review" : "Sign in to report"}
-        className={cn(
-          "flex items-center gap-1 text-xs text-gray-400 hover:text-red-500 transition-colors",
-          !isAuthenticated && "cursor-default opacity-60"
-        )}
+        type="button"
+        ref={trigger}
+        className={triggerClass}
+        onClick={() => setShowForm(true)}
       >
-        <Flag className="w-3 h-3" />
-        Report
+        <Flag size={14} aria-hidden="true" /> Report
       </button>
     );
   }
 
-  const handleSubmit = () => {
-    if (!reason.trim()) {
-      setErrorMsg("Please provide a reason.");
-      return;
-    }
-
-    setErrorMsg(null);
-    startTransition(async () => {
-      const result = await flagReview(reviewId, reason.trim());
-      if (result.success) {
-        setStatus("success");
-      } else {
-        setErrorMsg(result.error || "Failed to report. Please try again.");
-        setStatus("error");
-      }
-    });
-  };
-
   return (
-    <div className="mt-3 bg-gray-50 rounded-lg p-3 border border-gray-200">
-      <div className="flex items-center justify-between mb-2">
-        <p className="text-xs font-medium text-gray-700">
-          Why are you reporting this review?
+    <form
+      action={() => {
+        if (!reason.trim() || isPending) return;
+        setError(null);
+
+        startTransition(async () => {
+          try {
+            const result = await flagReview(reviewId, reason);
+            if (result.success) {
+              setMessage(
+                result.alreadyReported ? "Report already received" : "Reported",
+              );
+            } else {
+              setError(result.error ?? "Couldn’t send your report. Try again.");
+            }
+          } catch {
+            setError("Couldn’t send your report. Try again.");
+          }
+        });
+      }}
+      className="grid w-full min-w-0 gap-2 rounded-lg border border-[var(--line)] p-3"
+      aria-busy={isPending}
+    >
+      <label
+        htmlFor={fieldId}
+        className="text-sm font-semibold text-[var(--ink)]"
+      >
+        Why are you reporting this review?
+      </label>
+      <textarea
+        id={fieldId}
+        ref={input}
+        value={reason}
+        onChange={(event) => setReason(event.target.value)}
+        rows={3}
+        maxLength={500}
+        required
+        readOnly={isPending}
+        aria-describedby={error ? `${fieldId}-error` : undefined}
+        className="w-full resize-y rounded-md border border-[var(--control-line)] bg-[var(--paper)] p-2.5 text-base text-[var(--ink)] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)]"
+      />
+      {error && (
+        <p
+          id={`${fieldId}-error`}
+          role="alert"
+          className="text-sm text-red-700"
+        >
+          {error}
         </p>
+      )}
+      <div className="flex flex-wrap items-center justify-end gap-2">
         <button
+          type="button"
+          disabled={isPending}
+          className={triggerClass}
           onClick={() => {
             setShowForm(false);
             setReason("");
-            setErrorMsg(null);
+            setError(null);
+            requestAnimationFrame(() => trigger.current?.focus());
           }}
-          className="text-gray-400 hover:text-gray-600 transition-colors"
         >
-          <X className="w-3.5 h-3.5" />
+          Cancel
         </button>
-      </div>
-
-      {errorMsg && (
-        <p className="text-xs text-red-600 mb-2">{errorMsg}</p>
-      )}
-
-      <textarea
-        value={reason}
-        onChange={(e) => setReason(e.target.value)}
-        placeholder="e.g., Fake review, offensive language, etc."
-        rows={2}
-        maxLength={500}
-        className="w-full px-2.5 py-2 border border-gray-300 rounded-md text-xs text-gray-900 placeholder:text-gray-400 focus:outline-none focus:ring-2 focus:ring-teal-500 focus:border-transparent resize-none"
-      />
-      <div className="flex items-center justify-between mt-2">
-        <p className="text-xs text-gray-400">{reason.length}/500</p>
         <button
-          onClick={handleSubmit}
+          type="submit"
           disabled={isPending || !reason.trim()}
-          className="flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-white bg-red-600 rounded-md hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
+          className="min-h-11 rounded-md bg-[var(--brand-link)] hover:bg-[var(--brand-strong)] px-3 text-sm font-semibold text-[var(--paper)] focus-visible:outline-2 focus-visible:outline-[var(--brand-focus)] focus-visible:outline-offset-2 disabled:opacity-60"
         >
-          {isPending ? (
-            <Loader2 className="w-3 h-3 animate-spin" />
-          ) : (
-            <Flag className="w-3 h-3" />
-          )}
-          Submit report
+          {isPending ? "Sending…" : "Submit report"}
         </button>
       </div>
-    </div>
+    </form>
   );
 }

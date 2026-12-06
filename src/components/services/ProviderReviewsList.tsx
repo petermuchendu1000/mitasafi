@@ -1,28 +1,11 @@
-/**
- * ProviderReviewsList Component (SC-6)
- *
- * Client component that renders the reviews section on a provider's profile
- * page. Shows the initial server-rendered reviews and provides a working
- * "Show all N reviews" button that progressively loads remaining reviews
- * via the `/api/services/providers/[id]/reviews` endpoint.
- *
- * Design decisions:
- * - Initial 6 reviews are passed as props (SSR'd for LCP).
- * - "Show all" fetches page=1&pageSize=50 in a single request, replacing the
- *   initial set. Re-fetching the first 6 is negligible cost and avoids
- *   offset-alignment complexity.
- * - Uses the enriched ReviewWithReviewer shape (same as SSR) so vote buttons
- *   and report buttons work identically.
- * - Preserves the exact same review card markup as the original inline render.
- */
-
 "use client";
 
-import { useState, useTransition, useCallback } from "react";
+import { useState, useTransition } from "react";
 import { Star, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { ReviewHelpfulVote } from "@/components/booking/ReviewHelpfulVote";
 import { ReportReviewButton } from "@/components/booking/ReportReviewButton";
+import type { PaginatedResponse } from "@/types/service-providers";
 import type { ReviewWithReviewer } from "@/types/reviews";
 import { fromRatingEnum } from "@/types/reviews";
 
@@ -41,55 +24,73 @@ interface ProviderReviewsListProps {
   isAuthenticated: boolean;
 }
 
-// =============================================================================
-// COMPONENT
-// =============================================================================
+const pageSize = 20;
 
-export function ProviderReviewsList({
+export function ProviderReviewsList(props: ProviderReviewsListProps) {
+  const firstPageIds = props.initialReviews.map(({ id }) => id).join(",");
+  return (
+    <ReviewPages
+      key={`${props.providerId}:${props.totalReviews}:${firstPageIds}`}
+      {...props}
+    />
+  );
+}
+
+function ReviewPages({
   providerId,
   initialReviews,
   totalReviews,
   isAuthenticated,
 }: ProviderReviewsListProps) {
-  const [reviews, setReviews] = useState<ReviewWithReviewer[]>(initialReviews);
-  const [isExpanded, setIsExpanded] = useState(false);
+  const [additional, setAdditional] = useState<ReviewWithReviewer[]>([]);
+  const [pagination, setPagination] =
+    useState<PaginatedResponse<ReviewWithReviewer>["pagination"]>();
+  const [endOfResults, setEndOfResults] = useState(false);
   const [isPending, startTransition] = useTransition();
   const [fetchError, setFetchError] = useState<string | null>(null);
 
-  const hasMore = totalReviews > reviews.length && !isExpanded;
+  const initialIds = new Set(initialReviews.map(({ id }) => id));
+  const reviews = [
+    ...initialReviews,
+    ...additional.filter(({ id }) => !initialIds.has(id)),
+  ];
+  const remaining = Math.max(0, (pagination?.total ?? totalReviews) - reviews.length);
+  const hasMore = remaining > 0 && !endOfResults && (pagination?.hasMore ?? true);
 
-  const loadAllReviews = useCallback(() => {
+  function loadMoreReviews() {
+    if (isPending) return;
     setFetchError(null);
 
     startTransition(async () => {
       try {
-        // Fetch all reviews in one request (API caps at pageSize=50 per call).
-        // For providers with >50 reviews we'd need multiple calls, but that's
-        // extremely unlikely in this marketplace context.
-        const cap = Math.min(totalReviews, 50);
+        // The first API page can overlap the initial server-rendered reviews.
+        const page = pagination
+          ? pagination.page + 1
+          : Math.floor(initialReviews.length / pageSize) + 1;
         const res = await fetch(
-          `/api/services/providers/${providerId}/reviews?page=1&pageSize=${cap}&sortBy=newest`
+          `/api/services/providers/${providerId}/reviews?page=${page}&pageSize=${pageSize}&sortBy=newest`,
         );
-
+        if (res.status === 416) {
+          setEndOfResults(true);
+          return;
+        }
         if (!res.ok) {
           throw new Error(`Failed to load reviews (HTTP ${res.status})`);
         }
 
-        const json = await res.json();
-        const fetched: ReviewWithReviewer[] = json.data ?? [];
-
-        if (fetched.length > 0) {
-          setReviews(fetched);
-        }
-        setIsExpanded(true);
+        const result = (await res.json()) as PaginatedResponse<ReviewWithReviewer>;
+        setAdditional((previous) => [
+          ...new Map([...previous, ...result.data].map((review) => [review.id, review])).values(),
+        ]);
+        setPagination(result.pagination);
       } catch (err) {
-        console.error("[ProviderReviewsList] loadAllReviews error:", err);
+        console.error("[ProviderReviewsList] loadMoreReviews error:", err);
         setFetchError("Unable to load reviews. Please try again.");
       }
     });
-  }, [providerId, totalReviews]);
+  }
 
-  if (reviews.length === 0) {
+  if (reviews.length === 0 && !hasMore) {
     return <p className="text-sm text-gray-400 py-4">No reviews yet</p>;
   }
 
@@ -103,29 +104,29 @@ export function ProviderReviewsList({
         />
       ))}
 
-      {/* Show all / Load more button */}
       {hasMore && (
         <button
-          onClick={loadAllReviews}
+          type="button"
+          onClick={loadMoreReviews}
           disabled={isPending}
           className={cn(
-            "text-sm font-semibold text-gray-900 underline underline-offset-4 hover:text-teal-700 transition-colors",
+            "min-h-11 text-sm font-semibold text-gray-900 underline underline-offset-4 hover:text-teal-700 transition-colors",
             isPending && "opacity-60 cursor-wait"
           )}
         >
           {isPending ? (
             <span className="inline-flex items-center gap-2">
-              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              <Loader2 className="w-3.5 h-3.5 motion-safe:animate-spin" aria-hidden="true" />
               Loading reviews…
             </span>
           ) : (
-            `Show all ${totalReviews} reviews`
+            `Load more reviews (${remaining} remaining)`
           )}
         </button>
       )}
 
       {fetchError && (
-        <p className="text-xs text-red-600">{fetchError}</p>
+        <p className="text-xs text-red-600" role="alert">{fetchError}</p>
       )}
     </div>
   );
@@ -202,7 +203,7 @@ function ReviewCard({
       )}
 
       {/* Actions: helpful vote + report */}
-      <div className="flex items-center gap-4 mt-3">
+      <div className="mt-3 flex flex-wrap items-center gap-x-4 gap-y-2">
         <ReviewHelpfulVote
           reviewId={review.id}
           helpfulCount={review.helpful_count}

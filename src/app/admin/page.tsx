@@ -3,6 +3,7 @@ import { ArrowRight, ChevronRight, ClipboardCheck } from "lucide-react";
 import Link from "next/link";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { getVerificationQueue } from "@/lib/services/admin-verification";
+import { getPendingReviewReportCount } from "@/lib/services/review-moderation";
 import { queueHref } from "./verifications/queue-view";
 import styles from "./admin-dashboard.module.css";
 
@@ -12,11 +13,12 @@ export default async function AdminDashboardPage() {
   const { error: authError } = await requireAdmin();
   if (authError) return null;
 
-  const {
-    data: pending,
-    pagination,
-    error,
-  } = await getVerificationQueue(1, previewSize, "pending");
+  const [{ data: pending, pagination, error }, reviewCount] = await Promise.all(
+    [
+      getVerificationQueue(1, previewSize, "pending"),
+      getPendingReviewReportCount(),
+    ],
+  );
   const total = pagination.total;
   const now = new Date();
 
@@ -30,31 +32,48 @@ export default async function AdminDashboardPage() {
       </header>
 
       <div className={styles.workspace}>
-        <section
-          className={styles.overview}
-          aria-labelledby="provider-verification-title"
-        >
-          <h2 id="provider-verification-title">Provider verification</h2>
-          {!error && (
-            <p className={styles.count}>
-              <strong>{total.toLocaleString("en-KE")}</strong>{" "}
-              <span>awaiting review</span>
-            </p>
-          )}
-          <nav
-            className={styles.shortcuts}
-            aria-label="Verification queue links"
+        <div className={styles.queues}>
+          <section
+            className={styles.overview}
+            aria-labelledby="provider-verification-title"
           >
-            <Link className={styles.queueLink} href={queueHref("pending")}>
-              Open verification queue{" "}
-              <ArrowRight size={17} aria-hidden="true" />
+            <h2 id="provider-verification-title">Provider verification</h2>
+            {!error && (
+              <p className={styles.count}>
+                <strong>{total.toLocaleString("en-KE")}</strong>{" "}
+                <span>awaiting review</span>
+              </p>
+            )}
+            <nav
+              className={styles.shortcuts}
+              aria-label="Verification queue links"
+            >
+              <Link className={styles.queueLink} href={queueHref("pending")}>
+                Open verification queue{" "}
+                <ArrowRight size={17} aria-hidden="true" />
+              </Link>
+              <Link className={styles.link} href={queueHref("rejected")}>
+                Corrections requested{" "}
+                <ChevronRight size={16} aria-hidden="true" />
+              </Link>
+            </nav>
+          </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="review-moderation-title"
+          >
+            <h2 id="review-moderation-title">Review moderation</h2>
+            {reviewCount !== null && (
+              <p className={styles.count}>
+                <strong>{reviewCount.toLocaleString("en-KE")}</strong>{" "}
+                <span>reports awaiting review</span>
+              </p>
+            )}
+            <Link className={styles.queueLink} href="/admin/reviews">
+              Open review reports <ArrowRight size={17} aria-hidden="true" />
             </Link>
-            <Link className={styles.link} href={queueHref("rejected")}>
-              Corrections requested{" "}
-              <ChevronRight size={16} aria-hidden="true" />
-            </Link>
-          </nav>
-        </section>
+          </section>
+        </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">
           <header className={styles.workHeader}>

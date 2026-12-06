@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ChevronLeft, ChevronRight, Star } from "lucide-react";
+import { ReportReviewButton } from "@/components/booking/ReportReviewButton";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
 import {
@@ -117,7 +118,7 @@ function ScoreOverview({
 
 function ReviewRow({ review }: { review: ReviewWithReviewer }) {
   const reviewer = review.reviewer?.full_name?.trim() || "Customer";
-  const date = new Date(review.created_at);
+  const date = review.created_at ? new Date(review.created_at) : null;
   const scores = dimensions.flatMap(({ key, label }) =>
     review[`${key}_rating`] ? [{ label, value: review[`${key}_rating`] }] : [],
   );
@@ -131,8 +132,8 @@ function ReviewRow({ review }: { review: ReviewWithReviewer }) {
         <div>
           <h3 id={reviewTitle}>{reviewer}</h3>
           <p className={styles.byline}>
-            {Number.isFinite(date.getTime()) && (
-              <time dateTime={review.created_at}>
+            {date && Number.isFinite(date.getTime()) && (
+              <time dateTime={review.created_at ?? undefined}>
                 {dateFormat.format(date)}
               </time>
             )}
@@ -204,6 +205,9 @@ function ReviewRow({ review }: { review: ReviewWithReviewer }) {
         response={review.provider_response}
         respondedAt={review.provider_responded_at}
       />
+      <div className="min-w-0">
+        <ReportReviewButton reviewId={review.id} isAuthenticated />
+      </div>
     </article>
   );
 }

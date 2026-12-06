@@ -2,18 +2,25 @@ import { render, screen, within } from "@testing-library/react";
 import AdminDashboardPage from "@/app/admin/page";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { getVerificationQueue } from "@/lib/services/admin-verification";
+import { getPendingReviewReportCount } from "@/lib/services/review-moderation";
 
 jest.mock("@/lib/identity/require-admin");
 jest.mock("@/lib/services/admin-verification", () => ({
   getVerificationQueue: jest.fn(),
 }));
 
+jest.mock("@/lib/services/review-moderation", () => ({
+  getPendingReviewReportCount: jest.fn(),
+}));
+
 const gate = jest.mocked(requireAdmin);
 const queue = jest.mocked(getVerificationQueue);
+const reportCount = jest.mocked(getPendingReviewReportCount);
 
 beforeEach(() => {
   jest.resetAllMocks();
   gate.mockResolvedValue({ userId: "admin-id", error: null });
+  reportCount.mockResolvedValue(3);
 });
 
 it("authorizes the dashboard before reading verification submissions", async () => {
@@ -21,6 +28,7 @@ it("authorizes the dashboard before reading verification submissions", async () 
 
   expect(await AdminDashboardPage()).toBeNull();
   expect(queue).not.toHaveBeenCalled();
+  expect(reportCount).not.toHaveBeenCalled();
 });
 
 it("shows the actual pending count and links to the next cases and their queue", async () => {
@@ -60,6 +68,12 @@ it("shows the actual pending count and links to the next cases and their queue",
     within(overview).getByRole("link", { name: "Corrections requested" }),
   ).toHaveAttribute("href", "/admin/verifications?filter=rejected");
 
+  const reviews = screen.getByRole("region", { name: "Review moderation" });
+  expect(within(reviews).getByText("3")).toBeVisible();
+  expect(
+    within(reviews).getByRole("link", { name: "Open review reports" }),
+  ).toHaveAttribute("href", "/admin/reviews");
+
   const list = screen.getByRole("list", { name: "Pending verification cases" });
   const cases = within(list).getAllByRole("link");
   expect(cases.map((row) => row.getAttribute("href"))).toEqual([
@@ -91,8 +105,10 @@ it("shows a retry without presenting an outage as a zero-case count", async () =
     error: true,
     pagination: { total: 0, totalPages: 0 },
   });
+  reportCount.mockResolvedValue(null);
   render(await AdminDashboardPage());
 
+  expect(screen.queryByText("reports awaiting review")).toBeNull();
   expect(screen.getByText("Couldn’t load submissions")).toBeVisible();
   expect(screen.queryByText("awaiting review")).toBeNull();
   expect(

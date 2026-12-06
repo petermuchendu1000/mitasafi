@@ -5206,6 +5206,139 @@ export type Database = {
           },
         ];
       };
+      review_report_submissions: {
+        Row: {
+          id: string;
+          report_id: string;
+          reporter_id: string | null;
+          reason: string;
+          reported_at: string;
+        };
+        Insert: {
+          id?: string;
+          report_id: string;
+          reporter_id?: string | null;
+          reason: string;
+          reported_at?: string;
+        };
+        Update: {
+          id?: string;
+          report_id?: string;
+          reporter_id?: string | null;
+          reason?: string;
+          reported_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "review_report_submissions_report_id_fkey";
+            columns: ["report_id"];
+            isOneToOne: false;
+            referencedRelation: "review_reports";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_report_submissions_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      review_reports: {
+        Row: {
+          restored_at: string | null;
+          restored_by: string | null;
+          restore_reason: string | null;
+          reviewed_evidence: Json | null;
+          warning_target: string | null;
+          id: string;
+          review_id: string;
+          reporter_id: string | null;
+          reason: string;
+          status: string;
+          reported_at: string;
+          decided_at: string | null;
+          decided_by: string | null;
+          decision_reason: string | null;
+        };
+        Insert: {
+          restored_at?: string | null;
+          restored_by?: string | null;
+          restore_reason?: string | null;
+          reviewed_evidence?: Json | null;
+          warning_target?: string | null;
+          id?: string;
+          review_id: string;
+          reporter_id?: string | null;
+          reason: string;
+          status?: string;
+          reported_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_reason?: string | null;
+        };
+        Update: {
+          restored_at?: string | null;
+          restored_by?: string | null;
+          restore_reason?: string | null;
+          reviewed_evidence?: Json | null;
+          warning_target?: string | null;
+          id?: string;
+          review_id?: string;
+          reporter_id?: string | null;
+          reason?: string;
+          status?: string;
+          reported_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_reason?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "review_reports_restored_by_fkey";
+            columns: ["restored_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_decided_by_fkey";
+            columns: ["decided_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_decided_by_fkey";
+            columns: ["decided_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_review_id_fkey";
+            columns: ["review_id"];
+            isOneToOne: false;
+            referencedRelation: "reviews";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       reviews: {
         Row: {
           booking_id: string;
@@ -7726,6 +7859,25 @@ export type Database = {
       };
     };
     Functions: {
+      decide_service_review_report: {
+        Args: {
+          p_action: string;
+          p_admin_id: string;
+          p_expected_review_updated_at?: string;
+          p_reason?: string;
+          p_report_id: string;
+          p_warning_target?: string;
+        };
+        Returns: boolean;
+      };
+      report_service_review: {
+        Args: {
+          p_review_id: string;
+          p_reporter_id: string;
+          p_reason: string;
+        };
+        Returns: boolean;
+      };
       review_provider_verification: {
         Args: {
           p_provider_id: string;
