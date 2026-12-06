@@ -19,8 +19,9 @@ export default async function MyServicesPage() {
     getProviderServices(),
     user ? getProviderWithProfile(user.id) : Promise.resolve({ data: null }),
   ]);
-  const isVerified =
-    data?.profile.verification_level === "full" || !!data?.provider.is_verified;
+  const isProfileVisible =
+    data?.provider.is_active === true &&
+    data.provider.account_status === "active";
   const needsProfile =
     error === "Provider profile not found" || error === "Provider not found";
 
@@ -66,7 +67,7 @@ export default async function MyServicesPage() {
           )}
         </section>
       ) : (
-        <ServicesGrid services={services} isVerified={isVerified} />
+        <ServicesGrid services={services} isProfileVisible={isProfileVisible} />
       )}
     </article>
   );

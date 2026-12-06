@@ -199,32 +199,16 @@
   transform: rotate(180deg);
 }
 
-.verify,
 .empty {
   border: 1px solid var(--line);
   border-radius: 14px;
   padding: clamp(15px, 3vw, 23px);
 }
 
-.verify {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr);
-  align-items: start;
-  gap: 0 10px;
-  margin-bottom: 18px;
-}
-
-.verify > svg,
 .empty > svg {
   color: var(--brand-link);
 }
 
-.verify h2 {
-  font-size: 1rem;
-  font-weight: 680;
-}
-
-.verify p,
 .empty p,
 .dialog p {
   margin-top: 5px;
@@ -232,11 +216,6 @@
   font-size: 0.9rem;
   line-height: 1.55;
   overflow-wrap: anywhere;
-}
-
-.verify .action {
-  grid-column: 2;
-  justify-self: start;
 }
 
 .empty > svg {
@@ -287,15 +266,6 @@
 @media (min-width: 600px) {
   .grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .verify {
-    grid-template-columns: auto minmax(0, 1fr) auto;
-    align-items: center;
-  }
-
-  .verify .action {
-    grid-column: auto;
   }
 
   .cardBody {

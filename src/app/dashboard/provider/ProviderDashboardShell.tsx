@@ -12,6 +12,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import type { Notification } from "@/hooks/useNotifications";
 import { Logo } from "@/components/ui";
 import { ToastProvider, useToast } from "@/components/ui";
 import { NotificationCenter } from "@/components/shared/NotificationCenter";
@@ -110,6 +111,23 @@ export function ProviderDashboardShell({
   const pathname = usePathname();
   const router = useRouter();
   const profileMenuRef = useRef<HTMLDivElement>(null);
+
+  function refreshBookingView({ type }: Notification) {
+    if (
+      type === "booking_new" &&
+      (pathname === "/dashboard/provider" ||
+        pathname === "/dashboard/provider/jobs")
+    ) {
+      router.refresh();
+    }
+
+    if (
+      (type === "verification_approved" || type === "verification_rejected") &&
+      /^\/dashboard\/provider\/jobs\/[^/]+$/.test(pathname)
+    ) {
+      router.refresh();
+    }
+  }
 
   const handleMobileMenuToggle = useCallback(() => {
     setIsMobileMenuOpen((prev) => !prev);
@@ -342,7 +360,7 @@ export function ProviderDashboardShell({
                   </span>
                 )}
               </Link>
-              <NotificationCenter />
+              <NotificationCenter onNotification={refreshBookingView} />
             </div>
           </header>
 

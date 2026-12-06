@@ -13,7 +13,7 @@
  * implementation. Each case names what it defends.
  */
 import { execSync } from "child_process";
-import { readFileSync } from "fs";
+import { existsSync, readFileSync } from "fs";
 import {
   sanitizeRedirectUrl,
   isValidRedirectUrl,
@@ -57,7 +57,7 @@ describe("sanitizeRedirectUrl rejects", () => {
     ["the auth callback", "/auth/callback"],
     ["the signout route", "/auth/signout"],
     // not on the allowlist
-    ["an unknown first-party path", "/admin"],
+    ["an unknown first-party path", "/admin-tools"],
     ["a bare slash", "/"],
   ])("%s", (_label, input) => {
     expect(sanitizeRedirectUrl(input)).toBe(FALLBACK);
@@ -73,6 +73,11 @@ describe("sanitizeRedirectUrl rejects", () => {
 describe("sanitizeRedirectUrl allows", () => {
   it.each([
     ["the dashboard", "/dashboard", "/dashboard"],
+    [
+      "a protected verification review continuation",
+      "/admin/verifications/example",
+      "/admin/verifications/example",
+    ],
     ["a nested dashboard path", "/dashboard/landlord", "/dashboard/landlord"],
     ["properties", "/properties", "/properties"],
     ["listings", "/listings/some-slug", "/listings/some-slug"],
@@ -99,6 +104,7 @@ describe("sanitizeRedirectUrl allows", () => {
     // future addition has to be deliberate and reviewed, not a one-line slip.
     const allowed = [
       "/dashboard",
+      "/admin",
       "/properties",
       "/listings",
       "/services",
@@ -112,7 +118,7 @@ describe("sanitizeRedirectUrl allows", () => {
     }
     // a representative sample of first-party paths that must still be refused
     for (const refused of [
-      "/admin",
+      "/admin-tools",
       "/auth/callback",
       "/api/health",
       "/login",
@@ -157,38 +163,27 @@ describe("a documented quirk, pinned so a change to it is deliberate", () => {
 });
 
 describe("there is only one implementation of this control", () => {
-  const files = execSync('git ls-files "src/*"')
+  const files = execSync(
+    'git ls-files --cached --others --exclude-standard -z "src/*"',
+  )
     .toString()
-    .trim()
-    .split("\n")
-    .filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes("__tests__"));
+    .split("\0")
+    .filter(
+      (f) => /\.(ts|tsx)$/.test(f) && !f.includes("__tests__") && existsSync(f),
+    );
 
   it("scanned enough to be meaningful", () => {
     // Measured when written: 704 ts/tsx under src, ~590 excluding tests.
     expect(files.length).toBeGreaterThanOrEqual(400);
   });
 
-  it("only the module that owns it, and one named exception, declare one", () => {
-    // A local re-implementation silently stops inheriting the double-encode
-    // block, the blocked-path list and the query filter. This assertion is
-    // what found the fourth copy: onboarding/provider-type/page.tsx declares a
-    // function called sanitizeRedirectUrl -- the SAME NAME as the canonical,
-    // which is why it reads like an import and is not one.
-    //
-    // It is listed rather than fixed because its semantics genuinely differ:
-    // fallback "/dashboard/provider" and an allowlist of "/dashboard" alone,
-    // which is tighter than the canonical for a page that must land on a
-    // dashboard. Collapsing it would widen it to /properties and the rest.
-    // Left for a decision, visible here so a FIFTH copy still fails.
+  it("only the shared module declares a redirect sanitizer", () => {
     const offenders = files.filter((f) =>
       /function\s+sanitize\w*RedirectUrl|const\s+sanitize\w*RedirectUrl\s*=/.test(
         readFileSync(f, "utf8"),
       ),
     );
-    expect(offenders.sort()).toEqual([
-      "src/app/(auth)/onboarding/provider-type/page.tsx",
-      "src/lib/security/url-sanitizer.ts",
-    ]);
+    expect(offenders).toEqual(["src/lib/security/url-sanitizer.ts"]);
   });
 
   it("login and signup import it rather than defining it", () => {
@@ -212,7 +207,8 @@ describe("isValidRedirectUrl agrees with the sanitizer", () => {
     ["/dashboard", true],
     ["/service-providers", true],
     ["//evil.example", false],
-    ["/admin", false],
+    ["/admin", true],
+    ["/admin-tools", false],
     [null, false],
   ])("%s -> %s", (input, expected) => {
     expect(isValidRedirectUrl(input as string | null)).toBe(expected);

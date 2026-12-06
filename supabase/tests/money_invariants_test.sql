@@ -8,8 +8,8 @@ BEGIN
   SELECT id INTO v_stype FROM service_types LIMIT 1;
   INSERT INTO auth.users (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
   INSERT INTO profiles (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
-  INSERT INTO service_providers (user_id,business_name,phone,is_active,wallet_balance,total_earnings)
-    VALUES (v_pu,'T','+254700000001',true,0,0) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id,business_name,phone,is_active,is_verified,wallet_balance,total_earnings)
+    VALUES (v_pu,'T','+254700000001',true,true,0,0) RETURNING id INTO v_prov;
   INSERT INTO bookings (customer_id,provider_id,service_id,service_type_id,booking_flow_type,
       status,agreed_price,estimated_duration_minutes,pricing_snapshot,currency)
     VALUES (v_cust,v_prov,v_svc,v_stype,'standard','submitted',1000.00,60,

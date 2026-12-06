@@ -1,3 +1,5 @@
+import { isAdminRoute } from "@/lib/security/route-access";
+
 /**
  * URL Sanitization Utilities
  *
@@ -96,13 +98,13 @@ export function sanitizeRedirectUrl(
       decoded.toLowerCase().startsWith(prefix.toLowerCase()),
     );
 
-    if (!isAllowed) {
+    const urlObj = new URL(decoded, "http://localhost");
+    if (!isAllowed && !isAdminRoute(urlObj.pathname)) {
       console.warn(`[Security] Blocked redirect - not in allowed list: ${url}`);
       return fallback;
     }
 
-    // Sanitize: remove any query params that look suspicious
-    const urlObj = new URL(decoded, "http://localhost");
+    // Sanitize query params before preserving the continuation.
     const cleanPath = urlObj.pathname;
 
     // Rebuild with only safe query params

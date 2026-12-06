@@ -10,7 +10,6 @@ import {
   Pause,
   Pencil,
   Play,
-  ShieldCheck,
   Trash2,
   Wrench,
 } from "lucide-react";
@@ -47,10 +46,10 @@ function ServiceThumbnail({ url }: { url?: string }) {
 
 export function ServicesGrid({
   services,
-  isVerified,
+  isProfileVisible,
 }: {
   services: ProviderServiceWithDetails[];
-  isVerified: boolean;
+  isProfileVisible: boolean;
 }) {
   const { error: showError } = useToast();
   const [filter, setFilter] = useState<Filter>("all");
@@ -65,11 +64,12 @@ export function ServicesGrid({
   const dialogTrigger = useRef<HTMLButtonElement | null>(null);
 
   const enabledCount = services.filter((service) => service.is_active).length;
+  const enabledStatus = isProfileVisible ? "Active" : "Hidden";
   const filters: { value: Filter; label: string; count: number }[] = [
     { value: "all", label: "All", count: services.length },
     {
       value: "enabled",
-      label: isVerified ? "Active" : "Drafts",
+      label: enabledStatus,
       count: enabledCount,
     },
     { value: "paused", label: "Paused", count: services.length - enabledCount },
@@ -143,25 +143,6 @@ export function ServicesGrid({
         </section>
       ) : (
         <>
-          {!isVerified && (
-            <section
-              className={styles.verify}
-              aria-labelledby="services-verification"
-            >
-              <ShieldCheck size={22} aria-hidden="true" />
-              <div>
-                <h2 id="services-verification">
-                  Finish verification to publish
-                </h2>
-                <p>
-                  You can edit and preview your services while you get verified.
-                </p>
-              </div>
-              <Link className={styles.action} href="/dashboard/verify-provider">
-                Verify account <ArrowUpRight size={16} aria-hidden="true" />
-              </Link>
-            </section>
-          )}
           <div
             className={styles.filters}
             role="group"
@@ -191,9 +172,7 @@ export function ServicesGrid({
               <h2 id="no-matching-services">
                 {filter === "paused"
                   ? "No paused services"
-                  : isVerified
-                    ? "No active services"
-                    : "No drafts"}
+                  : `No ${enabledStatus.toLowerCase()} services`}
               </h2>
               <button
                 className={styles.action}
@@ -218,11 +197,7 @@ export function ServicesGrid({
                 {group.map((service) => {
                   const name = service.service?.name || "Home service";
                   const path = `${basePath}/${service.id}`;
-                  const status = !service.is_active
-                    ? "Paused"
-                    : isVerified
-                      ? "Active"
-                      : "Draft";
+                  const status = service.is_active ? enabledStatus : "Paused";
                   const showActions = expanded === service.id;
 
                   return (

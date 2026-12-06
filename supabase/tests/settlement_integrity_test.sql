@@ -17,8 +17,8 @@ BEGIN
 
   INSERT INTO auth.users (id, email) VALUES (v_cust, 'c@test.invalid'), (v_pu, 'p@test.invalid');
   INSERT INTO profiles (id, email) VALUES (v_cust, 'c@test.invalid'), (v_pu, 'p@test.invalid');
-  INSERT INTO service_providers (user_id, business_name, phone, is_active, wallet_balance, total_earnings)
-    VALUES (v_pu, 'Test Co', '+254700000001', true, 0, 0) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id, business_name, phone, is_active, is_verified, wallet_balance, total_earnings)
+    VALUES (v_pu, 'Test Co', '+254700000001', true, true, 0, 0) RETURNING id INTO v_prov;
 
   -- booking factory: insert as submitted, walk to payment_pending
   CREATE TEMP TABLE IF NOT EXISTS _mk(id uuid) ON COMMIT DROP;

@@ -4375,6 +4375,45 @@ export type Database = {
           },
         ];
       };
+      provider_verification_reviews: {
+        Row: {
+          booking_id: string | null;
+          provider_id: string;
+          status: string;
+          submitted_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          booking_id?: string | null;
+          provider_id: string;
+          status: string;
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          booking_id?: string | null;
+          provider_id?: string;
+          status?: string;
+          submitted_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "provider_verification_reviews_booking_id_fkey";
+            columns: ["booking_id"];
+            isOneToOne: false;
+            referencedRelation: "bookings";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "provider_verification_reviews_provider_id_fkey";
+            columns: ["provider_id"];
+            isOneToOne: true;
+            referencedRelation: "service_providers";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       provider_driver_licenses: {
         Row: {
           background_check_date: string | null;
@@ -5846,7 +5885,7 @@ export type Database = {
           max_concurrent_bookings: number;
           max_simultaneous_emergencies: number | null;
           min_price: number | null;
-          phone: string;
+          phone: string | null;
           portfolio_images: string[] | null;
           primary_location: string | null;
           profile_photo_url: string | null;
@@ -5898,7 +5937,7 @@ export type Database = {
           max_concurrent_bookings?: number;
           max_simultaneous_emergencies?: number | null;
           min_price?: number | null;
-          phone: string;
+          phone?: string | null;
           portfolio_images?: string[] | null;
           primary_location?: string | null;
           profile_photo_url?: string | null;
@@ -5950,7 +5989,7 @@ export type Database = {
           max_concurrent_bookings?: number;
           max_simultaneous_emergencies?: number | null;
           min_price?: number | null;
-          phone?: string;
+          phone?: string | null;
           portfolio_images?: string[] | null;
           primary_location?: string | null;
           profile_photo_url?: string | null;
@@ -7687,6 +7726,28 @@ export type Database = {
       };
     };
     Functions: {
+      review_provider_verification: {
+        Args: {
+          p_provider_id: string;
+          p_reviewer_id: string;
+          p_submitted_at: string;
+          p_reasons?: Json;
+        };
+        Returns: boolean;
+      };
+      submit_provider_verification: {
+        Args: {
+          p_provider_id: string;
+          p_user_id: string;
+          p_document_ids: string[];
+          p_booking_id?: string;
+        };
+        Returns: boolean;
+      };
+      verify_provider_phone: {
+        Args: { p_code: string; p_phone: string; p_user_id: string };
+        Returns: Json;
+      };
       active_min_job_amount: {
         Args: { p_at?: string; p_currency?: string; p_scope?: string };
         Returns: number;

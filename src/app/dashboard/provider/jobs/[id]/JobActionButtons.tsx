@@ -22,7 +22,14 @@ interface JobActionButtonsProps {
   bookingId: string;
   bookingStatus: BookingStatus;
   hasActiveQuote: boolean;
+  acceptanceGate: JobAcceptanceGate | null;
 }
+
+export type JobAcceptanceGate =
+  | "required"
+  | "under-review"
+  | "rejected"
+  | "unavailable";
 
 type ReasonMode = "decline" | "cancel";
 
@@ -31,10 +38,26 @@ const actionLabels: Partial<Record<BookingStatus, string>> = {
   completed: "Mark complete",
 };
 
+const verificationActions = {
+  required: {
+    note: "Verify your account before accepting bookings.",
+    label: "Verify account",
+  },
+  "under-review": {
+    note: "Your verification is under review. You can accept bookings after approval.",
+    label: "View verification status",
+  },
+  rejected: {
+    note: "Review the feedback and resubmit your documents to accept bookings.",
+    label: "Review and resubmit",
+  },
+} as const;
+
 export function JobActionButtons({
   bookingId,
   bookingStatus,
   hasActiveQuote,
+  acceptanceGate,
 }: JobActionButtonsProps) {
   const router = useRouter();
   const { success: showSuccess } = useToast();
@@ -53,6 +76,9 @@ export function JobActionButtons({
     bookingStatus === "quote_pending" ||
     bookingStatus === "quote_rejected";
   const canConfirm = bookingStatus === "quote_accepted";
+  const gate = canAccept || canConfirm ? acceptanceGate : null;
+  const verification =
+    gate && gate !== "unavailable" ? verificationActions[gate] : null;
   const transitions = PROVIDER_LIFECYCLE_TRANSITIONS[bookingStatus] ?? [];
   const control = styles.control;
   const primary = `${control} action-primary`;
@@ -64,7 +90,7 @@ export function JobActionButtons({
   }, [reasonMode]);
 
   function run(
-    task: () => Promise<{ success: boolean; error?: string }>,
+    task: () => Promise<{ success: boolean; error?: string; code?: string }>,
     successMessage: string,
   ) {
     setError(null);
@@ -72,6 +98,7 @@ export function JobActionButtons({
       try {
         const result = await task();
         if (!result.success) {
+          if (result.code === "verification-required") router.refresh();
           setError(
             result.error || "Couldn’t save the update. Please try again.",
           );
@@ -97,8 +124,23 @@ export function JobActionButtons({
 
   return (
     <>
+      {gate && (
+        <p id="job-acceptance-note" className={styles.acceptanceNote}>
+          {verification?.note ??
+            "Booking acceptance is unavailable while your provider profile is inactive."}
+        </p>
+      )}
       <div className={styles.actions}>
-        {canConfirm && (
+        {verification && (
+          <Link
+            href={`/dashboard/verify-provider?booking=${encodeURIComponent(bookingId)}`}
+            className={primary}
+            aria-describedby="job-acceptance-note"
+          >
+            {verification.label}
+          </Link>
+        )}
+        {canConfirm && !gate && (
           <button
             type="button"
             className={primary}
@@ -114,11 +156,14 @@ export function JobActionButtons({
           </button>
         )}
         {canQuote && (
-          <Link href={jobPath + "/quote"} className={primary}>
+          <Link
+            href={jobPath + "/quote"}
+            className={verification ? secondary : primary}
+          >
             {hasActiveQuote ? "Revise quote" : "Send quote"}
           </Link>
         )}
-        {canAccept && (
+        {canAccept && !gate && (
           <button
             type="button"
             className={secondary}

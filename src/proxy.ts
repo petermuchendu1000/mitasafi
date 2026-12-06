@@ -15,6 +15,7 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { updateSession } from "@/lib/supabase/middleware";
 import {
+  hasRole,
   normalizeRoleParam,
   readActiveRoles,
   productRoleNames,
@@ -22,10 +23,12 @@ import {
 import type { RoleQueryClient } from "@/lib/identity/roles";
 import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
+import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import {
   isPublicRoute,
   isProtectedRoute,
   isAuthRoute,
+  isAdminRoute,
 } from "@/lib/security/route-access";
 
 // =============================================================================
@@ -165,8 +168,13 @@ export async function proxy(request: NextRequest) {
   const isAuth = isAuthRoute(pathname);
   perf.end("route-classification");
 
-  // Unauthenticated user trying to access protected route
-  if (isProtected && !user) {
+  // Provider setup pages validate and preserve their own continuation.
+  if (
+    isProtected &&
+    !user &&
+    pathname !== "/onboarding/provider-type" &&
+    pathname !== "/dashboard/verify-provider"
+  ) {
     perf.start("redirect-to-login");
     const redirectUrl = new URL("/login", request.url);
     redirectUrl.searchParams.set("redirectTo", pathname);
@@ -178,6 +186,7 @@ export async function proxy(request: NextRequest) {
   // PERFORMANCE: Only fetch roles ONCE if needed for auth routes OR protected routes
   let userRoles: UserRole[] = [];
   let rolesFetched = false;
+  let isAdministrator = false;
 
   async function getUserRoles(): Promise<UserRole[]> {
     if (rolesFetched) return userRoles;
@@ -197,6 +206,7 @@ export async function proxy(request: NextRequest) {
     });
 
     userRoles = productRoleNames(roles);
+    isAdministrator = hasRole(roles, "admin");
     rolesFetched = true;
     return userRoles;
   }
@@ -214,6 +224,22 @@ export async function proxy(request: NextRequest) {
     const roleParam = request.nextUrl.searchParams.get("role");
     const intentParam = request.nextUrl.searchParams.get("intent");
     const redirectToParam = request.nextUrl.searchParams.get("redirectTo");
+
+    if (isAdministrator && pathname === "/login") {
+      const destination = sanitizeRedirectUrl(redirectToParam, "/admin");
+      if (isAdminRoute(destination.split("?")[0]) || !hasRoles) {
+        perf.end("auth-route-logic", { action: "admin-redirect" });
+        return withSession(
+          NextResponse.redirect(
+            new URL(
+              isAdminRoute(destination.split("?")[0]) ? destination : "/admin",
+              request.url,
+            ),
+          ),
+          supabaseResponse,
+        );
+      }
+    }
 
     // Allow access to signup if showWarning=true (role upgrade flow)
     if (pathname.startsWith("/signup") && showWarning) {
@@ -286,7 +312,8 @@ export async function proxy(request: NextRequest) {
   }
 
   // Check role status for authenticated users on protected routes
-  if (isProtected && user) {
+  // AdminLayout checks admin authority independently from marketplace roles.
+  if (isProtected && user && !isAdminRoute(pathname)) {
     perf.start("protected-route-role-check");
     // PERFORMANCE: Reuse cached roles if already fetched, otherwise fetch
     const roles = await getUserRoles();

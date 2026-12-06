@@ -1,266 +1,224 @@
-/**
- * Provider Verification Page
- *
- * Multi-step verification flow for service providers:
- * Step 1: Phone verification
- * Step 2: Provider type selection (Individual / Business)
- * Step 3: Identity verification (ID upload)
- */
-
+import Link from "next/link";
+import { ArrowLeft } from "lucide-react";
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
+import { z } from "zod";
+import { getCachedRoles } from "@/lib/cache/queries";
+import { hasRole } from "@/lib/identity/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { PhoneVerificationForm } from "./PhoneVerificationForm";
-import { ProviderTypeForm } from "./ProviderTypeForm";
 import { IdentityVerificationForm } from "./IdentityVerificationForm";
 import { RejectedVerificationView } from "./RejectedVerificationView";
 
 export const metadata: Metadata = {
-  title: "Verify Your Account | MitaSafi",
-  description: "Complete verification to start receiving jobs on MitaSafi",
+  title: "Verify your provider account | MitaSafi",
+  robots: { index: false, follow: false },
 };
 
-interface ProfileData {
-  id: string;
-  phone: string | null;
-  verification_level: string | null;
+const verificationPath = "/dashboard/verify-provider";
+const dashboardPath = "/dashboard/provider";
+
+function VerificationUnavailable({ retryHref }: { retryHref: string }) {
+  return (
+    <main className="mx-auto max-w-lg space-y-4 px-4 py-10">
+      <h1 className="text-2xl font-semibold">We couldn’t load verification</h1>
+      <Link
+        href={retryHref}
+        className="inline-flex min-h-11 items-center font-semibold text-brand-700"
+      >
+        Try again
+      </Link>
+    </main>
+  );
 }
 
-interface ProviderData {
-  id: string;
-  phone: string | null;
-  business_type: string | null;
-  is_verified: boolean | null;
-  is_active: boolean | null;
-  account_status: string | null;
-}
-
-// Determine current step based on verification state
-function getCurrentStep(
-  verificationLevel: string,
-  providerType: string | null,
-): number {
-  if (verificationLevel === "none") return 1; // Phone verification
-  if (!providerType) return 2; // Provider type selection
-  return 3; // Identity verification
-}
-
-export default async function ProviderVerifyPage() {
+export default async function ProviderVerifyPage({
+  searchParams,
+}: {
+  searchParams: Promise<{ booking?: string | string[] }>;
+}) {
+  const { booking } = await searchParams;
+  const requestedBooking = z.string().uuid().safeParse(booking);
+  const retryHref = requestedBooking.success
+    ? `${verificationPath}?booking=${requestedBooking.data}`
+    : verificationPath;
   const supabase = await createClient();
-
   const {
     data: { user },
   } = await supabase.auth.getUser();
 
-  if (!user) {
-    redirect("/login?redirectTo=/dashboard/verify-provider");
+  if (!user) redirect(`/login?redirectTo=${encodeURIComponent(retryHref)}`);
+
+  const { roles, error: rolesError } = await getCachedRoles();
+  if (rolesError) return <VerificationUnavailable retryHref={retryHref} />;
+  if (!hasRole(roles, "service_provider")) redirect("/dashboard");
+
+  const [{ data: provider, error: providerError }, { data: profile }] =
+    await Promise.all([
+      supabase
+        .from("service_providers")
+        .select("id, phone, business_type, is_verified, account_status")
+        .eq("user_id", user.id)
+        .maybeSingle(),
+      supabase.from("profiles").select("phone").eq("id", user.id).maybeSingle(),
+    ]);
+
+  if (providerError) return <VerificationUnavailable retryHref={retryHref} />;
+
+  const providerType = z
+    .enum(["individual", "company"])
+    .safeParse(provider?.business_type);
+  if (!provider || !providerType.success) {
+    redirect(
+      `/onboarding/provider-type?redirectTo=${encodeURIComponent(retryHref)}`,
+    );
   }
 
-  const { data: profileData } = await supabase
-    .from("profiles")
-    .select("id, phone, verification_level")
-    .eq("id", user.id)
-    .single();
-
-  const profile = profileData as ProfileData | null;
-
-  const { data: providerData } = await supabase
-    .from("service_providers")
-    .select("id, phone, business_type, is_verified, is_active, account_status")
-    .eq("user_id", user.id)
-    .single();
-
-  const provider = providerData as ProviderData | null;
-
-  const verificationLevel = profile?.verification_level || "none";
-  const isPendingVerification =
-    provider?.account_status === "pending_verification";
-  const isRejected = provider?.account_status === "rejected";
-  const isApproved = provider?.is_verified === true;
-
-  if (isApproved && !isPendingVerification && !isRejected) {
-    redirect("/dashboard/provider");
+  if (
+    provider.account_status === "suspended" ||
+    provider.account_status === "deactivated"
+  ) {
+    redirect(`${dashboardPath}/settings`);
   }
 
-  const currentStep =
-    isPendingVerification || isRejected
-      ? 4
-      : getCurrentStep(verificationLevel, provider?.business_type || null);
+  const { data: review, error: reviewError } = await supabase
+    .from("provider_verification_reviews")
+    .select("status, booking_id")
+    .eq("provider_id", provider.id)
+    .maybeSingle();
 
-  // Get phone for pre-fill
-  const phoneToVerify = user.phone || profile?.phone || provider?.phone || null;
+  if (reviewError) return <VerificationUnavailable retryHref={retryHref} />;
 
-  // Step configuration
-  const steps = [
-    { number: 1, label: "Phone" },
-    { number: 2, label: "Account Type" },
-    { number: 3, label: "Identity" },
-  ];
+  const candidateBookingId = requestedBooking.success
+    ? requestedBooking.data
+    : booking === undefined
+      ? review?.booking_id
+      : undefined;
+  let bookingId: string | undefined;
+  if (candidateBookingId) {
+    const { data: ownedBooking, error: bookingError } = await supabase
+      .from("bookings")
+      .select("id")
+      .eq("id", candidateBookingId)
+      .eq("provider_id", provider.id)
+      .maybeSingle();
+    if (bookingError) return <VerificationUnavailable retryHref={retryHref} />;
+    bookingId = ownedBooking?.id;
+  }
+
+  const backHref = bookingId
+    ? `${dashboardPath}/jobs/${bookingId}`
+    : dashboardPath;
+  const backLabel = bookingId ? "Back to booking" : "Dashboard";
+  const reviewStatus =
+    review?.status ??
+    (provider.account_status === "pending_verification"
+      ? "pending"
+      : provider.account_status === "rejected"
+        ? "rejected"
+        : null);
+
+  if (
+    provider.is_verified &&
+    reviewStatus !== "pending" &&
+    reviewStatus !== "rejected"
+  ) {
+    redirect(backHref);
+  }
+
+  let phoneVerified = Boolean(
+    user.phone_confirmed_at && /^\+?(254|0)[17]\d{8}$/.test(user.phone ?? ""),
+  );
+  if (!phoneVerified && reviewStatus !== "pending") {
+    const { data: proof, error: proofError } = await createAdminClient()
+      .from("phone_verifications")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("status", "verified")
+      .not("verified_at", "is", null)
+      .limit(1)
+      .maybeSingle();
+    if (proofError) return <VerificationUnavailable retryHref={retryHref} />;
+    phoneVerified = Boolean(proof);
+  }
+
+  const formProps = {
+    providerId: provider.id,
+    providerType: providerType.data,
+    userId: user.id,
+    bookingId,
+  };
 
   return (
     <div className="min-h-screen bg-gray-50">
-      {/* Header */}
-      <header className="bg-white border-b border-gray-200">
-        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-14 flex items-center justify-between">
-          <div className="flex items-center gap-2">
-            {/* eslint-disable-next-line @next/next/no-img-element */}
-            <img
-              src="/logo/mitasafi-logo-teal.svg"
-              alt="MitaSafi"
-              className="h-8"
-            />
-          </div>
-          <a
-            href="/auth/signout"
-            className="text-sm text-gray-500 hover:text-gray-900"
+      <header className="border-b border-gray-200 bg-white">
+        <div className="mx-auto flex h-14 max-w-7xl items-center justify-between gap-3 px-4 sm:px-6 lg:px-8">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/logo/mitasafi-logo-teal.svg"
+            alt="MitaSafi"
+            className="h-8"
+          />
+          <Link
+            href={backHref}
+            prefetch={false}
+            className="inline-flex min-h-11 items-center gap-1.5 text-sm font-semibold text-brand-700"
           >
-            Sign out
-          </a>
+            <ArrowLeft size={16} aria-hidden="true" /> {backLabel}
+          </Link>
         </div>
       </header>
 
-      {/* Main */}
-      <main className="max-w-md mx-auto px-4 py-12">
-        {/* Progress Steps */}
-        <div className="flex items-center justify-center gap-2 mb-8">
-          {steps.map((step, index) => (
-            <div key={step.number} className="flex items-center">
-              <div
-                className={`
-                w-8 h-8 rounded-full flex items-center justify-center text-sm font-medium
-                ${
-                  currentStep > step.number
-                    ? "bg-teal-600 text-white"
-                    : currentStep === step.number
-                      ? "bg-teal-600 text-white"
-                      : "bg-gray-200 text-gray-500"
-                }
-              `}
-              >
-                {currentStep > step.number ? "✓" : step.number}
-              </div>
-              {index < steps.length - 1 && (
-                <div
-                  className={`w-12 h-0.5 mx-2 ${
-                    currentStep > step.number ? "bg-teal-600" : "bg-gray-200"
-                  }`}
-                />
-              )}
-            </div>
-          ))}
-        </div>
-
-        {/* Step 1: Phone Verification */}
-        {currentStep === 1 && (
+      <main className="mx-auto max-w-md px-4 py-10">
+        {reviewStatus === "pending" ? (
           <>
-            <h1 className="text-2xl font-semibold text-gray-900 text-center mb-1">
+            <h1 className="text-2xl font-semibold text-gray-900">
+              Verification under review
+            </h1>
+            <p className="mt-3 text-gray-600">
+              We received your documents and will notify you when we finish
+              reviewing them.
+            </p>
+            {bookingId && (
+              <p className="mt-3 text-gray-600">
+                You can review the request now and confirm the job once you’re
+                approved.
+              </p>
+            )}
+          </>
+        ) : !phoneVerified ? (
+          <>
+            <h1 className="text-2xl font-semibold text-gray-900">
               Verify your phone
             </h1>
-            <p className="text-gray-500 text-center mb-8">
-              We&apos;ll send a 6-digit code to confirm your number
+            <p className="mt-2 text-sm text-gray-600">
+              We’ll send a six-digit code. The number you verify here stays
+              private.
             </p>
-            <div className="bg-white rounded-xl border border-gray-200 p-6">
+            <div className="mt-5 rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
               <PhoneVerificationForm
-                initialPhone={phoneToVerify}
+                initialPhone={user.phone || profile?.phone || provider.phone}
                 userId={user.id}
               />
             </div>
           </>
-        )}
-
-        {/* Step 2: Provider Type Selection */}
-        {currentStep === 2 && (
+        ) : reviewStatus === "rejected" ? (
+          <RejectedVerificationView {...formProps} />
+        ) : (
           <>
-            <h1 className="text-2xl font-semibold text-gray-900 text-center mb-1">
-              Account type
-            </h1>
-            <p className="text-gray-500 text-center mb-8">
-              Choose the type that best describes you
-            </p>
-            <ProviderTypeForm
-              userId={user.id}
-              providerId={provider?.id || ""}
-            />
-          </>
-        )}
-
-        {/* Step 3: Identity Verification (fresh submission or re-upload after rejection) */}
-        {currentStep === 3 && !isRejected && (
-          <>
-            <h1 className="text-2xl font-semibold text-gray-900 text-center mb-1">
+            <h1 className="text-2xl font-semibold text-gray-900">
               Verify your identity
             </h1>
-            <p className="text-gray-500 text-center mb-8">
-              {provider?.business_type === "company"
-                ? "Upload your business registration documents"
-                : "Upload your national ID for verification"}
+            <p className="mt-2 text-sm text-gray-600">
+              {providerType.data === "company"
+                ? "Upload your business registration and KRA PIN certificates."
+                : "Upload your national ID and a selfie holding it."}
             </p>
-            <IdentityVerificationForm
-              userId={user.id}
-              providerId={provider?.id || ""}
-              providerType={provider?.business_type as "individual" | "company"}
-            />
+            <div className="mt-5">
+              <IdentityVerificationForm {...formProps} />
+            </div>
           </>
-        )}
-
-        {/* Pending Verification — documents submitted, awaiting admin review */}
-        {isPendingVerification && !isRejected && currentStep === 4 && (
-          <div className="text-center">
-            <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-amber-50 flex items-center justify-center">
-              <svg
-                className="w-8 h-8 text-amber-500"
-                fill="none"
-                viewBox="0 0 24 24"
-                stroke="currentColor"
-                strokeWidth={2}
-              >
-                <path
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                  d="M12 8v4l3 3m6-3a9 9 0 11-18 0 9 9 0 0118 0z"
-                />
-              </svg>
-            </div>
-            <h1 className="text-2xl font-semibold text-gray-900 mb-2">
-              Verification under review
-            </h1>
-            <p className="text-gray-500 mb-6">
-              Your documents have been submitted and are being reviewed by our
-              team. This usually takes less than 24 hours.
-            </p>
-            <div className="bg-amber-50 border border-amber-200 rounded-xl p-4 text-sm text-amber-800">
-              <p className="font-medium">What happens next?</p>
-              <ul className="mt-2 space-y-1 text-left list-disc list-inside">
-                <li>Our team verifies your identity documents</li>
-                <li>You&apos;ll receive a notification once approved</li>
-                <li>Your profile will then be visible to customers</li>
-              </ul>
-            </div>
-            <a
-              href="/dashboard/provider"
-              className="inline-block mt-6 px-6 py-2.5 text-sm font-medium text-teal-700 bg-teal-50 rounded-lg hover:bg-teal-100 transition-colors"
-            >
-              Go to Dashboard
-            </a>
-          </div>
-        )}
-
-        {/* Rejected — show reason and allow re-upload */}
-        {isRejected && (
-          <RejectedVerificationView
-            userId={user.id}
-            providerId={provider?.id || ""}
-            providerType={provider?.business_type as "individual" | "company"}
-          />
-        )}
-
-        {/* Skip Option — only show during active steps, not pending/rejected */}
-        {!isPendingVerification && !isRejected && currentStep <= 3 && (
-          <p className="text-center text-sm text-gray-500 mt-6">
-            <a href="/dashboard/provider" className="hover:text-gray-700">
-              I&apos;ll do this later
-            </a>
-          </p>
         )}
       </main>
     </div>

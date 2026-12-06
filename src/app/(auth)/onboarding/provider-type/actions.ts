@@ -1,190 +1,134 @@
-/**
- * Provider Type Selection Actions
- *
- * Server action to set the provider type (individual/company)
- * during onboarding after signup.
- *
- * BEHAVIOR:
- * - Creates provider record if it doesn't exist (race condition fix)
- * - Sets or updates business_type during onboarding
- * - Uses admin client for reliable DB writes (bypasses RLS)
- *
- * This prevents:
- * - RLS blocking inserts/updates during onboarding
- * - Race conditions from OAuth/phone signup flows
- * - Missing provider records
- */
-
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { buildProviderProfile } from "@/lib/identity/provider-profile";
 import { revalidatePath } from "next/cache";
+import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { buildProviderProfile } from "@/lib/identity/provider-profile";
+import { hasRole } from "@/lib/identity/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 type ProviderType = "individual" | "company";
-
-interface SetProviderTypeResult {
+type SaveResult = {
   success: boolean;
   error?: string;
+  code?: "already-set";
+};
+
+const saveError = "We couldn’t save your provider profile. Try again.";
+function savedProviderType(
+  saved: string | null | undefined,
+  requested: ProviderType,
+): SaveResult {
+  if (!saved) return { success: false, error: saveError };
+  if (saved === requested) return { success: true };
+  return {
+    success: false,
+    code: "already-set",
+    error: "An account type is already saved for this profile.",
+  };
+}
+
+function refreshProvider() {
+  revalidatePath("/dashboard/provider", "layout");
+  revalidatePath("/dashboard/verify-provider");
+  revalidatePath("/onboarding/provider-type");
 }
 
 export async function setProviderType(
   providerType: ProviderType,
-): Promise<SetProviderTypeResult> {
+): Promise<SaveResult> {
+  if (providerType !== "individual" && providerType !== "company") {
+    return {
+      success: false,
+      error: "Choose Individual or Registered business.",
+    };
+  }
+
   try {
-    // 1. Verify the user is authenticated (via cookie session)
+    const { user } = await getCachedUser();
+    if (!user) return { success: false, error: "Sign in again to continue." };
+
+    const { roles, error: rolesError } = await getCachedRoles();
+    if (rolesError) return { success: false, error: saveError };
+    if (!hasRole(roles, "service_provider")) {
+      return {
+        success: false,
+        error: "You need a provider account to continue.",
+      };
+    }
+
     const supabase = await createClient();
-    const {
-      data: { user },
-      error: authError,
-    } = await supabase.auth.getUser();
+    const readProvider = () =>
+      supabase
+        .from("service_providers")
+        .select("id, business_type")
+        .eq("user_id", user.id)
+        .maybeSingle();
 
-    if (authError || !user) {
-      console.error("setProviderType: Not authenticated", authError);
-      return {
-        success: false,
-        error: "Not authenticated. Please log in again.",
-      };
-    }
+    const { data: existing, error: lookupError } = await readProvider();
+    if (lookupError) throw lookupError;
+    if (existing?.business_type)
+      return savedProviderType(existing.business_type, providerType);
 
-    // 2. Use admin client for DB operations (bypasses RLS)
-    const admin = createAdminClient();
-
-    // 3. Check if provider record already exists
-    const { data: existingProvider, error: queryError } = await admin
-      .from("service_providers")
-      .select("id, business_type")
-      .eq("user_id", user.id)
-      .maybeSingle();
-
-    if (queryError) {
-      console.error("setProviderType: Query failed", queryError);
-      return {
-        success: false,
-        error: "Failed to check provider status. Please try again.",
-      };
-    }
-
-    // 4a. If provider exists → update
-    if (existingProvider) {
-      const { error: updateError } = await admin
+    if (existing) {
+      const { data: updated, error } = await supabase
         .from("service_providers")
         .update({
           business_type: providerType,
           updated_at: new Date().toISOString(),
         })
-        .eq("id", existingProvider.id);
-
-      if (updateError) {
-        console.error("setProviderType: Update failed", updateError);
-        return {
-          success: false,
-          error: "Failed to update provider type. Please try again.",
-        };
+        .eq("id", existing.id)
+        .eq("user_id", user.id)
+        .filter(
+          "business_type",
+          existing.business_type === null ? "is" : "eq",
+          existing.business_type === null ? "null" : "",
+        )
+        .select("id")
+        .maybeSingle();
+      if (error) throw error;
+      if (!updated) {
+        const current = await readProvider();
+        if (current.error) throw current.error;
+        return savedProviderType(current.data?.business_type, providerType);
       }
+    } else {
+      const { data: profile, error } = await supabase
+        .from("profiles")
+        .select("full_name")
+        .eq("id", user.id)
+        .single();
+      if (error || !profile) throw error ?? new Error("Profile missing");
 
-      revalidatePath("/dashboard/provider");
-      return { success: true };
-    }
+      const built = buildProviderProfile({
+        userId: user.id,
+        businessName:
+          profile.full_name?.trim() ||
+          user.user_metadata?.full_name ||
+          user.user_metadata?.name ||
+          "Service provider",
+        phoneCandidates: [],
+        businessType: providerType,
+        onboarding: true,
+      });
+      if (!built.ok) return { success: false, error: saveError };
 
-    // 4b. Provider doesn't exist → create
-    // Get user's full name AND phone from profile. `phone` is selected now:
-    // this record's phone used to fall back to a hardcoded number, which is
-    // the company's own published support line, so any provider without a
-    // phone on their auth user was listed with Mitasafi's number as their
-    // contact. See src/lib/identity/provider-profile.ts.
-    const { data: profileData } = await admin
-      .from("profiles")
-      .select("full_name, phone")
-      .eq("id", user.id)
-      .single();
-
-    const businessName =
-      profileData?.full_name ||
-      user.user_metadata?.full_name ||
-      user.user_metadata?.name ||
-      user.email?.split("@")[0] ||
-      "My Business";
-
-    // One builder for every provider-creation site. It refuses rather than
-    // inventing a phone, so a Google OAuth user who has never given one is
-    // told to add it instead of being published with somebody else's number.
-    const built = buildProviderProfile({
-      userId: user.id,
-      businessName,
-      phoneCandidates: [user.phone, profileData?.phone],
-      businessType: providerType,
-    });
-
-    if (!built.ok) {
-      return { success: false, error: built.message };
-    }
-
-    const { error: insertError } = await admin
-      .from("service_providers")
-      .insert(built.record);
-
-    if (insertError) {
-      console.error("setProviderType: Insert failed", insertError);
-      // Check for unique constraint violation (already exists)
-      if (insertError.code === "23505") {
-        // Race condition: record was created between our check and insert
-        // Try the update instead
-        const { error: retryUpdate } = await admin
-          .from("service_providers")
-          .update({
-            business_type: providerType,
-            updated_at: new Date().toISOString(),
-          })
-          .eq("user_id", user.id);
-
-        if (retryUpdate) {
-          console.error(
-            "setProviderType: Retry update also failed",
-            retryUpdate,
-          );
-          return {
-            success: false,
-            error: "Failed to save provider type. Please try again.",
-          };
-        }
-      } else {
-        return {
-          success: false,
-          error: `Failed to create provider profile: ${insertError.message}`,
-        };
+      const admin = createAdminClient();
+      const { error: insertError } = await admin
+        .from("service_providers")
+        .insert(built.record);
+      if (insertError) {
+        if (insertError.code !== "23505") throw insertError;
+        const current = await readProvider();
+        if (current.error) throw current.error;
+        return savedProviderType(current.data?.business_type, providerType);
       }
     }
 
-    // 5. Also ensure user_roles has service_provider role
-    const { error: roleError } = await admin.from("user_roles").upsert(
-      {
-        user_id: user.id,
-        role: "service_provider",
-        is_active: true,
-        is_verified: false,
-      },
-      { onConflict: "user_id,role" },
-    );
-
-    if (roleError) {
-      console.error(
-        "setProviderType: Role upsert failed (non-blocking)",
-        roleError,
-      );
-      // Non-blocking — the provider was created successfully
-    }
-
-    revalidatePath("/dashboard/provider");
-    revalidatePath("/dashboard/verify-provider");
-
+    refreshProvider();
     return { success: true };
   } catch (error) {
-    console.error("setProviderType: Unexpected error", error);
-    return {
-      success: false,
-      error: "An unexpected error occurred. Please try again.",
-    };
+    console.error("[ProviderOnboarding] Could not save provider type:", error);
+    return { success: false, error: saveError };
   }
 }

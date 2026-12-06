@@ -15,24 +15,27 @@ interface RejectedVerificationViewProps {
   userId: string;
   providerId: string;
   providerType: "individual" | "company";
+  bookingId?: string;
 }
 
 export async function RejectedVerificationView({
   userId,
   providerId,
   providerType,
+  bookingId,
 }: RejectedVerificationViewProps) {
   // Fetch rejected documents to show reasons
   const admin = createAdminClient();
   const { data: rejectedDocs } = await admin
     .from("provider_documents")
-    .select("document_type, rejection_reason, updated_at")
+    .select("id, document_type, rejection_reason, reviewed_at")
     .eq("provider_id", providerId)
     .eq("status", "rejected")
-    .order("updated_at", { ascending: false });
+    .order("reviewed_at", { ascending: false, nullsFirst: false });
 
+  const latestReview = rejectedDocs?.[0]?.reviewed_at ?? null;
   const reasons = (rejectedDocs || []).filter(
-    (d) => d.rejection_reason
+    (doc) => doc.rejection_reason && doc.reviewed_at === latestReview,
   );
 
   return (
@@ -58,16 +61,18 @@ export async function RejectedVerificationView({
           Verification not approved
         </h1>
         <p className="text-gray-500 text-center mb-4">
-          Please review the feedback below and re-upload your documents.
+          Upload updated documents so we can review your verification again.
         </p>
 
         {/* Rejection reasons */}
         {reasons.length > 0 && (
           <div className="bg-red-50 border border-red-200 rounded-xl p-4 text-sm">
-            <p className="font-medium text-red-800 mb-2">Reason(s) for rejection:</p>
+            <p className="font-medium text-red-800 mb-2">
+              Feedback from the review team
+            </p>
             <ul className="space-y-2">
-              {reasons.map((doc, i) => (
-                <li key={i} className="flex gap-2 text-red-700">
+              {reasons.map((doc) => (
+                <li key={doc.id} className="flex gap-2 text-red-700">
                   <span className="font-medium capitalize">
                     {doc.document_type.replace(/_/g, " ")}:
                   </span>
@@ -84,6 +89,7 @@ export async function RejectedVerificationView({
         userId={userId}
         providerId={providerId}
         providerType={providerType}
+        bookingId={bookingId}
       />
     </div>
   );

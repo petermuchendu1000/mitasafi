@@ -6,7 +6,7 @@
 // Server actions for admin review of provider verification documents:
 //   - getVerificationQueue: Paginated list of pending verifications
 //   - getVerificationDetail: Full detail for a single provider's submission
-//   - approveVerification: Approve all documents & activate provider
+//   - approveVerification: Approve documents and unlock booking acceptance
 //   - rejectVerification: Reject with reasons & notify provider
 //
 // Authorization: Every action verifies admin role via requireAdmin().
@@ -16,7 +16,6 @@
 import { createAdminClient } from "@/lib/supabase/admin";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createSignedUrl } from "@/lib/storage/signed-url";
-import { getCachedUser } from "@/lib/cache/queries";
 import { revalidatePath } from "next/cache";
 import {
   notifyProviderVerificationApproved,
@@ -38,7 +37,7 @@ export interface VerificationQueueItem {
   providerEmail: string;
   providerPhone: string | null;
   businessType: string | null;
-  accountStatus: string | null;
+  reviewStatus: string | null;
   profilePhotoUrl: string | null;
   documentCount: number;
   pendingCount: number;
@@ -80,10 +79,11 @@ export interface VerificationDetail {
   providerEmail: string;
   providerPhone: string | null;
   businessType: string | null;
-  accountStatus: string | null;
+  reviewStatus: string | null;
   profilePhotoUrl: string | null;
   userId: string;
   createdAt: string;
+  submittedAt: string | null;
   verificationLevel: string | null;
   documents: VerificationDocument[];
 }
@@ -105,8 +105,7 @@ export interface VerificationDetail {
 /**
  * Fetch pending verification submissions for admin queue.
  *
- * Groups documents by provider. Shows providers with at least one pending
- * document, sorted by earliest submission (oldest first = FIFO queue).
+ * Shows submitted reviews in submission order.
  *
  * @param page 1-based page number
  * @param pageSize Items per page
@@ -131,61 +130,39 @@ export async function getVerificationQueue(
 
     const admin = createAdminClient();
 
-    // Build status filter for the account_status on service_providers
-    let statusFilter: string[];
-    if (filter === "pending") {
-      statusFilter = ["pending_verification"];
-    } else if (filter === "rejected") {
-      statusFilter = ["rejected"];
-    } else {
-      statusFilter = ["pending_verification", "rejected"];
-    }
-
-    // Count total providers matching filter
-    const { count: totalCount, error: countError } = await admin
-      .from("service_providers")
-      .select("id", { count: "exact", head: true })
-      .in("account_status", statusFilter);
-
-    if (countError) {
-      console.error("[Admin] Queue count error:", countError);
-      return emptyResult;
-    }
-
-    const total = totalCount ?? 0;
-    const totalPages = Math.ceil(total / pageSize);
+    const reviewStatuses =
+      filter === "all" ? ["pending", "rejected"] : [filter];
     const offset = (page - 1) * pageSize;
-
-    // Fetch providers with pending/rejected verification
-    const { data: providers, error: provError } = await admin
-      .from("service_providers")
+    const {
+      data: reviews,
+      count,
+      error: provError,
+    } = await admin
+      .from("provider_verification_reviews")
       .select(
         `
-        id,
-        user_id,
-        business_name,
-        business_type,
-        phone,
-        account_status,
-        profile_photo_url,
-        created_at,
-        profiles!service_providers_user_id_fkey (
-          full_name,
-          email,
-          phone
+        status,
+        submitted_at,
+        provider:service_providers!inner (
+          id, user_id, business_name, business_type, phone, profile_photo_url,
+          profile:profiles!service_providers_user_id_fkey (full_name, email, phone)
         )
       `,
+        { count: "exact" },
       )
-      .in("account_status", statusFilter)
-      .order("created_at", { ascending: true })
+      .in("status", reviewStatuses)
+      .order("submitted_at", { ascending: true })
+      .order("provider_id", { ascending: true })
       .range(offset, offset + pageSize - 1);
+    const total = count ?? 0;
+    const totalPages = Math.ceil(total / pageSize);
 
     if (provError) {
       console.error("[Admin] Queue fetch error:", provError);
       return emptyResult;
     }
 
-    if (!providers?.length) {
+    if (!reviews?.length) {
       return {
         ...emptyResult,
         pagination: { page, pageSize, total, totalPages, hasMore: false },
@@ -193,11 +170,12 @@ export async function getVerificationQueue(
     }
 
     // Fetch document counts for these providers
-    const providerIds = providers.map((p) => p.id);
+    const providerIds = reviews.map(({ provider }) => provider.id);
     const { data: docs, error: docsError } = await admin
       .from("provider_documents")
       .select("provider_id, status")
-      .in("provider_id", providerIds);
+      .in("provider_id", providerIds)
+      .neq("status", "draft");
 
     if (docsError) {
       console.error("[Admin] Docs count error:", docsError);
@@ -213,29 +191,30 @@ export async function getVerificationQueue(
     }
 
     // Map to queue items
-    const data: VerificationQueueItem[] = providers.map((p) => {
-      // profiles is returned as object (single join) or array
-      const profile = Array.isArray(p.profiles) ? p.profiles[0] : p.profiles;
-      const counts = docCounts.get(p.id) ?? { total: 0, pending: 0 };
+    const data: VerificationQueueItem[] = reviews.map(
+      ({ provider: p, status, submitted_at }) => {
+        const profile = p.profile;
+        const counts = docCounts.get(p.id) ?? { total: 0, pending: 0 };
 
-      return {
-        providerId: p.id,
-        providerName:
-          (profile as { full_name?: string })?.full_name ||
-          p.business_name ||
-          "Unknown",
-        providerEmail: (profile as { email?: string })?.email || "",
-        providerPhone:
-          p.phone || (profile as { phone?: string })?.phone || null,
-        businessType: p.business_type,
-        accountStatus: p.account_status,
-        profilePhotoUrl: p.profile_photo_url,
-        documentCount: counts.total,
-        pendingCount: counts.pending,
-        submittedAt: p.created_at ?? new Date().toISOString(),
-        userId: p.user_id,
-      };
-    });
+        return {
+          providerId: p.id,
+          providerName:
+            (profile as { full_name?: string })?.full_name ||
+            p.business_name ||
+            "Unknown",
+          providerEmail: (profile as { email?: string })?.email || "",
+          providerPhone:
+            p.phone || (profile as { phone?: string })?.phone || null,
+          businessType: p.business_type,
+          reviewStatus: status,
+          profilePhotoUrl: p.profile_photo_url,
+          documentCount: counts.total,
+          pendingCount: counts.pending,
+          submittedAt: submitted_at,
+          userId: p.user_id,
+        };
+      },
+    );
 
     return {
       data,
@@ -284,8 +263,8 @@ export async function getVerificationDetail(
         business_name,
         business_type,
         phone,
-        account_status,
         profile_photo_url,
+        provider_verification_reviews(status, submitted_at),
         created_at,
         profiles!service_providers_user_id_fkey (
           full_name,
@@ -307,6 +286,7 @@ export async function getVerificationDetail(
       .from("provider_documents")
       .select("*")
       .eq("provider_id", providerId)
+      .neq("status", "draft")
       .order("created_at", { ascending: true });
 
     if (docsError) {
@@ -327,7 +307,8 @@ export async function getVerificationDetail(
       providerPhone:
         provider.phone || (profile as { phone?: string })?.phone || null,
       businessType: provider.business_type,
-      accountStatus: provider.account_status,
+      reviewStatus: provider.provider_verification_reviews?.status ?? null,
+      submittedAt: provider.provider_verification_reviews?.submitted_at ?? null,
       profilePhotoUrl: provider.profile_photo_url,
       userId: provider.user_id,
       createdAt: provider.created_at ?? new Date().toISOString(),
@@ -346,12 +327,8 @@ export async function getVerificationDetail(
           ),
           status: d.status,
           rejectionReason: d.rejection_reason,
-          reviewedAt:
-            ((d as Record<string, unknown>).reviewed_at as string | null) ??
-            null,
-          reviewedBy:
-            ((d as Record<string, unknown>).reviewed_by as string | null) ??
-            null,
+          reviewedAt: d.reviewed_at,
+          reviewedBy: d.reviewed_by,
           createdAt: d.created_at,
         })),
       ),
@@ -364,273 +341,124 @@ export async function getVerificationDetail(
   }
 }
 
-// =============================================================================
-// APPROVE VERIFICATION
-// =============================================================================
-
 /**
- * Approve a provider's verification.
- *
- * 1. Mark all pending documents as 'approved' with reviewer metadata.
- * 2. Set service_providers: is_verified=true, is_active=true, account_status='active'.
- * 3. Set profiles: verification_level='full', is_verified=true.
- * 4. Send approval notification to provider.
- *
- * @param providerId The service_providers.id to approve
+ * Decide the submission shown to the operator. The RPC atomically writes the
+ * review, provider approval and document decisions.
  */
-export async function approveVerification(
+async function decideVerification(
   providerId: string,
+  submittedAt: string,
+  reasons?: Record<string, string>,
 ): Promise<AdminActionResult> {
   try {
-    const { userId: adminUserId, error: authError } = await requireAdmin();
-    if (authError || !adminUserId) {
-      return { success: false, error: authError || "Auth failed." };
+    const { userId: reviewerId, error: authError } = await requireAdmin();
+    if (authError || !reviewerId) {
+      return { success: false, error: authError || "Authentication required." };
     }
 
     const admin = createAdminClient();
-    const now = new Date().toISOString();
-
-    // 1. Approve all pending documents
-    // Cast needed: reviewed_at/reviewed_by added by migration, not yet in generated types.
-    const { error: docError } = await admin
-      .from("provider_documents")
-      .update({
-        status: "approved",
-        reviewed_at: now,
-        reviewed_by: adminUserId,
-        updated_at: now,
-      } as never)
-      .eq("provider_id", providerId)
-      .eq("status", "pending");
-
-    if (docError) {
-      console.error("[Admin] Approve docs error:", docError);
-      return { success: false, error: "Failed to approve documents." };
-    }
-
-    // 2. Fetch provider to get user_id
-    const { data: provider, error: fetchError } = await admin
+    const { data: provider, error: lookupError } = await admin
       .from("service_providers")
-      .select("user_id, business_name")
+      .select(
+        "user_id, business_name, provider_verification_reviews(booking_id, submitted_at)",
+      )
       .eq("id", providerId)
-      .single();
+      .maybeSingle();
 
-    if (fetchError || !provider) {
-      return { success: false, error: "Provider not found." };
+    if (lookupError || !provider) {
+      return { success: false, error: "Couldn’t load this provider." };
     }
 
-    // 3. Activate provider
-    const { error: provError } = await admin
-      .from("service_providers")
-      .update({
-        is_verified: true,
-        is_active: true,
-        account_status: "active",
-        updated_at: now,
-      })
-      .eq("id", providerId);
-
-    if (provError) {
-      console.error("[Admin] Approve provider error:", provError);
-      return { success: false, error: "Failed to activate provider." };
-    }
-
-    // 4. Update profile
-    // is_verified is NOT written here: it is a generated column derived from
-    // verification_level ((verification_level = 'full')). Setting
-    // verification_level = 'full' IS what makes the profile verified. Writing
-    // both was how the two could disagree.
-    const { error: profileError } = await admin
-      .from("profiles")
-      .update({
-        verification_level: "full",
-        updated_at: now,
-      })
-      .eq("id", provider.user_id);
-
-    if (profileError) {
-      console.error("[Admin] Approve profile error:", profileError);
-      // Non-fatal — provider is already activated
-    }
-
-    // 5. Fetch provider name for notification
-    const { data: profileData } = await admin
-      .from("profiles")
-      .select("full_name")
-      .eq("id", provider.user_id)
-      .single();
-
-    const providerName =
-      (profileData as { full_name?: string })?.full_name ||
-      provider.business_name ||
-      "Provider";
-
-    // 6. Send approval notification (fire-and-forget)
-    notifyProviderVerificationApproved({
-      providerUserId: provider.user_id,
-      providerId,
-      providerName,
-    }).catch((err) =>
-      console.error("[Admin] Approval notification failed:", err),
+    const { data: decided, error } = await admin.rpc(
+      "review_provider_verification",
+      {
+        p_provider_id: providerId,
+        p_reviewer_id: reviewerId,
+        p_submitted_at: submittedAt,
+        p_reasons: reasons,
+      },
     );
-
-    // 7. Revalidate admin pages
-    revalidatePath("/admin/verifications");
-    revalidatePath(`/admin/verifications/${providerId}`);
-    revalidatePath("/dashboard/verify-provider");
-
-    return { success: true };
-  } catch (err) {
-    console.error("[Admin] approveVerification unexpected:", err);
-    return { success: false, error: "Unexpected error during approval." };
-  }
-}
-
-// =============================================================================
-// REJECT VERIFICATION
-// =============================================================================
-
-/**
- * Reject a provider's verification.
- *
- * @param providerId The service_providers.id to reject
- * @param reasons Map of document_id → rejection_reason.
- *   At least one reason is required. A general reason can be provided
- *   via a special key "general".
- */
-export async function rejectVerification(
-  providerId: string,
-  reasons: Record<string, string>,
-): Promise<AdminActionResult> {
-  try {
-    const { userId: adminUserId, error: authError } = await requireAdmin();
-    if (authError || !adminUserId) {
-      return { success: false, error: authError || "Auth failed." };
-    }
-
-    if (!reasons || Object.keys(reasons).length === 0) {
+    if (error) {
+      console.error("[Admin] Verification decision error:", error);
       return {
         success: false,
-        error: "At least one rejection reason is required.",
+        error:
+          "Couldn’t save the verification decision. Check the submission and try again.",
+      };
+    }
+    if (!decided) {
+      return {
+        success: false,
+        error: "This review has changed. Refresh to see the latest submission.",
       };
     }
 
-    const admin = createAdminClient();
-    const now = new Date().toISOString();
-
-    // 1. Reject individual documents with specific reasons
-    const docIds = Object.keys(reasons).filter((k) => k !== "general");
-    for (const docId of docIds) {
-      const { error } = await admin
-        .from("provider_documents")
-        .update({
-          status: "rejected",
-          rejection_reason: reasons[docId],
-          reviewed_at: now,
-          reviewed_by: adminUserId,
-          updated_at: now,
-        } as never)
-        .eq("id", docId)
-        .eq("provider_id", providerId);
-
-      if (error) {
-        console.error(`[Admin] Reject doc ${docId} error:`, error);
-      }
-    }
-
-    // If a general reason was provided but no specific docs were targeted,
-    // reject all pending documents with that reason.
-    if (reasons.general && docIds.length === 0) {
-      const { error } = await admin
-        .from("provider_documents")
-        .update({
-          status: "rejected",
-          rejection_reason: reasons.general,
-          reviewed_at: now,
-          reviewed_by: adminUserId,
-          updated_at: now,
-        } as never)
+    const review = provider.provider_verification_reviews;
+    let bookingId: string | undefined;
+    if (review?.booking_id && review.submitted_at === submittedAt) {
+      const { data: booking } = await admin
+        .from("bookings")
+        .select("id")
+        .eq("id", review.booking_id)
         .eq("provider_id", providerId)
-        .eq("status", "pending");
-
-      if (error) {
-        console.error("[Admin] Reject all docs error:", error);
-      }
+        .in("status", [
+          "submitted",
+          "provider_viewed",
+          "quote_accepted",
+          "quote_pending",
+          "quote_sent",
+          "quote_rejected",
+        ])
+        .maybeSingle();
+      bookingId = booking?.id;
     }
 
-    // 2. Update provider account status to 'rejected'
-    const { error: provError } = await admin
-      .from("service_providers")
-      .update({
-        is_verified: false,
-        is_active: false,
-        account_status: "rejected",
-        updated_at: now,
-      })
-      .eq("id", providerId);
-
-    if (provError) {
-      console.error("[Admin] Reject provider error:", provError);
-      return { success: false, error: "Failed to update provider status." };
-    }
-
-    // 3. Get provider details for notification
-    const { data: provider } = await admin
-      .from("service_providers")
-      .select("user_id, business_name")
-      .eq("id", providerId)
-      .single();
-
-    if (provider) {
-      const { data: profileData } = await admin
-        .from("profiles")
-        .select("full_name")
-        .eq("id", provider.user_id)
-        .single();
-
-      // Reset profile verification level back to 'id' (docs submitted but rejected).
-      // is_verified follows automatically: it is generated from
-      // verification_level, and 'id' is not 'full', so it becomes false.
-      const { error: resetError } = await admin
-        .from("profiles")
-        .update({
-          verification_level: "id",
-          updated_at: now,
-        })
-        .eq("id", provider.user_id);
-
-      if (resetError) {
-        console.error("[Admin] Reject profile reset error:", resetError);
+    const recipient = {
+      providerId,
+      providerUserId: provider.user_id,
+      providerName: provider.business_name || "Provider",
+      bookingId,
+    };
+    try {
+      if (reasons) {
+        await notifyProviderVerificationRejected(recipient);
+      } else {
+        await notifyProviderVerificationApproved(recipient);
       }
-
-      const providerName =
-        (profileData as { full_name?: string })?.full_name ||
-        provider.business_name ||
-        "Provider";
-
-      // Compile human-readable rejection summary
-      const reasonSummary =
-        reasons.general || Object.values(reasons).join("; ");
-
-      // 4. Send rejection notification (fire-and-forget)
-      notifyProviderVerificationRejected({
-        providerUserId: provider.user_id,
-        providerId,
-        providerName,
-        reason: reasonSummary,
-      }).catch((err) =>
-        console.error("[Admin] Rejection notification failed:", err),
+    } catch (notificationError) {
+      console.error(
+        "[Admin] Verification notification failed:",
+        notificationError,
       );
     }
 
-    // 5. Revalidate
+    revalidatePath("/admin");
     revalidatePath("/admin/verifications");
     revalidatePath(`/admin/verifications/${providerId}`);
     revalidatePath("/dashboard/verify-provider");
-
+    revalidatePath("/dashboard/provider/jobs");
+    if (bookingId) revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
     return { success: true };
-  } catch (err) {
-    console.error("[Admin] rejectVerification unexpected:", err);
-    return { success: false, error: "Unexpected error during rejection." };
+  } catch (error) {
+    console.error("[Admin] Verification decision failed:", error);
+    return { success: false, error: "Couldn’t save the decision. Try again." };
   }
+}
+
+export async function approveVerification(
+  providerId: string,
+  submittedAt: string,
+): Promise<AdminActionResult> {
+  return decideVerification(providerId, submittedAt);
+}
+
+export async function rejectVerification(
+  providerId: string,
+  submittedAt: string,
+  reasons: Record<string, string>,
+): Promise<AdminActionResult> {
+  if (!reasons || Object.keys(reasons).length === 0) {
+    return { success: false, error: "Provide at least one reason." };
+  }
+  return decideVerification(providerId, submittedAt, reasons);
 }

@@ -16,12 +16,18 @@ interface PageProps {
   }>;
 }
 
-export default async function VerificationQueuePage({ searchParams }: PageProps) {
+export default async function VerificationQueuePage({
+  searchParams,
+}: PageProps) {
   const params = await searchParams;
   const page = Math.max(1, Number(params.page) || 1);
   const filter = (params.filter || "pending") as "pending" | "rejected" | "all";
 
-  const { data: queue, pagination } = await getVerificationQueue(page, 20, filter);
+  const { data: queue, pagination } = await getVerificationQueue(
+    page,
+    20,
+    filter,
+  );
 
   return (
     <div>
@@ -138,7 +144,7 @@ export default async function VerificationQueuePage({ searchParams }: PageProps)
 
                   {/* Status badge */}
                   <td className="py-3 px-4">
-                    <StatusBadge status={item.accountStatus} />
+                    <StatusBadge status={item.reviewStatus} />
                   </td>
 
                   {/* Submitted date */}
@@ -198,7 +204,7 @@ export default async function VerificationQueuePage({ searchParams }: PageProps)
 
 function StatusBadge({ status }: { status: string | null }) {
   const config: Record<string, { label: string; className: string }> = {
-    pending_verification: {
+    pending: {
       label: "Pending",
       className: "bg-amber-50 text-amber-700 border-amber-200",
     },
@@ -206,7 +212,7 @@ function StatusBadge({ status }: { status: string | null }) {
       label: "Rejected",
       className: "bg-red-50 text-red-700 border-red-200",
     },
-    active: {
+    approved: {
       label: "Active",
       className: "bg-green-50 text-green-700 border-green-200",
     },

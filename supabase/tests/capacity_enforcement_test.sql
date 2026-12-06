@@ -9,8 +9,8 @@ BEGIN
   SELECT id INTO v_stype FROM service_types LIMIT 1;
   INSERT INTO auth.users (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid'),(v_pu2,'p2@t.invalid');
   INSERT INTO profiles (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid'),(v_pu2,'p2@t.invalid');
-  INSERT INTO service_providers (user_id,business_name,phone,is_active,max_concurrent_bookings,emergency_capacity_reserved)
-    VALUES (v_pu,'Cap1','+254700000001',true,1,0) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id,business_name,phone,is_active,is_verified,max_concurrent_bookings,emergency_capacity_reserved)
+    VALUES (v_pu,'Cap1','+254700000001',true,true,1,0) RETURNING id INTO v_prov;
   INSERT INTO service_providers (user_id,business_name,phone,is_active,max_concurrent_bookings)
     VALUES (v_pu2,'Cap5','+254700000002',true,5) RETURNING id INTO v_prov2;
 

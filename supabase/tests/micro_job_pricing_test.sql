@@ -9,8 +9,8 @@ BEGIN
   SELECT id INTO v_stype FROM service_types LIMIT 1;
   INSERT INTO auth.users (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
   INSERT INTO profiles (id,email) VALUES (v_cust,'c@t.invalid'),(v_pu,'p@t.invalid');
-  INSERT INTO service_providers (user_id,business_name,phone,is_active,wallet_balance,total_earnings)
-    VALUES (v_pu,'Boda Rider','+254700000001',true,0,0) RETURNING id INTO v_prov;
+  INSERT INTO service_providers (user_id,business_name,phone,is_active,is_verified,wallet_balance,total_earnings)
+    VALUES (v_pu,'Boda Rider','+254700000001',true,true,0,0) RETURNING id INTO v_prov;
 
   v_min := public.active_min_job_amount();
   IF v_min = 0 THEN pass:=pass+1; rep:=rep||'PASS N0 no minimum job value in force'||E'\n';

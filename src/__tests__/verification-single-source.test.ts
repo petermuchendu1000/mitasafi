@@ -111,6 +111,10 @@ const PROFILE_WRITERS = [
 
 const MIGRATION =
   "supabase/migrations/20260344000000_verification_single_source.sql";
+const REVIEW_MIGRATION =
+  "supabase/migrations/20261206020000_provider_verification_review_state.sql";
+const PRIVATE_PHONE_MIGRATION =
+  "supabase/migrations/20261206030000_verify_provider_phone_privately.sql";
 
 // ===========================================================================
 // 1. Nothing writes the generated column
@@ -145,20 +149,14 @@ describe("profiles.is_verified is never written by application code", () => {
     expect(offenders).toEqual([]);
   });
 
-  it("verification actions and admin decisions still write verification_level", () => {
-    // Without this, the suite above could be satisfied by deleting the
-    // verification logic entirely rather than by deriving the flag.
-    const levelWriters = PROFILE_WRITERS.filter((f) =>
-      writeChains(read(f), "profiles").some((c) =>
-        /\bverification_level\s*:/.test(c),
-      ),
-    );
-    expect(levelWriters).toEqual(
-      expect.arrayContaining([
-        "src/lib/services/admin-verification.ts",
-        "src/app/dashboard/verify-provider/actions.ts",
-      ]),
-    );
+  it("verification decisions keep profile verification_level as the source", () => {
+    const review = read(REVIEW_MIGRATION);
+    const profileUpdate = /UPDATE public\.profiles SET ([^;]+);/.exec(
+      review,
+    )?.[1];
+    expect(profileUpdate).toMatch(/verification_level = 'full'/);
+    expect(profileUpdate).not.toMatch(/\bis_verified\s*=/);
+    expect(read(PRIVATE_PHONE_MIGRATION)).toMatch(/verification_level = CASE/);
   });
 });
 
@@ -233,21 +231,21 @@ describe("the other is_verified columns are not conflated", () => {
     expect(s).not.toMatch(/ALTER\s+TABLE\s+public\.service_providers/i);
   });
 
-  it("user_roles.is_verified is still written — it is role approval", () => {
-    // onboarding upserts it; if that write disappeared, role approval would
-    // have been silently folded into identity verification.
+  it("signup assigns roles independently of provider onboarding", () => {
+    const signup = read("src/app/(auth)/signup/page.tsx");
+    expect(signup).toMatch(/is_verified:\s*false/);
+    expect(writeChains(signup, "user_roles").join(" ")).toContain(".upsert(");
     const onboarding = read(
       "src/app/(auth)/onboarding/provider-type/actions.ts",
     );
-    expect(writeChains(onboarding, "user_roles").join(" ")).toMatch(
-      /is_verified/,
-    );
+    expect(writeChains(onboarding, "user_roles")).toEqual([]);
   });
 
-  it("service_providers.is_verified is still written — it is the business", () => {
+  it("only the review writes provider approval alongside personal verification", () => {
     const admin = read("src/lib/services/admin-verification.ts");
-    expect(writeChains(admin, "service_providers").join(" ")).toMatch(
-      /is_verified/,
+    expect(admin).toMatch(/\.rpc\(\s*"review_provider_verification"/);
+    expect(read(REVIEW_MIGRATION)).toMatch(
+      /UPDATE public\.service_providers SET\s+is_verified = true/,
     );
   });
 });

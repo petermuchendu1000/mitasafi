@@ -104,10 +104,7 @@ export function Step6Review({
         <p>{areas.join(", ")}</p>
       </section>
 
-      <p className={styles.help}>
-        You can update your services after saving. Customers can see them once
-        your provider account is verified.
-      </p>
+      <p className={styles.help}>You can update your services after saving.</p>
     </div>
   );
 }

@@ -1,427 +1,187 @@
-/**
- * Phone Verification Server Actions
- *
- * Handles sending and verifying OTP codes.
- *
- * Security considerations:
- * - Rate limiting (max 3 attempts per 15 minutes)
- * - OTP expiration (5 minutes)
- * - Secure OTP storage (hashed)
- * - Audit logging
- *
- * SMS delivery is handled by the centralised @/lib/sms module which
- * supports dev mode (console log) and production (Africa's Talking).
- */
-
 "use server";
 
-import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
-import { createSignedUrl } from "@/lib/storage/signed-url";
+import { randomUUID } from "node:crypto";
 import { revalidatePath } from "next/cache";
-import { sendOTP } from "@/lib/sms";
+import { z } from "zod";
+import { getCachedRoles } from "@/lib/cache/queries";
+import { hasRole } from "@/lib/identity/roles";
 import { notifyAdminNewVerificationSubmission } from "@/lib/notifications/triggers";
+import { sendOTP } from "@/lib/sms";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+const verificationPath = "/dashboard/verify-provider";
+const otpExpiryMinutes = 5;
+const otpPattern = /^\d{6}$/;
+const kenyanPhonePattern = /^254\d{9}$/;
+const maxDocumentSize = 5 * 1024 * 1024;
+const documentBucket = "provider-documents";
+const unavailable = "Verification is unavailable for this provider account.";
 
-export interface OTPResult {
+const providerTypes = z.enum(["individual", "company"]);
+const documentTypes = {
+  individual: ["national_id", "selfie_with_id"],
+  company: ["business_registration", "kra_certificate"],
+};
+const fileExtensions = new Map([
+  ["image/jpeg", "jpg"],
+  ["image/png", "png"],
+  ["image/webp", "webp"],
+  ["application/pdf", "pdf"],
+]);
+const uuid = z.string().uuid();
+const otpResponse = z.object({
+  success: z.boolean(),
+  error: z.string().optional(),
+  otp: z.string().regex(otpPattern).optional(),
+  verification_id: uuid.optional(),
+});
+
+interface VerificationResult {
   success: boolean;
   error?: string;
-  message?: string;
-  // DEV ONLY: OTP returned for testing when SMS is disabled
-  devOtp?: string;
 }
 
-// OTP record type
-interface OTPRecord {
-  id: string;
-  code: string;
-  expires_at: string;
-  attempts: number;
-  created_at: string;
+interface DocumentUploadResult extends VerificationResult {
+  documentId?: string;
 }
 
-// =============================================================================
-// CONSTANTS
-// =============================================================================
+async function getEligibleProvider(userId: string, providerId?: string) {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user || user.id !== userId) return null;
+  const { roles, error: rolesError } = await getCachedRoles();
+  if (rolesError || !hasRole(roles, "service_provider")) return null;
 
-const OTP_LENGTH = 6;
-const OTP_EXPIRY_MINUTES = 5;
-const MAX_ATTEMPTS = 3;
-const RATE_LIMIT_WINDOW_MINUTES = 15;
-const MAX_SENDS_PER_WINDOW = 3;
+  const { data: provider, error } = await supabase
+    .from("service_providers")
+    .select("id, business_type, account_status, is_verified")
+    .eq("user_id", user.id)
+    .maybeSingle();
 
-// =============================================================================
-// HELPERS
-// =============================================================================
+  const providerType = providerTypes.safeParse(provider?.business_type);
+  if (
+    error ||
+    !provider ||
+    !providerType.success ||
+    (providerId !== undefined && provider.id !== providerId) ||
+    provider.is_verified ||
+    provider.account_status === "suspended" ||
+    provider.account_status === "deactivated"
+  ) {
+    return null;
+  }
 
-/**
- * Generate a random 6-digit OTP
- */
-function generateOTP(): string {
-  // Generate cryptographically secure random number
-  const array = new Uint32Array(1);
-  crypto.getRandomValues(array);
-  // Get 6 digits
-  const otp = String(array[0]).slice(-6).padStart(6, "0");
-  return otp;
+  return { user, provider, providerType: providerType.data };
 }
 
-/**
- * Clean phone number to E.164 format
- */
-function cleanPhoneNumber(phone: string): string {
-  return phone.replace(/\D/g, "");
+function normalizePhone(phone: string) {
+  return typeof phone === "string" ? phone.replace(/\D/g, "") : "";
 }
 
-// =============================================================================
-// MAIN ACTIONS
-// =============================================================================
-
-/**
- * Send OTP to phone number
- *
- * Flow:
- * 1. Validate phone number
- * 2. Check rate limit
- * 3. Generate OTP
- * 4. Store OTP (hashed) in database
- * 5. Send SMS
- * 6. Return success
- */
 export async function sendPhoneOTP(
   phone: string,
   userId: string,
-): Promise<OTPResult> {
+): Promise<VerificationResult> {
+  const cleanPhone = normalizePhone(phone);
+  if (!kenyanPhonePattern.test(cleanPhone)) {
+    return { success: false, error: "Enter a valid Kenyan phone number." };
+  }
+
   try {
-    const supabase = await createClient();
-    const admin = createAdminClient();
-
-    // Validate inputs
-    const cleanPhone = cleanPhoneNumber(phone);
-    if (cleanPhone.length !== 12 || !cleanPhone.startsWith("254")) {
-      return { success: false, error: "Invalid phone number format" };
+    if (!(await getEligibleProvider(userId))) {
+      return { success: false, error: unavailable };
     }
-
-    // Verify user exists and matches the session
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user || user.id !== userId) {
-      return { success: false, error: "Authentication error" };
-    }
-
-    // Check rate limit - count recent OTPs sent
-    const windowStart = new Date();
-    windowStart.setMinutes(
-      windowStart.getMinutes() - RATE_LIMIT_WINDOW_MINUTES,
-    );
-
-    const { count: recentSends } = await admin
-      .from("phone_verifications")
-      .select("*", { count: "exact", head: true })
-      .eq("user_id", userId)
-      .gte("created_at", windowStart.toISOString());
-
-    if ((recentSends || 0) >= MAX_SENDS_PER_WINDOW) {
-      const waitMinutes =
-        RATE_LIMIT_WINDOW_MINUTES -
-        Math.floor((Date.now() - windowStart.getTime()) / 60000);
+    if (
+      process.env.NODE_ENV === "production" &&
+      process.env.SMS_ENABLED !== "true"
+    ) {
       return {
         success: false,
-        error: `Too many attempts. Please try again in ${waitMinutes} minutes.`,
+        error: "Text verification is temporarily unavailable.",
       };
     }
 
-    // Generate OTP
-    const otp = generateOTP();
-
-    // Calculate expiry
-    const expiresAt = new Date();
-    expiresAt.setMinutes(expiresAt.getMinutes() + OTP_EXPIRY_MINUTES);
-
-    // Delete any existing pending OTPs for this user
-    await admin
-      .from("phone_verifications")
-      .delete()
-      .eq("user_id", userId)
-      .eq("status", "pending");
-
-    // Store new OTP
-    const { error: insertError } = await admin
-      .from("phone_verifications")
-      .insert({
-        user_id: userId,
-        phone: cleanPhone,
-        code: otp, // In production, hash this
-        expires_at: expiresAt.toISOString(),
-        attempts: 0,
-        status: "pending",
-      });
-
-    if (insertError) {
-      console.error("Error storing OTP:", insertError);
-      return { success: false, error: "Failed to generate verification code" };
+    const admin = createAdminClient();
+    const { data, error } = await admin.rpc("request_phone_otp", {
+      p_user_id: userId,
+      p_phone: cleanPhone,
+      p_expiry_minutes: otpExpiryMinutes,
+    });
+    const response = otpResponse.safeParse(data);
+    if (error || !response.success) {
+      return { success: false, error: "Couldn’t create a code. Try again." };
     }
-
-    // Send SMS via the centralised SMS module
-    const smsResult = await sendOTP(`+${cleanPhone}`, otp, OTP_EXPIRY_MINUTES);
-
-    if (!smsResult.success) {
-      return { success: false, error: "Failed to send SMS. Please try again." };
-    }
-
-    // When SMS gateway is disabled (dev mode), return OTP for testing
-    const smsEnabled = process.env.SMS_ENABLED === "true";
-    if (!smsEnabled) {
+    const { otp, verification_id: verificationId } = response.data;
+    if (!response.data.success || !otp || !verificationId) {
       return {
-        success: true,
-        message: "DEV MODE: Use the code shown below",
-        devOtp: otp,
+        success: false,
+        error: response.data.error || "Couldn’t create a code. Try again.",
       };
     }
 
-    return {
-      success: true,
-      message: "Verification code sent to your phone",
-    };
-  } catch (error) {
-    console.error("Error in sendPhoneOTP:", error);
-    return { success: false, error: "An unexpected error occurred" };
+    const delivery = await sendOTP(`+${cleanPhone}`, otp, otpExpiryMinutes);
+    if (!delivery.success) {
+      await admin
+        .from("phone_verifications")
+        .update({ status: "expired" })
+        .eq("id", verificationId)
+        .eq("user_id", userId)
+        .eq("status", "pending");
+      return { success: false, error: "Couldn’t send the text. Try again." };
+    }
+
+    return { success: true };
+  } catch {
+    return { success: false, error: "Couldn’t send the text. Try again." };
   }
 }
 
-/**
- * Verify OTP code
- *
- * Flow:
- * 1. Validate inputs
- * 2. Find pending OTP record
- * 3. Check expiry
- * 4. Check attempts
- * 5. Verify code
- * 6. Update profile verification_level
- * 7. Update provider status
- * 8. Return success
- */
 export async function verifyPhoneOTP(
   code: string,
   phone: string,
   userId: string,
-): Promise<OTPResult> {
-  try {
-    const supabase = await createClient();
-    const admin = createAdminClient();
-
-    // Validate inputs
-    if (!code || code.length !== OTP_LENGTH) {
-      return { success: false, error: "Invalid verification code" };
-    }
-
-    const cleanPhone = cleanPhoneNumber(phone);
-
-    // Verify session
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user || user.id !== userId) {
-      return { success: false, error: "Authentication error" };
-    }
-
-    // Find pending OTP record
-    const { data: otpData, error: fetchError } = await admin
-      .from("phone_verifications")
-      .select("id, code, expires_at, attempts")
-      .eq("user_id", userId)
-      .eq("phone", cleanPhone)
-      .eq("status", "pending")
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .single();
-
-    const otpRecord = otpData as OTPRecord | null;
-
-    if (fetchError || !otpRecord) {
-      return {
-        success: false,
-        error: "No pending verification found. Please request a new code.",
-      };
-    }
-
-    // Check expiry
-    if (new Date(otpRecord.expires_at) < new Date()) {
-      // Mark as expired
-      await admin
-        .from("phone_verifications")
-        .update({ status: "expired" })
-        .eq("id", otpRecord.id);
-
-      return {
-        success: false,
-        error: "Verification code has expired. Please request a new one.",
-      };
-    }
-
-    // Check attempts
-    if (otpRecord.attempts >= MAX_ATTEMPTS) {
-      await admin
-        .from("phone_verifications")
-        .update({ status: "blocked" })
-        .eq("id", otpRecord.id);
-
-      return {
-        success: false,
-        error: "Too many incorrect attempts. Please request a new code.",
-      };
-    }
-
-    // Verify code
-    if (otpRecord.code !== code) {
-      // Increment attempts
-      await admin
-        .from("phone_verifications")
-        .update({ attempts: otpRecord.attempts + 1 })
-        .eq("id", otpRecord.id);
-
-      const remaining = MAX_ATTEMPTS - otpRecord.attempts - 1;
-      return {
-        success: false,
-        error: `Invalid code. ${remaining} attempt${remaining !== 1 ? "s" : ""} remaining.`,
-      };
-    }
-
-    // Code is correct! Update verification status
-
-    // 1. Mark OTP as verified
-    await admin
-      .from("phone_verifications")
-      .update({
-        status: "verified",
-        verified_at: new Date().toISOString(),
-      })
-      .eq("id", otpRecord.id);
-
-    // 2. Update profile with phone and verification level
-    const { error: profileError } = await admin
-      .from("profiles")
-      .update({
-        phone: cleanPhone,
-        verification_level: "phone",
-        updated_at: new Date().toISOString(),
-      } as never)
-      .eq("id", userId);
-
-    if (profileError) {
-      console.error("Error updating profile:", profileError);
-    }
-
-    // 3. Update service_providers with phone and verified status
-    const { error: providerError } = await admin
-      .from("service_providers")
-      .update({
-        phone: `+${cleanPhone}`,
-        account_status: "pending", // Still pending until ID verification
-        updated_at: new Date().toISOString(),
-      } as never)
-      .eq("user_id", userId);
-
-    if (providerError) {
-      console.error("Error updating provider:", providerError);
-    }
-
-    // Revalidate the dashboard
-    revalidatePath("/dashboard/provider");
-    revalidatePath("/dashboard/verify-provider");
-
-    return {
-      success: true,
-      message: "Phone verified successfully!",
-    };
-  } catch (error) {
-    console.error("Error in verifyPhoneOTP:", error);
-    return { success: false, error: "Verification failed. Please try again." };
+): Promise<VerificationResult> {
+  const cleanPhone = normalizePhone(phone);
+  if (
+    typeof code !== "string" ||
+    !otpPattern.test(code) ||
+    !kenyanPhonePattern.test(cleanPhone)
+  ) {
+    return { success: false, error: "Enter the six-digit verification code." };
   }
-}
 
-// =============================================================================
-// STEP 2: PROVIDER TYPE SELECTION
-// =============================================================================
-
-export interface ProviderTypeResult {
-  success: boolean;
-  error?: string;
-}
-
-/**
- * Set provider type (individual or business)
- */
-export async function setProviderType(
-  providerId: string,
-  providerType: "individual" | "company",
-  userId: string,
-): Promise<ProviderTypeResult> {
   try {
-    const supabase = await createClient();
+    if (!(await getEligibleProvider(userId))) {
+      return { success: false, error: unavailable };
+    }
+
     const admin = createAdminClient();
-
-    // Verify user matches session
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user || user.id !== userId) {
-      return { success: false, error: "Authentication error" };
+    const { data, error } = await admin.rpc("verify_provider_phone", {
+      p_user_id: userId,
+      p_phone: cleanPhone,
+      p_code: code,
+    });
+    const response = otpResponse.safeParse(data);
+    if (error || !response.success) {
+      return { success: false, error: "Couldn’t verify the code. Try again." };
+    }
+    if (!response.data.success) {
+      return {
+        success: false,
+        error: response.data.error || "Couldn’t verify the code. Try again.",
+      };
     }
 
-    // Validate provider type
-    if (!["individual", "company"].includes(providerType)) {
-      return { success: false, error: "Invalid provider type" };
-    }
-
-    // Update provider (admin client bypasses RLS)
-    const { error } = await admin
-      .from("service_providers")
-      .update({
-        business_type: providerType,
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", providerId)
-      .eq("user_id", userId);
-
-    if (error) {
-      console.error("Error setting provider type:", error);
-      return { success: false, error: "Failed to save provider type" };
-    }
-
-    revalidatePath("/dashboard/verify-provider");
-    revalidatePath("/dashboard/provider");
-
+    revalidatePath(verificationPath);
     return { success: true };
-  } catch (error) {
-    console.error("Error in setProviderType:", error);
-    return { success: false, error: "An unexpected error occurred" };
+  } catch {
+    return { success: false, error: "Couldn’t verify the code. Try again." };
   }
 }
 
-// =============================================================================
-// STEP 3: IDENTITY VERIFICATION
-// =============================================================================
-
-export interface DocumentUploadResult {
-  success: boolean;
-  error?: string;
-  url?: string;
-}
-
-export interface VerificationResult {
-  success: boolean;
-  error?: string;
-}
-
-/**
- * Upload a verification document to Supabase Storage
- */
 export async function uploadVerificationDocument(
   providerId: string,
   documentType: string,
@@ -429,205 +189,172 @@ export async function uploadVerificationDocument(
   userId: string,
 ): Promise<DocumentUploadResult> {
   try {
-    const supabase = await createClient();
+    const context = await getEligibleProvider(userId, providerId);
+    if (!context) return { success: false, error: unavailable };
+    if (!documentTypes[context.providerType].includes(documentType)) {
+      return {
+        success: false,
+        error: "This document isn’t required for your provider account.",
+      };
+    }
+    if (!(file instanceof File) || !file.size || file.size > maxDocumentSize) {
+      return { success: false, error: "Choose a file under 5 MB." };
+    }
+    const extension = fileExtensions.get(file.type);
+    if (
+      !extension ||
+      (documentType === "selfie_with_id" && extension === "pdf")
+    ) {
+      return {
+        success: false,
+        error:
+          documentType === "selfie_with_id"
+            ? "Choose a JPG, PNG or WebP image."
+            : "Choose a JPG, PNG, WebP or PDF file.",
+      };
+    }
+
     const admin = createAdminClient();
-
-    // Verify user matches session
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user || user.id !== userId) {
-      return { success: false, error: "Authentication error" };
-    }
-
-    // Validate document type
-    const validTypes = [
-      "national_id",
-      "selfie_with_id",
-      "business_registration",
-      "kra_certificate",
-      "professional_license",
-    ];
-    if (!validTypes.includes(documentType)) {
-      return { success: false, error: "Invalid document type" };
-    }
-
-    // Create file path
-    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const fileName = `${userId}/${documentType}_${Date.now()}.${fileExt}`;
-
-    // Upload to storage (admin client bypasses storage RLS)
-    const { data, error: uploadError } = await admin.storage
-      .from("provider-documents")
-      .upload(fileName, file, {
-        contentType: file.type,
-        upsert: true,
-      });
-
+    const storage = admin.storage.from(documentBucket);
+    const path = `${context.user.id}/${documentType}_${randomUUID()}.${extension}`;
+    const { error: uploadError } = await storage.upload(path, file, {
+      contentType: file.type,
+    });
     if (uploadError) {
-      console.error("Upload error:", uploadError);
-      if (uploadError.message.includes("Bucket not found")) {
-        return {
-          success: false,
-          error: "Storage not configured. Please contact support.",
-        };
-      }
-      return { success: false, error: "Failed to upload file" };
+      return { success: false, error: "Couldn’t upload the file. Try again." };
     }
 
-    // provider-documents is PRIVATE (KYC). Persist the storage PATH and mint a
-    // short-lived signed URL for the immediate in-form preview. Never
-    // getPublicUrl() here: it would 404, and flipping the bucket public to
-    // "fix" that would expose every identity document in it.
-    const documentPath = data.path;
-    const previewUrl = await createSignedUrl(
-      "provider-documents",
-      documentPath,
-    );
-
-    // Record in provider_documents table (non-blocking — table may not exist yet)
-    const { error: docInsertError } = await admin
+    const { data: document, error: insertError } = await admin
       .from("provider_documents")
       .insert({
-        provider_id: providerId,
+        provider_id: context.provider.id,
         document_type: documentType,
-        document_url: documentPath,
-        status: "pending",
-      });
-
-    if (docInsertError) {
-      // Table may not exist yet — log but don't fail the upload
-      console.warn(
-        "provider_documents insert skipped:",
-        docInsertError.message,
-      );
+        document_url: path,
+        status: "draft",
+      })
+      .select("id")
+      .single();
+    if (insertError || !document) {
+      await storage.remove([path]);
+      return { success: false, error: "Couldn’t save the file. Try again." };
     }
 
-    return { success: true, url: previewUrl ?? undefined };
-  } catch (error) {
-    console.error("Error in uploadVerificationDocument:", error);
-    return { success: false, error: "Upload failed. Please try again." };
+    return { success: true, documentId: document.id };
+  } catch {
+    return { success: false, error: "Couldn’t upload the file. Try again." };
   }
 }
 
-/**
- * Complete identity verification (finalize step 3)
- */
 export async function completeIdentityVerification(
   providerId: string,
-  providerType: "individual" | "company",
-  documentUrls: Record<string, string>,
+  documentIds: string[],
   userId: string,
+  bookingId?: string,
 ): Promise<VerificationResult> {
-  try {
-    const supabase = await createClient();
-    const admin = createAdminClient();
-
-    // Verify user matches session
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    if (!user || user.id !== userId) {
-      return { success: false, error: "Authentication error" };
-    }
-
-    // Validate required documents based on provider type
-    if (providerType === "individual") {
-      if (!documentUrls.national_id || !documentUrls.selfie_with_id) {
-        return {
-          success: false,
-          error: "Please upload all required documents",
-        };
-      }
-    } else {
-      if (
-        !documentUrls.business_registration ||
-        !documentUrls.kra_certificate
-      ) {
-        return {
-          success: false,
-          error: "Please upload all required documents",
-        };
-      }
-    }
-
-    // Reset any previously rejected documents back to 'pending' for re-review.
-    // This handles the re-submission flow (M-D.5).
-    // Cast needed: reviewed_at/reviewed_by added by migration, not yet in generated types.
-    const { error: resetError } = await admin
-      .from("provider_documents")
-      .update({
-        status: "pending",
-        rejection_reason: null,
-        reviewed_at: null,
-        reviewed_by: null,
-        updated_at: new Date().toISOString(),
-      } as never)
-      .eq("provider_id", providerId)
-      .eq("status", "rejected");
-
-    if (resetError) {
-      console.warn("Failed to reset rejected documents:", resetError.message);
-    }
-
-    // Set provider to pending verification — admin must approve via queue.
-    // Document URLs are already stored in provider_documents (via uploadVerificationDocument).
-    const providerUpdate: Record<string, unknown> = {
-      is_verified: false,
-      is_active: false,
-      account_status: "pending_verification",
-      updated_at: new Date().toISOString(),
+  const documents = z.array(uuid).length(2).safeParse(documentIds);
+  if (!documents.success || new Set(documents.data).size !== 2) {
+    return {
+      success: false,
+      error: "Upload both required documents before submitting.",
     };
+  }
+  if (bookingId !== undefined && !uuid.safeParse(bookingId).success) {
+    return { success: false, error: "This booking couldn’t be found." };
+  }
 
-    // Update service_providers (admin client bypasses RLS)
-    const { error: providerError } = await admin
-      .from("service_providers")
-      .update(providerUpdate)
-      .eq("id", providerId)
-      .eq("user_id", userId);
+  try {
+    const context = await getEligibleProvider(userId, providerId);
+    if (!context) return { success: false, error: unavailable };
 
-    if (providerError) {
-      console.error("Error updating provider:", providerError);
-      return { success: false, error: "Failed to save verification" };
-    }
-
-    // Update profile verification level to "id" (documents submitted, awaiting review)
-    // "full" is only set when admin approves.
-    //
-    // is_verified is no longer written: it is generated from verification_level
-    // as (verification_level = 'full'), so 'id' yields false automatically.
-    // This pairing is where the derivation came from -- the code already
-    // treated 'id' as not-yet-verified, so a naive (verification_level <>
-    // 'none') would have flipped the badge on for documents merely submitted.
-    const { error: profileError } = await admin
-      .from("profiles")
-      .update({
-        verification_level: "id",
-        updated_at: new Date().toISOString(),
-      } as never)
-      .eq("id", userId);
-
-    if (profileError) {
-      console.error("Error updating profile:", profileError);
-    }
-
-    // Revalidate paths
-    revalidatePath("/dashboard/verify-provider");
-    revalidatePath("/dashboard/provider");
-    revalidatePath("/dashboard/provider/services");
-
-    // Notify admins about the new submission (fire-and-forget)
-    notifyAdminNewVerificationSubmission({
-      providerName: user.email?.split("@")[0] || "Provider",
-      providerId,
-      providerType,
-    }).catch((err) =>
-      console.error("Admin verification notification failed:", err),
+    const admin = createAdminClient();
+    const { data: submitted, error } = await admin.rpc(
+      "submit_provider_verification",
+      {
+        p_provider_id: context.provider.id,
+        p_user_id: context.user.id,
+        p_document_ids: documents.data,
+        ...(bookingId ? { p_booking_id: bookingId } : {}),
+      },
     );
+    if (error) {
+      return {
+        success: false,
+        error:
+          "Couldn’t submit your documents. Check your phone verification and try again.",
+      };
+    }
+
+    revalidatePath(verificationPath);
+    if (bookingId) revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
+    if (submitted) {
+      revalidatePath("/admin");
+      revalidatePath("/admin/verifications");
+      await notifyAdminNewVerificationSubmission({
+        providerName: context.user.email?.split("@")[0] || "Provider",
+        providerId: context.provider.id,
+        providerType: context.providerType,
+      }).catch((error: unknown) => {
+        console.error("Admin verification notification failed:", error);
+      });
+    }
 
     return { success: true };
-  } catch (error) {
-    console.error("Error in completeIdentityVerification:", error);
-    return { success: false, error: "Verification failed. Please try again." };
+  } catch {
+    return {
+      success: false,
+      error: "Couldn’t submit your documents. Try again.",
+    };
+  }
+}
+
+export async function discardVerificationDocument(
+  providerId: string,
+  documentId: string,
+  userId: string,
+): Promise<VerificationResult> {
+  const failure = {
+    success: false,
+    error: "Couldn’t remove the draft. Try again.",
+  };
+  if (!uuid.safeParse(documentId).success) return failure;
+
+  try {
+    const context = await getEligibleProvider(userId, providerId);
+    if (!context) return { success: false, error: unavailable };
+
+    const admin = createAdminClient();
+    const { data: draft, error } = await admin
+      .from("provider_documents")
+      .delete()
+      .eq("id", documentId)
+      .eq("provider_id", context.provider.id)
+      .eq("status", "draft")
+      .like("document_url", `${context.user.id}/%`)
+      .select("id, document_type, document_url, created_at")
+      .maybeSingle();
+    if (error || !draft) return failure;
+
+    // Claim the draft before touching storage so a concurrent submission
+    // either owns the document already or can no longer reference it.
+    const removal = await admin.storage
+      .from(documentBucket)
+      .remove([draft.document_url])
+      .catch(() => null);
+    if (!removal || removal.error) {
+      const { error: restoreError } = await admin
+        .from("provider_documents")
+        .insert({
+          ...draft,
+          provider_id: context.provider.id,
+          status: "draft",
+        });
+      if (restoreError)
+        console.error("Could not restore an unremoved verification draft.");
+      return failure;
+    }
+
+    return { success: true };
+  } catch {
+    return failure;
   }
 }

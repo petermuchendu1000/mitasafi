@@ -47,8 +47,9 @@ import { readFileSync, writeFileSync } from "node:fs";
 
 const PP = "src/lib/identity/provider-profile.ts";
 const SIGNUP = "src/app/(auth)/signup/page.tsx";
+const ONBOARDING = "src/app/(auth)/onboarding/provider-type/actions.ts";
 const CALLBACK = "src/app/auth/callback/route.ts";
-const ADMINV = "src/lib/services/admin-verification.ts";
+const ADMINV = "supabase/migrations/20261206020000_provider_verification_review_state.sql";
 const M_VERIF = "supabase/migrations/20260344000000_verification_single_source.sql";
 const M_PROV = "supabase/migrations/20260346000000_provision_identity.sql";
 
@@ -100,9 +101,9 @@ export const MUTANTS = [
     id: "M05",
     desc: "admin verification writes is_verified alongside verification_level",
     file: ADMINV,
-    find: '.update({\n        verification_level: "full",\n        updated_at: now,\n      })',
+    find: "UPDATE public.profiles SET verification_level = 'full', updated_at = v_now",
     replace:
-      '.update({\n        verification_level: "full",\n        is_verified: true,\n        updated_at: now,\n      })',
+      "UPDATE public.profiles SET verification_level = 'full', is_verified = true, updated_at = v_now",
     suite: S_VERIF,
   },
   {
@@ -157,16 +158,10 @@ export const MUTANTS = [
   },
   {
     id: "M12",
-    desc: "a status key reappears in signup",
-    file: SIGNUP,
-    // Anchored on a line that occurs once. The first version of this mutant
-    // anchored on `const built = buildProviderProfile({`, which appears three
-    // times -- once per provider-creation site -- and the harness reported it
-    // NOT-APPLIED and failed the run rather than counting it as a kill. That
-    // is the intended behaviour: a defect that was never reintroduced proves
-    // nothing about the guard that did not catch it.
-    find: "const typedPhone = phoneNumber",
-    replace: 'const _poison = { status: "pending" };\n          const typedPhone = phoneNumber',
+    desc: "a status key reappears in provider onboarding",
+    file: ONBOARDING,
+    find: ".insert(built.record);",
+    replace: '.insert({ ...built.record, status: "pending" });',
     suite: S_PROFILE,
   },
   {
