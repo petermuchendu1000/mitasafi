@@ -189,10 +189,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Self-booking check
+    // Check provider visibility because the admin client bypasses public RLS.
     const { data: providerRecord } = await admin
       .from("service_providers")
-      .select("user_id, business_name")
+      .select("user_id, is_active, account_status")
       .eq("id", body.providerId)
       .single();
 
@@ -206,6 +206,16 @@ export async function POST(request: NextRequest) {
     if (providerRecord.user_id === user.id) {
       return NextResponse.json(
         { error: "Cannot book your own service" },
+        { status: 422 }
+      );
+    }
+
+    if (
+      !providerRecord.is_active ||
+      providerRecord.account_status !== "active"
+    ) {
+      return NextResponse.json(
+        { error: "This provider is currently unavailable." },
         { status: 422 }
       );
     }

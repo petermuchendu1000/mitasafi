@@ -116,6 +116,22 @@ describe("B2: provider activation toggles", () => {
     }
   });
 
+  it("only pauses active profiles and only resumes profiles paused by their owner", () => {
+    const pause = updateChains(
+      functionBody(source, "deactivateProviderAccount"),
+      "service_providers",
+    )[0];
+    const resume = updateChains(
+      functionBody(source, "reactivateProviderAccount"),
+      "service_providers",
+    )[0];
+
+    expect(pause).toContain('.eq("account_status", "active")');
+    expect(pause).toContain('.eq("is_active", true)');
+    expect(resume).toContain('.eq("account_status", "deactivated")');
+    expect(resume).toContain('.eq("is_active", false)');
+  });
+
   it("resolves providerId from the authenticated caller, not from an argument", () => {
     // getCachedProviderId() looks up service_providers by auth.uid() through the
     // RLS client; neither action takes a provider id from the client.
@@ -172,7 +188,7 @@ describe("B2: provider activation toggles", () => {
   });
 });
 
-describe("B3: phone verification level on the verify-provider page", () => {
+describe("B3: verification page is read-only", () => {
   const source = read(VERIFY_PAGE);
 
   it("never writes verification_level 'phone' while rendering", () => {
@@ -182,14 +198,10 @@ describe("B3: phone verification level on the verify-provider page", () => {
     }
   });
 
-  it("issues no write at all through the RLS-bound client", () => {
-    // profiles.verification_level and profiles.updated_at are both revoked from
-    // `authenticated`; a render-time write through this client cannot succeed.
-    const flat = flatten(source);
-    expect(flat).not.toMatch(/await supabase \.from\("profiles"\) \.update\(/);
-    expect(flat).not.toMatch(
-      /await supabase \.from\("service_providers"\) \.update\(/,
-    );
+  it("does not write either verification table during render", () => {
+    expect(source).not.toContain("createAdminClient");
+    expect(updateChains(source, "profiles")).toEqual([]);
+    expect(updateChains(source, "service_providers")).toEqual([]);
   });
 
   it("does not assert the promotion in memory", () => {
@@ -199,7 +211,7 @@ describe("B3: phone verification level on the verify-provider page", () => {
 
   it("renders from the state the database reports", () => {
     expect(source).toContain(
-      'let verificationLevel = profile?.verification_level || "none"',
+      'const verificationLevel = profile?.verification_level || "none"',
     );
     expect(source).toContain('.select("id, phone, verification_level")');
   });

@@ -10,7 +10,6 @@
 import { redirect } from "next/navigation";
 import type { Metadata } from "next";
 import { createClient } from "@/lib/supabase/server";
-import { createAdminClient } from "@/lib/supabase/admin";
 import { PhoneVerificationForm } from "./PhoneVerificationForm";
 import { ProviderTypeForm } from "./ProviderTypeForm";
 import { IdentityVerificationForm } from "./IdentityVerificationForm";
@@ -40,12 +39,10 @@ interface ProviderData {
 function getCurrentStep(
   verificationLevel: string,
   providerType: string | null,
-  hasIdentityDocs: boolean,
 ): number {
   if (verificationLevel === "none") return 1; // Phone verification
   if (!providerType) return 2; // Provider type selection
-  if (!hasIdentityDocs) return 3; // Identity verification
-  return 4; // Complete (verified) or pending review
+  return 3; // Identity verification
 }
 
 export default async function ProviderVerifyPage() {
@@ -75,67 +72,20 @@ export default async function ProviderVerifyPage() {
 
   const provider = providerData as ProviderData | null;
 
-  // Check verification state — read from the database, never promoted here.
-  // Reaching verification_level 'phone' requires completing the OTP flow
-  // (sendPhoneOTP / verifyPhoneOTP in ./actions.ts). Loading this page must not
-  // grant it: a previous version wrote verification_level='phone' on render and
-  // then assumed success in memory, so the page showed step 2+ while the row
-  // stayed at 'none'.
-  let verificationLevel = profile?.verification_level || "none";
-
-  // Determine identity docs status.
-  // Documents submitted = verification_level "id" or "full", OR is_verified, OR account_status pending.
-  // Only truly verified if is_verified === true AND verification_level === "full".
+  const verificationLevel = profile?.verification_level || "none";
   const isPendingVerification =
     provider?.account_status === "pending_verification";
   const isRejected = provider?.account_status === "rejected";
-  const hasIdentityDocs = !!provider?.is_verified || isPendingVerification;
+  const isApproved = provider?.is_verified === true;
 
-  // Auto-sync: if provider is verified but profile.verification_level is behind, fix it.
-  //
-  // is_verified is no longer written: it is generated from verification_level.
-  //
-  // NOTE, not fixed here: this is a WRITE DURING A PAGE RENDER, and it grants
-  // 'full' identity verification. provider-activation-privilege.test.ts was
-  // written because an earlier version of this same block granted
-  // verification_level 'phone' on render; that assertion matches the literal
-  // 'phone' and so does not cover this one. It is left in place because
-  // removing it changes behaviour beyond the scope of this change -- but a page
-  // load should not grant a verification level, and this belongs in the admin
-  // approval path that already sets 'full'.
-  if (hasIdentityDocs && verificationLevel !== "full") {
-    const admin = createAdminClient();
-    const { error: syncError } = await admin
-      .from("profiles")
-      .update({
-        verification_level: "full",
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", user.id);
-    if (syncError) {
-      console.error(
-        "[VerifyProvider] verification_level sync failed:",
-        syncError,
-      );
-    }
-    verificationLevel = "full";
-  }
-
-  // Calculate current step
-  const currentStep = getCurrentStep(
-    verificationLevel,
-    provider?.business_type || null,
-    hasIdentityDocs,
-  );
-
-  // If fully verified (admin approved), redirect to dashboard
-  if (
-    (currentStep === 4 || verificationLevel === "full") &&
-    !isPendingVerification &&
-    !isRejected
-  ) {
+  if (isApproved && !isPendingVerification && !isRejected) {
     redirect("/dashboard/provider");
   }
+
+  const currentStep =
+    isPendingVerification || isRejected
+      ? 4
+      : getCurrentStep(verificationLevel, provider?.business_type || null);
 
   // Get phone for pre-fill
   const phoneToVerify = user.phone || profile?.phone || provider?.phone || null;

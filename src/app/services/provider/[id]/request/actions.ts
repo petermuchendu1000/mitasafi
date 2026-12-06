@@ -159,10 +159,10 @@ export async function createBookingRequest(
       return { success: false, error: "Service and provider mismatch." };
     }
 
-    // Prevent self-booking
+    // Check provider visibility because the admin client bypasses public RLS.
     const { data: providerRecord } = await admin
       .from("service_providers")
-      .select("user_id, business_name")
+      .select("user_id, is_active, account_status")
       .eq("id", input.providerId)
       .single();
 
@@ -172,6 +172,16 @@ export async function createBookingRequest(
 
     if (providerRecord.user_id === user.id) {
       return { success: false, error: "You cannot book your own service." };
+    }
+
+    if (
+      !providerRecord.is_active ||
+      providerRecord.account_status !== "active"
+    ) {
+      return {
+        success: false,
+        error: "This provider is currently unavailable.",
+      };
     }
 
     // Extract resolved foreign keys

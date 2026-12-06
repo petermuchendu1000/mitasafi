@@ -1,392 +1,340 @@
-/**
- * Provider Settings Client Component
- *
- * Interactive UI for managing notification preferences and account status.
- * Receives initial data from server component, handles all user interactions.
- *
- * Patterns used:
- * - useToast() from existing Toast system (consistent with ServicesGrid, JobActionButtons, etc.)
- * - useTransition() for non-blocking server action calls
- * - useRouter().refresh() to re-fetch server component data after mutations
- * - Optimistic toggle updates with error rollback
- * - Type-safe confirmation modal for destructive actions
- */
-
 "use client";
 
-import { useState, useTransition, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
+import { useRef, useState, useTransition } from "react";
 import {
-  Bell,
-  Lock,
-  AlertTriangle,
+  ArrowUpRight,
+  Check,
   ChevronRight,
+  Eye,
+  LifeBuoy,
+  LockKeyhole,
   Mail,
   MessageSquare,
-  Smartphone,
-  Loader2,
+  UserRoundX,
 } from "lucide-react";
-import { useToast } from "@/components/ui";
+import { LEGAL_CONTACT_EMAIL } from "@/lib/site/legal";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
-  updateNotificationPreferences,
   deactivateProviderAccount,
+  reactivateProviderAccount,
+  updateNotificationPreferences,
   type NotificationPreferences,
 } from "./actions";
+import styles from "./settings.module.css";
 
-// =============================================================================
-// TYPES
-// =============================================================================
+const settingsPath = "/dashboard/provider/settings";
+const channels = [
+  {
+    key: "email_notifications",
+    label: "Email",
+    description: "Job requests and booking updates",
+    icon: Mail,
+  },
+  {
+    key: "sms_notifications",
+    label: "Text messages",
+    description: "Time-sensitive job alerts",
+    icon: MessageSquare,
+  },
+] as const;
+
+const visibilityCopy = {
+  visible: [
+    "Visible to clients",
+    "Clients can find your profile and request your services.",
+  ],
+  paused: [
+    "Profile paused",
+    "Your profile and services are hidden from clients.",
+  ],
+  "in-review": [
+    "Verification in review",
+    "Your profile can become visible once verification is complete.",
+  ],
+  resubmit: [
+    "Verification needs attention",
+    "Review the feedback and send your documents again.",
+  ],
+  "needs-verification": [
+    "Verification incomplete",
+    "Finish verification to make your profile eligible to appear.",
+  ],
+  hidden: [
+    "Profile hidden",
+    "Contact support if you need help making your profile visible.",
+  ],
+} as const;
 
 interface SettingsClientProps {
-  initialPreferences: NotificationPreferences;
-  isAccountActive: boolean;
+  initialPreferences: NotificationPreferences | null;
+  signInPhone: string | null;
+  signInEmail: string | null;
+  visibility: keyof typeof visibilityCopy;
 }
-
-// =============================================================================
-// COMPONENT
-// =============================================================================
 
 export function SettingsClient({
   initialPreferences,
-  isAccountActive,
+  signInPhone,
+  signInEmail,
+  visibility,
 }: SettingsClientProps) {
-  const router = useRouter();
-  const { success: showSuccess, error: showError } = useToast();
   const [preferences, setPreferences] = useState(initialPreferences);
-  const [isPending, startTransition] = useTransition();
-  const [showDeactivateModal, setShowDeactivateModal] = useState(false);
-  const [confirmText, setConfirmText] = useState("");
-  const [isDeactivating, setIsDeactivating] = useState(false);
+  const [notice, setNotice] = useState("");
+  const [error, setError] = useState("");
+  const [privacyNotice, setPrivacyNotice] = useState("");
+  const [privacyError, setPrivacyError] = useState("");
+  const [savingChannel, startSave] = useTransition();
+  const [savingVisibility, startVisibility] = useTransition();
+  const [dialogError, setDialogError] = useState("");
+  const dialog = useRef<HTMLDialogElement>(null);
+  const visibilityStatus = useRef<HTMLHeadingElement>(null);
+  const [visibilityLabel, visibilityDetail] = visibilityCopy[visibility];
 
-  // ── Toggle a notification preference ──────────────────────────────────────
+  function toggleChannel(key: (typeof channels)[number]["key"]) {
+    if (!preferences || savingChannel) return;
+    const initial = preferences;
+    const enabled = !preferences[key];
 
-  const handleToggle = useCallback(
-    (key: keyof NotificationPreferences) => {
-      const previousValue = preferences[key];
-      const newValue = !previousValue;
+    setNotice("");
+    setError("");
+    setPreferences({ ...preferences, [key]: enabled });
 
-      // Optimistic update
-      setPreferences((prev) => ({ ...prev, [key]: newValue }));
-
-      startTransition(async () => {
-        const result = await updateNotificationPreferences({ [key]: newValue });
-
-        if (!result.success) {
-          // Rollback
-          setPreferences((prev) => ({ ...prev, [key]: previousValue }));
-          showError("Failed to save", result.error || "Please try again");
-        } else {
-          showSuccess("Preference saved");
+    startSave(async () => {
+      try {
+        const result = await updateNotificationPreferences({ [key]: enabled });
+        if (result.success) {
+          setNotice(
+            `${key === "email_notifications" ? "Email alerts" : "Text alerts"} ${enabled ? "turned on" : "turned off"}.`,
+          );
+          return;
         }
-      });
-    },
-    [preferences, showSuccess, showError],
-  );
-
-  // ── Deactivate account ────────────────────────────────────────────────────
-
-  const handleDeactivate = useCallback(async () => {
-    if (confirmText !== "DEACTIVATE") return;
-
-    setIsDeactivating(true);
-    try {
-      const result = await deactivateProviderAccount();
-
-      if (!result.success) {
-        showError("Deactivation failed", result.error || "Please try again");
-      } else {
-        showSuccess(
-          "Account deactivated",
-          "Your profile is now hidden from clients",
-        );
-        setShowDeactivateModal(false);
-        setConfirmText("");
-        // Re-fetch server component tree so layout picks up is_active=false
-        router.refresh();
+      } catch {
+        // Restore the saved value below if the request fails.
       }
-    } finally {
-      setIsDeactivating(false);
-    }
-  }, [confirmText, router, showSuccess, showError]);
+      setPreferences(initial);
+      setError("We couldn’t save that preference. Try again.");
+    });
+  }
 
-  const closeDeactivateModal = useCallback(() => {
-    setShowDeactivateModal(false);
-    setConfirmText("");
-  }, []);
-
-  // ── Render ────────────────────────────────────────────────────────────────
-
-  return (
-    <div className="p-6 max-w-2xl">
-      {/* Header */}
-      <div className="mb-8">
-        <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
-        <p className="text-sm text-gray-500 mt-1">
-          Manage your account preferences and notifications
-        </p>
-      </div>
-
-      {/* ── Notifications Section ────────────────────────────────────────── */}
-      <section className="mb-8">
-        <div className="flex items-center gap-2 mb-4">
-          <Bell className="w-5 h-5 text-teal-600" />
-          <h2 className="text-lg font-semibold text-gray-900">Notifications</h2>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          <NotificationToggle
-            icon={Mail}
-            label="Email notifications"
-            description="Receive job alerts and updates via email"
-            checked={preferences.email_notifications}
-            onToggle={() => handleToggle("email_notifications")}
-            disabled={isPending}
-          />
-          <NotificationToggle
-            icon={MessageSquare}
-            label="SMS notifications"
-            description="Get urgent job alerts via SMS"
-            checked={preferences.sms_notifications}
-            onToggle={() => handleToggle("sms_notifications")}
-            disabled={isPending}
-          />
-          <NotificationToggle
-            icon={Smartphone}
-            label="Push notifications"
-            description="Browser push notifications for new jobs"
-            checked={preferences.push_notifications}
-            disabled
-            disabledReason="Coming soon"
-          />
-        </div>
-      </section>
-
-      {/* ── Security Section ─────────────────────────────────────────────── */}
-      <section className="mb-8">
-        <div className="flex items-center gap-2 mb-4">
-          <Lock className="w-5 h-5 text-teal-600" />
-          <h2 className="text-lg font-semibold text-gray-900">Security</h2>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
-          <Link
-            href="/auth/reset-password"
-            className="flex items-center justify-between p-4 hover:bg-gray-50 transition-colors"
-          >
-            <div>
-              <p className="text-sm font-medium text-gray-900">
-                Change password
-              </p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Update your account password
-              </p>
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
-          </Link>
-        </div>
-      </section>
-
-      {/* ── Danger Zone (only when account is active) ────────────────────── */}
-      {isAccountActive && (
-        <section>
-          <div className="flex items-center gap-2 mb-4">
-            <AlertTriangle className="w-5 h-5 text-red-500" />
-            <h2 className="text-lg font-semibold text-gray-900">Danger Zone</h2>
-          </div>
-          <div className="bg-white rounded-xl border border-red-200 p-4">
-            <div className="flex items-start justify-between gap-4">
-              <div>
-                <p className="text-sm font-medium text-gray-900">
-                  Deactivate account
-                </p>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  Temporarily hide your profile and services from clients. You
-                  can reactivate at any time.
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowDeactivateModal(true)}
-                className="flex-shrink-0 px-4 py-2 text-sm font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors min-h-[44px]"
-              >
-                Deactivate
-              </button>
-            </div>
-          </div>
-          <p className="text-xs text-gray-400 mt-3 px-1">
-            To permanently delete your account and all data, please contact{" "}
-            <a
-              href={`mailto:${SUPPORT_EMAIL}`}
-              className="text-teal-600 hover:underline"
-            >
-              {SUPPORT_EMAIL}
-            </a>
-          </p>
-        </section>
-      )}
-
-      {/* ── Deactivation Confirmation Modal ──────────────────────────────── */}
-      {showDeactivateModal && (
-        <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          onClick={(e) => {
-            // Close on backdrop click
-            if (e.target === e.currentTarget) closeDeactivateModal();
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="deactivate-title"
-        >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
-              </div>
-              <h3
-                id="deactivate-title"
-                className="text-lg font-semibold text-gray-900"
-              >
-                Deactivate your account?
-              </h3>
-            </div>
-
-            <div className="space-y-3 mb-6">
-              <p className="text-sm text-gray-600">This will immediately:</p>
-              <ul className="text-sm text-gray-600 space-y-1.5 ml-4">
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  Hide your profile from the marketplace
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  Hide all your services from clients
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  Prevent new booking requests
-                </li>
-              </ul>
-              <p className="text-sm text-gray-600">
-                Your data, earnings, and reviews will be preserved. You can
-                reactivate your account at any time from this settings page.
-              </p>
-            </div>
-
-            <div className="mb-4">
-              <label
-                htmlFor="deactivate-confirm"
-                className="block text-sm font-medium text-gray-700 mb-1.5"
-              >
-                Type <span className="font-mono text-red-600">DEACTIVATE</span>{" "}
-                to confirm
-              </label>
-              <input
-                id="deactivate-confirm"
-                type="text"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="DEACTIVATE"
-                className="w-full px-3 py-2 border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-200 focus:border-red-400 min-h-[44px]"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={closeDeactivateModal}
-                disabled={isDeactivating}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50 min-h-[44px]"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeactivate}
-                disabled={confirmText !== "DEACTIVATE" || isDeactivating}
-                className="flex-1 px-4 py-2.5 text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2 min-h-[44px]"
-              >
-                {isDeactivating && <Loader2 className="w-4 h-4 animate-spin" />}
-                Deactivate
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
-    </div>
-  );
-}
-
-// =============================================================================
-// NOTIFICATION TOGGLE SUBCOMPONENT
-// =============================================================================
-
-interface NotificationToggleProps {
-  icon: React.ElementType;
-  label: string;
-  description: string;
-  checked: boolean;
-  onToggle?: () => void;
-  disabled?: boolean;
-  disabledReason?: string;
-}
-
-function NotificationToggle({
-  icon: Icon,
-  label,
-  description,
-  checked,
-  onToggle,
-  disabled = false,
-  disabledReason,
-}: NotificationToggleProps) {
-  const toggleId = `toggle-${label.toLowerCase().replace(/\s+/g, "-")}`;
+  function updateVisibility(pause: boolean) {
+    if (savingVisibility) return;
+    setPrivacyNotice("");
+    setPrivacyError("");
+    setDialogError("");
+    startVisibility(async () => {
+      try {
+        const result = await (pause
+          ? deactivateProviderAccount()
+          : reactivateProviderAccount());
+        if (!result.success) throw new Error("Could not update visibility");
+        dialog.current?.close();
+        visibilityStatus.current?.focus();
+        setPrivacyNotice(pause ? "Profile paused." : "Profile visible again.");
+      } catch {
+        const message =
+          "We couldn’t update your visibility. Reload and try again.";
+        if (pause) setDialogError(message);
+        else setPrivacyError(message);
+      }
+    });
+  }
 
   return (
-    <div className="flex items-center justify-between p-4">
-      <div className="flex items-start gap-3">
-        <Icon className="w-5 h-5 text-gray-400 mt-0.5" />
+    <>
+      <section className={styles.section} aria-labelledby="alerts-heading">
+        <header className={styles.sectionHeading}>
+          <h2 id="alerts-heading">Notifications</h2>
+          <p>Choose how MitaSafi reaches you about jobs.</p>
+        </header>
         <div>
-          <label
-            htmlFor={toggleId}
-            className="text-sm font-medium text-gray-900 cursor-pointer"
-          >
-            {label}
-          </label>
-          <p className="text-xs text-gray-500 mt-0.5">{description}</p>
+          {preferences ? (
+            <ul className={styles.list}>
+              {channels.map(({ key, label, description, icon: Icon }) => (
+                <li className={styles.row} key={key}>
+                  <Icon size={20} strokeWidth={1.65} aria-hidden="true" />
+                  <div className={styles.rowText}>
+                    <strong id={key}>{label}</strong>
+                    <p id={`${key}-detail`}>{description}</p>
+                  </div>
+                  <button
+                    className={styles.switch}
+                    type="button"
+                    role="switch"
+                    aria-checked={preferences[key]}
+                    aria-labelledby={key}
+                    aria-describedby={`${key}-detail`}
+                    aria-disabled={savingChannel}
+                    onClick={() => toggleChannel(key)}
+                  >
+                    <span aria-hidden="true" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <div className={styles.loadError}>
+              <p>We couldn’t load your notifications.</p>
+              <a className={styles.textLink} href={settingsPath}>
+                Try again
+              </a>
+            </div>
+          )}
+          {notice && (
+            <p className={styles.notice} role="status">
+              <Check size={16} aria-hidden="true" /> {notice}
+            </p>
+          )}
+          {error && (
+            <p className={styles.error} role="alert">
+              {error}
+            </p>
+          )}
         </div>
-      </div>
-      <div className="flex items-center gap-2">
-        {disabledReason && (
-          <span className="text-[10px] font-semibold uppercase tracking-wider text-gray-400 bg-gray-100 px-1.5 py-0.5 rounded">
-            {disabledReason}
-          </span>
+      </section>
+
+      <section className={styles.section} aria-labelledby="visibility-heading">
+        <header className={styles.sectionHeading}>
+          <h2 id="visibility-heading">Profile visibility</h2>
+        </header>
+        <div className={styles.visibility}>
+          <div className={styles.row}>
+            <Eye size={20} strokeWidth={1.65} aria-hidden="true" />
+            <div className={styles.rowText}>
+              <h3 ref={visibilityStatus} tabIndex={-1}>
+                {visibilityLabel}
+              </h3>
+              <p>{visibilityDetail}</p>
+            </div>
+          </div>
+          {visibility === "visible" && (
+            <button
+              className={styles.secondaryButton}
+              type="button"
+              onClick={() => {
+                setDialogError("");
+                dialog.current?.showModal();
+              }}
+            >
+              Pause profile
+            </button>
+          )}
+          {visibility === "paused" && (
+            <button
+              className={styles.primaryButton}
+              type="button"
+              disabled={savingVisibility}
+              onClick={() => updateVisibility(false)}
+            >
+              {savingVisibility ? "Resuming…" : "Resume profile"}
+            </button>
+          )}
+          {(visibility === "in-review" ||
+            visibility === "resubmit" ||
+            visibility === "needs-verification") && (
+            <Link className={styles.textLink} href="/dashboard/verify-provider">
+              {visibility === "needs-verification"
+                ? "Finish verification"
+                : "Verification details"}{" "}
+              <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          )}
+          {privacyNotice && (
+            <p className={styles.notice} role="status">
+              <Check size={16} aria-hidden="true" /> {privacyNotice}
+            </p>
+          )}
+          {privacyError && (
+            <p className={styles.error} role="alert">
+              {privacyError}
+            </p>
+          )}
+        </div>
+      </section>
+
+      <section className={styles.section} aria-labelledby="account-heading">
+        <header className={styles.sectionHeading}>
+          <h2 id="account-heading">Account</h2>
+        </header>
+        <ul className={styles.list}>
+          {(signInPhone || signInEmail) && (
+            <li className={styles.row}>
+              <LockKeyhole size={20} strokeWidth={1.65} aria-hidden="true" />
+              <div className={styles.rowText}>
+                <strong>
+                  {signInPhone ? "Sign-in phone" : "Sign-in email"}
+                </strong>
+                <p>
+                  <bdi dir="ltr">{signInPhone || signInEmail}</bdi>
+                </p>
+              </div>
+            </li>
+          )}
+          <li>
+            <a className={styles.row} href={`mailto:${SUPPORT_EMAIL}`}>
+              <LifeBuoy size={20} strokeWidth={1.65} aria-hidden="true" />
+              <div className={styles.rowText}>
+                <strong>Email support</strong>
+                <p>Get help with your provider account.</p>
+              </div>
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </li>
+          <li>
+            <a
+              className={styles.row}
+              href={`mailto:${LEGAL_CONTACT_EMAIL}?subject=MitaSafi%20account%20deletion%20request`}
+            >
+              <UserRoundX size={20} strokeWidth={1.65} aria-hidden="true" />
+              <div className={styles.rowText}>
+                <strong>Request account deletion</strong>
+                <p>Open an email to our support team.</p>
+              </div>
+              <ArrowUpRight size={16} aria-hidden="true" />
+            </a>
+          </li>
+        </ul>
+      </section>
+
+      <dialog
+        className={styles.dialog}
+        ref={dialog}
+        aria-labelledby="pause-title"
+        aria-describedby="pause-detail"
+        onCancel={(event) => {
+          if (savingVisibility) event.preventDefault();
+        }}
+      >
+        <h2 id="pause-title">Pause your profile?</h2>
+        <p id="pause-detail">
+          Clients will stop seeing your profile and services. You can still
+          access your messages, earnings and reviews. Resume anytime from
+          Settings.
+        </p>
+        {dialogError && (
+          <p className={styles.error} role="alert">
+            {dialogError}
+          </p>
         )}
-        <button
-          id={toggleId}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          aria-label={label}
-          onClick={onToggle}
-          disabled={disabled}
-          className={`
-            relative inline-flex h-6 w-11 items-center rounded-full transition-colors
-            focus:outline-none focus:ring-4 focus:ring-teal-100
-            ${checked ? "bg-teal-600" : "bg-gray-200"}
-            ${disabled ? "opacity-50 cursor-not-allowed" : "cursor-pointer"}
-          `}
-        >
-          <span
-            className={`
-              inline-block h-5 w-5 rounded-full bg-white border border-gray-300
-              shadow-sm transition-transform
-              ${checked ? "translate-x-5" : "translate-x-0.5"}
-            `}
-          />
-        </button>
-      </div>
-    </div>
+        <div className={styles.dialogActions}>
+          <button
+            type="button"
+            className={styles.secondaryButton}
+            disabled={savingVisibility}
+            onClick={() => dialog.current?.close()}
+          >
+            Cancel
+          </button>
+          <button
+            type="button"
+            className={styles.primaryButton}
+            disabled={savingVisibility}
+            onClick={() => updateVisibility(true)}
+          >
+            {savingVisibility ? "Pausing…" : "Pause profile"}
+          </button>
+        </div>
+      </dialog>
+    </>
   );
 }
