@@ -33,6 +33,7 @@ interface SearchSuggestion {
   text: string;
   subtext?: string;
   categoryId?: string;
+  subcategorySlug?: string;
   url?: string;
 }
 
@@ -340,11 +341,15 @@ export function ServiceSearchAutocomplete({
               type: string;
               name: string;
               categoryName?: string;
+              categorySlug?: string;
+              subcategorySlug?: string;
             }) => ({
               id: s.id,
               type: s.type as SearchSuggestion["type"],
               text: s.name,
               subtext: s.categoryName,
+              categoryId: s.categorySlug,
+              subcategorySlug: s.subcategorySlug,
             }),
           );
 
@@ -398,9 +403,13 @@ export function ServiceSearchAutocomplete({
 
   // Handle search execution
   const executeSearch = useCallback(
-    (searchQuery: string, categoryId?: string) => {
+    (
+      searchQuery: string,
+      categoryId?: string,
+      selection?: { serviceId?: string; subcategorySlug?: string },
+    ) => {
       const trimmed = searchQuery.trim();
-      if (!trimmed && !categoryId && !(variant === "browse" && searchParams.get("q"))) return;
+      if (!trimmed && !categoryId && !selection && !(variant === "browse" && searchParams.get("q"))) return;
 
       // Save to recent searches. The store write notifies, so the second line that
       // used to re-read storage into state is gone.
@@ -421,6 +430,12 @@ export function ServiceSearchAutocomplete({
       // Build search URL
       const params = new URLSearchParams(variant === "browse" ? searchParams.toString() : "");
       params.delete("page");
+      params.delete("service");
+      if (selection?.serviceId) {
+        params.set("service", selection.serviceId);
+        params.delete("subcategory");
+        params.delete("services");
+      }
       if (trimmed) params.set("q", trimmed);
       else params.delete("q");
       if (categoryId) {
@@ -430,9 +445,11 @@ export function ServiceSearchAutocomplete({
         }
         params.set("category", categoryId);
       }
+      if (selection?.subcategorySlug) params.set("subcategory", selection.subcategorySlug);
 
       // Navigate
-      router.push(params.size ? `/services/browse?${params}` : "/services/browse");
+      const queryString = params.toString();
+      router.push(queryString ? `/services/browse?${queryString}` : "/services/browse");
 
       // Callback
       onSearch?.(trimmed);
@@ -463,6 +480,13 @@ export function ServiceSearchAutocomplete({
         router.push(`/services/provider/${suggestion.id}`);
       } else if (suggestion.type === "category") {
         executeSearch("", suggestion.categoryId);
+      } else if (suggestion.type === "subcategory" && suggestion.subcategorySlug) {
+        executeSearch("", suggestion.categoryId, { subcategorySlug: suggestion.subcategorySlug });
+      } else if (suggestion.type === "service") {
+        executeSearch(suggestion.text, suggestion.categoryId, {
+          serviceId: suggestion.id,
+          subcategorySlug: suggestion.subcategorySlug,
+        });
       } else {
         executeSearch(suggestion.text, suggestion.categoryId);
       }

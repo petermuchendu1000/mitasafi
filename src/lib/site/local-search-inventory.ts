@@ -6,6 +6,7 @@ import { getProviders } from "@/lib/services/providers";
 import type { Database } from "@/types/database";
 import { formatCurrency } from "@/lib/utils";
 import { prioritySearches, resolveLocalSearch, type LocalSearch } from "./local-searches";
+import { localSearchInventoryTag } from "./local-search-cache";
 
 export const INVENTORY_REVALIDATE_SECONDS = 600;
 
@@ -59,7 +60,10 @@ const readInventory = unstable_cache(async (search: LocalSearch): Promise<Invent
   }
 
   return results.length ? { status: "available", results } : { status: "empty", results: [] };
-}, ["public-local-search-inventory"], { revalidate: INVENTORY_REVALIDATE_SECONDS });
+}, [localSearchInventoryTag], {
+  revalidate: INVENTORY_REVALIDATE_SECONDS,
+  tags: [localSearchInventoryTag],
+});
 
 export const getLocalInventory = cache(async (search: LocalSearch): Promise<Inventory> => {
   try {

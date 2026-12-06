@@ -1,4 +1,5 @@
 import { PROVIDER_SORT_OPTIONS } from "@/lib/constants";
+import { sanitizeUUID } from "@/lib/security/sanitize";
 import { findPlace } from "@/lib/site/places";
 
 export const browsePath = "/services/browse";
@@ -29,6 +30,7 @@ function wholeNumber(value: string | null) {
 }
 
 export function parseBrowseFilters(params: URLSearchParams) {
+  const serviceId = sanitizeUUID(params.get("service"));
   const areas = commaValues(params.get("area"));
   const location = areas.length === 0 ? findPlace(params.get("location") ?? undefined) : undefined;
   const ids = commaValues(params.get("price"));
@@ -54,6 +56,7 @@ export function parseBrowseFilters(params: URLSearchParams) {
       instantBooking: params.get("instant") === "true",
       sort: PROVIDER_SORT_OPTIONS.find((option) => option.value === sort)?.value ?? "recommended",
       search: params.get("q")?.trim() || null,
+      ...(serviceId ? { serviceId } : {}),
     },
   };
 }

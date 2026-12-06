@@ -13,6 +13,8 @@
 
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
+import { isCatalogServicePublished } from "@/lib/services/catalog-publication";
+import { sanitizeSearchQuery, sanitizeUUID } from "@/lib/security/sanitize";
 import type {
   ServiceProviderCardData,
   ServiceProviderWithDetails,
@@ -76,20 +78,26 @@ const SP_BASE_COLUMNS = `
 /** provider_services sub-select with service → category + subcategory joins */
 const PS_JOIN = `
   provider_services (
+    is_active,
     custom_pricing,
     service:services (
       name,
       slug,
-      category:service_categories (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -101,20 +109,26 @@ const PS_JOIN = `
  */
 const PS_JOIN_INNER_CATEGORY = `
   provider_services!inner (
+    is_active,
     custom_pricing,
     service:services!inner (
       name,
       slug,
-      category:service_categories!inner (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey!inner (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -122,20 +136,26 @@ const PS_JOIN_INNER_CATEGORY = `
 /** Inner join variant for subcategory filtering (requires subcategory) */
 const PS_JOIN_INNER_SUBCATEGORY = `
   provider_services!inner (
+    is_active,
     custom_pricing,
     service:services!inner (
       name,
       slug,
-      category:service_categories (
-        id,
-        slug,
-        name
-      ),
-      subcategory:service_subcategories!inner (
+      is_active,
+      category_id,
+      subcategory_id,
+      category:service_categories!services_category_id_fkey (
         id,
         slug,
         name,
-        category_id
+        is_active
+      ),
+      subcategory:service_subcategories!services_subcategory_id_fkey!inner (
+        id,
+        slug,
+        name,
+        category_id,
+        is_active
       )
     )
   )`;
@@ -163,6 +183,7 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
 
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   (provider.provider_services || []).forEach((ps: any) => {
+    if (ps.is_active !== true || !isCatalogServicePublished(ps.service)) return;
     // Human-readable service name (e.g. "Pipe Repair", "Deep Cleaning")
     if (ps.service?.name) {
       serviceNames.add(ps.service.name as string);
@@ -198,12 +219,9 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
     }
   });
 
-  // Prefer the denormalized DB min_price (SC-7) — trigger-maintained and used
-  // for SQL-level filtering / sorting. Fall back to the computed value for
-  // backward-compatibility when the column hasn't been populated yet.
-  const dbMinPrice =
-    typeof provider.min_price === "number" ? provider.min_price : null;
-  const finalMinPrice = dbMinPrice ?? computedMinPrice;
+  // SQL maintains the published-offer minimum for sorting and filtering.
+  const minPrice =
+    typeof provider.min_price === "number" ? provider.min_price : computedMinPrice;
 
   // Extract unique area names from joined provider_service_areas
   const areaNames = new Set<string>();
@@ -236,7 +254,7 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
     total_jobs_completed: provider.total_jobs_completed ?? null,
     response_time_minutes: provider.response_time_minutes ?? null,
     tier: provider.verification_badge ?? null,
-    min_price: finalMinPrice,
+    min_price: minPrice,
     price_type: priceType,
     categories: Array.from(categories),
     subcategories: Array.from(subcategories),
@@ -267,7 +285,19 @@ export async function getProviders(
     // Category filter → !inner join on service_categories (slug-based).
     // Subcategory filter → !inner join on service_subcategories.
     // No filter → left joins (all providers, even those without services).
-    const needsCategoryFilter = !!filters.category;
+    const serviceId = sanitizeUUID(filters.serviceId);
+    const raw = serviceId ? "" : sanitizeSearchQuery(filters.search);
+    let matchingServices: string[] = [];
+    if (raw.length >= 2) {
+      const { data: matches, error: matchError } = await supabase.rpc(
+        "search_published_service_catalog",
+        { p_query: raw, p_limit: 80 },
+      );
+      if (matchError) throw matchError;
+      matchingServices = (matches ?? []).map(({ id }) => id);
+    }
+
+    const needsCategoryFilter = !!filters.category || !!serviceId;
     const needsSubcategoryFilter = !!filters.subcategory;
     const needsAreaFilter =
       Array.isArray(filters.area) && filters.area.length > 0;
@@ -282,35 +312,51 @@ export async function getProviders(
     }
     const areaJoin = needsAreaFilter ? AREA_JOIN_INNER : AREA_JOIN;
 
-    const selectParts = `${SP_BASE_COLUMNS}, ${psJoin}, ${areaJoin}`;
+    const offerSearch = matchingServices.length
+      ? ", matching_catalog:provider_services()"
+      : "";
+    const selectParts = `${SP_BASE_COLUMNS}, ${psJoin}, ${areaJoin}${offerSearch}`;
 
     // Build the query
     let query = supabase
       .from("service_providers")
       .select(selectParts, { count: "exact" })
-      .eq("account_status", "active");
+      .eq("account_status", "active")
+      .eq("provider_services.is_active", true);
 
-    // Full-text search via GIN-indexed search_vector column (SC-7)
-    // Each word gets :* for prefix matching, joined with & (AND).
-    // Falls back to ILIKE for single-character queries where FTS is useless.
-    if (filters.search) {
-      const raw = filters.search.trim();
+    if (serviceId) {
+      query = query.eq("provider_services.service_id", serviceId);
+    } else if (raw) {
       const words = raw
-        .replace(/[^\p{L}\p{N}\s]/gu, "")
+        .replace(/[^\p{L}\p{N}\s]/gu, " ")
         .split(/\s+/)
-        .filter((w) => w.length >= 2);
+        .filter((word) => word.length >= 2);
+      const tsQuery = words.map((word) => `'${word}':*`).join(" & ");
 
-      if (words.length > 0) {
-        const tsQuery = words.map((w) => `'${w}':*`).join(" & ");
-        query = query.textSearch("search_vector", tsQuery, {
-          config: "english",
-        });
-      } else if (raw.length > 0) {
-        // Fallback for very short terms (< 2 chars per word)
+      if (matchingServices.length) {
+        query = query
+          .eq("matching_catalog.is_active", true)
+          .in("matching_catalog.service_id", matchingServices);
+        if (tsQuery) {
+          query = query.or(
+            `search_vector.fts(english).${tsQuery},matching_catalog.not.is.null`,
+          );
+        } else {
+          query = query.not("matching_catalog", "is", null);
+        }
+      } else if (tsQuery) {
+        query = query.textSearch("search_vector", tsQuery, { config: "english" });
+      } else {
         query = query.or(
           `business_name.ilike.%${raw}%,tagline.ilike.%${raw}%,bio.ilike.%${raw}%`,
         );
       }
+    }
+
+    if (needsCategoryFilter) {
+      query = query
+        .eq("provider_services.service.is_active", true)
+        .eq("provider_services.service.category.is_active", true);
     }
 
     // Apply category filter via service_categories.slug (matches dbCategoryIds)
@@ -335,10 +381,10 @@ export async function getProviders(
 
     // Apply subcategory filter via service_subcategories.slug
     if (filters.subcategory) {
-      query = query.eq(
-        "provider_services.service.subcategory.slug",
-        filters.subcategory,
-      );
+      query = query
+        .eq("provider_services.service.is_active", true)
+        .eq("provider_services.service.subcategory.is_active", true)
+        .eq("provider_services.service.subcategory.slug", filters.subcategory);
     }
 
     // Area filter — applied via !inner join on provider_service_areas
@@ -549,6 +595,7 @@ async function getProviderDetails(
           *,
           service:services (
             *,
+            category:service_categories!services_category_id_fkey (id, name, slug, is_active),
             subcategory:service_subcategories (
               *,
               category:service_categories (*)
@@ -621,16 +668,21 @@ async function getProviderDetails(
 
     // Cast to any for Supabase complex join type inference
     const providerData = data as any;
+    const listings = providerData.provider_services ?? [];
+    const visibleListings = "ownerId" in scope
+      ? listings
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      : listings.filter((listing: any) =>
+          listing.is_active === true && isCatalogServicePublished(listing.service),
+        );
 
     // Extract categories and subcategories
     const categoriesSet = new Set<string>();
     const subcategoriesSet = new Set<string>();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    (providerData.provider_services || []).forEach((ps: any) => {
-      if (ps.service?.subcategory?.category?.id) {
-        categoriesSet.add(ps.service.subcategory.category.id);
-      }
+    visibleListings.forEach((ps: any) => {
+      if (ps.service?.category?.id) categoriesSet.add(ps.service.category.id);
       if (ps.service?.subcategory?.id) {
         subcategoriesSet.add(ps.service.subcategory.id);
       }
@@ -645,7 +697,8 @@ async function getProviderDetails(
 
     const provider: ServiceProviderWithDetails = {
       ...providerData,
-      services: providerData.provider_services || [],
+      provider_services: visibleListings,
+      services: visibleListings,
       categories: Array.from(categoriesSet),
       subcategories: Array.from(subcategoriesSet),
       service_areas: Array.from(areaNames),

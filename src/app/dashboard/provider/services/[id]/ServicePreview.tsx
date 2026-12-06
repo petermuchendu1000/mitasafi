@@ -56,12 +56,16 @@ export function ServicePreview({ data }: { data: ServicePreviewData }) {
   const { type, label: price } = getServiceListingPrice(pricing);
   const isProfileVisible =
     provider.is_active && provider.account_status === "active";
-  const status = !data.is_active
+  const status = !data.catalog_is_published
+    ? "Unavailable"
+    : !data.is_active
     ? "Paused"
     : isProfileVisible
       ? "Active"
       : "Hidden";
-  const visibilityNote = !isProfileVisible
+  const visibilityNote = !data.catalog_is_published
+    ? "This service is currently unavailable in the catalog. Your listing is saved."
+    : !isProfileVisible
     ? "Your provider profile is currently hidden from customers."
     : !data.is_active
       ? "Resume this service from My services to make it visible again."

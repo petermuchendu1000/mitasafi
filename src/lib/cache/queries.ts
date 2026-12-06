@@ -423,7 +423,7 @@ export const getCachedProviderServices = cache(
 // =============================================================================
 // CACHED QUERY: Get All Services (for service selection)
 // =============================================================================
-// Uses materialized view for instant access to service hierarchy
+// Uses the live published catalog for service selection.
 
 export interface ServiceOption {
   id: string;
@@ -445,10 +445,8 @@ export const getCachedAllServices = cache(
     try {
       const supabase = await createClient();
 
-      // Direct query on materialized view (no joins!)
-      // 15x faster than 3-level join
       const { data, error } = await supabase
-        .from("services_with_categories")
+        .from("service_catalog_public")
         .select(
           `
         id,

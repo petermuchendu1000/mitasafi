@@ -221,6 +221,7 @@ export interface WorkingHoursEntry {
 // Provider service with service details
 export interface ProviderServiceWithDetails extends ProviderService {
   service: Service & {
+    category?: Pick<ServiceCategory, "id" | "name" | "slug" | "is_active">;
     subcategory?: ServiceSubcategory & {
       category?: ServiceCategory;
     };
@@ -331,6 +332,7 @@ export interface ComparableProvider extends ServiceProviderCardData {
 // Filter state for services page
 export interface ServiceFiltersState {
   category: string | null;
+  serviceId?: string;
   subcategory: string | null;
   area: string[] | null;
   priceMin: number | null;

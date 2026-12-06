@@ -12,6 +12,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerBookings } from "@/lib/services/bookings";
+import {
+  catalogPublicationSelect,
+  isCatalogServicePublished,
+  unavailableCatalogService,
+} from "@/lib/services/catalog-publication";
 import { notifyProviderNewBooking } from "@/lib/notifications/triggers";
 import { bookingLimiter, getClientIp, rateLimitResponse } from "@/lib/security/rate-limit";
 import type { BookingFlowType, BookingMetadata } from "@/types/bookings";
@@ -158,6 +163,7 @@ export async function POST(request: NextRequest) {
           id,
           name,
           service_type_id,
+          ${catalogPublicationSelect},
           service_type:service_types!service_type_id (
             id,
             booking_flow
@@ -229,6 +235,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Service details unavailable" },
         { status: 500 }
+      );
+    }
+    if (!isCatalogServicePublished(serviceData)) {
+      return NextResponse.json(
+        { error: unavailableCatalogService },
+        { status: 422 },
       );
     }
 
@@ -320,7 +332,10 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (bookingErr || !booking) {
-      if (bookingErr?.message === "This provider is currently unavailable.") {
+      if (
+        bookingErr?.message === "This provider is currently unavailable." ||
+        bookingErr?.message === unavailableCatalogService
+      ) {
         return NextResponse.json({ error: bookingErr.message }, { status: 422 });
       }
       console.error("[API] Booking insert failed:", bookingErr);

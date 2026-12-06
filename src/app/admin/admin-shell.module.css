@@ -55,11 +55,10 @@
 
 .navigation {
   display: grid;
-  grid-template-columns:
-    minmax(0, 1.1fr) minmax(0, 1.25fr)
-    minmax(0, 0.8fr) minmax(0, 1fr);
-  gap: 4px;
-  padding: 0 16px 8px;
+  grid-template-columns: repeat(5, max-content);
+  justify-content: space-between;
+  gap: 3px;
+  padding: 0 12px 8px;
 }
 
 .navigation a {
@@ -69,13 +68,13 @@
   justify-content: center;
   gap: 9px;
   border-radius: 8px;
-  padding: 6px 4px;
+  padding: 6px clamp(3px, 1.2vw, 8px);
   color: var(--muted);
   font-size: clamp(0.75rem, 3.25vw, 0.875rem);
   font-weight: 620;
   line-height: 1.25;
   text-align: center;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
 }
 
 .navigation a svg {
@@ -132,6 +131,12 @@
   clip-path: inset(50%);
 }
 
+@media (max-width: 379px) {
+  .navigation {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
 @media (min-width: 760px) {
   .shell {
     display: grid;
@@ -174,6 +179,7 @@
 
   .navigation {
     grid-template-columns: minmax(0, 1fr);
+    justify-content: stretch;
     padding: 0 12px 16px;
   }
 

@@ -102,7 +102,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
               <ul role="list">
                 {quickCategories.map(({ label, value, icon }) => {
                   const next = new URLSearchParams(params);
-                  for (const key of ["category", "subcategory", "services", "q", "page"]) next.delete(key);
+                  for (const key of ["category", "subcategory", "service", "services", "q", "page"]) next.delete(key);
                   if (value) next.set("category", value);
                   return (
                     <li key={value}>
