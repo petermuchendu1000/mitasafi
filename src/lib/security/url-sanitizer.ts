@@ -57,6 +57,29 @@ export function sanitizeRedirectUrl(
     return fallback;
   }
 
+  // The provider directory accepts literal punctuation in search. The route
+  // is fixed and each accepted value stays encoded as query data.
+  const providerDirectory = "/admin/providers";
+  if (url.startsWith(`${providerDirectory}?`)) {
+    const serialized = url.slice(providerDirectory.length + 1).split("#", 1)[0];
+    const input = new URLSearchParams(serialized);
+    const output = new URLSearchParams();
+    const query = input.get("q")?.trim().slice(0, 100);
+    if (query && !/[<>\u0000-\u001f\u007f]/.test(query)) output.set("q", query);
+    const status = input.get("status");
+    if (status && ["active", "suspended", "other"].includes(status)) {
+      output.set("status", status);
+    }
+    const page = input.get("page");
+    if (page && /^[1-9]\d{0,6}$/.test(page) && Number(page) <= 1_000_000) {
+      output.set("page", page);
+    }
+    const queryString = output.toString();
+    return queryString
+      ? `${providerDirectory}?${queryString}`
+      : providerDirectory;
+  }
+
   try {
     // Decode URL to catch encoded bypass attempts
     const decoded = decodeURIComponent(url);

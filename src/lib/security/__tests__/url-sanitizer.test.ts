@@ -214,3 +214,21 @@ describe("isValidRedirectUrl agrees with the sanitizer", () => {
     expect(isValidRedirectUrl(input as string | null)).toBe(expected);
   });
 });
+
+it("preserves encoded provider search filters through repeated sign-in redirects", () => {
+  const original =
+    "/admin/providers?q=Juja+%26+Kiambu%3A+100%25&status=suspended&page=2";
+  expect(sanitizeRedirectUrl(original)).toBe(original);
+  expect(sanitizeRedirectUrl(sanitizeRedirectUrl(original))).toBe(original);
+});
+
+it("keeps provider directory continuation within its supported search fields", () => {
+  expect(
+    sanitizeRedirectUrl(
+      "/admin/providers?q=Garden+care&status=deleted&page=9999999&extra=1#ignored",
+    ),
+  ).toBe("/admin/providers?q=Garden+care");
+  expect(
+    sanitizeRedirectUrl("/admin/providers?q=%3Coffer%3E&status=active"),
+  ).toBe("/admin/providers?status=active");
+});
