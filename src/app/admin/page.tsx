@@ -73,6 +73,15 @@ export default async function AdminDashboardPage() {
               Open review reports <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="providers-title"
+          >
+            <h2 id="providers-title">Provider management</h2>
+            <Link className={styles.queueLink} href="/admin/providers">
+              Manage providers <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">

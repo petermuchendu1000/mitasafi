@@ -32,7 +32,7 @@ const request = {
   addressLine1: "12 Example Road",
 };
 
-function row(data: object) {
+function row(data: object | null) {
   return {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
@@ -49,6 +49,10 @@ function mockBookingTables(isActive: boolean, accountStatus: string) {
       city: "Nairobi",
     }),
   );
+  const savedLocation = row({
+    address_line1: "34 Example Road",
+    city: "Nairobi",
+  });
   const tables: Record<string, object> = {
     service_providers: row({
       user_id: "14dcc8b8-803c-49b9-bec8-d7f3459ac6be",
@@ -66,7 +70,7 @@ function mockBookingTables(isActive: boolean, accountStatus: string) {
         service_type: { booking_flow: "standard" },
       },
     }),
-    locations: { insert: insertLocation },
+    locations: { ...savedLocation, insert: insertLocation },
     bookings: { insert: insertBooking },
     booking_status_history: { insert: jest.fn().mockResolvedValue({}) },
     profiles: row({ full_name: "Test Customer" }),
@@ -74,14 +78,16 @@ function mockBookingTables(isActive: boolean, accountStatus: string) {
   jest.mocked(createAdminClient).mockReturnValue({
     from: (table: string) => tables[table],
   } as unknown as ReturnType<typeof createAdminClient>);
-  return { insertBooking, insertLocation };
+  return { insertBooking, insertLocation, savedLocation };
 }
 
-function submitApiRequest() {
+function submitApiRequest(
+  input: typeof request & { locationId?: string } = request,
+) {
   return POST(
     new NextRequest("https://example.com/api/services/bookings", {
       method: "POST",
-      body: JSON.stringify(request),
+      body: JSON.stringify(input),
     }),
   );
 }
@@ -135,3 +141,58 @@ it("accepts requests in both flows when the provider is active", async () => {
     }),
   );
 });
+
+it("returns the same unavailable response if the provider is suspended before the insert commits", async () => {
+  const { insertBooking } = mockBookingTables(true, "active");
+  const unavailable = "This provider is currently unavailable.";
+  const insertResult = row({ id: bookingId });
+  insertResult.single.mockResolvedValue({
+    data: null,
+    error: { message: unavailable },
+  });
+  insertBooking.mockReturnValue(insertResult);
+
+  await expect(createBookingRequest(request)).resolves.toEqual({
+    success: false,
+    error: unavailable,
+  });
+  const response = await submitApiRequest();
+  expect(response.status).toBe(422);
+  expect(await response.json()).toEqual({ error: unavailable });
+  expect(notifyProviderNewBooking).not.toHaveBeenCalled();
+});
+
+it.each([true, false])(
+  "uses a saved location only when it belongs to the caller (%s)",
+  async (owned) => {
+    const locationId = "1514e727-a280-49bf-8439-2f36dd6845fc";
+    const input = { ...request, locationId };
+    const { insertBooking, insertLocation, savedLocation } = mockBookingTables(
+      true,
+      "active",
+    );
+    if (!owned)
+      savedLocation.single.mockResolvedValue({ data: null, error: null });
+
+    const result = await createBookingRequest(input);
+    const response = await submitApiRequest(input);
+    expect(savedLocation.eq.mock.calls).toEqual([
+      ["id", locationId],
+      ["user_id", customerId],
+      ["id", locationId],
+      ["user_id", customerId],
+    ]);
+    expect(insertLocation).not.toHaveBeenCalled();
+    if (owned) {
+      expect(result).toEqual({ success: true, bookingId });
+      expect(response.status).toBe(201);
+      expect(insertBooking).toHaveBeenCalledTimes(2);
+    } else {
+      const error = "Couldn’t use this saved address.";
+      expect(result).toEqual({ success: false, error });
+      expect(response.status).toBe(422);
+      expect(await response.json()).toEqual({ error });
+      expect(insertBooking).not.toHaveBeenCalled();
+    }
+  },
+);

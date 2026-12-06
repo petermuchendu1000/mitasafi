@@ -23,6 +23,7 @@ interface JobActionButtonsProps {
   bookingStatus: BookingStatus;
   hasActiveQuote: boolean;
   acceptanceGate: JobAcceptanceGate | null;
+  quotesUnavailable?: boolean;
 }
 
 export type JobAcceptanceGate =
@@ -58,6 +59,7 @@ export function JobActionButtons({
   bookingStatus,
   hasActiveQuote,
   acceptanceGate,
+  quotesUnavailable = false,
 }: JobActionButtonsProps) {
   const router = useRouter();
   const { success: showSuccess } = useToast();
@@ -124,10 +126,12 @@ export function JobActionButtons({
 
   return (
     <>
-      {gate && (
+      {(gate || (canQuote && quotesUnavailable)) && (
         <p id="job-acceptance-note" className={styles.acceptanceNote}>
-          {verification?.note ??
-            "Booking acceptance is unavailable while your provider profile is inactive."}
+          {quotesUnavailable
+            ? "Quotes and booking acceptance are unavailable while your account is suspended."
+            : verification?.note ??
+              "Booking acceptance is unavailable while your provider profile is inactive."}
         </p>
       )}
       <div className={styles.actions}>
@@ -155,7 +159,7 @@ export function JobActionButtons({
             {isPending ? "Confirming…" : "Confirm booking"}
           </button>
         )}
-        {canQuote && (
+        {canQuote && !quotesUnavailable && (
           <Link
             href={jobPath + "/quote"}
             className={verification ? secondary : primary}

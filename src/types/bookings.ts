@@ -338,6 +338,7 @@ export interface BookingWithDetails extends Booking {
     profile_photo_url: string | null;
     phone: string | null;
     average_rating: number | null;
+    profile_visible?: boolean;
   };
   customer?: {
     full_name: string | null;

@@ -55,7 +55,9 @@
 
 .navigation {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns:
+    minmax(0, 1.1fr) minmax(0, 1.25fr)
+    minmax(0, 0.8fr) minmax(0, 1fr);
   gap: 4px;
   padding: 0 16px 8px;
 }
@@ -69,7 +71,7 @@
   border-radius: 8px;
   padding: 6px 4px;
   color: var(--muted);
-  font-size: 0.875rem;
+  font-size: clamp(0.75rem, 3.25vw, 0.875rem);
   font-weight: 620;
   line-height: 1.25;
   text-align: center;

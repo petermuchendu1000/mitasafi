@@ -8,6 +8,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { acceptBookingQuote } from "@/lib/services/booking-quote-acceptance";
 
 export async function POST(
   _request: NextRequest,
@@ -26,68 +27,18 @@ export async function POST(
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const admin = createAdminClient();
+    const result = await acceptBookingQuote(
+      createAdminClient(),
+      bookingId,
+      quoteId,
+      user.id,
+    );
 
-    // Fetch booking and verify customer ownership
-    const { data: booking } = await admin
-      .from("bookings")
-      .select("id, customer_id, provider_id, status, quoted_price")
-      .eq("id", bookingId)
-      .single();
-
-    if (!booking) {
-      return NextResponse.json({ error: "Booking not found" }, { status: 404 });
-    }
-
-    if (booking.customer_id !== user.id) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    if (booking.status !== "quote_sent") {
+    if (!result.success)
       return NextResponse.json(
-        { error: `Cannot accept quote when booking status is "${booking.status}"` },
-        { status: 409 }
+        { error: result.message },
+        { status: result.status },
       );
-    }
-
-    // Fetch and verify the quote
-    const { data: quote } = await admin
-      .from("booking_quotes")
-      .select("id, booking_id, quoted_price, status")
-      .eq("id", quoteId)
-      .single();
-
-    if (!quote || quote.booking_id !== bookingId) {
-      return NextResponse.json({ error: "Quote not found" }, { status: 404 });
-    }
-
-    // Update quote status
-    const { error: quoteError } = await admin
-      .from("booking_quotes")
-      .update({
-        status: "accepted",
-        responded_at: new Date().toISOString(),
-      })
-      .eq("id", quoteId);
-
-    if (quoteError) {
-      console.error("[API] Accept quote error:", quoteError);
-      return NextResponse.json({ error: quoteError.message }, { status: 500 });
-    }
-
-    // Update booking status
-    const { error: bookingError } = await admin
-      .from("bookings")
-      .update({
-        status: "quote_accepted",
-        agreed_price: quote.quoted_price,
-      })
-      .eq("id", bookingId);
-
-    if (bookingError) {
-      console.error("[API] Accept booking error:", bookingError);
-      return NextResponse.json({ error: bookingError.message }, { status: 500 });
-    }
 
     return NextResponse.json({ success: true });
   } catch (err) {

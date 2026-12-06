@@ -523,13 +523,24 @@ export async function getFeaturedProviders(
 export async function getProviderById(
   providerId: string,
 ): Promise<{ provider: ServiceProviderWithDetails | null; error?: string }> {
+  return getProviderDetails({ providerId });
+}
+
+export async function getOwnProviderByUserId(
+  ownerId: string,
+): Promise<{ provider: ServiceProviderWithDetails | null; error?: string }> {
+  return getProviderDetails({ ownerId });
+}
+
+async function getProviderDetails(
+  scope: { providerId: string } | { ownerId: string },
+): Promise<{ provider: ServiceProviderWithDetails | null; error?: string }> {
   const supabase = await createClient();
 
   try {
     // Fetch provider with services (sub-joined to subcategory → category)
     // and service areas so the profile page can display coverage.
-    // Only active providers are publicly accessible.
-    const { data, error } = await supabase
+    const query = supabase
       .from("service_providers")
       .select(
         `
@@ -546,10 +557,12 @@ export async function getProviderById(
         ),
         provider_service_areas (area_name)
       `,
-      )
-      .eq("id", providerId)
-      .eq("account_status", "active")
-      .single();
+      );
+    const { data, error } = await (
+      "ownerId" in scope
+        ? query.eq("user_id", scope.ownerId)
+        : query.eq("id", scope.providerId).eq("account_status", "active")
+    ).single();
 
     if (error) {
       if (error.code === "PGRST116") {
@@ -566,7 +579,7 @@ export async function getProviderById(
     const { data: intervals } = await supabase
       .from("provider_availability_intervals")
       .select("*")
-      .eq("provider_id", providerId)
+      .eq("provider_id", data.id)
       .eq("is_exception", false)
       .eq("is_active", true);
 
