@@ -5,10 +5,25 @@ import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Smartphone } from "lucide-react";
 import { z } from "zod";
-import { formatRentAmount, formatRentMonth } from "./rent-display";
+import {
+  formatRentAmount,
+  formatRentDate,
+  formatRentMonth,
+} from "./rent-display";
 import styles from "./rent-checkout.module.css";
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
+const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const bill = z.object({
+  id: z.string(),
+  period,
+  amount: z.number().nonnegative(),
+  paid: z.number().nonnegative(),
+  balance: z.number().nonnegative(),
+  dueOn: date,
+  graceEndsOn: date,
+  currency: z.string().regex(/^[A-Z]{3}$/),
+});
 const rentState = z.object({
   success: z.literal(true),
   quote: z
@@ -17,6 +32,8 @@ const rentState = z.object({
       period,
       amount: z.number().positive(),
       currency: z.literal("KES"),
+      billId: z.string().uuid().optional(),
+      allowPartialPayment: z.boolean().optional(),
     })
     .nullable(),
   attempt: z
@@ -36,17 +53,33 @@ const rentState = z.object({
       receipt: z.string().nullable(),
     })
     .nullable(),
+  billing: z
+    .object({
+      startsOn: date,
+      active: z.boolean(),
+      selectedPeriod: period.nullable(),
+      bills: z.array(bill),
+    })
+    .optional(),
   unavailableReason: z.string().optional(),
 });
 
 type RentState = z.infer<typeof rentState>;
 type RentQuote = NonNullable<RentState["quote"]>;
 type RentAttempt = NonNullable<RentState["attempt"]>;
+type RentSubmission = Pick<
+  RentQuote,
+  "leaseId" | "period" | "billId" | "amount"
+> & {
+  phoneNumber: string;
+  expectedBalance?: number;
+};
 
 const pollInterval = 4_000;
 const maxPolls = 30;
 const requestTimeout = 12_000;
 const endpoint = "/api/payments/rent";
+const maxMpesaPayment = 10_000_000;
 
 const uncertainPrompt =
   "We couldn’t tell whether the prompt was sent. Check payment status before trying again.";
@@ -75,15 +108,36 @@ function normalizePhone(value: string): string | null {
   return match ? `254${match[1]}` : null;
 }
 
+function partialAmount(value: string, balance: number) {
+  const text = value.trim();
+  if (!/^\d+(?:\.\d{1,2})?$/.test(text))
+    return { issue: "Enter an amount such as 2500 or 2500.50." };
+  const amount = Number(text);
+  if (amount < 1) return { issue: "Enter at least KES 1." };
+  if (amount > maxMpesaPayment)
+    return { issue: `Enter ${formatRentAmount(maxMpesaPayment)} or less.` };
+  if (Math.round(balance * 100) - Math.round(amount * 100) < 100)
+    return {
+      issue:
+        balance <= maxMpesaPayment
+          ? "Leave at least KES 1 on the bill, or choose Pay in full."
+          : "Leave at least KES 1 on the bill.",
+    };
+  return { amount };
+}
+
 async function requestState(
   leaseId: string,
   controller: AbortController,
-  submission?: RentQuote & { phoneNumber: string },
+  selectedPeriod?: string,
+  submission?: RentSubmission,
 ): Promise<RentState> {
   const timeout = setTimeout(() => controller.abort(), requestTimeout);
+  const params = new URLSearchParams({ leaseId });
+  if (selectedPeriod) params.set("period", selectedPeriod);
   try {
     const response = await fetch(
-      submission ? endpoint : `${endpoint}?${new URLSearchParams({ leaseId })}`,
+      submission ? endpoint : `${endpoint}?${params}`,
       {
         cache: "no-store",
         signal: controller.signal,
@@ -91,12 +145,7 @@ async function requestState(
           ? {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({
-                leaseId: submission.leaseId,
-                period: submission.period,
-                amount: submission.amount,
-                phoneNumber: submission.phoneNumber,
-              }),
+              body: JSON.stringify(submission),
             }
           : {}),
       },
@@ -115,7 +164,11 @@ async function requestState(
     const parsed = rentState.safeParse(body);
     if (
       !parsed.success ||
-      (parsed.data.quote && parsed.data.quote.leaseId !== leaseId)
+      (parsed.data.quote &&
+        (parsed.data.quote.leaseId !== leaseId ||
+          Boolean(
+            selectedPeriod && parsed.data.quote.period !== selectedPeriod,
+          )))
     ) {
       throw new Error("Invalid rent payment response");
     }
@@ -131,28 +184,37 @@ export function RentCheckout({
   leaseId,
   defaultPhone,
   onViewPayments,
+  initialPeriod,
 }: {
   leaseId: string;
   defaultPhone: string;
   onViewPayments: () => void;
+  initialPeriod?: string;
 }) {
   const { refresh } = useRouter();
   const [state, setState] = useState<RentState | null>(null);
   const [phone, setPhone] = useState(defaultPhone);
   const [expanded, setExpanded] = useState(false);
   const [invalidPhone, setInvalidPhone] = useState(false);
+  const [choosePart, setChoosePart] = useState(false);
+  const [partAmount, setPartAmount] = useState("");
+  const [partIssue, setPartIssue] = useState<string>();
   const [checking, setChecking] = useState(true);
   const [pollCycle, setPollCycle] = useState(0);
   const [issue, setIssue] = useState<string | null>(null);
   const [needsCheck, setNeedsCheck] = useState(false);
   const [sending, setSending] = useState(false);
+  const [selection, setSelection] = useState(initialPeriod);
   const submitted = useRef<AbortController | null>(null);
+  const submittedPeriod = useRef<string | undefined>(undefined);
   const confirmedAttempt = useRef<string | null>(null);
   const pendingAttempt = useRef(false);
 
   const receive = useCallback(
     (next: RentState) => {
       pendingAttempt.current = isPending(next.attempt);
+      if (next.attempt && isBlocked(next.attempt))
+        submittedPeriod.current ??= next.attempt.period;
       setState(next);
       if (
         next.attempt?.status === "confirmed" &&
@@ -174,7 +236,11 @@ export function RentCheckout({
     async function check(step: number) {
       try {
         request = new AbortController();
-        const next = await requestState(leaseId, request);
+        const next = await requestState(
+          leaseId,
+          request,
+          selection ?? submittedPeriod.current,
+        );
         if (!active) return;
         receive(next);
         setIssue(null);
@@ -200,7 +266,7 @@ export function RentCheckout({
       clearTimeout(timer);
       request?.abort();
     };
-  }, [leaseId, pollCycle, receive]);
+  }, [leaseId, pollCycle, receive, selection]);
 
   useEffect(
     () => () => {
@@ -217,36 +283,65 @@ export function RentCheckout({
     setPollCycle((cycle) => cycle + 1);
   }
 
+  function resetAmountChoice() {
+    setChoosePart(false);
+    setPartAmount("");
+    setPartIssue(undefined);
+  }
+
+  function selectBill(nextPeriod: string) {
+    if (nextPeriod === (selection ?? state?.billing?.selectedPeriod)) return;
+    submittedPeriod.current = undefined;
+    setSelection(nextPeriod);
+    setIssue(null);
+    setInvalidPhone(false);
+    setExpanded(false);
+    resetAmountChoice();
+    setChecking(true);
+  }
+
   async function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const quote = state?.quote;
-    if (
-      !quote ||
-      checking ||
-      needsCheck ||
-      submitted.current ||
-      isBlocked(state?.attempt ?? null)
-    )
-      return;
+    if (!quote || !mayPay || submitted.current) return;
+
+    let amount = quote.amount;
+    if (payPart) {
+      const part = partialAmount(partAmount, quote.amount);
+      if (part.amount === undefined) {
+        setPartIssue(part.issue);
+        document.getElementById("rent-payment-part")?.focus();
+        return;
+      }
+      amount = part.amount;
+    }
 
     const phoneNumber = normalizePhone(phone);
     if (!phoneNumber) {
       setInvalidPhone(true);
+      document.getElementById("rent-payment-phone")?.focus();
       return;
     }
 
     const controller = new AbortController();
     submitted.current = controller;
+    submittedPeriod.current = quote.period;
     setIssue(null);
     setSending(true);
     try {
-      const next = await requestState(leaseId, controller, {
-        ...quote,
+      const next = await requestState(leaseId, controller, quote.period, {
+        leaseId: quote.leaseId,
+        period: quote.period,
+        amount,
         phoneNumber,
+        ...(quote.billId && {
+          billId: quote.billId,
+          expectedBalance: quote.amount,
+        }),
       });
       if (submitted.current !== controller) return;
       receive(next);
       setExpanded(false);
+      resetAmountChoice();
       if (isPending(next.attempt)) checkStatus();
       else if (!next.attempt && next.quote) {
         setIssue(uncertainPrompt);
@@ -255,6 +350,7 @@ export function RentCheckout({
     } catch (error) {
       if (submitted.current !== controller) return;
       setExpanded(false);
+      resetAmountChoice();
       setIssue(
         error instanceof RentSubmissionError ? error.message : uncertainPrompt,
       );
@@ -267,9 +363,34 @@ export function RentCheckout({
     }
   }
 
-  const attempt = state?.attempt ?? null;
   const quote = state?.quote ?? null;
-  const mayPay = !checking && !needsCheck && !isBlocked(attempt) && quote;
+  const billing = state?.billing?.active ? state.billing : null;
+  const selectedBill = billing?.bills.find(
+    (option) => option.period === (selection ?? billing.selectedPeriod),
+  );
+  const lastAttempt = state?.attempt ?? null;
+  const attempt =
+    lastAttempt &&
+    (!billing ||
+      isBlocked(lastAttempt) ||
+      !selectedBill ||
+      lastAttempt.period === selectedBill.period)
+      ? lastAttempt
+      : null;
+  const canPayPart = Boolean(
+    quote?.billId && quote.allowPartialPayment && quote.amount >= 2,
+  );
+  const canPayFull = Boolean(quote && quote.amount <= maxMpesaPayment);
+  const payPart = canPayPart && (choosePart || !canPayFull);
+  const mayPay =
+    !checking &&
+    !needsCheck &&
+    !isBlocked(attempt) &&
+    quote &&
+    (canPayPart || canPayFull) &&
+    (!billing ||
+      (selectedBill?.period === quote.period &&
+        (!quote.billId || selectedBill.id === quote.billId)));
   const failed =
     attempt && ["failed", "cancelled", "expired"].includes(attempt.status);
 
@@ -281,8 +402,86 @@ export function RentCheckout({
         ) : (
           <Smartphone aria-hidden="true" />
         )}
-        Pay rent with M-Pesa
+        {billing ? "Rent bills" : "Pay rent with M-Pesa"}
       </h2>
+
+      {billing && billing.bills.length > 0 && (
+        <div className={styles.bills}>
+          {billing.bills.length > 1 ? (
+            <div className={styles.billSelect}>
+              <label htmlFor="rent-bill">Rent bill</label>
+              <select
+                id="rent-bill"
+                value={selectedBill?.period ?? ""}
+                disabled={sending || isBlocked(attempt) || needsCheck}
+                onChange={(event) => selectBill(event.target.value)}
+              >
+                {!selectedBill && (
+                  <option value="" disabled>
+                    Choose a month
+                  </option>
+                )}
+                {billing.bills.map((option) => (
+                  <option key={option.id} value={option.period}>
+                    {formatRentMonth(option.period)} ·{" "}
+                    {option.balance > 0
+                      ? formatRentAmount(option.balance, option.currency)
+                      : option.paid > option.amount
+                        ? "Rent credit"
+                        : "Paid"}
+                  </option>
+                ))}
+              </select>
+            </div>
+          ) : (
+            selectedBill && (
+              <p className={styles.state}>
+                {formatRentMonth(selectedBill.period)}
+              </p>
+            )
+          )}
+          {selectedBill && (
+            <dl className={styles.billAmounts}>
+              <div>
+                <dt>Due date</dt>
+                <dd>{formatRentDate(selectedBill.dueOn)}</dd>
+              </div>
+              <div>
+                <dt>Total rent</dt>
+                <dd>
+                  {formatRentAmount(selectedBill.amount, selectedBill.currency)}
+                </dd>
+              </div>
+              <div>
+                <dt>Paid so far</dt>
+                <dd>
+                  {formatRentAmount(
+                    Math.min(selectedBill.amount, selectedBill.paid),
+                    selectedBill.currency,
+                  )}
+                </dd>
+              </div>
+              <div>
+                <dt>
+                  {selectedBill.paid > selectedBill.amount
+                    ? "Rent credit"
+                    : "Still to pay"}
+                </dt>
+                <dd>
+                  {formatRentAmount(
+                    selectedBill.paid > selectedBill.amount
+                      ? Math.round(
+                          (selectedBill.paid - selectedBill.amount) * 100,
+                        ) / 100
+                      : selectedBill.balance,
+                    selectedBill.currency,
+                  )}
+                </dd>
+              </div>
+            </dl>
+          )}
+        </div>
+      )}
 
       {attempt && (
         <div className={styles.details} aria-live="polite">
@@ -334,34 +533,52 @@ export function RentCheckout({
           Check payment status
         </button>
       )}
-      {!checking && !needsCheck && !attempt && !quote && (
-        <p className={styles.copy}>
-          {state?.unavailableReason ||
-            "There’s no rent payment due for this month."}
-        </p>
-      )}
+      {!checking &&
+        !needsCheck &&
+        !attempt &&
+        !quote &&
+        (!selectedBill || selectedBill.balance > 0) && (
+          <p className={styles.copy}>
+            {selectedBill && selectedBill.currency !== "KES"
+              ? "Online rent payments are available for KES bills."
+              : state?.unavailableReason ||
+                "There’s no rent payment due for this month."}
+          </p>
+        )}
       {attempt?.status === "confirmed" && (
-        <button
-          className={styles.secondary}
-          type="button"
-          onClick={onViewPayments}
-        >
-          View payment history
-        </button>
+        <div className={styles.actions}>
+          {attempt.receipt && (
+            <a
+              className={styles.secondary}
+              href={`${endpoint}/receipts/${encodeURIComponent(attempt.id)}`}
+            >
+              View receipt
+            </a>
+          )}
+          <button
+            className={styles.secondary}
+            type="button"
+            onClick={onViewPayments}
+          >
+            View payment history
+          </button>
+        </div>
       )}
 
       {mayPay && (
         <div className={styles.details}>
-          <dl className={styles.quote}>
-            <div>
-              <dt>Rent month</dt>
-              <dd>{formatRentMonth(quote.period)}</dd>
-            </div>
-            <div>
-              <dt>Amount to pay</dt>
-              <dd>{formatRentAmount(quote.amount)}</dd>
-            </div>
-          </dl>
+          {!billing && (
+            <dl className={styles.quote}>
+              <div>
+                <dt>Rent month</dt>
+                <dd>{formatRentMonth(quote.period)}</dd>
+              </div>
+              <div>
+                <dt>Amount to pay</dt>
+                <dd>{formatRentAmount(quote.amount)}</dd>
+              </div>
+            </dl>
+          )}
           {!expanded ? (
             <button
               className={styles.primary}
@@ -372,6 +589,70 @@ export function RentCheckout({
             </button>
           ) : (
             <form className={styles.form} onSubmit={send}>
+              {canPayPart && canPayFull && (
+                <fieldset className={styles.amountOptions}>
+                  <legend>Amount to pay</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="rent-payment-amount-mode"
+                      checked={!choosePart}
+                      disabled={sending}
+                      onChange={() => {
+                        setChoosePart(false);
+                        setPartIssue(undefined);
+                      }}
+                    />
+                    Pay in full
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="rent-payment-amount-mode"
+                      checked={choosePart}
+                      disabled={sending}
+                      onChange={() => setChoosePart(true)}
+                    />
+                    Pay part now
+                  </label>
+                </fieldset>
+              )}
+              {payPart && (
+                <>
+                  <label htmlFor="rent-payment-part">Amount in KES</label>
+                  <input
+                    id="rent-payment-part"
+                    inputMode="decimal"
+                    maxLength={13}
+                    value={partAmount}
+                    readOnly={sending}
+                    aria-invalid={Boolean(partIssue) || undefined}
+                    aria-describedby={
+                      partIssue
+                        ? "rent-payment-part-hint rent-payment-part-error"
+                        : "rent-payment-part-hint"
+                    }
+                    onChange={(event) => {
+                      setPartAmount(event.target.value);
+                      setPartIssue(undefined);
+                    }}
+                  />
+                  <p className={styles.copy} id="rent-payment-part-hint">
+                    {canPayFull
+                      ? "Leave at least KES 1 on the bill."
+                      : `You can pay up to ${formatRentAmount(maxMpesaPayment)} at a time.`}
+                  </p>
+                  {partIssue && (
+                    <p
+                      id="rent-payment-part-error"
+                      role="alert"
+                      className={styles.alert}
+                    >
+                      {partIssue}
+                    </p>
+                  )}
+                </>
+              )}
               <label htmlFor="rent-payment-phone">M-Pesa phone number</label>
               <input
                 id="rent-payment-phone"

@@ -13,8 +13,8 @@ const dateFormat = new Intl.DateTimeFormat("en-KE", {
   timeZone: "Africa/Nairobi",
 });
 
-export function formatRentAmount(amount: number): string {
-  return `KES ${amountFormat.format(amount)}`;
+export function formatRentAmount(amount: number, currency = "KES"): string {
+  return [currency, amountFormat.format(amount)].filter(Boolean).join(" ");
 }
 
 export function formatRentMonth(period: string): string {

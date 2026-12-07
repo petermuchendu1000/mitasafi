@@ -18,6 +18,32 @@ const lease: StatementLease = {
   deposit_amount: 400,
 };
 
+test("CSV reports issued totals separately while preserving per-bill amounts and due dates", () => {
+  const statement = buildStatement(lease, [], today, 36, {
+    startsOn: "2026-12-01",
+    bills: [
+      {
+        id: "bill-a",
+        amount: 4300.25,
+        currency: "KES",
+        periodStart: "2026-12-01",
+        dueOn: "2026-12-05",
+        graceEndsOn: "2026-12-09",
+      },
+    ],
+  });
+  const csv = statementCsv(
+    { lease, status: "active", currency: "USD", statement },
+    "Jordan N.",
+    "2026-12-07",
+  );
+  expect(csv).toContain(
+    "Bill,Rent,Dec 2026,,KES,4300.25,0,4300.25,,,,Due 2026-12-05 · Bill bill-a",
+  );
+  expect(csv).toContain("Total,Issued rent bills,,,KES,4300.25,0,4300.25");
+  expect(csv).not.toContain("Total,Rent");
+});
+
 function payment(
   id: string,
   overrides: Partial<StatementPayment> = {},

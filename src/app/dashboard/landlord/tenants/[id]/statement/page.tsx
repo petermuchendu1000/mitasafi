@@ -55,14 +55,21 @@ function StatementUnavailable({
 
 export default async function TenantStatementPage({
   params,
+  searchParams,
 }: {
   params: Promise<{ id: string }>;
+  searchParams?: Promise<{ lease?: string | string[] }>;
 }) {
   const { id } = await params;
   if (!uuid.test(id)) notFound();
 
   const tenantHref = `${tenantDirectory}/${id}`;
-  const statementHref = `${tenantHref}/statement`;
+  const requestedLease = (await searchParams)?.lease;
+  const validLease =
+    typeof requestedLease === "string" && uuid.test(requestedLease)
+      ? requestedLease.toLowerCase()
+      : undefined;
+  const statementHref = `${tenantHref}/statement${validLease ? `?lease=${validLease}` : ""}`;
   const supabase = await createClient();
   const {
     data: { user },
@@ -101,8 +108,12 @@ export default async function TenantStatementPage({
   if (statements.length === 0)
     return <StatementUnavailable backHref={tenantHref} noLease />;
 
+  const initialLeaseId = statements.find(({ lease }) => lease.id === validLease)
+    ?.lease.id;
   return (
     <StatementView
+      key={initialLeaseId ?? "default"}
+      initialLeaseId={initialLeaseId}
       tenantHref={tenantHref}
       tenantName={tenant.full_name}
       generatedOn={formatCivil(today)}

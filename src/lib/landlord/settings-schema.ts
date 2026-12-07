@@ -67,10 +67,9 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
   {
     key: "accept_partial_payment",
     label: "Accept partial payments",
-    description: "A tenant may pay part of an invoice rather than all of it.",
-    inForce: false,
-    notYet:
-      "Saved, but not in effect: invoices do not yet check this before accepting an amount.",
+    description:
+      "Let tenants pay part of an automatically issued rent bill through M-Pesa.",
+    inForce: true,
   },
   {
     key: "accept_future_payments",

@@ -26,7 +26,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
 import { sendNotificationEmail } from "@/lib/email";
-import { nairobiToday } from "@/lib/landlord/rent-status";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import {
   planNotices,
   preferencesFrom,
@@ -66,6 +66,7 @@ export async function GET(request: NextRequest) {
   // `.from(...)` below should read as such at a glance.
   const admin = createAdminClient();
   const today = nairobiToday();
+  const currentRentMonth = formatCivil({ ...today, day: 1 });
 
   // WHO IS CONSIDERED: every landlord who has a lease, plus anyone who has
   // saved settings. NOT the settings table alone — it holds a row only once
@@ -124,6 +125,20 @@ export async function GET(request: NextRequest) {
       landlordId,
       settingsByLandlord.get(landlordId),
     );
+    const { data: billing, error: billingError } = await admin
+      .from("landlord_rent_billing")
+      .select("starts_on")
+      .eq("landlord_id", landlordId)
+      .maybeSingle();
+
+    // Once billing starts, the amount is on the issued bill. The older
+    // reminder planner derives amounts from mutable lease terms.
+    if (billingError || (billing && billing.starts_on <= currentRentMonth)) {
+      prefs.tenant_notify_invoice_due_soon = false;
+      prefs.tenant_notify_invoice_due_day = false;
+      prefs.tenant_notify_invoice_late = false;
+      prefs.notify_overdue_summary = false;
+    }
 
     const [{ data: leaseRows }, { data: profileRow }] = await Promise.all([
       admin

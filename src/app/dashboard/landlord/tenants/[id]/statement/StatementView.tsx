@@ -29,16 +29,24 @@ import styles from "./statement.module.css";
 
 const visiblePaymentCount = 8;
 
-function MonthlyRent({ entry }: { entry: StatementEntry }) {
+function MonthlyRent({
+  entry,
+  automated,
+}: {
+  entry: StatementEntry;
+  automated: boolean;
+}) {
   const { statement, currency } = entry;
   if (statement.lines.length === 0) {
     return (
       <section className={styles.section} aria-labelledby="monthly-rent">
         <h2 id="monthly-rent">Monthly rent</h2>
         <p className={styles.muted}>
-          {statement.billingEndUnknown
-            ? "The lease end date is missing. Confirmed payments are shown below."
-            : "Monthly totals appear once a confirmed rent payment is linked to a month."}
+          {automated
+            ? "Rent bills appear here when they’re issued."
+            : statement.billingEndUnknown
+              ? "The lease end date is missing. Confirmed payments are shown below."
+              : "Monthly totals appear once a confirmed rent payment is linked to a month."}
         </p>
       </section>
     );
@@ -48,7 +56,9 @@ function MonthlyRent({ entry }: { entry: StatementEntry }) {
     <section className={styles.section} aria-labelledby="monthly-rent">
       <h2 id="monthly-rent">Monthly rent</h2>
       <p className={styles.muted}>
-        Each balance includes the earlier months shown here.
+        {statement.issuedBalances?.length
+          ? "Each bill shows what remains for that month. Earlier records show a running balance."
+          : "Each balance includes the earlier months shown here."}
       </p>
       <table className={styles.table}>
         <caption className="sr-only">
@@ -65,11 +75,23 @@ function MonthlyRent({ entry }: { entry: StatementEntry }) {
         <tbody>
           {statement.lines.map((line) => (
             <tr key={line.key}>
-              <th scope="row">{line.period}</th>
-              <td>{amountLabel(line.charged, currency)}</td>
-              <td>{amountLabel(line.paid, currency)}</td>
+              <th scope="row">
+                {line.period}
+                {line.dueOn && (
+                  <div className={styles.muted}>
+                    Due {dateLabel(line.dueOn)}
+                  </div>
+                )}
+              </th>
+              <td>{amountLabel(line.charged, line.currency ?? currency)}</td>
+              <td>{amountLabel(line.paid, line.currency ?? currency)}</td>
               <td data-credit={line.balance < 0 || undefined}>
-                {amountLabel(line.balance, currency)}
+                {amountLabel(line.balance, line.currency ?? currency)}
+                {!!line.credit && (
+                  <div className={styles.muted}>
+                    Credit {amountLabel(line.credit, line.currency)}
+                  </div>
+                )}
               </td>
             </tr>
           ))}
@@ -82,22 +104,30 @@ function MonthlyRent({ entry }: { entry: StatementEntry }) {
         {statement.lines.map((line) => (
           <li key={line.key}>
             <p className={styles.monthTitle}>{line.period}</p>
+            {line.dueOn && (
+              <p className={styles.muted}>Due {dateLabel(line.dueOn)}</p>
+            )}
             <dl>
               <div>
                 <dt>Rent</dt>
-                <dd>{amountLabel(line.charged, currency)}</dd>
+                <dd>{amountLabel(line.charged, line.currency ?? currency)}</dd>
               </div>
               <div>
                 <dt>Paid</dt>
-                <dd>{amountLabel(line.paid, currency)}</dd>
+                <dd>{amountLabel(line.paid, line.currency ?? currency)}</dd>
               </div>
               <div>
                 <dt>Balance</dt>
                 <dd data-credit={line.balance < 0 || undefined}>
-                  {amountLabel(line.balance, currency)}
+                  {amountLabel(line.balance, line.currency ?? currency)}
                 </dd>
               </div>
             </dl>
+            {!!line.credit && (
+              <p className={styles.muted}>
+                Credit {amountLabel(line.credit, line.currency)}
+              </p>
+            )}
           </li>
         ))}
       </ol>
@@ -130,6 +160,8 @@ function PaymentGroup({
           const reason =
             "reason" in payment ? allocationLabel(payment.reason) : null;
           const method = paymentMethod(payment.method);
+          const paymentCurrency =
+            "period" in payment ? (payment.currency ?? currency) : currency;
           return (
             <li key={payment.id}>
               <div className={styles.recordMain}>
@@ -142,7 +174,7 @@ function PaymentGroup({
                 </time>
               </div>
               <div className={styles.recordAmount}>
-                <strong>{amountLabel(payment.amount, currency)}</strong>
+                <strong>{amountLabel(payment.amount, paymentCurrency)}</strong>
                 {method && <span>{method}</span>}
               </div>
               {(payment.receipt || payment.paymentReference || reason) && (
@@ -180,18 +212,57 @@ function PaymentGroup({
   );
 }
 
+function RentSummary({
+  due,
+  paid,
+  balance,
+  credit,
+  currency,
+}: {
+  due: number;
+  paid: number;
+  balance: number;
+  credit?: number;
+  currency?: string | null;
+}) {
+  return (
+    <dl className={styles.summary}>
+      <div className={styles.balance} data-credit={balance < 0 || undefined}>
+        <dt>{balance < 0 ? "Rent credit" : "Still to pay"}</dt>
+        <dd>{amountLabel(Math.abs(balance), currency)}</dd>
+      </div>
+      <div>
+        <dt>Total rent</dt>
+        <dd>{amountLabel(due, currency)}</dd>
+      </div>
+      <div>
+        <dt>Paid so far</dt>
+        <dd>{amountLabel(paid, currency)}</dd>
+      </div>
+      {!!credit && (
+        <div>
+          <dt>Rent credit</dt>
+          <dd>{amountLabel(credit, currency)}</dd>
+        </div>
+      )}
+    </dl>
+  );
+}
+
 export function StatementView({
+  initialLeaseId,
   tenantName,
   tenantHref,
   generatedOn,
   statements,
 }: {
+  initialLeaseId?: string;
   tenantName: string;
   tenantHref?: string;
   generatedOn: string;
   statements: StatementEntry[];
 }) {
-  const [leaseId, setLeaseId] = useState<string | undefined>(undefined);
+  const [leaseId, setLeaseId] = useState(initialLeaseId);
   const [feedback, setFeedback] = useState("");
   const entry =
     statements.find(({ lease }) => lease.id === leaseId) ?? statements[0];
@@ -209,6 +280,12 @@ export function StatementView({
     statement.other.length;
   const hasDeposit = hasDepositRecords(entry);
   const hasRentBalance = statement.lines.length > 0;
+  const issued = statement.issuedBalances ?? [];
+  const automated =
+    Boolean(
+      statement.billingStartsOn && statement.billingStartsOn <= generatedOn,
+    ) || issued.length > 0;
+  const legacy = statement.lines.some((line) => !line.billId);
 
   function download() {
     const csv = statementCsv(entry, tenantName, generatedOn);
@@ -306,35 +383,42 @@ export function StatementView({
               Statement period {statement.from} to {statement.to}
             </p>
           )}
-          {hasRentBalance ? (
-            <dl className={styles.summary}>
-              <div
-                className={styles.balance}
-                data-credit={statement.closingBalance < 0 || undefined}
-              >
-                <dt>
-                  {statement.closingBalance < 0
-                    ? "Rent credit"
-                    : "Still to pay"}
-                </dt>
-                <dd>
-                  {amountLabel(Math.abs(statement.closingBalance), currency)}
-                </dd>
-              </div>
-              <div>
-                <dt>Total rent</dt>
-                <dd>{amountLabel(statement.totalCharged, currency)}</dd>
-              </div>
-              <div>
-                <dt>Paid so far</dt>
-                <dd>{amountLabel(statement.totalPaid, currency)}</dd>
-              </div>
-            </dl>
-          ) : (
+          {automated && issued.length === 0 && (
+            <p className={styles.noBalance}>No rent bills issued yet</p>
+          )}
+          {issued.map((totals) => (
+            <div key={totals.currency}>
+              <p className={styles.muted}>
+                Issued rent bills · {totals.currency}
+              </p>
+              <RentSummary
+                due={totals.totalRent}
+                paid={totals.paid}
+                balance={totals.remaining}
+                credit={totals.credit}
+                currency={totals.currency}
+              />
+            </div>
+          ))}
+          {legacy && (
+            <div>
+              {automated && (
+                <p className={styles.muted}>Before automatic billing</p>
+              )}
+              <RentSummary
+                due={statement.totalCharged}
+                paid={statement.totalPaid}
+                balance={statement.closingBalance}
+                currency={currency}
+              />
+            </div>
+          )}
+          {!hasRentBalance && !automated && (
             <p className={styles.noBalance}>Rent balance unavailable</p>
           )}
           <div className={styles.overviewFoot}>
             <p className={styles.muted}>
+              {automated && "Lease terms · "}
               {amountLabel(lease.monthly_rent, currency)} per month · Due on day{" "}
               {lease.rent_due_day}
               {!currency && " · Currency unavailable"}
@@ -347,7 +431,7 @@ export function StatementView({
           </div>
         </section>
 
-        <MonthlyRent entry={entry} />
+        <MonthlyRent entry={entry} automated={automated} />
 
         <section className={styles.section} aria-labelledby="payment-records">
           <h2 id="payment-records">Payment records</h2>

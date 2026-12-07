@@ -19,6 +19,26 @@ const attempt = {
   period: quote.period,
   receipt: null,
 };
+const novemberBill = {
+  id: "bill-11",
+  period: "2026-11",
+  amount: 30250.25,
+  paid: 30_500,
+  balance: 0,
+  dueOn: "2026-11-05",
+  graceEndsOn: "2026-11-08",
+  currency: "KES",
+};
+const olderBill = {
+  ...novemberBill,
+  id: "bill-10",
+  period: "2026-10",
+  amount: 25000,
+  paid: 22500,
+  balance: 2500,
+  dueOn: "2026-10-05",
+  graceEndsOn: "2026-10-08",
+};
 const fetchMock = jest.fn();
 const originalFetch = global.fetch;
 
@@ -128,12 +148,18 @@ it("posts the checked quote and number once, then polls and shows the recorded r
     amount: quote.amount,
     phoneNumber: "254712345678",
   });
-  expect(fetchMock.mock.calls[2][0]).toBe("/api/payments/rent?leaseId=lease-1");
+  expect(fetchMock.mock.calls[2][0]).toBe(
+    "/api/payments/rent?leaseId=lease-1&period=2026-11",
+  );
   expect(screen.queryByRole("button", { name: "Pay by M-Pesa" })).toBeNull();
 
   await act(async () => jest.advanceTimersByTimeAsync(4000));
   expect(await screen.findByText("Rent payment received")).toBeInTheDocument();
   expect(screen.getByText("TST22ABCDE")).toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "View receipt" })).toHaveAttribute(
+    "href",
+    "/api/payments/rent/receipts/attempt-1",
+  );
   expect(mockRefresh).toHaveBeenCalledTimes(1);
   fireEvent.click(screen.getByRole("button", { name: "View payment history" }));
   expect(viewHistory).toHaveBeenCalledTimes(1);
@@ -220,4 +246,143 @@ it("cancels polling on unmount without proposing a new payment", async () => {
   await act(async () => jest.advanceTimersByTimeAsync(16000));
   expect(fetchMock).toHaveBeenCalledTimes(1);
   expect(posts()).toHaveLength(0);
+});
+
+it("shows a paid bill's rent credit separately and requotes an older bill before paying", async () => {
+  const billing = {
+    startsOn: "2026-10-01",
+    active: true,
+    selectedPeriod: "2026-11",
+    bills: [novemberBill, olderBill],
+  };
+  const olderQuote = {
+    ...quote,
+    period: olderBill.period,
+    amount: olderBill.balance,
+  };
+  fetchMock
+    .mockResolvedValueOnce(
+      response({ success: true, billing, quote: null, attempt: null }),
+    )
+    .mockResolvedValueOnce(
+      response({
+        success: true,
+        billing: { ...billing, selectedPeriod: "2026-10" },
+        quote: olderQuote,
+        attempt: null,
+      }),
+    )
+    .mockResolvedValueOnce(
+      response({
+        success: true,
+        billing: { ...billing, selectedPeriod: "2026-10" },
+        quote: null,
+        attempt: null,
+      }),
+    );
+  show();
+  const selector = await screen.findByLabelText("Rent bill");
+  expect(selector).toHaveValue("2026-11");
+  expect(screen.getByText("KES 249.75")).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Pay by M-Pesa" }),
+  ).not.toBeInTheDocument();
+  fireEvent.change(selector, { target: { value: "2026-10" } });
+  expect(await showForm()).toBeInTheDocument();
+  expect(fetchMock.mock.calls[1][0]).toBe(
+    "/api/payments/rent?leaseId=lease-1&period=2026-10",
+  );
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toMatchObject({
+    period: "2026-10",
+    amount: 2500,
+  });
+  await act(async () => {});
+});
+
+it("keeps a pending payment for a different bill visible and blocks another prompt", async () => {
+  fetchMock.mockResolvedValue(
+    response({
+      success: true,
+      billing: {
+        startsOn: "2026-10-01",
+        active: true,
+        selectedPeriod: "2026-10",
+        bills: [novemberBill, olderBill],
+      },
+      quote: { ...quote, period: "2026-10", amount: 2500 },
+      attempt: { ...attempt, status: "review" },
+    }),
+  );
+  show();
+  expect(await screen.findByText("Payment under review")).toBeInTheDocument();
+  expect(screen.getByLabelText("Rent bill")).toBeDisabled();
+  expect(
+    screen.queryByRole("link", { name: "View receipt" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Pay by M-Pesa" }),
+  ).not.toBeInTheDocument();
+});
+
+it("defaults to full payment and submits a distinct part amount only when chosen", async () => {
+  const billId = "3f92bd4a-46e3-42d0-8646-3f31ac45ef98";
+  const partialQuote = { ...quote, billId, allowPartialPayment: true };
+  fetchMock
+    .mockResolvedValueOnce(
+      response({ success: true, quote: partialQuote, attempt: null }),
+    )
+    .mockResolvedValueOnce(
+      response({
+        success: true,
+        quote: null,
+        attempt: { ...attempt, amount: 16000.25 },
+      }),
+    );
+  show();
+  await showForm();
+  expect(screen.getByRole("radio", { name: "Pay in full" })).toBeChecked();
+  expect(screen.queryByLabelText("Amount in KES")).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("radio", { name: "Pay part now" }));
+  const amount = screen.getByLabelText("Amount in KES");
+  fireEvent.change(amount, { target: { value: "30250" } });
+  send();
+  expect(screen.getByRole("alert")).toHaveTextContent("Leave at least KES 1");
+  expect(posts()).toHaveLength(0);
+  fireEvent.change(amount, { target: { value: "16000.25" } });
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toEqual({
+    leaseId: quote.leaseId,
+    period: quote.period,
+    amount: 16000.25,
+    phoneNumber: "254712345678",
+    billId,
+    expectedBalance: quote.amount,
+  });
+  await act(async () => {});
+});
+
+it("shows only full payment for a bill that disallows part payment", async () => {
+  const billId = "3f92bd4a-46e3-42d0-8646-3f31ac45ef98";
+  fetchMock
+    .mockResolvedValueOnce(
+      response({
+        success: true,
+        quote: { ...quote, billId, allowPartialPayment: false },
+        attempt: null,
+      }),
+    )
+    .mockResolvedValueOnce(
+      response({ success: true, quote: null, attempt: null }),
+    );
+  show();
+  await showForm();
+  expect(screen.queryByRole("radio", { name: "Pay part now" })).toBeNull();
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toMatchObject({
+    billId,
+    amount: quote.amount,
+    expectedBalance: quote.amount,
+  });
+  await act(async () => {});
 });

@@ -49,7 +49,15 @@ const payment = {
 };
 
 type Fixture = { id: string } & Record<string, unknown>;
-type Tables = Record<"leases" | "units" | "buildings" | "payments", Fixture[]>;
+type Tables = Record<
+  | "leases"
+  | "units"
+  | "buildings"
+  | "payments"
+  | "landlord_rent_billing"
+  | "rent_bills",
+  Fixture[]
+>;
 type QueryLog = {
   table: string;
   filters: [string, unknown][];
@@ -65,6 +73,8 @@ function fixture(
     units: [unit],
     buildings: [building],
     payments: [payment],
+    landlord_rent_billing: [],
+    rent_bills: [],
     ...overrides,
   };
   const calls: QueryLog[] = [];
@@ -93,6 +103,18 @@ function fixture(
           expect(field).toBe("id");
           log.after = after;
           return query;
+        },
+        async maybeSingle() {
+          calls.push(log);
+          if (fail?.(log))
+            return { data: null, error: { code: "fixture_unavailable" } };
+          return {
+            data:
+              tables[table].find((row) =>
+                log.filters.every(([field, value]) => row[field] === value),
+              ) ?? null,
+            error: null,
+          };
         },
         then(
           resolve: (result: {
@@ -125,6 +147,62 @@ function fixture(
   } as unknown as Parameters<typeof loadLeaseStatements>[0];
   return { supabase, calls };
 }
+
+test("loads only rent bills for the selected landlord and tenant and refuses incomplete invoice data", async () => {
+  const bill = {
+    id: "bill-a",
+    landlord_id: "owner-a",
+    tenant_id: "tenant-a",
+    lease_id: lease.id,
+    period_start: "2026-12-01",
+    amount: 6000.25,
+    currency: "KES",
+    due_on: "2026-12-05",
+    grace_ends_on: "2026-12-10",
+  };
+  const overrides = {
+    landlord_rent_billing: [
+      { id: "owner-a", landlord_id: "owner-a", starts_on: "2026-12-01" },
+    ],
+    rent_bills: [
+      bill,
+      { ...bill, id: "bill-neighbor", tenant_id: "tenant-b" },
+      { ...bill, id: "bill-other-owner", landlord_id: "owner-b" },
+    ],
+  };
+  const { supabase, calls } = fixture(overrides);
+  const [entry] = await loadLeaseStatements(
+    supabase,
+    "tenant-a",
+    "owner-a",
+    today,
+  );
+  expect(entry.statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 6000.25,
+      paid: 10,
+      remaining: 5990.25,
+      credit: 0,
+    },
+  ]);
+  expect(entry.statement.lines).toEqual([
+    expect.objectContaining({ billId: "bill-a", currency: "KES" }),
+  ]);
+  expect(calls.find(({ table }) => table === "rent_bills")?.filters).toEqual([
+    ["landlord_id", "owner-a"],
+    ["tenant_id", "tenant-a"],
+    ["lease_id", [lease.id]],
+  ]);
+
+  const failed = fixture(
+    overrides,
+    ({ table, after }) => table === "rent_bills" && after !== null,
+  );
+  await expect(
+    loadLeaseStatements(failed.supabase, "tenant-a", "owner-a", today),
+  ).rejects.toThrow("Could not read all statement rent bills.");
+});
 
 test("reads all capped pages and includes only this landlord's leases and rent receipts", async () => {
   const paid = Array.from({ length: 205 }, (_, index) => ({

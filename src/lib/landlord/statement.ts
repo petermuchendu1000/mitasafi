@@ -23,11 +23,9 @@
  *   paid it in cash.
  *
  * WHAT IS NOT CHARGED
- *   Water, service charge, electricity and late fees are recorded as
- *   PAYMENTS in this system and never as charges — there is no invoice
- *   table. Applying them against rent would make the rent balance wrong in
- *   the tenant's favour and the statement wrong in both directions, so they
- *   are listed as received and kept out of the rent arithmetic entirely.
+ *   Recurring bills supply exact monthly rent after activation. Water,
+ *   service charges, electricity and late fees still appear as separate
+ *   payment records and do not enter rent arithmetic.
  *
  *   A deposit is money held and owed back. It is reported, never netted off.
  */
@@ -39,9 +37,16 @@ import {
   beforePeriod,
   periodKey,
   civilFromISO,
+  formatCivil,
   recentPeriods,
   type CivilDate,
 } from "./rent-status";
+import type { RentBillSnapshot } from "./rent-billing";
+
+export interface BillingStatementInput {
+  startsOn: string | null;
+  bills: readonly RentBillSnapshot[];
+}
 
 export interface StatementLease {
   id: string;
@@ -77,8 +82,14 @@ export interface StatementLine {
   key: string;
   charged: number;
   paid: number;
-  /** Cumulative, after this month. Negative means the tenant is in credit. */
+  /** Individual balance for issued bills and cumulative for older records. */
   balance: number;
+  billId?: string;
+  dueOn?: string;
+  graceEndsOn?: string;
+  currency?: string;
+  /** Excess on this bill remains separate until it is applied. */
+  credit?: number;
 }
 
 export interface OtherPayment {
@@ -96,13 +107,23 @@ export interface OtherPayment {
 export interface StatementRentPayment extends OtherPayment {
   period: string | null;
   periodKey: string | null;
+  currency?: string;
   reason:
     | "unassigned"
     | "outside_lease"
     | "before_window"
     | "future_period"
+    | "bill_not_issued"
     | "lease_end_unknown"
     | null;
+}
+
+export interface IssuedRentBalance {
+  currency: string;
+  totalRent: number;
+  paid: number;
+  remaining: number;
+  credit: number;
 }
 
 export interface Statement {
@@ -139,6 +160,9 @@ export interface Statement {
   billingEndUnknown: boolean;
   /** Payments that are not confirmed, counted but never added anywhere. */
   unconfirmedCount: number;
+  billingStartsOn?: string;
+  issuedBalances?: IssuedRentBalance[];
+  legacyBalance?: number;
 }
 
 const MONTHS = [
@@ -212,15 +236,32 @@ export function buildStatement(
   today: CivilDate,
   /** Number of months included in totals. Older confirmations remain visible. */
   maxMonths = 36,
+  billing?: BillingStatementInput,
 ): Statement {
+  const current = { year: today.year, month: today.month };
+  const day = formatCivil(today);
+  const cuts = billing?.startsOn ? civilFromISO(billing.startsOn) : null;
+  const billsByPeriod = new Map<
+    string,
+    { period: CivilDate; bill: RentBillSnapshot }
+  >();
+  const orderedBills = [...(billing?.bills ?? [])].sort((a, b) =>
+    a.periodStart.localeCompare(b.periodStart),
+  );
+  for (const bill of orderedBills) {
+    const period = civilFromISO(bill.periodStart);
+    if (period && !beforePeriod(current, period))
+      billsByPeriod.set(periodKey(period), { period, bill });
+  }
+  const cutover = cuts ?? billsByPeriod.values().next().value?.period ?? null;
   const confirmed = payments.filter((p) => p.status === "confirmed");
   const unconfirmedCount = payments.length - confirmed.length;
-  const current = { year: today.year, month: today.month };
   const periods = recentPeriods(current, Math.max(1, maxMonths));
   const windowStart = periods[0] ?? current;
 
   // Use integer minor units so fractional payments do not leave a false balance.
   const paidByPeriod = new Map<string, number>();
+  const paidByBill = new Map<string, number>();
   const rentPayments: StatementRentPayment[] = [];
   const outsidePeriodPayments: StatementRentPayment[] = [];
   const unallocated: StatementRentPayment[] = [];
@@ -250,13 +291,28 @@ export function buildStatement(
     }
 
     const key = periodKey(period);
+    const issued = billsByPeriod.get(key);
     const rentPayment = {
       ...asOther(p),
       period: monthLabel(period),
       periodKey: key,
+      ...(issued && { currency: issued.bill.currency }),
     };
     if (beforePeriod(current, period)) {
       outsidePeriodPayments.push({ ...rentPayment, reason: "future_period" });
+      continue;
+    }
+    if (issued) {
+      if (!p.payment_date || p.payment_date > day) {
+        outsidePeriodPayments.push({ ...rentPayment, reason: "future_period" });
+      } else {
+        paidByBill.set(key, (paidByBill.get(key) ?? 0) + minorUnits(p.amount));
+        rentPayments.push({ ...rentPayment, reason: null });
+      }
+      continue;
+    }
+    if (cutover && !beforePeriod(period, cutover)) {
+      outsidePeriodPayments.push({ ...rentPayment, reason: "bill_not_issued" });
       continue;
     }
     if (lease.billingEndUnknown) {
@@ -288,6 +344,7 @@ export function buildStatement(
 
   if (ledgerStart) {
     for (const p of periods) {
+      if (cutover && !beforePeriod(p, cutover)) continue;
       if (beforePeriod(p, ledgerStart)) continue;
       if (!leaseCoversPeriod(lease, p)) continue;
 
@@ -320,6 +377,46 @@ export function buildStatement(
     }
   }
 
+  const totalsByCurrency = new Map<string, IssuedRentBalance>();
+  for (const [key, { period, bill }] of billsByPeriod) {
+    const charged = minorUnits(bill.amount);
+    const paid = paidByBill.get(key) ?? 0;
+    const balance = Math.max(0, charged - paid);
+    const credit = Math.max(0, paid - charged);
+    lines.push({
+      period: monthLabel(period),
+      key,
+      charged: charged / 100,
+      paid: paid / 100,
+      balance: balance / 100,
+      credit: credit / 100,
+      billId: bill.id,
+      dueOn: bill.dueOn,
+      graceEndsOn: bill.graceEndsOn,
+      currency: bill.currency,
+    });
+    const totals = totalsByCurrency.get(bill.currency) ?? {
+      currency: bill.currency,
+      totalRent: 0,
+      paid: 0,
+      remaining: 0,
+      credit: 0,
+    };
+    totals.totalRent += charged;
+    totals.paid += Math.min(paid, charged);
+    totals.remaining += balance;
+    totals.credit += credit;
+    totalsByCurrency.set(bill.currency, totals);
+  }
+
+  const issuedBalances = [...totalsByCurrency.values()].map((totals) => ({
+    currency: totals.currency,
+    totalRent: totals.totalRent / 100,
+    paid: totals.paid / 100,
+    remaining: totals.remaining / 100,
+    credit: totals.credit / 100,
+  }));
+
   return {
     lines,
     totalCharged: totalCharged / 100,
@@ -340,5 +437,7 @@ export function buildStatement(
     to: lines.at(-1)?.period ?? monthLabel(current),
     billingEndUnknown: Boolean(lease.billingEndUnknown),
     unconfirmedCount,
+    ...(cuts && { billingStartsOn: formatCivil(cuts) }),
+    ...(billing && { issuedBalances, legacyBalance: running / 100 }),
   };
 }

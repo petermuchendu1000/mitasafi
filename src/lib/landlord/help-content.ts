@@ -51,15 +51,14 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "setup-order",
         question: "What order do I set everything up in?",
         answer: [
-          "Each step depends on the one before it: a lease needs a unit and a tenant, and rent cannot be matched to a lease that does not exist yet.",
+          "Start with a unit and tenant. Their lease tells MitaSafi how much rent to expect and when.",
         ],
         steps: [
           "Add a property, and the units inside it.",
           "Add a tenant.",
           "Create a lease: the rent, the day it is due, and how many days' grace you allow.",
-          "Tell MitaSafi where rent should be paid, under Settings.",
-          "Give the tenant the instruction. They can also see it themselves once they have an account.",
-          "After payment setup, tenants can pay from My home. Open Rent payments to follow confirmations.",
+          "Save your rent destination under Settings so it can be set up for Palpluss collection.",
+          "Once setup is complete, tenants pay from My home. Confirmed payments appear automatically on the lease.",
         ],
         links: [
           {
@@ -92,15 +91,26 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "rent",
     title: "Collecting rent",
-    blurb: "Where the money goes, and how it gets matched to a tenant.",
+    blurb: "How tenants pay and where to see their payments.",
     topics: [
+      {
+        id: "rent-overview-and-payments",
+        question: "Where do I see rent balances and payments?",
+        answer: [
+          "Rent overview shows what tenants have paid and what is still to pay this month. Use it to find overdue rent or open a tenant’s statement for a specific lease.",
+          "Rent payments shows M-Pesa activity, including prompts that are still waiting for approval and receipts from payments Palpluss has confirmed.",
+        ],
+        links: [
+          { label: "Rent overview", href: "/dashboard/landlord/rent" },
+          { label: "Rent payments", href: "/dashboard/landlord/reconcile" },
+        ],
+        keywords: ["overview", "overdue", "statement", "receipt"],
+      },
       {
         id: "who-holds-the-money",
         question: "Does MitaSafi hold my rent?",
         answer: [
-          "No. Not at any point, and there is no plan to.",
-          "Rent goes straight from your tenant to the paybill, till, M-Pesa number or bank account you nominate. MitaSafi never stands between the two. There is no MitaSafi balance, no float, and nothing to be released or withheld.",
-          "What MitaSafi does is tell the tenant exactly where to send it, and then help you work out whose rent each payment was.",
+          "Rent goes straight from the tenant’s M-Pesa to your verified destination. MitaSafi records the confirmation on their lease.",
         ],
         keywords: ["escrow", "float", "balance", "hold", "wallet", "payout"],
       },
@@ -137,7 +147,9 @@ export const HELP_SECTIONS: HelpSection[] = [
         answer: [
           "Once Palpluss confirms the M-Pesa payment, MitaSafi records the receipt against the lease and rent month automatically. A pending phone prompt does not change the rent balance.",
         ],
-        links: [{ label: "Rent payments", href: "/dashboard/landlord/reconcile" }],
+        links: [
+          { label: "Rent payments", href: "/dashboard/landlord/reconcile" },
+        ],
         keywords: [
           "match",
           "automatic",

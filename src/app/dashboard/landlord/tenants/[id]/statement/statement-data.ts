@@ -11,6 +11,10 @@ import {
   type StatementPayment,
 } from "@/lib/landlord/statement";
 import type { createClient } from "@/lib/supabase/server";
+import {
+  rentBillSnapshot,
+  type RentBillSnapshot,
+} from "@/lib/landlord/rent-billing";
 import type { StatementEntry } from "./statement-document";
 
 type StatementClient = Awaited<ReturnType<typeof createClient>>;
@@ -80,23 +84,31 @@ export async function loadLeaseStatements(
   landlordId: string,
   today: CivilDate,
 ): Promise<StatementEntry[]> {
-  const leases = await loadRows("leases", (after) => {
-    const query = supabase
-      .from("leases")
-      // prettier-ignore
-      .select(
-        "id, unit_id, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, status",
-      )
-      .eq("tenant_id", tenantId)
+  const [leases, billing] = await Promise.all([
+    loadRows("leases", (after) => {
+      const query = supabase
+        .from("leases")
+        // prettier-ignore
+        .select(
+          "id, unit_id, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, status",
+        )
+        .eq("tenant_id", tenantId)
+        .eq("landlord_id", landlordId)
+        .order("id", { ascending: true })
+        .limit(pageSize);
+      return after ? query.gt("id", after) : query;
+    }),
+    supabase
+      .from("landlord_rent_billing")
+      .select("starts_on")
       .eq("landlord_id", landlordId)
-      .order("id", { ascending: true })
-      .limit(pageSize);
-    return after ? query.gt("id", after) : query;
-  });
+      .maybeSingle(),
+  ]);
+  if (billing.error) throw new IncompleteStatement("billing settings");
   if (leases.length === 0) return [];
 
   const unitIds = [...new Set(leases.map((lease) => lease.unit_id))];
-  const [paymentGroups, unitGroups] = await Promise.all([
+  const [paymentGroups, unitGroups, billGroups] = await Promise.all([
     Promise.all(
       batches(leases.map((lease) => lease.id)).map((ids) =>
         loadRows("payments", (after) => {
@@ -127,6 +139,25 @@ export async function loadLeaseStatements(
         }),
       ),
     ),
+    billing.data
+      ? Promise.all(
+          batches(leases.map(({ id }) => id)).map((ids) =>
+            loadRows("rent bills", (after) => {
+              const query = supabase
+                .from("rent_bills")
+                .select(
+                  "id, lease_id, period_start, amount, currency, due_on, grace_ends_on",
+                )
+                .eq("landlord_id", landlordId)
+                .eq("tenant_id", tenantId)
+                .in("lease_id", ids)
+                .order("id", { ascending: true })
+                .limit(pageSize);
+              return after ? query.gt("id", after) : query;
+            }),
+          ),
+        )
+      : [],
   ]);
 
   const units = unitGroups.flat();
@@ -165,6 +196,13 @@ export async function loadLeaseStatements(
     else byLease.set(lease_id, [payment]);
   }
 
+  const billsByLease = new Map<string, RentBillSnapshot[]>();
+  for (const row of billGroups.flat()) {
+    const recorded = billsByLease.get(row.lease_id) ?? [];
+    recorded.push(rentBillSnapshot(row));
+    billsByLease.set(row.lease_id, recorded);
+  }
+
   const day = formatCivil(today);
   const entries = leases.map<StatementEntry>((row) => {
     const unit = unitById.get(row.unit_id)!;
@@ -201,7 +239,18 @@ export async function loadLeaseStatements(
       depositStatus: row.deposit_status,
       depositRefunded: row.deposit_refunded,
       agreedEndDate: row.end_date !== end ? row.end_date : undefined,
-      statement: buildStatement(lease, payments, today),
+      statement: buildStatement(
+        lease,
+        payments,
+        today,
+        36,
+        billing.data
+          ? {
+              startsOn: billing.data.starts_on,
+              bills: billsByLease.get(lease.id) ?? [],
+            }
+          : undefined,
+      ),
     };
   });
 

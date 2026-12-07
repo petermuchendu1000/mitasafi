@@ -39,6 +39,9 @@
   font-size: 1.05rem;
   font-weight: 680;
 }
+.panel:has(> nav) h2 {
+  margin-bottom: 10px;
+}
 .link,
 .tabs a {
   display: inline-flex;
@@ -61,7 +64,7 @@
 .tabs {
   display: flex;
   flex-wrap: wrap;
-  gap: 0 14px;
+  gap: 0 16px;
   border-bottom: 1px solid var(--line);
 }
 .tabs a {
@@ -72,38 +75,63 @@
   color: var(--brand-link);
   border-color: var(--brand-link);
 }
+.partial {
+  margin-top: 4px;
+}
 .rows li {
   display: grid;
   grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
-  gap: 8px 14px;
+  gap: 7px 16px;
   border-bottom: 1px solid var(--line);
-  padding-block: 14px;
+  padding-block: 16px;
   overflow-wrap: anywhere;
 }
-.rows li > div {
+.details,
+.status {
   display: grid;
   align-content: start;
   gap: 3px;
 }
-.rows li > div:last-child {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
+.status {
+  text-align: right;
+}
+.date,
+.note,
+.actions {
   grid-column: 1 / -1;
+}
+.note,
+.actions {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.note svg {
+  align-self: flex-start;
+  flex: none;
+  margin-top: 1px;
+}
+.actions {
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-block: -4px;
 }
 .rows strong {
   font-size: 0.9rem;
   font-weight: 670;
   font-variant-numeric: tabular-nums;
 }
+.rows .amount {
+  font-size: 1rem;
+}
 .rows span,
+.date,
 .pagination span {
   color: var(--muted);
   font-size: 0.8rem;
 }
-.receipt {
-  font-variant-numeric: tabular-nums;
-  font-family: ui-monospace, monospace;
+.attention {
+  color: #925106;
 }
 .empty,
 .pagination {
@@ -122,9 +150,11 @@
   .rows li {
     grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.75fr);
   }
-  .rows li > div:last-child {
-    display: grid;
-    grid-column: auto;
+  .status {
+    text-align: left;
+  }
+  .date {
+    grid-column: 3;
     text-align: right;
   }
 }

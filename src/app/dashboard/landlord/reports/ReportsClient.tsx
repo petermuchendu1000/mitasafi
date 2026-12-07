@@ -55,6 +55,7 @@ const TABS: { id: TabId; label: string }[] = [
   { id: "expiries", label: "Lease expiries" },
   { id: "occupancy", label: "Occupancy" },
 ];
+const rentTabs = new Set<TabId>(["rent-roll", "arrears", "collections"]);
 
 function download(filename: string, csv: string) {
   // A BOM, so Excel reads UTF-8 and Kenyan names with accents survive.
@@ -95,6 +96,7 @@ export function ReportsClient({
   expiries,
   occupancy,
   collections,
+  useRentOverview = false,
 }: {
   generatedOn: string;
   rentRoll: RentRoll;
@@ -108,8 +110,16 @@ export function ReportsClient({
     rate: number | null;
   };
   collections: CollectionRow[];
+  useRentOverview?: boolean;
 }) {
-  const [tab, setTab] = useState<TabId>("rent-roll");
+  const [selectedTab, setTab] = useState<TabId>(
+    useRentOverview ? "deposits" : "rent-roll",
+  );
+  const tab =
+    useRentOverview && rentTabs.has(selectedTab) ? "deposits" : selectedTab;
+  const tabs = useRentOverview
+    ? TABS.filter((item) => !rentTabs.has(item.id))
+    : TABS;
 
   const exporters: Record<TabId, () => void> = {
     "rent-roll": () =>
@@ -276,6 +286,20 @@ export function ReportsClient({
         </button>
       </div>
 
+      {useRentOverview && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-xl border border-gray-200 bg-white px-4 py-2 text-sm">
+          <p className="text-gray-700">
+            Issued rent bills and overdue balances are in Rent overview.
+          </p>
+          <a
+            href="/dashboard/landlord/rent"
+            className="inline-flex min-h-11 items-center font-semibold text-brand-700 hover:underline"
+          >
+            Open Rent overview
+          </a>
+        </div>
+      )}
+
       {/* The six tabs wrapped onto three rows at 360px, each 38px tall. One
           scrolling row is the phone pattern, and from sm: there is room for
           them all anyway. */}
@@ -284,7 +308,7 @@ export function ReportsClient({
         aria-label="Reports"
         className="flex gap-1 overflow-x-auto border-b border-gray-200 sm:flex-wrap sm:overflow-visible"
       >
-        {TABS.map((t) => (
+        {tabs.map((t) => (
           <button
             key={t.id}
             role="tab"

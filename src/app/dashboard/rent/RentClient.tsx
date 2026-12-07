@@ -12,6 +12,7 @@ import {
   CATEGORY_LABEL,
 } from "@/lib/tenant/repairs";
 import { RentCheckout } from "./RentCheckout";
+import { IssuedRentStatement } from "./IssuedRentStatement";
 import {
   formatRentAmount,
   formatRentDate,
@@ -25,9 +26,28 @@ export interface RentPayment {
   status: string;
   date: string | null;
   receipt: string | null;
+  receiptAttemptId?: string | null;
   reference?: string | null;
   method?: string | null;
   period?: string | null;
+  currency?: string;
+}
+
+function PaymentReference({ payment }: { payment: RentPayment }) {
+  const reference = payment.receipt || payment.reference;
+  if (!reference) return "—";
+  const code = <code className="break-all">{reference}</code>;
+  return payment.status === "confirmed" && payment.receiptAttemptId ? (
+    <a
+      href={`/api/payments/rent/receipts/${payment.receiptAttemptId}`}
+      className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      aria-label={`View M-Pesa receipt ${reference}`}
+    >
+      {code}
+    </a>
+  ) : (
+    code
+  );
 }
 
 export interface TenantRepair {
@@ -267,6 +287,11 @@ const rentTabs: { id: TabId; label: string }[] = [
 export interface RentOkProps {
   state: "ok";
   leaseId: string;
+  leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
+  primaryLease?: boolean;
+  issuedBilling?: boolean;
+  hasCurrentBill?: boolean;
+  currency?: string;
   tenantPhone: string | null;
   unitNumber: string | null;
   buildingName: string | null;
@@ -298,6 +323,7 @@ export function RentClient(
     | RentOkProps,
 ) {
   const [tab, setTab] = useState<TabId>("pay");
+  const [billPeriod, setBillPeriod] = useState<string>();
   const router = useRouter();
 
   if (props.state === "unavailable") {
@@ -349,6 +375,11 @@ export function RentClient(
 
   const {
     leaseId,
+    leaseOptions = [],
+    primaryLease = true,
+    issuedBilling = false,
+    hasCurrentBill = false,
+    currency,
     unitNumber,
     buildingName,
     area,
@@ -379,9 +410,14 @@ export function RentClient(
   const closedLease =
     leaseStatus === "expired" ||
     leaseStatus === "terminated" ||
+    leaseStatus === "renewed" ||
     (leaseEnd !== null && leaseEnd < today);
   const hasRentCharge = Math.round(summary.due * 100) > 0;
   const hasRentBalance = Math.round(summary.balance * 100) > 0;
+  const currentCredit = hasCurrentBill
+    ? Math.max(0, Math.round((summary.paid - summary.due) * 100) / 100)
+    : 0;
+  const formatAmount = (value: number) => formatRentAmount(value, currency);
   const owingTone = !hasRentBalance
     ? "text-teal-700"
     : summary.daysLate > 0
@@ -406,19 +442,55 @@ export function RentClient(
         </span>
       </div>
 
+      {leaseOptions.length > 1 && (
+        <div className="grid max-w-md gap-1.5">
+          <label
+            className="text-sm font-medium text-gray-800"
+            htmlFor="tenant-lease"
+          >
+            Lease
+          </label>
+          <select
+            id="tenant-lease"
+            className="min-h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-base"
+            value={leaseId}
+            onChange={(event) =>
+              router.push(
+                `/dashboard/rent?${new URLSearchParams({ lease: event.target.value })}`,
+              )
+            }
+          >
+            {leaseOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.unitNumber ? `Unit ${option.unitNumber}` : "Lease"} ·{" "}
+                {formatRentDate(option.startsOn)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
+
       {liveLease && (
         <div className="rounded-xl border border-gray-200 bg-white p-4">
           <p className="text-sm text-gray-600">This month</p>
           <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
-            {hasRentBalance
-              ? formatRentAmount(summary.balance)
-              : hasRentCharge
-                ? "Clear"
-                : "No rent due"}
+            {issuedBilling && !hasCurrentBill
+              ? "No rent bill yet"
+              : currentCredit > 0
+                ? formatAmount(currentCredit)
+                : hasRentBalance
+                  ? formatAmount(summary.balance)
+                  : hasRentCharge
+                    ? "Clear"
+                    : "No rent due"}
           </p>
-          {hasRentCharge && (
+          {hasRentCharge && (!issuedBilling || hasCurrentBill) && (
             <p className="mt-0.5 text-sm text-gray-600">
-              {hasRentBalance ? duePhrase(summary) : "Paid"}
+              {currentCredit > 0
+                ? "Rent credit"
+                : hasRentBalance
+                  ? duePhrase(summary)
+                  : "Paid"}
             </p>
           )}
         </div>
@@ -482,11 +554,12 @@ export function RentClient(
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {/* ---------------- pay ---------------- */}
         {tab === "pay" &&
-          (liveLease && hasRentCharge ? (
+          (issuedBilling || (liveLease && hasRentCharge) ? (
             <RentCheckout
               key={leaseId}
               leaseId={leaseId}
               defaultPhone={tenantPhone ?? ""}
+              initialPeriod={billPeriod}
               onViewPayments={() => {
                 setTab("payments");
                 document.getElementById("tab-payments")?.focus();
@@ -515,7 +588,18 @@ export function RentClient(
           ))}
 
         {/* ---------------- statement ---------------- */}
-        {tab === "statement" && (
+        {tab === "statement" && issuedBilling && (
+          <IssuedRentStatement
+            statement={statement}
+            currency={currency}
+            onViewBill={(period) => {
+              setBillPeriod(period);
+              setTab("pay");
+              document.getElementById("tab-pay")?.focus();
+            }}
+          />
+        )}
+        {tab === "statement" && !issuedBilling && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             {statement.lines.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
@@ -548,13 +632,13 @@ export function RentClient(
                           {l.balance === 0
                             ? "Clear"
                             : l.balance > 0
-                              ? formatRentAmount(l.balance)
-                              : `(${formatRentAmount(-l.balance)})`}
+                              ? formatAmount(l.balance)
+                              : `(${formatAmount(-l.balance)})`}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-gray-500">
-                        Charged {formatRentAmount(l.charged)} · Paid{" "}
-                        {l.paid > 0 ? formatRentAmount(l.paid) : "nothing"}
+                        Rent {formatAmount(l.charged)} · Paid{" "}
+                        {formatAmount(l.paid)}
                       </p>
                     </li>
                   ))}
@@ -570,9 +654,9 @@ export function RentClient(
                       }`}
                     >
                       {statement.closingBalance > 0
-                        ? `${formatRentAmount(statement.closingBalance)} owing`
+                        ? `${formatAmount(statement.closingBalance)} still to pay`
                         : statement.closingBalance < 0
-                          ? `${formatRentAmount(-statement.closingBalance)} in credit`
+                          ? `${formatAmount(-statement.closingBalance)} in rent credit`
                           : "Clear"}
                     </span>
                   </li>
@@ -591,7 +675,7 @@ export function RentClient(
                         scope="col"
                         className="px-5 py-2 font-medium text-right"
                       >
-                        Charged
+                        Rent
                       </th>
                       <th
                         scope="col"
@@ -614,10 +698,10 @@ export function RentClient(
                           {l.period}
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-600">
-                          {formatRentAmount(l.charged)}
+                          {formatAmount(l.charged)}
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-900">
-                          {l.paid > 0 ? formatRentAmount(l.paid) : "-"}
+                          {formatAmount(l.paid)}
                         </td>
                         <td
                           className={`px-5 py-2.5 text-right font-medium ${l.balance > 0 ? "text-amber-900" : l.balance < 0 ? "text-teal-800" : "text-gray-400"}`}
@@ -625,8 +709,8 @@ export function RentClient(
                           {l.balance === 0
                             ? "-"
                             : l.balance > 0
-                              ? formatRentAmount(l.balance)
-                              : `(${formatRentAmount(-l.balance)})`}
+                              ? formatAmount(l.balance)
+                              : `(${formatAmount(-l.balance)})`}
                         </td>
                       </tr>
                     ))}
@@ -635,18 +719,18 @@ export function RentClient(
                     <tr>
                       <td className="px-5 py-2.5">Total</td>
                       <td className="px-5 py-2.5 text-right">
-                        {formatRentAmount(statement.totalCharged)}
+                        {formatAmount(statement.totalCharged)}
                       </td>
                       <td className="px-5 py-2.5 text-right">
-                        {formatRentAmount(statement.totalPaid)}
+                        {formatAmount(statement.totalPaid)}
                       </td>
                       <td
                         className={`px-5 py-2.5 text-right ${statement.closingBalance > 0 ? "text-amber-900" : "text-teal-800"}`}
                       >
                         {statement.closingBalance > 0
-                          ? `${formatRentAmount(statement.closingBalance)} owing`
+                          ? `${formatAmount(statement.closingBalance)} still to pay`
                           : statement.closingBalance < 0
-                            ? `${formatRentAmount(-statement.closingBalance)} in credit`
+                            ? `${formatAmount(-statement.closingBalance)} in rent credit`
                             : "Clear"}
                       </td>
                     </tr>
@@ -658,13 +742,13 @@ export function RentClient(
             {statement.unallocated.length > 0 && (
               <div className="px-5 py-4 border-t border-gray-200 bg-amber-50">
                 <p className="text-sm font-medium text-amber-900">
-                  {formatRentAmount(statement.unallocatedTotal)} received, not
-                  yet put against a month
+                  {formatAmount(statement.unallocatedTotal)} received, not yet
+                  put against a month
                 </p>
                 <ul className="mt-1 space-y-0.5">
                   {statement.unallocated.map((u) => (
                     <li key={u.id} className="text-xs text-amber-900">
-                      {u.date} · {formatRentAmount(u.amount)}
+                      {u.date} · {formatAmount(u.amount)}
                       {u.reference && (
                         <span className="font-mono"> · {u.reference}</span>
                       )}
@@ -696,7 +780,7 @@ export function RentClient(
                     <li key={p.id} className="px-4 py-3">
                       <div className="flex items-baseline justify-between gap-3">
                         <span className="text-sm font-medium text-gray-900">
-                          {formatRentAmount(p.amount)}
+                          {formatRentAmount(p.amount, p.currency ?? currency)}
                         </span>
                         <span className="text-xs text-gray-500">
                           {p.date ? (
@@ -720,9 +804,7 @@ export function RentClient(
                       {(p.receipt || p.reference) && (
                         <p className="mt-1 break-all text-xs text-gray-600">
                           {p.receipt ? "Receipt" : "Reference"}{" "}
-                          <code className="font-semibold text-gray-800">
-                            {p.receipt || p.reference}
-                          </code>
+                          <PaymentReference payment={p} />
                         </p>
                       )}
                     </li>
@@ -779,16 +861,10 @@ export function RentClient(
                           {p.period ? formatRentMonth(p.period) : "—"}
                         </td>
                         <td className="px-5 py-2.5 text-gray-500 font-mono text-xs">
-                          {p.receipt || p.reference ? (
-                            <code className="break-all">
-                              {p.receipt || p.reference}
-                            </code>
-                          ) : (
-                            "—"
-                          )}
+                          <PaymentReference payment={p} />
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-900">
-                          {formatRentAmount(p.amount)}
+                          {formatRentAmount(p.amount, p.currency ?? currency)}
                         </td>
                       </tr>
                     ))}
@@ -797,8 +873,8 @@ export function RentClient(
               </>
             )}
             <p className="border-t border-gray-100 px-4 py-3 text-sm text-gray-600 sm:px-5">
-              If a past payment is missing, share its receipt code with your
-              landlord.
+              If a recent payment is missing, keep your receipt and check its
+              status in Pay.
             </p>
           </section>
         )}
@@ -810,7 +886,7 @@ export function RentClient(
               <Row k="Unit" v={unitNumber ?? "-"} />
               <Row k="Building" v={buildingName ?? "-"} />
               <Row k="Area" v={area ?? "-"} />
-              <Row k="Rent" v={formatRentAmount(monthlyRent)} />
+              <Row k="Rent" v={formatAmount(monthlyRent)} />
               <Row k="Due day" v={rentDueDay ? `Day ${rentDueDay}` : "-"} />
               <Row k="Grace" v={`${gracePeriodDays} days`} />
               <Row k="Started" v={leaseStart} />
@@ -825,11 +901,11 @@ export function RentClient(
               />
               <Row
                 k="Deposit"
-                v={`${formatRentAmount(summary.depositHeld)}${depositStatus ? ` · ${depositStatus}` : ""}`}
+                v={`${formatAmount(summary.depositHeld)}${depositStatus ? ` · ${depositStatus}` : ""}`}
               />
               <Row
                 k="Paid to date"
-                v={formatRentAmount(summary.lifetimeRentPaid)}
+                v={formatAmount(summary.lifetimeRentPaid)}
               />
               <Row
                 k="Agreement"
@@ -867,7 +943,9 @@ export function RentClient(
         {/* ---------------- repairs ---------------- */}
         {tab === "repairs" && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <RepairForm onDone={() => router.refresh()} />
+            {liveLease && primaryLease && (
+              <RepairForm onDone={() => router.refresh()} />
+            )}
             {maintenance.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
                 No repair requests.

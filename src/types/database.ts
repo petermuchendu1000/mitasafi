@@ -2755,6 +2755,7 @@ export type Database = {
           payment_account: Json | null;
           payment_method: string | null;
           renewal_terms: string | null;
+          rent_billing_active_from: string | null;
           rent_due_day: number | null;
           special_conditions: string | null;
           start_date: string;
@@ -2792,6 +2793,7 @@ export type Database = {
           payment_account?: Json | null;
           payment_method?: string | null;
           renewal_terms?: string | null;
+          rent_billing_active_from?: string | null;
           rent_due_day?: number | null;
           special_conditions?: string | null;
           start_date: string;
@@ -2829,6 +2831,7 @@ export type Database = {
           payment_account?: Json | null;
           payment_method?: string | null;
           renewal_terms?: string | null;
+          rent_billing_active_from?: string | null;
           rent_due_day?: number | null;
           special_conditions?: string | null;
           start_date?: string;
@@ -3654,11 +3657,60 @@ export type Database = {
         Update: { channel_id?: string; enabled?: boolean; verified_at?: string };
         Relationships: [];
       };
-      tenant_rent_payment_attempts: {
-        Row: { id: string; lease_id: string | null; landlord_id: string | null; period_year: number; period_month: number; amount: number; currency: string; status: string; receipt: string | null; payment_id: string | null; created_at: string; updated_at: string };
+      landlord_rent_billing: {
+        Row: { landlord_id: string; starts_on: string; activated_at: string };
         Insert: never;
         Update: never;
         Relationships: [];
+      };
+      rent_bills: {
+        Row: {
+          id: string;
+          landlord_id: string;
+          tenant_id: string;
+          lease_id: string;
+          unit_id: string;
+          period_start: string;
+          due_on: string;
+          grace_ends_on: string;
+          amount: number;
+          currency: string;
+          issued_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      tenant_rent_payment_attempts: {
+        Row: { id: string; actor_id: string | null; bill_id: string | null; lease_id: string | null; landlord_id: string | null; period_year: number; period_month: number; amount: number; currency: string; status: string; receipt: string | null; payment_id: string | null; review_reason: string | null; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      tenant_rent_receipts: {
+        Row: {
+          attempt_id: string;
+          bill_id: string | null;
+          payment_id: string;
+          paid_on: string;
+          verified_at: string;
+          amount: number;
+          currency: string;
+          receipt: string;
+          period_year: number;
+          period_month: number;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [
+          {
+            foreignKeyName: "tenant_rent_receipts_attempt_id_fkey";
+            columns: ["attempt_id"];
+            isOneToOne: true;
+            referencedRelation: "tenant_rent_payment_attempts";
+            referencedColumns: ["id"];
+          },
+        ];
       };
       mpesa_inbox: {
         Row: {
@@ -7988,6 +8040,31 @@ export type Database = {
       };
     };
     Functions: {
+      activate_landlord_rent_billing: { Args: { p_actor_id: string; p_first_period: string }; Returns: Json };
+      issue_due_rent_bills: { Args: { p_limit?: number }; Returns: Json };
+      issue_my_rent_bills: { Args: { p_actor_id: string; p_limit?: number }; Returns: Json };
+      prepare_tenant_rent_bill_payment: {
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_period_year: number;
+          p_period_month: number;
+          p_bill_id: string;
+          p_expected_balance: number;
+          p_amount: number;
+          p_phone: string;
+        };
+        Returns: Json;
+      };
+      get_tenant_rent_payment_receipt: {
+        Args: { p_actor_id: string; p_attempt_id: string };
+        Returns: Json;
+      };
+      ensure_tenant_rent_bill: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      get_tenant_rent_bill_checkout: {
+        Args: { p_actor_id: string; p_lease_id: string; p_period_year?: number | null; p_period_month?: number | null };
+        Returns: Json;
+      };
       claim_palpluss_webhook_deliveries: { Args: { p_limit?: number }; Returns: { id: string; evidence: Json }[] };
       get_tenant_rent_checkout: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
       prepare_tenant_rent_payment: {

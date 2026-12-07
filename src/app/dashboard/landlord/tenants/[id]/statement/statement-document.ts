@@ -82,6 +82,7 @@ const allocationReasons: Record<
   outside_lease: "Outside lease dates",
   before_window: "Earlier than the months shown",
   future_period: "Later than the statement date",
+  bill_not_issued: "No issued bill for this month",
   lease_end_unknown: "Lease end date unavailable",
 };
 
@@ -111,25 +112,35 @@ export function statementCsv(
       `${tenant} · ${leaseLabel(lease)} · Lease ${lease.id}`,
     ],
     ...statement.lines.map((line) => [
-      "Month",
+      line.billId ? "Bill" : "Month",
       "Rent",
       line.period,
       "",
-      currency,
+      line.currency ?? currency,
       line.charged,
       line.paid,
       line.balance,
       "",
       "",
       "",
-      "Amount paid for this month",
+      line.billId
+        ? [
+            `Due ${line.dueOn}`,
+            `Bill ${line.billId}`,
+            line.credit ? `Credit ${line.credit}` : undefined,
+          ]
+            .filter(Boolean)
+            .join(" · ")
+        : "Amount paid for this month",
     ]),
   ];
-  if (statement.lines.length > 0) {
+  const legacy = statement.lines.filter(({ billId }) => !billId);
+  const issued = statement.issuedBalances ?? [];
+  if (legacy.length > 0) {
     rows.push([
       "Total",
       "Rent",
-      `${statement.from} to ${statement.to}`,
+      `${legacy[0].period} to ${legacy.at(-1)!.period}`,
       "",
       currency,
       statement.totalCharged,
@@ -138,9 +149,11 @@ export function statementCsv(
       "",
       "",
       "",
-      "Totals for the months shown",
+      issued.length
+        ? "Rent history before automatic billing"
+        : "Totals for the months shown",
     ]);
-  } else {
+  } else if (issued.length === 0) {
     rows.push([
       "Note",
       "Rent",
@@ -155,17 +168,41 @@ export function statementCsv(
       "",
       statement.billingEndUnknown
         ? "No rent balance calculated because the lease end date is unavailable"
-        : "No monthly rent balance available",
+        : statement.billingStartsOn && statement.billingStartsOn <= date
+          ? "No rent bills issued yet"
+          : "No monthly rent balance available",
+    ]);
+  }
+  for (const totals of issued) {
+    rows.push([
+      "Total",
+      "Issued rent bills",
+      "",
+      "",
+      totals.currency,
+      totals.totalRent,
+      totals.paid,
+      totals.remaining,
+      "",
+      "",
+      "",
+      totals.credit
+        ? `Rent credit ${totals.credit}`
+        : "Totals for issued bills",
     ]);
   }
 
-  function addPayment(payment: OtherPayment, period = "", detail = "") {
+  function addPayment(
+    payment: OtherPayment | StatementRentPayment,
+    period = "",
+    detail = "",
+  ) {
     rows.push([
       "Payment",
       payment.label,
       period,
       payment.date,
-      currency,
+      "period" in payment ? (payment.currency ?? currency) : currency,
       "",
       payment.amount,
       "",

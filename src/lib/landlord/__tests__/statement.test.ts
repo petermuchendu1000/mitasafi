@@ -39,6 +39,106 @@ function pay(over: Partial<StatementPayment> = {}): StatementPayment {
   };
 }
 
+test("issued bills preserve their terms and retain credits without cancelling another bill", () => {
+  const first = {
+    id: "bill-a",
+    periodStart: "2026-09-01",
+    dueOn: "2026-09-02",
+    graceEndsOn: "2026-09-06",
+    amount: 1200.25,
+    currency: "KES",
+  };
+  const last = {
+    ...first,
+    id: "bill-b",
+    periodStart: "2026-11-01",
+    dueOn: "2026-11-07",
+    graceEndsOn: "2026-11-10",
+    amount: 1400.75,
+  };
+  const statement = buildStatement(
+    lease({ monthly_rent: 9000 }),
+    [
+      pay({ period_month: 6, amount: 9000 }),
+      pay({ period_month: 9, amount: 1300.25, payment_date: "2026-09-02" }),
+      pay({ period_month: 10, amount: 8999, payment_date: "2026-10-09" }),
+      pay({ period_month: 11, amount: 500, payment_date: "2026-11-11" }),
+      pay({ period_month: 11, amount: 500, payment_date: "2026-11-21" }),
+    ],
+    TODAY,
+    36,
+    { startsOn: "2026-09-01", bills: [last, first] },
+  );
+  expect(statement.lines.map((line) => line.period)).toEqual([
+    "Jun 2026",
+    "Jul 2026",
+    "Aug 2026",
+    "Sep 2026",
+    "Nov 2026",
+  ]);
+  expect(statement.lines.at(-1)).toMatchObject({
+    billId: "bill-b",
+    charged: 1400.75,
+    paid: 500,
+    balance: 900.75,
+    dueOn: "2026-11-07",
+    graceEndsOn: "2026-11-10",
+  });
+  expect(statement.legacyBalance).toBe(18_000);
+  expect(statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 2601,
+      paid: 1700.25,
+      remaining: 900.75,
+      credit: 100,
+    },
+  ]);
+  expect(statement.outsidePeriodPayments).toEqual([
+    expect.objectContaining({ reason: "bill_not_issued", amount: 8999 }),
+    expect.objectContaining({ reason: "future_period", amount: 500 }),
+  ]);
+});
+
+test("a cutover can begin with unpaid bills, including out-of-window and mixed-currency bills", () => {
+  const initial = {
+    id: "bill-older",
+    periodStart: "2025-10-01",
+    dueOn: "2025-10-02",
+    graceEndsOn: "2025-10-06",
+    amount: 110.25,
+    currency: "KES",
+  };
+  const later = {
+    ...initial,
+    id: "bill-new",
+    periodStart: "2026-11-01",
+    dueOn: "2026-11-02",
+    graceEndsOn: "2026-11-06",
+    amount: 200,
+    currency: "USD",
+  };
+  const statement = buildStatement(
+    lease({ billingEndUnknown: true }),
+    [],
+    TODAY,
+    2,
+    { startsOn: "2025-10-01", bills: [later, initial] },
+  );
+  expect(statement.lines.map((line) => line.balance)).toEqual([110.25, 200]);
+  expect(statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 110.25,
+      paid: 0,
+      remaining: 110.25,
+      credit: 0,
+    },
+    { currency: "USD", totalRent: 200, paid: 0, remaining: 200, credit: 0 },
+  ]);
+  expect(statement.legacyBalance).toBe(0);
+});
+
 describe("the rent ledger", () => {
   it("charges each month from the first recorded rent, with a running balance", () => {
     const s = buildStatement(

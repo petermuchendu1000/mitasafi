@@ -10,7 +10,9 @@ jest.mock("../actions", () => ({
   submitRepairRequest: (input: unknown) => submitRepairRequest(input),
 }));
 jest.mock("../RentCheckout", () => ({
-  RentCheckout: () => <div>Rent checkout</div>,
+  RentCheckout: ({ initialPeriod }: { initialPeriod?: string }) => (
+    <div>Rent checkout{initialPeriod ? ` for ${initialPeriod}` : ""}</div>
+  ),
 }));
 import { RentClient } from "../RentClient";
 import { tenancySummary } from "@/lib/tenant/summary";
@@ -70,6 +72,42 @@ const ok = (over: Partial<OkProps> = {}) => {
 describe("tenant record permissions", () => {
   beforeEach(() => submitRepairRequest.mockClear());
 
+  it("links only confirmed payments with a verified receipt in payment history", () => {
+    const payment = {
+      id: "verified-payment",
+      amount: 2500,
+      type: "rent",
+      status: "confirmed",
+      date: "2026-11-05",
+      receipt: "TST22ABCDE",
+      receiptAttemptId: "a8818d34-78be-43b0-b8f6-a76fa528d122",
+    };
+    ok({
+      payments: [
+        payment,
+        {
+          ...payment,
+          id: "pending-payment",
+          status: "pending",
+          receipt: "PENDING123",
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: /Payments/ }));
+    const links = screen.getAllByRole("link", {
+      name: "View M-Pesa receipt TST22ABCDE",
+    });
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        `/api/payments/rent/receipts/${payment.receiptAttemptId}`,
+      );
+    }
+    expect(
+      screen.queryByRole("link", { name: "View M-Pesa receipt PENDING123" }),
+    ).not.toBeInTheDocument();
+  });
+
   it("offers no way to record a payment", () => {
     ok({
       payments: [
@@ -96,7 +134,7 @@ describe("tenant record permissions", () => {
       false,
     );
     expect(
-      screen.getByText(/share its receipt code with your landlord/i),
+      screen.getByText(/keep your receipt and check its status in Pay/i),
     ).toBeInTheDocument();
   });
 
@@ -163,6 +201,35 @@ describe("tenant record permissions", () => {
 });
 
 describe("this month, at a glance", () => {
+  it("keeps issued bills payable after move-out and opens the selected statement month", () => {
+    const statement = buildStatement(LEASE, [], TODAY, 36, {
+      startsOn: "2026-10-01",
+      bills: [
+        {
+          id: "bill-10",
+          periodStart: "2026-10-01",
+          dueOn: "2026-10-05",
+          graceEndsOn: "2026-10-10",
+          amount: 24000,
+          currency: "KES",
+        },
+      ],
+    });
+    ok({
+      leaseStatus: "expired",
+      leaseEnd: "2026-10-31",
+      issuedBilling: true,
+      statement,
+    });
+    expect(screen.getByText("Rent checkout")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Statement" }));
+    expect(screen.getByText("KES 24,000 still to pay")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View bill for Oct 2026" }),
+    );
+    expect(screen.getByText("Rent checkout for 2026-10")).toBeInTheDocument();
+  });
+
   it("keeps payment history usable after a lease ends", () => {
     ok({ leaseStatus: "expired", leaseEnd: "2026-10-31" });
     expect(screen.queryByText("This month")).toBeNull();

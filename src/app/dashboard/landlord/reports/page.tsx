@@ -14,7 +14,7 @@
  */
 
 import { createClient } from "@/lib/supabase/server";
-import { nairobiToday } from "@/lib/landlord/rent-status";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import {
   buildRentRoll,
   buildArrears,
@@ -39,26 +39,32 @@ export default async function ReportsPage() {
   } = await supabase.auth.getUser();
   const landlordId = user?.id ?? "";
 
-  const [{ data: buildingRows }, { data: unitRows }, { data: leaseRows }] =
-    await Promise.all([
-      supabase
-        .from("buildings")
-        .select("id, name")
-        .eq("landlord_id", landlordId),
-      supabase
-        .from("units")
-        .select("id, building_id, unit_number, status")
-        .eq("landlord_id", landlordId)
-        .limit(5000),
-      supabase
-        .from("leases")
-        // prettier-ignore
-        .select(
-          "id, unit_id, tenant_id, status, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status",
-        )
-        .eq("landlord_id", landlordId)
-        .limit(3000),
-    ]);
+  const [
+    { data: buildingRows },
+    { data: unitRows },
+    { data: leaseRows },
+    billing,
+  ] = await Promise.all([
+    supabase.from("buildings").select("id, name").eq("landlord_id", landlordId),
+    supabase
+      .from("units")
+      .select("id, building_id, unit_number, status")
+      .eq("landlord_id", landlordId)
+      .limit(5000),
+    supabase
+      .from("leases")
+      // prettier-ignore
+      .select(
+        "id, unit_id, tenant_id, status, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status",
+      )
+      .eq("landlord_id", landlordId)
+      .limit(3000),
+    supabase
+      .from("landlord_rent_billing")
+      .select("starts_on")
+      .eq("landlord_id", landlordId)
+      .maybeSingle(),
+  ]);
 
   const leases = leaseRows ?? [];
   const leaseIds = leases.map((l) => l.id);
@@ -127,10 +133,15 @@ export default async function ReportsPage() {
   };
 
   const today = nairobiToday();
+  const useRentOverview = Boolean(
+    billing.error ||
+    (billing.data && billing.data.starts_on <= formatCivil(today)),
+  );
 
   return (
     <ReportsClient
       generatedOn={`${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`}
+      useRentOverview={useRentOverview}
       rentRoll={buildRentRoll(data, today)}
       arrears={buildArrears(data, today, 12)}
       deposits={buildDepositRegister(data)}
