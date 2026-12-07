@@ -89,6 +89,8 @@ interface UseNotificationsOptions {
   fetchOnMount?: boolean;
   /** Limit for initial fetch */
   limit?: number;
+  /** Inbox rows already loaded for this user by the server. */
+  initialNotifications?: Notification[];
 }
 
 interface UseNotificationsReturn {
@@ -117,9 +119,9 @@ interface UseNotificationsReturn {
 }
 
 export function useNotifications(options: UseNotificationsOptions = {}): UseNotificationsReturn {
-  const { onNotification, fetchOnMount = true, limit = 50 } = options;
+  const { onNotification, fetchOnMount = true, limit = 50, initialNotifications } = options;
   
-  const [notifications, setNotifications] = useState<Notification[]>([]);
+  const [notifications, setNotifications] = useState<Notification[]>(() => initialNotifications ?? []);
   const [latestNotification, setLatestNotification] = useState<Notification | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isConnected, setIsConnected] = useState(false);

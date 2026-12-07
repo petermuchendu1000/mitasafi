@@ -10,6 +10,7 @@ import {
   Flag,
   LayoutDashboard,
   LogOut,
+  Megaphone,
   MessagesSquare,
   ScrollText,
   Users,
@@ -40,6 +41,7 @@ const navItems = [
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
   { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
+  { href: "/admin/announcements", label: "Announcements", icon: Megaphone },
 ];
 
 export function AdminShell({

@@ -6616,6 +6616,34 @@ export type Database = {
           },
         ];
       };
+      admin_system_announcements: {
+        Row: {
+          id: string;
+          title: string;
+          message: string;
+          audience: string;
+          status: string;
+          created_at: string;
+          updated_at: string;
+          published_at: string | null;
+          archived_at: string | null;
+          recipient_count: number | null;
+        };
+        Insert: {
+          id: string;
+          title: string;
+          message: string;
+          audience: string;
+          status?: string;
+          created_at?: string;
+          updated_at?: string;
+          published_at?: string | null;
+          archived_at?: string | null;
+          recipient_count?: number | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["admin_system_announcements"]["Insert"]>;
+        Relationships: [];
+      };
       system_announcements: {
         Row: {
           announcement_type: string | null;
@@ -7981,6 +8009,23 @@ export type Database = {
           p_resolution?: string | null;
         };
         Returns: boolean;
+      };
+      preview_admin_announcement: {
+        Args: { p_admin_id: string; p_audience: string };
+        Returns: number;
+      };
+      mutate_admin_announcement: {
+        Args: {
+          p_admin_id: string;
+          p_action: string;
+          p_announcement_id: string;
+          p_title?: string | null;
+          p_message?: string | null;
+          p_audience?: string | null;
+          p_expected_updated_at?: string | null;
+          p_expected_recipient_count?: number | null;
+        };
+        Returns: Json;
       };
       get_admin_platform_analytics: {
         Args: { p_admin_id: string; p_from: string; p_to: string };

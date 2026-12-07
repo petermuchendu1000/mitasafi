@@ -121,6 +121,12 @@ export default async function AdminDashboardPage() {
               View marketplace metrics <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section className={styles.overview} aria-labelledby="announcements-title">
+            <h2 id="announcements-title">System announcements</h2>
+            <Link className={styles.queueLink} href="/admin/announcements">
+              Manage announcements <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">
