@@ -16,6 +16,7 @@
 
 import { useId, useState, useTransition } from "react";
 import { X } from "lucide-react";
+import { RentalTouchOpen } from "@/lib/analytics/use-rental-touch";
 import {
   submitRentalApplication,
   type ApplicationInput,
@@ -73,6 +74,7 @@ export function ApplyModal({
   userName,
   userEmail,
   userPhone,
+  measureReach = false,
 }: {
   isOpen: boolean;
   onClose: () => void;
@@ -82,6 +84,7 @@ export function ApplyModal({
   userName?: string | null;
   userEmail?: string | null;
   userPhone?: string | null;
+  measureReach?: boolean;
 }) {
   const uid = useId();
   const [done, setDone] = useState(false);
@@ -193,6 +196,7 @@ export function ApplyModal({
           </div>
         ) : (
           <form onSubmit={submit} className="px-6 py-5 space-y-4">
+            {measureReach && <RentalTouchOpen listingId={listingId} metric="application_form_open" />}
             <Field htmlFor={id("fullName")} label="Your name">
               <input
                 id={id("fullName")}

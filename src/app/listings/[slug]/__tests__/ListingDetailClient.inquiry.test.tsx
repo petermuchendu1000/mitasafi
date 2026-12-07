@@ -19,7 +19,7 @@
  * Every other query parameter went with it.
  */
 
-import { render, act } from "@testing-library/react";
+import { render, act, fireEvent, screen } from "@testing-library/react";
 import { Profiler } from "react";
 
 const searchParams = { value: new URLSearchParams() };
@@ -31,7 +31,9 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/components/landing", () => ({
   Footer: () => null,
 }));
-jest.mock("@/components/landing/HomeNavbar", () => ({ HomeNavbar: () => null }));
+jest.mock("@/components/landing/HomeNavbar", () => ({
+  HomeNavbar: () => null,
+}));
 // InquiryModal is imported from the BARREL, not from its own module, so stubbing
 // "@/components/listings/InquiryModal" has no effect on this component. Mocking the
 // wrong one of those is why an earlier run of this file failed with "Element type is
@@ -247,5 +249,59 @@ describe("the modal is derived, not opened by an effect", () => {
     expect(
       view.container.querySelector('[data-testid="inquiry-modal"]'),
     ).not.toBeNull();
+  });
+});
+
+describe("the real rental form openings in listing reach", () => {
+  const baseFetch = globalThis.fetch;
+  const send = jest.fn();
+
+  beforeEach(() => {
+    send.mockClear().mockResolvedValue({ ok: true });
+    globalThis.fetch = send;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = baseFetch;
+  });
+
+  function metrics() {
+    return send.mock.calls
+      .filter(([url]) => url === "/api/analytics/rental-touch")
+      .map(([, request]) => JSON.parse(request.body));
+  }
+
+  it("counts an actual inquiry open once and ignores URL cleanup", () => {
+    searchParams.value = new URLSearchParams("openInquiry=true");
+    const { rerender } = renderPage(true);
+    searchParams.value = new URLSearchParams();
+    rerender();
+    expect(metrics()).toEqual([
+      { listingId: "listing-1", metric: "listing_view" },
+      { listingId: "listing-1", metric: "inquiry_form_open" },
+    ]);
+  });
+
+  it("counts the signed-in application form only when rendered", () => {
+    renderPage(true);
+    fireEvent.click(screen.getByRole("button", { name: "Apply", exact: true }));
+    expect(
+      screen.getByRole("button", { name: "Send application" }),
+    ).toBeInTheDocument();
+    expect(metrics()).toEqual([
+      { listingId: "listing-1", metric: "listing_view" },
+      { listingId: "listing-1", metric: "application_form_open" },
+    ]);
+  });
+
+  it("does not measure an application form when only signing in is offered", () => {
+    renderPage(false);
+    fireEvent.click(screen.getByRole("button", { name: "Apply", exact: true }));
+    expect(
+      screen.getByRole("link", { name: "Sign in to apply" }),
+    ).toBeInTheDocument();
+    expect(metrics()).toEqual([
+      { listingId: "listing-1", metric: "listing_view" },
+    ]);
   });
 });

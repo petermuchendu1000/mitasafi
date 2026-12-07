@@ -200,9 +200,10 @@ export default function PrivacyPage() {
         </p>
         <p>
           A service provider can see aggregate counts for their public profile,
-          services, request form, and contact links. These counts group actions
-          by the public business and day. They do not include who viewed a page,
-          a phone number used, or a message.
+          services, request form, and contact links. Landlords can see aggregate
+          counts for listing views, saves, shares, and form opens. These counts
+          group actions by public business or listing and day. They do not
+          include who viewed a page, a phone number used, or a message.
         </p>
         <p>
           Journey analytics is optional. If you enable it, we count public page

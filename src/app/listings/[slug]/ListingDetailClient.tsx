@@ -16,10 +16,11 @@ import { ApplyModal } from "@/components/listings/ApplyModal";
 import { UnavailableListingModal } from "@/components/listings/UnavailableListingModal";
 import { formatCurrency } from "@/components/shared/listing-types";
 import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
+import { RentalTouchOpen, trackRentalTouch } from "@/lib/analytics/use-rental-touch";
 import { sessionFlagStore } from "@/lib/browser-storage/local-store";
 import { useLocalStore } from "@/lib/browser-storage/useLocalStore";
 import { generateListingSlug, type Listing, type ListingCard, type PriceBreakdown } from "@/lib/listings/types";
-import { addSavedListing, removeSavedListing } from "@/lib/saved-listings/store";
+import { addSavedListing, isListingSaved, removeSavedListing } from "@/lib/saved-listings/store";
 import { useIsListingSaved } from "@/lib/saved-listings/useIsListingSaved";
 import { findPlace } from "@/lib/site/places";
 import styles from "./listing-detail.module.css";
@@ -50,6 +51,7 @@ export function ListingDetailClient({
   const [shareUrl, setShareUrl] = useState("");
   const isSaved = useIsListingSaved(listing.id);
   const isUnavailable = listing.status !== "active";
+  const canMeasureReach = !isUnavailable && userId !== listing.landlord_id;
   const unavailableStatus = listing.status as "rented" | "paused" | "archived";
 
   const dismissKey = `inquiry-dismissed-${listing.id}`;
@@ -80,8 +82,12 @@ export function ListingDetailClient({
   }
 
   function toggleSaved() {
-    if (isSaved) removeSavedListing(listing.id);
-    else addSavedListing(listing.id, listing.status);
+    if (isSaved) {
+      removeSavedListing(listing.id);
+    } else {
+      addSavedListing(listing.id, listing.status);
+      if (canMeasureReach && isListingSaved(listing.id)) trackRentalTouch(listing.id, "save_intent");
+    }
   }
 
   async function shareListing() {
@@ -91,6 +97,7 @@ export function ListingDetailClient({
     if (navigator.share) {
       try {
         await navigator.share({ title: listing.title, url });
+        if (canMeasureReach) trackRentalTouch(listing.id, "share_intent");
         return;
       } catch (error) {
         if (error instanceof DOMException && error.name === "AbortError") return;
@@ -98,6 +105,7 @@ export function ListingDetailClient({
     }
     try {
       await navigator.clipboard.writeText(url);
+      if (canMeasureReach) trackRentalTouch(listing.id, "share_intent");
       setShareStatus("Link copied");
     } catch {
       setShareUrl(url);
@@ -119,6 +127,7 @@ export function ListingDetailClient({
       <a href="#listing-main" className={homeStyles.skipLink}>Skip to listing</a>
       <HomeNavbar activePage="rentals" />
       <main id="listing-main" tabIndex={-1}>
+        {canMeasureReach && <RentalTouchOpen listingId={listing.id} metric="listing_view" />}
         <header className={styles.intro}>
           <div className={styles.wrap}>
             <div className={styles.topLine}>
@@ -215,6 +224,7 @@ export function ListingDetailClient({
         )}
       </div>
 
+      {canMeasureReach && inquiryOpen && <RentalTouchOpen listingId={listing.id} metric="inquiry_form_open" />}
       <InquiryModal
         isOpen={inquiryOpen}
         onClose={closeInquiry}
@@ -231,7 +241,8 @@ export function ListingDetailClient({
         userPhone={userPhone}
       />
       <ApplyModal isOpen={applyOpen} onClose={() => setApplyOpen(false)} listingId={listing.id}
-        listingTitle={listing.title} isAuthenticated={isAuthenticated} userName={userName} userEmail={userEmail} userPhone={userPhone} />
+        listingTitle={listing.title} isAuthenticated={isAuthenticated} userName={userName} userEmail={userEmail} userPhone={userPhone}
+        measureReach={canMeasureReach} />
       {isUnavailable && (
         <UnavailableListingModal
           isOpen={notifyOpen}

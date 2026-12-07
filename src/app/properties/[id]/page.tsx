@@ -13,6 +13,8 @@ import Link from "next/link";
 import { Navbar, Footer } from "@/components/landing";
 import { Container, Badge } from "@/components/ui";
 import { getListingById } from "@/lib/listings/get-listing";
+import { RentalTouchOpen } from "@/lib/analytics/use-rental-touch";
+import { getCachedUser } from "@/lib/cache/queries";
 import {
   Bed,
   Bath,
@@ -289,7 +291,10 @@ function ContactCard({ listing, landlord }: { listing: any; landlord?: any }) {
 
 export default async function PropertyDetailPage({ params }: PageProps) {
   const { id } = await params;
-  const { listing, error } = await getListingById(id);
+  const [{ listing, error }, { user }] = await Promise.all([
+    getListingById(id),
+    getCachedUser(),
+  ]);
 
   if (!listing || error) {
     notFound();
@@ -327,6 +332,9 @@ export default async function PropertyDetailPage({ params }: PageProps) {
       </div>
 
       <main className="py-8">
+        {listing.status === "active" && user?.id !== listing.landlord_id && (
+          <RentalTouchOpen listingId={listing.id} metric="listing_view" />
+        )}
         <Container>
           {/* Photo Gallery */}
           <PropertyGallery photos={photos} title={listing.title} />

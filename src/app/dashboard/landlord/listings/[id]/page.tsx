@@ -27,7 +27,6 @@ import {
   Home,
   CheckCircle,
   Clock,
-  TrendingUp,
   Users,
   Building2,
 } from "lucide-react";
@@ -377,15 +376,15 @@ export default async function LandlordListingDetailPage({ params }: PageProps) {
       </div>
 
       {/* Stats Cards */}
-      <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 gap-4">
         <StatCard
           icon={<Eye className="w-5 h-5" />}
-          label="Total Views"
+          label="Lifetime views"
           value={listing.views_count.toLocaleString()}
         />
         <StatCard
           icon={<MessageSquare className="w-5 h-5" />}
-          label="Inquiries"
+          label="Lifetime inquiry counter"
           value={listing.inquiries_count.toLocaleString()}
         />
         <StatCard
@@ -393,16 +392,13 @@ export default async function LandlordListingDetailPage({ params }: PageProps) {
           label="Published"
           value={formatDate(listing.published_at)}
         />
-        <StatCard
-          icon={<TrendingUp className="w-5 h-5" />}
-          label="Conversion"
-          value={
-            listing.views_count > 0
-              ? `${((listing.inquiries_count / listing.views_count) * 100).toFixed(1)}%`
-              : "0%"
-          }
-        />
       </div>
+      <Link
+        href="/dashboard/landlord/analytics"
+        className="inline-flex min-h-11 items-center gap-2 text-sm font-semibold text-brand-700"
+      >
+        View portfolio analytics <ExternalLink size={15} aria-hidden="true" />
+      </Link>
 
       {/* Main Content */}
       <div className="grid lg:grid-cols-3 gap-6">

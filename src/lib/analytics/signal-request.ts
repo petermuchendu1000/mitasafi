@@ -23,7 +23,8 @@ type MeasurementSource =
   | "demand"
   | "experience"
   | "growth"
-  | "provider_touch";
+  | "provider_touch"
+  | "rental_touch";
 type MeasurementFailure = "throttled" | "write_failed";
 const lastFailure = new Map<
   `${MeasurementSource}:${MeasurementFailure}`,

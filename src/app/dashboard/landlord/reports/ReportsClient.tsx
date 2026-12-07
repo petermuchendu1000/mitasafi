@@ -258,6 +258,12 @@ export function ReportsClient({
           <p className="mt-1 text-sm text-gray-500">
             As at {asAt(generatedOn)}
           </p>
+          <a
+            href="/dashboard/landlord/analytics"
+            className="inline-flex min-h-11 items-center text-sm font-semibold text-brand-700 hover:underline"
+          >
+            Listing and portfolio analytics
+          </a>
         </div>
         <button
           type="button"

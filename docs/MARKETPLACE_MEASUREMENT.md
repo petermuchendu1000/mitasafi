@@ -43,7 +43,7 @@ These totals come from product records and use the date of the relevant mileston
 | Rentals              | Inquiry submitted (both intake paths), application submitted and listing publication date on record |
 | Payouts              | Payout requested and completed payout processed                                                     |
 
-**Platform analytics** separately reports settled M-Pesa booking count and gross booking value, booking activity and current status, category mix and current active providers. The gross value uses the existing reconciliation and excludes rent and provider payouts. **Provider analytics** uses operational records to report jobs, earnings, bookings by service, request and response activity, and ratings. Published provider social link clicks also feed provider analytics. A click stores the provider, platform, destination origin and click time. The optional analytics preference applies to those clicks.
+**Platform analytics** separately reports settled M-Pesa booking count and gross booking value, booking activity and current status, category mix and current active providers. The gross value uses the existing reconciliation and excludes rent and provider payouts. **Provider analytics** shows aggregate profile, service, request form and contact link activity alongside jobs, bookings, reconciled payments and reviews. Published provider social link clicks also feed provider analytics. A social link click stores the provider, platform, destination origin and click time. The optional analytics preference applies to those clicks. **Landlord analytics** shows aggregate public listing views, saves, shares and form opens alongside submitted inquiries, applications, recorded rent and current occupancy. The partner reports only show data tied to the signed-in account's business or rental portfolio. [Provider and rental measurement definitions](ANALYTICS_MILESTONES.md#phase-6--service-provider-analytics)
 
 The active `/listings/[slug]` lookup also maintains a lifetime property view counter. It counts eligible server lookups and can include repeats. It is separate from the optional public analytics stream and its time reporting.
 
@@ -80,7 +80,7 @@ Global Privacy Control, Do Not Track and the analytics preferences can suppress 
 
 ## Release and verification
 
-Apply the marketplace migrations in order from `20261208101500_marketplace_signals.sql` through `20261208102200_marketplace_growth.sql` before deploying the application that reads them. The engagement migration preserves the original daily interface during rollout. New optional dimensions start with accepted activity after release and have no raw-event backfill. The report window is a query limit. The aggregate counter tables currently have no automated expiry.
+Apply the marketplace migrations in order from `20261208101500_marketplace_signals.sql` through `20261208102400_landlord_marketplace_analytics.sql` before deploying the application that reads them. The engagement migration preserves the original daily interface during rollout. New optional dimensions start with accepted activity after release and have no raw-event backfill. The report window is a query limit. The aggregate counter tables currently have no automated expiry.
 
 ## Reporting references
 

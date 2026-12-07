@@ -8174,6 +8174,14 @@ export type Database = {
         Args: { p_provider_id: string; p_metric: string };
         Returns: boolean;
       };
+      get_landlord_marketplace_analytics: {
+        Args: { p_actor_id: string; p_start: string; p_end: string; p_page?: number };
+        Returns: Json;
+      };
+      record_rental_marketplace_touch: {
+        Args: { p_listing_id: string; p_metric: string };
+        Returns: boolean;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

@@ -77,6 +77,21 @@ Public reach counts include profile and service detail views, an opened request 
 
 Booking requests use their submission dates. Cohort statuses and first response timing are scoped to those requests. Completions that happened in the window and settlements posted in the window have their own event dates. Gross captured M-Pesa, provider credits, platform fees and completed payouts represent different parts of the payment process. The original capture can remain visible after a refund. Reviews count eligible public ratings in the period. All reads derive the business from the signed-in provider, including CSV exports.
 
+## Phase 7 — Landlord and agency analytics
+
+**Landlord → Analytics** shows marketplace activity across the rental listings, buildings and units owned by the signed-in landlord or agency account. It adds a 7-, 30-, 90- or 180-day view, per-listing comparisons and a private CSV. Operational Reports remains available. Airbnb's host reporting separates listing engagement from booking and occupancy statistics. MitaSafi uses the same distinction for rental demand, applications and portfolio operations. [Airbnb hosting performance](https://www.airbnb.com/help/article/2500) · [Airbnb occupancy and rates](https://www.airbnb.com/help/article/2714)
+
+| Measurement | Definition |
+| --- | --- |
+| Listing reach | Views of eligible public listings, successful saves or shares through the listing controls, and actual inquiry or application form opens. A sign-in prompt is outside application form opens. A person can generate more than one event. |
+| Inquiries | Submitted listing inquiries, including historical records from the original inquiry table, dated within the East Africa Time window. |
+| Applications | Submissions dated within the period, with their current statuses. Decision times use valid recorded approval or rejection timestamps for those submissions and include the sample size. |
+| Recorded rent | Positive confirmed rent payments by payment date on owned leases and KES units. Deposits, other charges, unconfirmed payments and units without a KES currency are excluded. This is the rent ledger total. |
+| Portfolio | Current occupancy based on unit status, published inventory, and live leases. Live leases include active and pending-signature records. Upcoming expiry covers those with a recorded end date from today through 30 days ahead. |
+| Listing comparison | Marketplace activity sorted by inquiries, applications, then views, with 20 listings per page. Report totals cover the whole portfolio. The CSV includes portfolio totals, the selected period's daily activity and the displayed listing page. |
+
+The public collector accepts only the public listing ID and an approved event. It respects the anonymous analytics switch, Global Privacy Control and Do Not Track. Available owner previews are excluded. The date uses Africa/Nairobi. Existing lifetime listing counters measure a separate stream. Reach events start after release. The system cannot use them to connect a specific visit, save or share to a signed lease. Search traffic and private messages are outside the account report. Existing assigned-property staff permissions do not extend to agency-wide analytics and exports.
+
 ## Adding measurements
 
 Define the product decision, what triggers the event, and the unit before adding a counter. Add the smallest set of closed dimensions to the browser contract, validation, and database write together. Use a new replay-safe migration for dimension changes and keep older readers working during rollout. Extend the admin report and CSV, document the new coverage and its privacy preference, and test actual page paths, excluded cases, access, failure and concurrency. Signed business actions should use their authoritative product record when it already captures the result.
