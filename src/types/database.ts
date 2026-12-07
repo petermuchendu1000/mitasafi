@@ -8103,6 +8103,19 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_marketplace_journey: {
+        Args: {
+          p_surface: string;
+          p_kind: string;
+          p_bucket: string;
+          p_value: number;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_journey: {
+        Args: { p_admin_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

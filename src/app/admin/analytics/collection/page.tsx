@@ -372,9 +372,14 @@ export default async function AnalyticsCollectionPage({
   );
   return (
     <section className={styles.page} aria-labelledby="collection-title">
-      <Link href="/admin/analytics" className={styles.link} prefetch={false}>
-        <ArrowLeft size={17} aria-hidden="true" /> Platform analytics
-      </Link>
+      <nav className={styles.controls} aria-label="Analytics reports">
+        <Link href="/admin/analytics" className={styles.link} prefetch={false}>
+          <ArrowLeft size={17} aria-hidden="true" /> Platform analytics
+        </Link>
+        <a href="/admin/analytics/journeys" className={styles.link}>
+          View site journeys
+        </a>
+      </nav>
       <header className={styles.heading}>
         <h1 id="collection-title">Data collection</h1>
         <p>

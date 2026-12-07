@@ -21,7 +21,8 @@ export function trackMarketplaceSignal(
 
 export function sendMeasurement(
   endpoint: string,
-  payload: Record<string, string>,
+  payload: Record<string, string | number>,
+  headers?: Record<string, string>,
 ) {
   if (typeof window === "undefined") return;
 
@@ -40,7 +41,7 @@ export function sendMeasurement(
       credentials: "omit",
       referrerPolicy: "no-referrer",
       cache: "no-store",
-      headers: { "Content-Type": "application/json" },
+      headers: { ...headers, "Content-Type": "application/json" },
       keepalive: true,
       body: JSON.stringify(payload),
     }).catch(() => {});

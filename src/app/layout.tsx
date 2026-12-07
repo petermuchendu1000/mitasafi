@@ -1,6 +1,7 @@
 import type { Metadata, Viewport } from "next";
 import { ToastProvider } from "@/components/ui/Toast";
 import { PageViewTracker } from "@/lib/analytics/use-analytics";
+import { JourneyTracker } from "@/lib/analytics/use-journey";
 import "./globals.css";
 import { landingImage } from "@/lib/storage/landing-images";
 import { SITE_URL } from "@/lib/site/urls";
@@ -84,6 +85,7 @@ export default function RootLayout({
       >
         <ToastProvider>
           <PageViewTracker />
+          <JourneyTracker />
           {children}
         </ToastProvider>
       </body>

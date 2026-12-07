@@ -248,9 +248,18 @@ export default async function AdminAnalyticsPage({
         <p>
           Booking, payment and provider activity for the services marketplace.
         </p>
-        <Link href="/admin/analytics/collection" className={`${styles.textLink} justify-self-start`} prefetch={false}>
-          View data collection <ArrowRight size={17} aria-hidden="true" />
-        </Link>
+        <nav className="flex flex-wrap gap-x-5" aria-label="Analytics reports">
+          <Link
+            href="/admin/analytics/collection"
+            className={`${styles.textLink} justify-self-start`}
+            prefetch={false}
+          >
+            View data collection <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+          <a className={styles.textLink} href="/admin/analytics/journeys">
+            View site journeys <ArrowRight size={17} aria-hidden="true" />
+          </a>
+        </nav>
       </header>
       <ReportingPeriod
         filters={filters}

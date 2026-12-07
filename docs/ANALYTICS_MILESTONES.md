@@ -1,0 +1,44 @@
+# MitaSafi analytics milestones
+
+## What we benchmarked
+
+| Platform | Approach | Application to MitaSafi |
+| --- | --- | --- |
+| Meta | Named business events such as view content, search, lead and purchase | Define each marketplace milestone once. Count genuine booking and application outcomes from their source records. |
+| Amazon | Catalog and search analytics show demand, result engagement and downstream purchasing stages | Compare demand with available supply using rental and service segments. Keep transactional progression tied to the underlying request. |
+| Google Analytics | Landing pages, adjacent steps, foreground engagement, scroll and outbound actions | Report public page-group transitions, sources of entry, engaged time and broad action categories. Keep the unit of measurement visible. |
+
+[Meta Pixel standard events](https://business-auth.facebook.com/business/tools/meta-pixel) · [Amazon Brand Analytics](https://sell.amazon.com/blog/brand-analytics) · [Google Analytics pages and path exploration](https://support.google.com/analytics/answer/12926732) · [Google Analytics engagement](https://support.google.com/analytics/answer/11109416) · [Google Analytics automatic events](https://support.google.com/analytics/answer/9234069)
+
+## Scope and measurement rules
+
+MitaSafi can observe an incoming referral when the browser provides it, navigation on the site and outbound links clicked there. It reports those events as finite categories. A page cannot see independent browsing in other tabs or subsequent pages on another site. The project measures aggregate product activity. It leaves out cross-site profiles, device fingerprints, session replay, precise cursor movements, raw search text, and private page or message content. [MDN same-origin policy](https://developer.mozilla.org/en-US/docs/Web/Security/Same-origin_policy) · [MDN referrer policy](https://developer.mozilla.org/en-US/docs/Web/Security/Practical_implementation_guides/Referrer_policy) · [Kenya Data Protection Act](https://odpc.go.ke/wp-content/uploads/2024/02/TheDataProtectionAct__No24of2019.pdf#page=18)
+
+Optional browser analytics stays first-party. New journey and demand measurements require the browser's **Allow journey analytics** preference. Global Privacy Control, Do Not Track and the basic analytics switch take precedence. Requests carry no account credentials or referrer. Database counters contain approved dimensions and totals. Operational transaction reporting is computed separately from protected marketplace records and returns aggregates to active administrators.
+
+## Phase 1 — Journeys and attention
+
+1. Inventory public surfaces and approved observations. Implement a closed contract at the browser, ingress and database.
+2. Count public page visits, first observed entries by channel, and adjacent page-group movements. Group outbound link clicks by category. Distinguish browser from standalone home-screen web exposure where browser signals allow it.
+3. Measure estimated active time in visible, focused tabs with a 30-second inactivity cutoff. Count 25%, 50%, 75% and 90% scroll milestones once per eligible page visit.
+4. Ship **Admin → Analytics → Journeys** with 7/30/90-day periods, a time trend, per-page totals, movement pairs, channels, outbound actions, and private CSV. Verify browser signals, report access, validity, responsive layouts, zero states and write concurrency before proceeding.
+
+Visits are public route loads. Scroll counts reflect browser scrolling, which can include in-page jump links. Outbound counts capture supported links on those pages. A scripted share control can open a channel without an outbound link observation. Active time summarizes eligible foreground time and has no user-level session key. A short-lived document state tracks only the current route and previously eligible route group. Daily time sums use the date the measurement reaches the database.
+
+## Phase 2 — Marketplace progression
+
+1. Define service request and rental application cohorts by the day a record enters the workflow. Derive stages from the same record and related business records. Record the ordering, window and payment semantics in the report.
+2. Distinguish lifecycle milestones from current state and report modelled branches separately when quoting or payment is optional. Avoid cross-table conversion rates where the source records lack a reliable link.
+3. Validate admin access, finance semantics, terminal/open states, and history with controlled SQL fixtures and browser checks.
+
+## Phase 3 — Demand and search availability
+
+1. Measure successful first result pages and search failures by approved catalogue categories, location group and price band where the search UI supports those fields. A free-text field may trigger an observation without contributing its text.
+2. Report no-match counts, share and volume by segment and business line. Keep browse-only and error outcomes identifiable. Do not infer search-to-purchase attribution from unrelated totals.
+3. Exercise both normal search entry points and the zero-result and error branches. Validate dimensions at both the API and storage boundaries.
+
+## Phase 4 — Experience and collection quality
+
+1. Add coarse field Web Vitals buckets, using the established thresholds for LCP, INP and CLS. Report sample sizes and coverage along with quality. [Web Vitals thresholds](https://web.dev/articles/defining-core-web-vitals-thresholds)
+2. Explain coverage from observed counts, collector successes and any available error signals. Browser blockers, opt-outs and offline events still prevent knowing the total number of missed events.
+3. Review the full contract, data storage, controls, admin views, jobs and supported failure cases. Apply migrations before publishing the application. Keep production release separate from repository verification.

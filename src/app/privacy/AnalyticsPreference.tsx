@@ -2,18 +2,22 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  journeyCookieName,
+  journeyEnabledValue,
+  journeyOptedIn,
+  journeyPreferenceChangedEvent,
+} from "@/lib/analytics/journey";
+import {
   analyticsCookieName,
   analyticsOptedOut,
   analyticsOptOutValue,
 } from "@/lib/analytics/signals";
 
-const changeEvent = "mitasafi:measurement-preference";
-
 function subscribe(onChange: () => void) {
-  window.addEventListener(changeEvent, onChange);
+  window.addEventListener(journeyPreferenceChangedEvent, onChange);
   window.addEventListener("focus", onChange);
   return () => {
-    window.removeEventListener(changeEvent, onChange);
+    window.removeEventListener(journeyPreferenceChangedEvent, onChange);
     window.removeEventListener("focus", onChange);
   };
 }
@@ -22,7 +26,14 @@ function readPreference() {
   const privacy = navigator as Navigator & { globalPrivacyControl?: boolean };
   if (privacy.globalPrivacyControl || privacy.doNotTrack === "1")
     return "browser-off";
-  return analyticsOptedOut(document.cookie) ? "off" : "on";
+  const cookies = document.cookie;
+  if (analyticsOptedOut(cookies)) return "off";
+  return journeyOptedIn(cookies) ? "journeys" : "on";
+}
+
+function savePreference(name: string, value: string, age: number) {
+  const secure = location.protocol === "https:" ? "; Secure" : "";
+  document.cookie = `${name}=${value}; Path=/; Max-Age=${age}; SameSite=Lax${secure}`;
 }
 
 export function AnalyticsPreference() {
@@ -31,6 +42,7 @@ export function AnalyticsPreference() {
     readPreference,
     () => "loading",
   );
+  const permitted = preference === "on" || preference === "journeys";
   return (
     <div
       id="measurement"
@@ -50,12 +62,17 @@ export function AnalyticsPreference() {
           role="switch"
           className="h-5 w-5 accent-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           disabled={preference === "browser-off" || preference === "loading"}
-          checked={preference === "on"}
+          checked={permitted}
           onChange={(event) => {
-            const age = event.target.checked ? 0 : 31_536_000;
-            const secure = location.protocol === "https:" ? "; Secure" : "";
-            document.cookie = `${analyticsCookieName}=${analyticsOptOutValue}; Path=/; Max-Age=${age}; SameSite=Lax${secure}`;
-            window.dispatchEvent(new Event(changeEvent));
+            const enabled = event.target.checked;
+            savePreference(
+              analyticsCookieName,
+              analyticsOptOutValue,
+              enabled ? 0 : 31_536_000,
+            );
+            if (!enabled)
+              savePreference(journeyCookieName, journeyEnabledValue, 0);
+            window.dispatchEvent(new Event(journeyPreferenceChangedEvent));
           }}
         />
         Allow anonymous analytics
@@ -65,10 +82,36 @@ export function AnalyticsPreference() {
           ? "Your browser has turned off optional analytics."
           : preference === "off"
             ? "Analytics is off in this browser."
-            : preference === "on"
+            : permitted
               ? "Analytics is on in this browser."
               : "Loading preference…"}
       </p>
+      <div className="space-y-1 border-t border-gray-200 pt-3">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-gray-900">
+          <input
+            type="checkbox"
+            role="switch"
+            className="h-5 w-5 accent-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            disabled={!permitted}
+            checked={preference === "journeys"}
+            aria-describedby="journey-analytics-description"
+            onChange={(event) => {
+              savePreference(
+                journeyCookieName,
+                journeyEnabledValue,
+                event.target.checked ? 31_536_000 : 0,
+              );
+              window.dispatchEvent(new Event(journeyPreferenceChangedEvent));
+            }}
+          />
+          Allow journey analytics
+        </label>
+        <p className="text-sm" id="journey-analytics-description">
+          Share anonymous counts about which public pages people move between,
+          how long they actively use them, how far they scroll, how they arrive,
+          and the types of links they use. This is off by default.
+        </p>
+      </div>
     </div>
   );
 }

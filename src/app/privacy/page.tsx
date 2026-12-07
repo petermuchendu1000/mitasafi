@@ -198,6 +198,13 @@ export default function PrivacyPage() {
           counter. Marketplace outcomes are counted separately from service
           records.
         </p>
+        <p>
+          Journey analytics is optional. If you enable it, we count public page
+          transitions, approximate active time, scroll milestones, broad sources
+          of visits and categories of outbound clicks. We group those totals
+          without storing your browsing history, identity or the exact pages or
+          links in the report.
+        </p>
         <AnalyticsPreference />
       </LegalSection>
 
