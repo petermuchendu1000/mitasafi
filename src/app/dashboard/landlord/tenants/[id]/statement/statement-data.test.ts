@@ -55,6 +55,8 @@ type Tables = Record<
   | "buildings"
   | "payments"
   | "landlord_rent_billing"
+  | "rent_credit_lots"
+  | "rent_credit_applications"
   | "rent_bills",
   Fixture[]
 >;
@@ -74,6 +76,8 @@ function fixture(
     buildings: [building],
     payments: [payment],
     landlord_rent_billing: [],
+    rent_credit_lots: [],
+    rent_credit_applications: [],
     rent_bills: [],
     ...overrides,
   };
@@ -91,9 +95,10 @@ function fixture(
           log.filters.push([field, values]);
           return query;
         },
+        lt: () => query,
         order(field: string, options: { ascending: boolean }) {
           expect({ field, ...options }).toEqual({
-            field: "id",
+            field: table === "rent_credit_lots" ? "attempt_id" : "id",
             ascending: true,
           });
           return query;
@@ -184,6 +189,7 @@ test("loads only rent bills for the selected landlord and tenant and refuses inc
       paid: 10,
       remaining: 5990.25,
       credit: 0,
+      creditApplied: 0,
     },
   ]);
   expect(entry.statement.lines).toEqual([

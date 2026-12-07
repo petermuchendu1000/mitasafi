@@ -63,6 +63,61 @@ function payment(
   };
 }
 
+test("exports original cash once and separates applied, available, and held rent credit", () => {
+  const bill = {
+    id: "paid",
+    amount: 1000,
+    currency: "KES",
+    periodStart: "2026-11-01",
+    dueOn: "2026-11-05",
+    graceEndsOn: "2026-11-05",
+  };
+  const statement = buildStatement(
+    lease,
+    [payment("overpayment", { amount: 1300.5, period_month: 11 })],
+    today,
+    36,
+    {
+      startsOn: "2026-11-01",
+      bills: [
+        bill,
+        {
+          ...bill,
+          id: "receiving",
+          periodStart: "2026-12-01",
+          dueOn: "2026-12-05",
+          graceEndsOn: "2026-12-05",
+          creditApplied: 200.25,
+        },
+      ],
+      creditBalances: [{ currency: "KES", available: 75, held: 25.25 }],
+    },
+  );
+  expect(statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 2000,
+      paid: 1000,
+      remaining: 799.75,
+      credit: 300.5,
+      creditApplied: 200.25,
+      availableCredit: 75,
+      heldCredit: 25.25,
+    },
+  ]);
+  expect(statement.rentPayments.map(({ amount }) => amount)).toEqual([1300.5]);
+  const csv = statementCsv(
+    { lease, status: "active", currency: "KES", statement },
+    "Jordan N.",
+    "2026-12-07",
+  );
+  expect(csv).toContain("Credit applied,Credit available,Credit under review");
+  expect(csv).toContain(
+    "Total,Issued rent bills,,,KES,2000,1000,799.75,,,,Totals for issued bills,200.25,75,25.25",
+  );
+  expect(csv.match(/1300\.5/g)).toHaveLength(1);
+});
+
 test("exports exact credit as a number and preserves both payment identifiers", () => {
   const statement = buildStatement(lease, [payment("rent")], today);
   const csv = statementCsv(

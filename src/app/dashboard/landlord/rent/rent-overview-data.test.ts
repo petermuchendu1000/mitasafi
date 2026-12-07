@@ -1,8 +1,10 @@
 /** @jest-environment node */
 
 import { loadRentOverview } from "./rent-overview-data";
+import { createAdminClient } from "@/lib/supabase/admin";
 
 jest.mock("server-only", () => ({}), { virtual: true });
+jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const landlord = "landlord-one";
 const today = { year: 2026, month: 1, day: 8 };
@@ -59,6 +61,8 @@ type Fixtures = Record<
   | "buildings"
   | "payments"
   | "landlord_rent_billing"
+  | "rent_credit_lots"
+  | "rent_credit_applications"
   | "rent_bills",
   Row[]
 >;
@@ -75,6 +79,8 @@ function fixture(
     buildings: [building],
     payments: [payment],
     landlord_rent_billing: [],
+    rent_credit_lots: [],
+    rent_credit_applications: [],
     rent_bills: [],
     ...overrides,
   };
@@ -97,6 +103,12 @@ function fixture(
         },
         lte(field: string, cutoff: string) {
           filters.push((row) => String(row[field]) <= cutoff);
+          return query;
+        },
+        lt(field: string, cutoff: string) {
+          filters.push(
+            (row) => Date.parse(String(row[field])) < Date.parse(cutoff),
+          );
           return query;
         },
         gte(field: string, cutoff: string) {
@@ -133,16 +145,18 @@ function fixture(
         },
         order(field: string, options: { ascending: boolean }) {
           expect({ field, ...options }).toEqual({
-            field: "id",
+            field: table === "rent_credit_lots" ? "attempt_id" : "id",
             ascending: true,
           });
           return query;
         },
         limit: () => query,
         gt(field: string, saved: string) {
-          expect(field).toBe("id");
+          expect(field).toBe(
+            table === "rent_credit_lots" ? "attempt_id" : "id",
+          );
           read.after = saved;
-          filters.push((row) => row.id > saved);
+          filters.push((row) => String(row[field]) > saved);
           return query;
         },
         then(
@@ -257,6 +271,107 @@ test("reads every capped page, credits only confirmed allocated rent, and marks 
     expect(reads.find((read) => read.table === table)?.scope).toContain(
       `landlord_id:${landlord}`,
     );
+});
+
+test("keeps current cash coverage, applied credit, and available and held lots separate", async () => {
+  const bill = {
+    id: "bill-current",
+    landlord_id: landlord,
+    lease_id: lease.id,
+    unit_id: unit.id,
+    tenant_id: tenant.id,
+    period_start: "2026-01-01",
+    amount: 100,
+    currency: "KES",
+    due_on: "2026-01-05",
+    grace_ends_on: "2026-01-05",
+  };
+  const lot = {
+    id: "attempt-a",
+    attempt_id: "attempt-a",
+    lease_id: lease.id,
+    currency: "KES",
+    amount: 60.12,
+    available_at: "2026-01-07T21:00:00Z",
+  };
+  const rpc = jest.fn().mockResolvedValue({
+    data: [
+      { attempt_id: lot.id, is_held: false },
+      { attempt_id: "attempt-b", is_held: true },
+    ],
+    error: null,
+  });
+  jest
+    .mocked(createAdminClient)
+    .mockReturnValue({ rpc } as unknown as ReturnType<
+      typeof createAdminClient
+    >);
+  const { client, reads } = fixture({
+    landlord_rent_billing: [
+      {
+        id: landlord,
+        landlord_id: landlord,
+        starts_on: "2025-12-01",
+        activated_at: "2025-12-01T08:00:00Z",
+      },
+    ],
+    rent_bills: [bill],
+    rent_credit_lots: [
+      lot,
+      { ...lot, id: "attempt-b", attempt_id: "attempt-b", amount: 10 },
+      {
+        ...lot,
+        id: "attempt-foreign",
+        attempt_id: "attempt-foreign",
+        lease_id: "another-lease",
+      },
+      {
+        ...lot,
+        id: "attempt-tomorrow",
+        attempt_id: "attempt-tomorrow",
+        available_at: "2026-01-08T21:00:00Z",
+      },
+    ],
+    rent_credit_applications: [
+      {
+        id: "applied",
+        credit_attempt_id: lot.id,
+        target_bill_id: bill.id,
+        amount: 40,
+        applied_at: "2026-01-08T20:59:59Z",
+      },
+      {
+        id: "tomorrow",
+        credit_attempt_id: lot.id,
+        target_bill_id: bill.id,
+        amount: 20,
+        applied_at: "2026-01-08T21:00:00Z",
+      },
+    ],
+  });
+  const report = await loadRentOverview(client, landlord, today);
+  expect(report.rows[0]).toMatchObject({
+    paid: 20.05,
+    creditApplied: 40,
+    balance: 39.95,
+    availableCredit: 20.12,
+    heldCredit: 10,
+  });
+  expect(report.history.at(-1)).toMatchObject({
+    expected: 100,
+    collected: 60.05,
+  });
+  expect(
+    reads.find(({ table }) => table === "rent_credit_lots")?.scope,
+  ).toEqual([`lease_id:${lease.id}`]);
+  expect(rpc).toHaveBeenCalledWith("get_landlord_rent_credit_holds", {
+    p_actor_id: landlord,
+    p_attempt_ids: [lot.id, "attempt-b"],
+  });
+  rpc.mockResolvedValueOnce({ data: [], error: null });
+  await expect(loadRentOverview(client, landlord, today)).rejects.toThrow(
+    "Rent credit availability is incomplete",
+  );
 });
 
 test("separates currencies, signed future rent, ended tenancies, and unsigned leases", async () => {

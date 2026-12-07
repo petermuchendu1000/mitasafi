@@ -254,7 +254,7 @@ export default async function RentPage({
     summary.status =
       summary.balance <= 0
         ? "paid"
-        : summary.paid > 0
+        : summary.paid > 0 || (currentBill.creditApplied ?? 0) > 0
           ? "partial"
           : daysLate > 0
             ? "overdue"
@@ -270,8 +270,10 @@ export default async function RentPage({
           startsOn: checkout.billing.startsOn,
           bills: checkout.billing.bills.map((bill) => ({
             ...bill,
+            cashPaid: bill.paid,
             periodStart: `${bill.period}-01`,
           })),
+          creditBalances: checkout.billing.creditBalances,
         }
       : undefined,
   );

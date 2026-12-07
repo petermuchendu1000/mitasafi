@@ -41,11 +41,16 @@ import {
   recentPeriods,
   type CivilDate,
 } from "./rent-status";
-import type { RentBillSnapshot } from "./rent-billing";
+import {
+  rentBillAmounts,
+  type RentBillSnapshot,
+  type RentCreditBalance,
+} from "./rent-billing";
 
 export interface BillingStatementInput {
   startsOn: string | null;
   bills: readonly RentBillSnapshot[];
+  creditBalances?: readonly RentCreditBalance[];
 }
 
 export interface StatementLease {
@@ -88,8 +93,9 @@ export interface StatementLine {
   dueOn?: string;
   graceEndsOn?: string;
   currency?: string;
-  /** Excess on this bill remains separate until it is applied. */
+  /** Cash received above this bill’s cash share. The receipt still shows the original amount. */
   credit?: number;
+  creditApplied?: number;
 }
 
 export interface OtherPayment {
@@ -124,6 +130,9 @@ export interface IssuedRentBalance {
   paid: number;
   remaining: number;
   credit: number;
+  creditApplied?: number;
+  availableCredit?: number;
+  heldCredit?: number;
 }
 
 export interface Statement {
@@ -138,7 +147,7 @@ export interface Statement {
    */
   unallocated: StatementRentPayment[];
   unallocatedTotal: number;
-  /** Individual confirmations already included in the monthly paid totals. */
+  /** Original confirmed payments for rent months shown on the statement. */
   rentPayments: StatementRentPayment[];
   /** Recorded allocations outside the rent totals, with their original month. */
   outsidePeriodPayments: StatementRentPayment[];
@@ -380,16 +389,18 @@ export function buildStatement(
   const totalsByCurrency = new Map<string, IssuedRentBalance>();
   for (const [key, { period, bill }] of billsByPeriod) {
     const charged = minorUnits(bill.amount);
-    const paid = paidByBill.get(key) ?? 0;
-    const balance = Math.max(0, charged - paid);
-    const credit = Math.max(0, paid - charged);
+    const cash = bill.cashPaid ?? (paidByBill.get(key) ?? 0) / 100;
+    const amounts = rentBillAmounts(bill.amount, cash, bill.creditApplied);
     lines.push({
       period: monthLabel(period),
       key,
       charged: charged / 100,
-      paid: paid / 100,
-      balance: balance / 100,
-      credit: credit / 100,
+      paid: amounts.paidTowardRent,
+      balance: amounts.remaining,
+      credit: amounts.overpayment,
+      ...(bill.creditApplied !== undefined && {
+        creditApplied: amounts.creditApplied,
+      }),
       billId: bill.id,
       dueOn: bill.dueOn,
       graceEndsOn: bill.graceEndsOn,
@@ -403,10 +414,26 @@ export function buildStatement(
       credit: 0,
     };
     totals.totalRent += charged;
-    totals.paid += Math.min(paid, charged);
-    totals.remaining += balance;
-    totals.credit += credit;
+    totals.paid += minorUnits(amounts.paidTowardRent);
+    totals.remaining += minorUnits(amounts.remaining);
+    totals.credit += minorUnits(amounts.overpayment);
+    if (bill.creditApplied !== undefined)
+      totals.creditApplied =
+        (totals.creditApplied ?? 0) + minorUnits(amounts.creditApplied);
     totalsByCurrency.set(bill.currency, totals);
+  }
+  for (const credit of billing?.creditBalances ?? []) {
+    const totals = totalsByCurrency.get(credit.currency) ?? {
+      currency: credit.currency,
+      totalRent: 0,
+      paid: 0,
+      remaining: 0,
+      credit: 0,
+    };
+    totals.availableCredit =
+      (totals.availableCredit ?? 0) + minorUnits(credit.available);
+    totals.heldCredit = (totals.heldCredit ?? 0) + minorUnits(credit.held ?? 0);
+    totalsByCurrency.set(credit.currency, totals);
   }
 
   const issuedBalances = [...totalsByCurrency.values()].map((totals) => ({
@@ -415,6 +442,15 @@ export function buildStatement(
     paid: totals.paid / 100,
     remaining: totals.remaining / 100,
     credit: totals.credit / 100,
+    ...(totals.creditApplied !== undefined && {
+      creditApplied: totals.creditApplied / 100,
+    }),
+    ...(totals.availableCredit !== undefined && {
+      availableCredit: totals.availableCredit / 100,
+    }),
+    ...(totals.heldCredit !== undefined && {
+      heldCredit: totals.heldCredit / 100,
+    }),
   }));
 
   return {

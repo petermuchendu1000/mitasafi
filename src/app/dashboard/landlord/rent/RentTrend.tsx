@@ -25,7 +25,7 @@ export function RentTrend({
             <i /> Total rent
           </span>
           <span>
-            <i data-paid="true" /> Paid so far
+            <i data-paid="true" /> Rent covered
           </span>
         </div>
       </div>
@@ -54,7 +54,7 @@ export function RentTrend({
                 <strong>{rentAmount(month.expected, currency)}</strong>
               </dd>
               <dd>
-                Paid <strong>{rentAmount(month.paid, currency)}</strong>
+                Rent covered <strong>{rentAmount(month.paid, currency)}</strong>
               </dd>
             </div>
           ))}

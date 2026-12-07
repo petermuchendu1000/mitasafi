@@ -64,6 +64,7 @@ test("displays the verified rent month, exact amount and M-Pesa evidence for the
   expect(page).toContain("November 2026");
   expect(page).toContain('datetime="2026-12-04"');
   expect(page).toContain(confirmed.receipt);
+  expect(page).toContain(`/dashboard/rent/issues/${attempt}`);
   expect(page).not.toContain(actor);
   expect(page).not.toContain(confirmed.bill_id);
 });
@@ -73,7 +74,9 @@ test("offers a self-contained download with a fixed filename format", async () =
   expect(response.headers.get("content-disposition")).toBe(
     'attachment; filename="mitasafi-rent-receipt-TST22ABCDE.html"',
   );
-  expect(await response.text()).not.toContain("Download receipt");
+  const document = await response.text();
+  expect(document).not.toContain("Download receipt");
+  expect(document).not.toContain("Payment issue");
 });
 
 test("requires a session and rejects invalid IDs without querying private records", async () => {

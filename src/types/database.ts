@@ -3681,6 +3681,31 @@ export type Database = {
         Update: never;
         Relationships: [];
       };
+      rent_credit_lots: {
+        Row: {
+          attempt_id: string;
+          source_bill_id: string;
+          lease_id: string;
+          amount: number;
+          currency: string;
+          available_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
+      rent_credit_applications: {
+        Row: {
+          id: string;
+          credit_attempt_id: string;
+          target_bill_id: string;
+          amount: number;
+          applied_at: string;
+        };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       tenant_rent_payment_attempts: {
         Row: { id: string; actor_id: string | null; bill_id: string | null; lease_id: string | null; landlord_id: string | null; period_year: number; period_month: number; amount: number; currency: string; status: string; receipt: string | null; payment_id: string | null; review_reason: string | null; created_at: string; updated_at: string };
         Insert: never;
@@ -8058,6 +8083,26 @@ export type Database = {
       };
       get_tenant_rent_payment_receipt: {
         Args: { p_actor_id: string; p_attempt_id: string };
+        Returns: Json;
+      };
+      get_landlord_rent_credit_holds: {
+        Args: { p_actor_id: string; p_attempt_ids: string[] };
+        Returns: Json;
+      };
+      get_tenant_rent_reversal: {
+        Args: { p_actor_id: string; p_attempt_id: string };
+        Returns: Json;
+      };
+      request_tenant_rent_reversal: {
+        Args: { p_actor_id: string; p_attempt_id: string; p_reason: string };
+        Returns: Json;
+      };
+      update_tenant_rent_reversal: {
+        Args: { p_actor_id: string; p_attempt_id: string; p_action: string; p_case_reference?: string };
+        Returns: Json;
+      };
+      list_landlord_rent_reversals: {
+        Args: { p_actor_id: string; p_limit?: number; p_offset?: number; p_status?: string };
         Returns: Json;
       };
       ensure_tenant_rent_bill: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };

@@ -12,7 +12,8 @@ import {
   type CivilDate,
 } from "@/lib/landlord/rent-status";
 import { monthLabel } from "@/lib/landlord/statement";
-import { rentBillSnapshot } from "@/lib/landlord/rent-billing";
+import { rentBillAmounts, rentBillSnapshot } from "@/lib/landlord/rent-billing";
+import { loadRentCredit } from "@/lib/landlord/rent-credit-data";
 import type { createClient } from "@/lib/supabase/server";
 import type {
   RentDeposit,
@@ -289,7 +290,7 @@ export async function loadRentOverview(
     ),
   ];
   const allocationFilter = monthFilter(periods);
-  const [units, tenants, payments] = await Promise.all([
+  const [units, tenants, payments, credit] = await Promise.all([
     loadBatches(unitIds, (ids) =>
       loadRows("units", (after) => {
         const query = supabase
@@ -329,6 +330,14 @@ export async function loadRentOverview(
         return after ? query.gt("id", after) : query;
       }),
     ),
+    activeBilling && billRows.length
+      ? loadRentCredit(
+          supabase,
+          landlordId,
+          billRows.map(({ lease_id }) => lease_id),
+          today,
+        )
+      : null,
   ]);
 
   const unitById = new Map(units.map((unit) => [unit.id, unit]));
@@ -378,8 +387,19 @@ export async function loadRentOverview(
       if (buildingId && !building)
         throw new IncompleteRentOverview("properties with rent bills");
       const currency = bill?.currency ?? unitCurrency;
+      const creditBalance =
+        bill &&
+        credit?.byLease
+          .get(lease.id)
+          ?.find((item) => item.currency === currency);
       const due = cents(bill?.amount ?? lease.monthly_rent);
       const paid = paidByLeaseMonth.get(`${lease.id}:${key}`) ?? 0;
+      const creditApplied = bill
+        ? (credit?.appliedToBill.get(bill.id) ?? 0)
+        : 0;
+      const amounts = rentBillAmounts(due / 100, paid / 100, creditApplied);
+      const funded =
+        cents(amounts.paidTowardRent) + cents(amounts.creditApplied);
       if (due === 0 && paid === 0) continue;
       if (currency) {
         const group = `${buildingId ?? "standalone"}:${currency}`;
@@ -396,7 +416,7 @@ export async function loadRentOverview(
         history.set(group, months);
         const month = months[periods.indexOf(period)];
         month.expected += due;
-        month.collected += Math.min(due, paid);
+        month.collected += funded;
       }
       if (key !== currentKey) continue;
 
@@ -406,7 +426,7 @@ export async function loadRentOverview(
           ? Number(bill.dueOn.slice(-2))
           : (lease.rent_due_day ?? 5),
         gracePeriodDays: lease.grace_period_days ?? 0,
-        amountPaid: paid,
+        amountPaid: funded,
         period,
         today,
         leaseStart: civilFromISO(lease.start_date),
@@ -426,7 +446,7 @@ export async function loadRentOverview(
             ? "late"
             : dueDate > asOf
               ? "upcoming"
-              : paid > 0
+              : funded > 0
                 ? "partial"
                 : "due";
       const tenant = tenantById.get(snapshot?.tenant_id ?? lease.tenant_id);
@@ -443,6 +463,11 @@ export async function loadRentOverview(
         currency,
         due: due / 100,
         paid: paid / 100,
+        ...(bill && {
+          creditApplied: amounts.creditApplied,
+          availableCredit: creditBalance?.available ?? 0,
+          heldCredit: creditBalance?.held ?? 0,
+        }),
         balance: rent.balance / 100,
         status,
         daysLate,

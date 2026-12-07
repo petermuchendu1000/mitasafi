@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { RentOverview, RentRow } from "./rent-overview";
+import { rentBillAmounts } from "@/lib/landlord/rent-billing";
 import {
   leaseTiming,
   phoneLink,
@@ -73,6 +74,7 @@ function LeaseRow({ row, asOf }: { row: RentRow; asOf: string }) {
   ]
     .filter(Boolean)
     .join(" · ");
+  const amounts = rentBillAmounts(row.due, row.paid, row.creditApplied);
   return (
     <li className={styles.leaseRow}>
       <div className={styles.leaseIdentity}>
@@ -91,8 +93,8 @@ function LeaseRow({ row, asOf }: { row: RentRow; asOf: string }) {
           <dd>{rentAmount(row.due, currency)}</dd>
         </div>
         <div>
-          <dt>Paid so far</dt>
-          <dd>{rentAmount(Math.min(row.paid, row.due), currency)}</dd>
+          <dt>Paid toward rent</dt>
+          <dd>{rentAmount(amounts.paidTowardRent, currency)}</dd>
         </div>
         <div>
           <dt>Still to pay</dt>
@@ -100,15 +102,16 @@ function LeaseRow({ row, asOf }: { row: RentRow; asOf: string }) {
             {rentAmount(row.balance, currency)}
           </dd>
         </div>
-        {row.paid > row.due && (
+        {amounts.creditApplied > 0 && (
           <div className={styles.rowCredit}>
-            <dt>Rent credit</dt>
-            <dd>
-              {rentAmount(
-                (Math.round(row.paid * 100) - Math.round(row.due * 100)) / 100,
-                currency,
-              )}
-            </dd>
+            <dt>Credit applied</dt>
+            <dd>{rentAmount(amounts.creditApplied, currency)}</dd>
+          </div>
+        )}
+        {amounts.overpayment > 0 && (
+          <div className={styles.rowCredit}>
+            <dt>Overpayment recorded</dt>
+            <dd>{rentAmount(amounts.overpayment, currency)}</dd>
           </div>
         )}
       </dl>
@@ -324,13 +327,29 @@ export function RentCollection({
               <dd>{rentAmount(totals.expected, currency)}</dd>
             </div>
             <div>
-              <dt>Paid so far</dt>
+              <dt>Paid toward rent</dt>
               <dd>{rentAmount(totals.paid, currency)}</dd>
             </div>
           </dl>
-          {totals.credit > 0 && (
+          {totals.creditApplied > 0 && (
             <p className={styles.panelNote}>
-              Rent credit {rentAmount(totals.credit, currency)}
+              Credit applied {rentAmount(totals.creditApplied, currency)}
+            </p>
+          )}
+          {totals.availableCredit > 0 && (
+            <p className={styles.panelNote}>
+              Credit available on these leases{" "}
+              {rentAmount(totals.availableCredit, currency)}
+            </p>
+          )}
+          {totals.heldCredit > 0 && (
+            <p className={styles.panelNote}>
+              Credit under review {rentAmount(totals.heldCredit, currency)}
+            </p>
+          )}
+          {totals.overpayment > 0 && (
+            <p className={styles.panelNote}>
+              Overpayments recorded {rentAmount(totals.overpayment, currency)}
             </p>
           )}
         </section>

@@ -68,7 +68,7 @@ function MonthlyRent({
           <tr>
             <th scope="col">Month</th>
             <th scope="col">Rent</th>
-            <th scope="col">Paid</th>
+            <th scope="col">Paid toward rent</th>
             <th scope="col">Balance</th>
           </tr>
         </thead>
@@ -84,12 +84,21 @@ function MonthlyRent({
                 )}
               </th>
               <td>{amountLabel(line.charged, line.currency ?? currency)}</td>
-              <td>{amountLabel(line.paid, line.currency ?? currency)}</td>
+              <td>
+                {amountLabel(line.paid, line.currency ?? currency)}
+                {!!line.creditApplied && (
+                  <div className={styles.muted}>
+                    Credit applied{" "}
+                    {amountLabel(line.creditApplied, line.currency)}
+                  </div>
+                )}
+              </td>
               <td data-credit={line.balance < 0 || undefined}>
                 {amountLabel(line.balance, line.currency ?? currency)}
                 {!!line.credit && (
                   <div className={styles.muted}>
-                    Credit {amountLabel(line.credit, line.currency)}
+                    Overpayment recorded{" "}
+                    {amountLabel(line.credit, line.currency)}
                   </div>
                 )}
               </td>
@@ -113,9 +122,15 @@ function MonthlyRent({
                 <dd>{amountLabel(line.charged, line.currency ?? currency)}</dd>
               </div>
               <div>
-                <dt>Paid</dt>
+                <dt>Paid toward rent</dt>
                 <dd>{amountLabel(line.paid, line.currency ?? currency)}</dd>
               </div>
+              {!!line.creditApplied && (
+                <div>
+                  <dt>Credit applied</dt>
+                  <dd>{amountLabel(line.creditApplied, line.currency)}</dd>
+                </div>
+              )}
               <div>
                 <dt>Balance</dt>
                 <dd data-credit={line.balance < 0 || undefined}>
@@ -125,7 +140,7 @@ function MonthlyRent({
             </dl>
             {!!line.credit && (
               <p className={styles.muted}>
-                Credit {amountLabel(line.credit, line.currency)}
+                Overpayment recorded {amountLabel(line.credit, line.currency)}
               </p>
             )}
           </li>
@@ -216,13 +231,17 @@ function RentSummary({
   due,
   paid,
   balance,
-  credit,
+  creditApplied,
+  availableCredit,
+  heldCredit,
   currency,
 }: {
   due: number;
   paid: number;
   balance: number;
-  credit?: number;
+  creditApplied?: number;
+  availableCredit?: number;
+  heldCredit?: number;
   currency?: string | null;
 }) {
   return (
@@ -236,13 +255,25 @@ function RentSummary({
         <dd>{amountLabel(due, currency)}</dd>
       </div>
       <div>
-        <dt>Paid so far</dt>
+        <dt>Paid toward rent</dt>
         <dd>{amountLabel(paid, currency)}</dd>
       </div>
-      {!!credit && (
+      {!!creditApplied && (
         <div>
-          <dt>Rent credit</dt>
-          <dd>{amountLabel(credit, currency)}</dd>
+          <dt>Credit applied</dt>
+          <dd>{amountLabel(creditApplied, currency)}</dd>
+        </div>
+      )}
+      {!!availableCredit && (
+        <div>
+          <dt>Credit available</dt>
+          <dd>{amountLabel(availableCredit, currency)}</dd>
+        </div>
+      )}
+      {!!heldCredit && (
+        <div>
+          <dt>Credit under review</dt>
+          <dd>{amountLabel(heldCredit, currency)}</dd>
         </div>
       )}
     </dl>
@@ -395,7 +426,9 @@ export function StatementView({
                 due={totals.totalRent}
                 paid={totals.paid}
                 balance={totals.remaining}
-                credit={totals.credit}
+                creditApplied={totals.creditApplied}
+                availableCredit={totals.availableCredit}
+                heldCredit={totals.heldCredit}
                 currency={totals.currency}
               />
             </div>
@@ -441,7 +474,7 @@ export function StatementView({
             </p>
           )}
           <PaymentGroup
-            title="Rent applied to this statement"
+            title="Rent payments for these months"
             items={statement.rentPayments}
             currency={currency}
           />

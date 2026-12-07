@@ -248,17 +248,18 @@ it("cancels polling on unmount without proposing a new payment", async () => {
   expect(posts()).toHaveLength(0);
 });
 
-it("shows a paid bill's rent credit separately and requotes an older bill before paying", async () => {
+it("separates applied credit and recorded overpayment and requotes an older bill before paying", async () => {
   const billing = {
     startsOn: "2026-10-01",
     active: true,
     selectedPeriod: "2026-11",
-    bills: [novemberBill, olderBill],
+    bills: [novemberBill, { ...olderBill, creditApplied: 225, balance: 2275 }],
+    creditBalances: [{ currency: "KES", available: 11, held: 13 }],
   };
   const olderQuote = {
     ...quote,
     period: olderBill.period,
-    amount: olderBill.balance,
+    amount: 2275,
   };
   fetchMock
     .mockResolvedValueOnce(
@@ -284,18 +285,23 @@ it("shows a paid bill's rent credit separately and requotes an older bill before
   const selector = await screen.findByLabelText("Rent bill");
   expect(selector).toHaveValue("2026-11");
   expect(screen.getByText("KES 249.75")).toBeInTheDocument();
+  expect(screen.getByText("Overpayment recorded")).toBeInTheDocument();
+  expect(screen.getByText("Credit available KES 11")).toBeInTheDocument();
+  expect(screen.getByText("Credit under review KES 13")).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Pay by M-Pesa" }),
   ).not.toBeInTheDocument();
   fireEvent.change(selector, { target: { value: "2026-10" } });
   expect(await showForm()).toBeInTheDocument();
+  expect(screen.getByText("Credit applied")).toBeInTheDocument();
+  expect(screen.getByText("KES 225")).toBeInTheDocument();
   expect(fetchMock.mock.calls[1][0]).toBe(
     "/api/payments/rent?leaseId=lease-1&period=2026-10",
   );
   send();
   expect(JSON.parse(posts()[0][1].body)).toMatchObject({
     period: "2026-10",
-    amount: 2500,
+    amount: 2275,
   });
   await act(async () => {});
 });

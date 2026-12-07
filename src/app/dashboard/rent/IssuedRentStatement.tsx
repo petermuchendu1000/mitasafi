@@ -33,17 +33,29 @@ export function IssuedRentStatement({
             <dd>{formatRentAmount(total.totalRent, total.currency)}</dd>
           </div>
           <div>
-            <dt>Paid so far</dt>
+            <dt>Paid toward rent</dt>
             <dd>{formatRentAmount(total.paid, total.currency)}</dd>
           </div>
           <div>
             <dt>Still to pay</dt>
             <dd>{formatRentAmount(total.remaining, total.currency)}</dd>
           </div>
-          {total.credit > 0 && (
+          {!!total.creditApplied && (
             <div>
-              <dt>Rent credit</dt>
-              <dd>{formatRentAmount(total.credit, total.currency)}</dd>
+              <dt>Credit applied</dt>
+              <dd>{formatRentAmount(total.creditApplied, total.currency)}</dd>
+            </div>
+          )}
+          {!!total.availableCredit && (
+            <div>
+              <dt>Credit available</dt>
+              <dd>{formatRentAmount(total.availableCredit, total.currency)}</dd>
+            </div>
+          )}
+          {!!total.heldCredit && (
+            <div>
+              <dt>Credit under review</dt>
+              <dd>{formatRentAmount(total.heldCredit, total.currency)}</dd>
             </div>
           )}
         </dl>
@@ -60,12 +72,22 @@ export function IssuedRentStatement({
                   </p>
                 )}
                 <p className={styles.copy}>
-                  {line.credit
-                    ? `${formatRentAmount(line.credit, line.currency)} in rent credit`
-                    : line.balance > 0
-                      ? `${formatRentAmount(line.balance, line.currency)} still to pay`
-                      : "Paid"}
+                  {line.balance > 0
+                    ? `${formatRentAmount(line.balance, line.currency)} still to pay`
+                    : "Paid"}
                 </p>
+                {!!line.creditApplied && (
+                  <p className={styles.copy}>
+                    {formatRentAmount(line.creditApplied, line.currency)} credit
+                    applied
+                  </p>
+                )}
+                {!!line.credit && (
+                  <p className={styles.copy}>
+                    {formatRentAmount(line.credit, line.currency)} overpayment
+                    recorded
+                  </p>
+                )}
               </div>
               <button
                 className={styles.secondary}

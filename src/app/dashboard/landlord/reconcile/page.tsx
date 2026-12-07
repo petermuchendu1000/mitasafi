@@ -5,6 +5,7 @@ import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { homeFont } from "@/components/landing/home-font";
 import { hasRole } from "@/lib/identity/roles";
 import { getPalplussCollectionConfig } from "@/lib/payments/palpluss";
+import { rentIssuesOwnerPath } from "@/lib/payments/rent-reversals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import styles from "./rent-payments.module.css";
@@ -195,9 +196,14 @@ export default async function LandlordRentPayments({
           <h1>Rent payments</h1>
           <p>Follow online rent payments from request to receipt.</p>
         </div>
-        <a className={styles.link} href={rent}>
-          Rent overview <ArrowUpRight size={16} aria-hidden="true" />
-        </a>
+        <div className={styles.actions}>
+          <a className={styles.link} href={rentIssuesOwnerPath}>
+            Payment issues
+          </a>
+          <a className={styles.link} href={rent}>
+            Rent overview <ArrowUpRight size={16} aria-hidden="true" />
+          </a>
+        </div>
       </header>
       <section className={styles.panel} aria-labelledby="collection-status">
         <h2 id="collection-status">

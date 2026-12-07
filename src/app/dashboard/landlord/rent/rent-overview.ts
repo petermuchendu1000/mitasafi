@@ -13,6 +13,9 @@ export interface RentRow {
   currency: string | null;
   due: number;
   paid: number;
+  creditApplied?: number;
+  availableCredit?: number;
+  heldCredit?: number;
   balance: number;
   status: RentRowStatus;
   daysLate: number;

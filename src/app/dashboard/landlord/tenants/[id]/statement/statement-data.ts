@@ -11,6 +11,7 @@ import {
   type StatementPayment,
 } from "@/lib/landlord/statement";
 import type { createClient } from "@/lib/supabase/server";
+import { loadRentCredit } from "@/lib/landlord/rent-credit-data";
 import {
   rentBillSnapshot,
   type RentBillSnapshot,
@@ -108,7 +109,7 @@ export async function loadLeaseStatements(
   if (leases.length === 0) return [];
 
   const unitIds = [...new Set(leases.map((lease) => lease.unit_id))];
-  const [paymentGroups, unitGroups, billGroups] = await Promise.all([
+  const [paymentGroups, unitGroups, billGroups, credit] = await Promise.all([
     Promise.all(
       batches(leases.map((lease) => lease.id)).map((ids) =>
         loadRows("payments", (after) => {
@@ -158,6 +159,14 @@ export async function loadLeaseStatements(
           ),
         )
       : [],
+    billing.data
+      ? loadRentCredit(
+          supabase,
+          landlordId,
+          leases.map(({ id }) => id),
+          today,
+        )
+      : null,
   ]);
 
   const units = unitGroups.flat();
@@ -199,7 +208,10 @@ export async function loadLeaseStatements(
   const billsByLease = new Map<string, RentBillSnapshot[]>();
   for (const row of billGroups.flat()) {
     const recorded = billsByLease.get(row.lease_id) ?? [];
-    recorded.push(rentBillSnapshot(row));
+    recorded.push({
+      ...rentBillSnapshot(row),
+      creditApplied: credit?.appliedToBill.get(row.id) ?? 0,
+    });
     billsByLease.set(row.lease_id, recorded);
   }
 
@@ -248,6 +260,7 @@ export async function loadLeaseStatements(
           ? {
               startsOn: billing.data.starts_on,
               bills: billsByLease.get(lease.id) ?? [],
+              creditBalances: credit?.byLease.get(lease.id),
             }
           : undefined,
       ),

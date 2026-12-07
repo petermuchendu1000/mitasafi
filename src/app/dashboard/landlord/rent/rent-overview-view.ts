@@ -1,4 +1,5 @@
 import type { RentMonth, RentRow } from "./rent-overview";
+import { rentBillAmounts } from "@/lib/landlord/rent-billing";
 
 const amountFormat = new Intl.NumberFormat("en-KE", {
   maximumFractionDigits: 2,
@@ -20,23 +21,38 @@ export function rentDate(date: string) {
 const cents = (amount: number) => Math.round(amount * 100);
 
 export function rentTotals(rows: RentRow[]) {
-  const totals = { expected: 0, paid: 0, remaining: 0, overdue: 0, credit: 0 };
+  const totals = {
+    expected: 0,
+    paid: 0,
+    remaining: 0,
+    overdue: 0,
+    overpayment: 0,
+    creditApplied: 0,
+    availableCredit: 0,
+    heldCredit: 0,
+  };
   for (const row of rows) {
     const due = cents(row.due);
-    const paid = cents(row.paid);
+    const amounts = rentBillAmounts(row.due, row.paid, row.creditApplied);
     const balance = cents(row.balance);
     totals.expected += due;
-    totals.paid += Math.min(due, paid);
+    totals.paid += cents(amounts.paidTowardRent);
     totals.remaining += balance;
     if (row.status === "late") totals.overdue += balance;
-    totals.credit += Math.max(0, paid - due);
+    if (!row.billId) totals.overpayment += cents(amounts.overpayment);
+    totals.creditApplied += cents(amounts.creditApplied);
+    totals.availableCredit += cents(row.availableCredit ?? 0);
+    totals.heldCredit += cents(row.heldCredit ?? 0);
   }
   return {
     expected: totals.expected / 100,
     paid: totals.paid / 100,
     remaining: totals.remaining / 100,
     overdue: totals.overdue / 100,
-    credit: totals.credit / 100,
+    overpayment: totals.overpayment / 100,
+    creditApplied: totals.creditApplied / 100,
+    availableCredit: totals.availableCredit / 100,
+    heldCredit: totals.heldCredit / 100,
   };
 }
 

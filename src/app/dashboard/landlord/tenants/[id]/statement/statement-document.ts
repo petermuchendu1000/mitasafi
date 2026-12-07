@@ -127,11 +127,12 @@ export function statementCsv(
         ? [
             `Due ${line.dueOn}`,
             `Bill ${line.billId}`,
-            line.credit ? `Credit ${line.credit}` : undefined,
+            line.credit ? `Overpayment recorded ${line.credit}` : undefined,
           ]
             .filter(Boolean)
             .join(" · ")
         : "Amount paid for this month",
+      line.creditApplied || "",
     ]),
   ];
   const legacy = statement.lines.filter(({ billId }) => !billId);
@@ -186,9 +187,10 @@ export function statementCsv(
       "",
       "",
       "",
-      totals.credit
-        ? `Rent credit ${totals.credit}`
-        : "Totals for issued bills",
+      "Totals for issued bills",
+      totals.creditApplied || "",
+      totals.availableCredit || "",
+      totals.heldCredit || "",
     ]);
   }
 
@@ -214,7 +216,11 @@ export function statementCsv(
   }
 
   for (const payment of statement.rentPayments)
-    addPayment(payment, payment.period ?? "", "Confirmed and applied to rent");
+    addPayment(
+      payment,
+      payment.period ?? "",
+      "Original confirmed payment amount",
+    );
   for (const payment of [
     ...statement.unallocated,
     ...statement.outsidePeriodPayments,
@@ -288,7 +294,13 @@ export function statementCsv(
       "Receipt",
       "Reference",
       "Details",
+      "Credit applied",
+      "Credit available",
+      "Credit under review",
     ],
-    rows,
+    rows.map((row) => [
+      ...row,
+      ...Array.from({ length: 15 - row.length }, () => ""),
+    ]),
   );
 }

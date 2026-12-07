@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { rentIssuePath } from "@/lib/payments/rent-reversals";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
@@ -66,7 +67,8 @@ function receiptDocument(
     dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 13px; border-bottom: 1px solid #d9e1df; }
     dt { color: #455653; }
     dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
-    a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 12px; color: #0f766e; font-weight: 650; text-underline-offset: 3px; }
+    nav { display: flex; flex-wrap: wrap; gap: 4px 24px; margin-top: 12px; }
+    a { display: inline-flex; align-items: center; min-height: 44px; color: #0f766e; font-weight: 650; text-underline-offset: 3px; }
     a:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; }
     @media print { body { padding: 0; } main { margin: 0 auto; } a { display: none; } }
   </style>
@@ -84,7 +86,7 @@ function receiptDocument(
       <div><dt>Payment method</dt><dd>M-Pesa via Palpluss</dd></div>
       <div><dt>M-Pesa receipt</dt><dd>${receipt.receipt}</dd></div>
     </dl>
-    ${download ? "" : '<a href="?download=1" download>Download receipt</a>'}
+    ${download ? "" : `<nav aria-label="Receipt actions"><a href="?download=1" download>Download receipt</a><a href="${rentIssuePath(receipt.attempt_id)}">Payment issue</a></nav>`}
   </main>
 </body>
 </html>`;

@@ -109,7 +109,9 @@ test("credit on one lease never reduces the rent another lease still owes", () =
   expect(summary.getByText("KES 320.25")).toBeInTheDocument();
   expect(summary.getByText("KES 200")).toBeInTheDocument();
   expect(summary.getByText("KES 100.25")).toBeInTheDocument();
-  expect(summary.getByText("Rent credit KES 150")).toBeInTheDocument();
+  expect(
+    summary.getByText("Overpayments recorded KES 150"),
+  ).toBeInTheDocument();
   expect(summary.queryByText("USD 10")).not.toBeInTheDocument();
 });
 

@@ -19,6 +19,7 @@ const billRow = z.object({
   period_month: z.number().int().min(1).max(12),
   amount: z.number().finite().nonnegative(),
   paid: z.number().finite().nonnegative(),
+  credit_applied: z.number().finite().nonnegative().optional(),
   balance: z.number().finite().nonnegative(),
   due_on: civilDate,
   grace_ends_on: civilDate,
@@ -47,6 +48,15 @@ const row = z.object({
   billing_enabled: z.boolean().optional(),
   billing_starts_on: civilDate.nullish(),
   bills: z.array(billRow).optional(),
+  credit_balances: z
+    .array(
+      z.object({
+        currency: z.string().regex(/^[A-Z]{3}$/),
+        available: z.number().finite().nonnegative(),
+        held: z.number().finite().nonnegative().optional(),
+      }),
+    )
+    .optional(),
   unavailable_reason: z.string().nullish(),
 });
 type AttemptRow = z.infer<typeof row>;
@@ -82,11 +92,15 @@ function presentBilling(value: AttemptRow) {
         startsOn: value.billing_starts_on,
         active: value.billing_enabled === true,
         selectedPeriod: period(value.period_year, value.period_month),
+        ...(value.credit_balances && { creditBalances: value.credit_balances }),
         bills: (value.bills ?? []).map((bill) => ({
           id: bill.id,
           period: `${bill.period_year}-${String(bill.period_month).padStart(2, "0")}`,
           amount: bill.amount,
           paid: bill.paid,
+          ...(bill.credit_applied !== undefined && {
+            creditApplied: bill.credit_applied,
+          }),
           balance: bill.balance,
           dueOn: bill.due_on,
           graceEndsOn: bill.grace_ends_on,

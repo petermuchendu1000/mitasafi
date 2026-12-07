@@ -414,9 +414,6 @@ export function RentClient(
     (leaseEnd !== null && leaseEnd < today);
   const hasRentCharge = Math.round(summary.due * 100) > 0;
   const hasRentBalance = Math.round(summary.balance * 100) > 0;
-  const currentCredit = hasCurrentBill
-    ? Math.max(0, Math.round((summary.paid - summary.due) * 100) / 100)
-    : 0;
   const formatAmount = (value: number) => formatRentAmount(value, currency);
   const owingTone = !hasRentBalance
     ? "text-teal-700"
@@ -476,21 +473,15 @@ export function RentClient(
           <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
             {issuedBilling && !hasCurrentBill
               ? "No rent bill yet"
-              : currentCredit > 0
-                ? formatAmount(currentCredit)
-                : hasRentBalance
-                  ? formatAmount(summary.balance)
-                  : hasRentCharge
-                    ? "Clear"
-                    : "No rent due"}
+              : hasRentBalance
+                ? formatAmount(summary.balance)
+                : hasRentCharge
+                  ? "Clear"
+                  : "No rent due"}
           </p>
           {hasRentCharge && (!issuedBilling || hasCurrentBill) && (
             <p className="mt-0.5 text-sm text-gray-600">
-              {currentCredit > 0
-                ? "Rent credit"
-                : hasRentBalance
-                  ? duePhrase(summary)
-                  : "Paid"}
+              {hasRentBalance ? duePhrase(summary) : "Paid"}
             </p>
           )}
         </div>

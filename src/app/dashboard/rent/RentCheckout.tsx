@@ -5,6 +5,7 @@ import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { Check, Smartphone } from "lucide-react";
 import { z } from "zod";
+import { rentBillAmounts } from "@/lib/landlord/rent-billing";
 import {
   formatRentAmount,
   formatRentDate,
@@ -19,6 +20,7 @@ const bill = z.object({
   period,
   amount: z.number().nonnegative(),
   paid: z.number().nonnegative(),
+  creditApplied: z.number().nonnegative().optional(),
   balance: z.number().nonnegative(),
   dueOn: date,
   graceEndsOn: date,
@@ -59,6 +61,15 @@ const rentState = z.object({
       active: z.boolean(),
       selectedPeriod: period.nullable(),
       bills: z.array(bill),
+      creditBalances: z
+        .array(
+          z.object({
+            currency: z.string().regex(/^[A-Z]{3}$/),
+            available: z.number().nonnegative(),
+            held: z.number().nonnegative().optional(),
+          }),
+        )
+        .optional(),
     })
     .optional(),
   unavailableReason: z.string().optional(),
@@ -368,6 +379,13 @@ export function RentCheckout({
   const selectedBill = billing?.bills.find(
     (option) => option.period === (selection ?? billing.selectedPeriod),
   );
+  const billAmounts =
+    selectedBill &&
+    rentBillAmounts(
+      selectedBill.amount,
+      selectedBill.paid,
+      selectedBill.creditApplied,
+    );
   const lastAttempt = state?.attempt ?? null;
   const attempt =
     lastAttempt &&
@@ -426,9 +444,7 @@ export function RentCheckout({
                     {formatRentMonth(option.period)} ·{" "}
                     {option.balance > 0
                       ? formatRentAmount(option.balance, option.currency)
-                      : option.paid > option.amount
-                        ? "Rent credit"
-                        : "Paid"}
+                      : "Paid"}
                   </option>
                 ))}
               </select>
@@ -440,7 +456,7 @@ export function RentCheckout({
               </p>
             )
           )}
-          {selectedBill && (
+          {selectedBill && billAmounts && (
             <dl className={styles.billAmounts}>
               <div>
                 <dt>Due date</dt>
@@ -453,32 +469,60 @@ export function RentCheckout({
                 </dd>
               </div>
               <div>
-                <dt>Paid so far</dt>
+                <dt>Paid toward rent</dt>
                 <dd>
                   {formatRentAmount(
-                    Math.min(selectedBill.amount, selectedBill.paid),
+                    billAmounts.paidTowardRent,
                     selectedBill.currency,
                   )}
                 </dd>
               </div>
+              {billAmounts.creditApplied > 0 && (
+                <div>
+                  <dt>Credit applied</dt>
+                  <dd>
+                    {formatRentAmount(
+                      billAmounts.creditApplied,
+                      selectedBill.currency,
+                    )}
+                  </dd>
+                </div>
+              )}
               <div>
-                <dt>
-                  {selectedBill.paid > selectedBill.amount
-                    ? "Rent credit"
-                    : "Still to pay"}
-                </dt>
+                <dt>Still to pay</dt>
                 <dd>
                   {formatRentAmount(
-                    selectedBill.paid > selectedBill.amount
-                      ? Math.round(
-                          (selectedBill.paid - selectedBill.amount) * 100,
-                        ) / 100
-                      : selectedBill.balance,
+                    selectedBill.balance,
                     selectedBill.currency,
                   )}
                 </dd>
               </div>
+              {billAmounts.overpayment > 0 && (
+                <div>
+                  <dt>Overpayment recorded</dt>
+                  <dd>
+                    {formatRentAmount(
+                      billAmounts.overpayment,
+                      selectedBill.currency,
+                    )}
+                  </dd>
+                </div>
+              )}
             </dl>
+          )}
+          {billing.creditBalances?.map(({ currency, available, held }) =>
+            available > 0 || (held ?? 0) > 0 ? (
+              <div key={currency} className={styles.copy}>
+                {available > 0 && (
+                  <p>
+                    Credit available {formatRentAmount(available, currency)}
+                  </p>
+                )}
+                {!!held && (
+                  <p>Credit under review {formatRentAmount(held, currency)}</p>
+                )}
+              </div>
+            ) : null,
           )}
         </div>
       )}
