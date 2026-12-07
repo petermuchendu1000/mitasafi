@@ -2,6 +2,13 @@
 
 import { useSyncExternalStore } from "react";
 import {
+  growthCookieName,
+  growthEnabledValue,
+  growthOptedIn,
+  growthRecentCookieName,
+  growthSeenCookieName,
+} from "@/lib/analytics/growth";
+import {
   journeyCookieName,
   journeyEnabledValue,
   journeyOptedIn,
@@ -28,12 +35,20 @@ function readPreference() {
     return "browser-off";
   const cookies = document.cookie;
   if (analyticsOptedOut(cookies)) return "off";
-  return journeyOptedIn(cookies) ? "journeys" : "on";
+  if (journeyOptedIn(cookies))
+    return growthOptedIn(cookies) ? "both" : "journeys";
+  return growthOptedIn(cookies) ? "growth" : "on";
 }
 
 function savePreference(name: string, value: string, age: number) {
   const secure = location.protocol === "https:" ? "; Secure" : "";
   document.cookie = `${name}=${value}; Path=/; Max-Age=${age}; SameSite=Lax${secure}`;
+}
+
+function clearGrowthPreference() {
+  savePreference(growthCookieName, growthEnabledValue, 0);
+  savePreference(growthSeenCookieName, "1", 0);
+  savePreference(growthRecentCookieName, "1", 0);
 }
 
 export function AnalyticsPreference() {
@@ -42,7 +57,10 @@ export function AnalyticsPreference() {
     readPreference,
     () => "loading",
   );
-  const permitted = preference === "on" || preference === "journeys";
+  const permitted =
+    preference !== "off" &&
+    preference !== "browser-off" &&
+    preference !== "loading";
   return (
     <div
       id="measurement"
@@ -70,8 +88,10 @@ export function AnalyticsPreference() {
               analyticsOptOutValue,
               enabled ? 0 : 31_536_000,
             );
-            if (!enabled)
+            if (!enabled) {
               savePreference(journeyCookieName, journeyEnabledValue, 0);
+              clearGrowthPreference();
+            }
             window.dispatchEvent(new Event(journeyPreferenceChangedEvent));
           }}
         />
@@ -93,7 +113,7 @@ export function AnalyticsPreference() {
             role="switch"
             className="h-5 w-5 accent-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             disabled={!permitted}
-            checked={preference === "journeys"}
+            checked={preference === "journeys" || preference === "both"}
             aria-describedby="journey-analytics-description"
             onChange={(event) => {
               savePreference(
@@ -112,6 +132,35 @@ export function AnalyticsPreference() {
           and the types of links they use. It also counts whether searches find
           matches, how public pages perform, and whether the browser reports an
           error. This is off by default.
+        </p>
+      </div>
+      <div className="space-y-1 border-t border-gray-200 pt-3">
+        <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-gray-900">
+          <input
+            type="checkbox"
+            role="switch"
+            className="h-5 w-5 accent-brand-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            disabled={!permitted}
+            checked={preference === "growth" || preference === "both"}
+            aria-describedby="growth-analytics-description"
+            onChange={(event) => {
+              if (event.target.checked)
+                savePreference(
+                  growthCookieName,
+                  growthEnabledValue,
+                  31_536_000,
+                );
+              else clearGrowthPreference();
+              window.dispatchEvent(new Event(journeyPreferenceChangedEvent));
+            }}
+          />
+          Allow acquisition and onboarding analytics
+        </label>
+        <p className="text-sm" id="growth-analytics-description">
+          Help us understand which campaigns bring visits and where signing in
+          or setting up an account gets difficult. This also lets us remember
+          for up to 30 days that this browser has visited. This is off by
+          default and uses no unique browser ID.
         </p>
       </div>
     </div>

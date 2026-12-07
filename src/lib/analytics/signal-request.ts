@@ -17,7 +17,12 @@ const machineLimit = createRateLimiter({
   windowMs: 60_000,
 });
 
-type MeasurementSource = "baseline" | "journey" | "demand" | "experience";
+type MeasurementSource =
+  | "baseline"
+  | "journey"
+  | "demand"
+  | "experience"
+  | "growth";
 type MeasurementFailure = "throttled" | "write_failed";
 const lastFailure = new Map<
   `${MeasurementSource}:${MeasurementFailure}`,

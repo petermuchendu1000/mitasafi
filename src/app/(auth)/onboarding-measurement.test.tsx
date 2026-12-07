@@ -1,0 +1,276 @@
+import { StrictMode } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { trackGrowth } from "@/lib/analytics/use-growth";
+import { readActiveRoles } from "@/lib/identity/roles";
+import LoginPage from "./login/page";
+import SignupPage from "./signup/page";
+import { ProviderTypeForm } from "./onboarding/provider-type/ProviderTypeForm";
+import { setProviderType } from "./onboarding/provider-type/actions";
+
+jest.mock("@/lib/analytics/use-growth", () => ({ trackGrowth: jest.fn() }));
+jest.mock("@/lib/performance", () => ({
+  usePageLoadPerformance: jest.fn(),
+  useComponentPerformance: jest.fn(),
+  useMeasureAsync: () => (_name: string, action: () => Promise<unknown>) =>
+    action(),
+}));
+jest.mock("@/lib/identity/roles", () => ({
+  ...jest.requireActual("@/lib/identity/roles"),
+  readActiveRoles: jest.fn(),
+}));
+jest.mock("next/navigation", () => ({
+  useRouter: () => router,
+  useSearchParams: () => params,
+}));
+jest.mock("@/lib/supabase/client", () => ({ createClient: () => supabase }));
+jest.mock("./AuthPanel", () => ({
+  AuthPanel: ({ children }: { children: React.ReactNode }) => (
+    <main>{children}</main>
+  ),
+  AuthHeading: ({
+    title,
+    children,
+  }: {
+    title: string;
+    children: React.ReactNode;
+  }) => (
+    <>
+      <h1>{title}</h1>
+      {children}
+    </>
+  ),
+  AuthLoading: () => null,
+}));
+jest.mock("./onboarding/provider-type/actions", () => ({
+  setProviderType: jest.fn(),
+}));
+
+const router = { push: jest.fn(), replace: jest.fn() };
+const params = new URLSearchParams();
+const auth = {
+  signInWithOtp: jest.fn(),
+  verifyOtp: jest.fn(),
+  signInWithOAuth: jest.fn(),
+  signOut: jest.fn(),
+};
+const single = jest.fn();
+const upsert = jest.fn();
+const rpc = jest.fn();
+const supabase = {
+  auth,
+  rpc,
+  from: () => ({ select: () => ({ eq: () => ({ single }) }), upsert }),
+};
+
+function events() {
+  return jest.mocked(trackGrowth).mock.calls.map((call) => {
+    expect(call[0]).toBe("onboarding");
+    expect(call).toHaveLength(2);
+    return call[1];
+  });
+}
+
+function fillPhone() {
+  fireEvent.change(screen.getByRole("textbox", { name: "Mobile number" }), {
+    target: { value: "0712345678" },
+  });
+}
+
+async function requestCode() {
+  fillPhone();
+  fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+  await screen.findByRole("heading", { name: "Check your phone" });
+}
+
+function verifyCode(name: string) {
+  fireEvent.change(screen.getByRole("textbox", { name: "Verification code" }), {
+    target: { value: "123456" },
+  });
+  fireEvent.click(screen.getByRole("button", { name }));
+}
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  auth.signInWithOtp.mockReset().mockResolvedValue({ error: null });
+  auth.verifyOtp
+    .mockReset()
+    .mockResolvedValue({
+      data: { user: { id: "private-user-id", email: "private@example.test" } },
+      error: null,
+    });
+  auth.signInWithOAuth
+    .mockReset()
+    .mockResolvedValue({
+      data: { url: "https://example.test/private-redirect" },
+      error: null,
+    });
+  single
+    .mockReset()
+    .mockResolvedValue({ data: { id: "private-user-id" }, error: null });
+  upsert.mockReset().mockResolvedValue({ error: null });
+  rpc.mockReset().mockResolvedValue({ error: null });
+  jest.mocked(readActiveRoles).mockResolvedValue({ roles: [], error: null });
+  jest.mocked(setProviderType).mockReset().mockResolvedValue({ success: true });
+});
+
+test("login records view once, missing number, SMS send and resend, and final success", async () => {
+  render(
+    <StrictMode>
+      <LoginPage />
+    </StrictMode>,
+  );
+  fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+  expect(auth.signInWithOtp).not.toHaveBeenCalled();
+  expect(events()).toEqual([
+    "signin_view",
+    "signin_submit",
+    "signin_validation_failed",
+  ]);
+
+  await requestCode();
+  fireEvent.click(screen.getByRole("button", { name: "Resend code" }));
+  await screen.findByText("We sent a new code.");
+  verifyCode("Verify and log in");
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/signup"));
+
+  expect(events()).toEqual([
+    "signin_view",
+    "signin_submit",
+    "signin_validation_failed",
+    "signin_submit",
+    "signin_code_sent",
+    "signin_submit",
+    "signin_code_sent",
+    "signin_submit",
+    "signin_success",
+  ]);
+});
+
+test("login rejected code and unavailable service stay separate", async () => {
+  auth.verifyOtp.mockResolvedValueOnce({
+    data: { user: null },
+    error: { status: 403, message: "Invalid code" },
+  });
+  auth.verifyOtp.mockRejectedValueOnce(new Error("Private outage"));
+  render(<LoginPage />);
+  await requestCode();
+  verifyCode("Verify and log in");
+  await screen.findByText("Invalid code");
+  verifyCode("Verify and log in");
+  await screen.findByText("Verification failed. Please try again.");
+  expect(events()).toEqual([
+    "signin_view",
+    "signin_submit",
+    "signin_code_sent",
+    "signin_submit",
+    "signin_validation_failed",
+    "signin_submit",
+    "signin_unavailable",
+  ]);
+  expect(router.push).not.toHaveBeenCalled();
+});
+
+test.each([
+  [LoginPage, "signin"],
+  [SignupPage, "signup"],
+] as const)(
+  "counts a Google handoff without marking success for %p",
+  async (Page, stage) => {
+    render(<Page />);
+    fireEvent.click(
+      screen.getByRole("button", { name: "Continue with Google" }),
+    );
+    await waitFor(() =>
+      expect(events()).toEqual([
+        `${stage}_view`,
+        `${stage}_submit`,
+        `${stage}_google_handoff`,
+      ]),
+    );
+    expect(router.push).not.toHaveBeenCalled();
+  },
+);
+
+test("signup waits for successful identity provisioning before marking account ready", async () => {
+  single.mockResolvedValueOnce({ data: null, error: null });
+  render(<SignupPage />);
+  await requestCode();
+  verifyCode("Verify and continue");
+  await waitFor(() => expect(router.push).toHaveBeenCalledWith("/properties"));
+  expect(rpc).toHaveBeenCalledWith("provision_identity", expect.anything());
+  expect(events()).toEqual([
+    "signup_view",
+    "signup_submit",
+    "signup_code_sent",
+    "signup_submit",
+    "signup_account_ready",
+  ]);
+});
+
+test("signup provisioning failure produces unavailable without an account ready milestone", async () => {
+  const errorLog = jest.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    single.mockResolvedValueOnce({ data: null, error: null });
+    rpc.mockResolvedValueOnce({
+      error: { message: "Private structured error" },
+    });
+    render(<SignupPage />);
+    await requestCode();
+    verifyCode("Verify and continue");
+    await screen.findByText(
+      "We could not finish creating your account. Please try again.",
+    );
+    expect(events()).toEqual([
+      "signup_view",
+      "signup_submit",
+      "signup_code_sent",
+      "signup_submit",
+      "signup_unavailable",
+    ]);
+    expect(router.push).not.toHaveBeenCalled();
+  } finally {
+    errorLog.mockRestore();
+  }
+});
+
+test("provider setup counts native invalid submit once, save failure and success without choice values", async () => {
+  jest
+    .mocked(setProviderType)
+    .mockResolvedValueOnce({
+      success: false,
+      error: "Private action diagnostic",
+    });
+  render(
+    <StrictMode>
+      <ProviderTypeForm redirectTo="/dashboard/provider/private-destination" />
+    </StrictMode>,
+  );
+  const submit = screen.getByRole("button", {
+    name: "Create provider account",
+  });
+  fireEvent.click(submit);
+  expect(events()).toEqual([
+    "provider_type_view",
+    "provider_type_submit",
+    "provider_type_validation_failed",
+  ]);
+  expect(setProviderType).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("radio", { name: "Registered business" }));
+  fireEvent.click(submit);
+  await screen.findByText("Private action diagnostic");
+  fireEvent.click(submit);
+  await waitFor(() =>
+    expect(router.replace).toHaveBeenCalledWith(
+      "/dashboard/provider/private-destination",
+    ),
+  );
+  expect(events()).toEqual([
+    "provider_type_view",
+    "provider_type_submit",
+    "provider_type_validation_failed",
+    "provider_type_submit",
+    "provider_type_unavailable",
+    "provider_type_submit",
+    "provider_type_saved",
+  ]);
+});

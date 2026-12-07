@@ -1,0 +1,113 @@
+.reportNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: clamp(12px, 3vw, 22px);
+}
+
+.onboardingGrid,
+.sparkGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 14rem), 1fr));
+  gap: 12px;
+}
+
+.onboardingCard,
+.sparkCard {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.onboardingCard h3,
+.sparkCard h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.92rem;
+  font-weight: 690;
+}
+
+.countList {
+  display: grid;
+  gap: 8px;
+}
+
+.countList > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 7px;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.countList dd {
+  overflow-wrap: anywhere;
+  font-weight: 690;
+  font-variant-numeric: tabular-nums;
+}
+
+.failures {
+  display: grid;
+  gap: 7px;
+  border-top: 1px solid var(--line);
+  padding-top: 10px;
+}
+
+.failures h4 {
+  margin: 0;
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 640;
+}
+
+.spark {
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  gap: 1px;
+  height: 62px;
+  border-bottom: 1px solid var(--control-line);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(50% - 1px),
+    var(--line) calc(50% - 1px) 50%
+  );
+}
+
+.spark > div {
+  display: flex;
+  align-items: end;
+}
+
+.spark i {
+  width: 100%;
+  background: var(--brand-link);
+}
+
+.sparkCard .axis {
+  display: flex;
+  justify-content: space-between;
+  gap: 5px;
+  font-size: 0.76rem;
+}
+
+.dailyTable {
+  table-layout: fixed;
+}
+
+.dailyTable :is(td, th) {
+  padding-inline: 3px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.dailyTable :is(td, th):first-child {
+  text-align: start;
+}
+
+.dailyTable th[scope="col"] {
+  font-size: 0.76rem;
+}

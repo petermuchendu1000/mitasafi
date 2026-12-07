@@ -217,6 +217,15 @@ export default function PrivacyPage() {
           error occurred. We store broad performance ratings and error
           categories, without recording error messages or precise measurements.
         </p>
+        <p>
+          Acquisition and onboarding analytics is a separate optional setting.
+          It counts campaign arrivals and broad sign-in, sign-up and provider
+          setup outcomes. Two short-lived browser cookies help distinguish first
+          observed arrivals from repeat arrivals. They store a fixed value,
+          expire after 30 minutes and 30 days, and are removed when you switch
+          this setting off here. The reports do not contain a browser
+          identifier, account information or the values entered into forms.
+        </p>
         <AnalyticsPreference />
       </LegalSection>
 

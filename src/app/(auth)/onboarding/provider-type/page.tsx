@@ -8,6 +8,7 @@ import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import { createClient } from "@/lib/supabase/server";
+import { ProviderSetupUnavailable } from "../../onboarding-measurement";
 import { ProviderTypeForm } from "./ProviderTypeForm";
 import styles from "./provider-type.module.css";
 
@@ -91,6 +92,7 @@ export default async function ProviderTypePage({
       <main className={styles.content}>
         {!setup || setup.error ? (
           <>
+            <ProviderSetupUnavailable />
             <h1 className={styles.heading}>
               We couldn’t load your provider setup
             </h1>

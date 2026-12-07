@@ -2,6 +2,8 @@
 
 import { useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
+import { trackGrowth } from "@/lib/analytics/use-growth";
+import { useOnboardingView } from "../../onboarding-measurement";
 import { setProviderType } from "./actions";
 import styles from "./provider-type.module.css";
 
@@ -23,6 +25,7 @@ const providerTypes = [
 const saveError = "We couldn’t create your provider account. Try again.";
 
 export function ProviderTypeForm({ redirectTo }: { redirectTo: string }) {
+  useOnboardingView("provider_type_view");
   const router = useRouter();
   const [providerType, setSelectedType] = useState<ProviderType | null>(null);
   const [saving, setSaving] = useState(false);
@@ -30,7 +33,12 @@ export function ProviderTypeForm({ redirectTo }: { redirectTo: string }) {
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!providerType || saving) return;
+    if (saving) return;
+    trackGrowth("onboarding", "provider_type_submit");
+    if (!providerType) {
+      trackGrowth("onboarding", "provider_type_validation_failed");
+      return;
+    }
 
     setSaving(true);
     setError(null);
@@ -39,12 +47,15 @@ export function ProviderTypeForm({ redirectTo }: { redirectTo: string }) {
       const result = await setProviderType(providerType);
 
       if (result.success || result.code === "already-set") {
+        trackGrowth("onboarding", "provider_type_saved");
         router.replace(redirectTo);
         return;
       }
 
+      trackGrowth("onboarding", "provider_type_unavailable");
       setError(result.error || saveError);
     } catch {
+      trackGrowth("onboarding", "provider_type_unavailable");
       setError(saveError);
     }
 
@@ -55,7 +66,7 @@ export function ProviderTypeForm({ redirectTo }: { redirectTo: string }) {
     <form className={styles.form} onSubmit={handleSubmit}>
       <fieldset className={styles.choices} disabled={saving}>
         <legend className="sr-only">Provider account type</legend>
-        {providerTypes.map(({ value, label, description }) => (
+        {providerTypes.map(({ value, label, description }, index) => (
           <label key={value} className={styles.choice}>
             <input
               type="radio"
@@ -68,6 +79,19 @@ export function ProviderTypeForm({ redirectTo }: { redirectTo: string }) {
                 setSelectedType(value);
                 setError(null);
               }}
+              onInvalid={
+                index === 0
+                  ? () => {
+                      // A missing choice invalidates both radios, so count this
+                      // submit at only the first native validation event.
+                      trackGrowth("onboarding", "provider_type_submit");
+                      trackGrowth(
+                        "onboarding",
+                        "provider_type_validation_failed",
+                      );
+                    }
+                  : undefined
+              }
               required
             />
             <span className={styles.choiceText}>

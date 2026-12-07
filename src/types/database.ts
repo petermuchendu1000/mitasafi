@@ -8158,6 +8158,14 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_marketplace_growth: {
+        Args: { p_kind: string; p_bucket: string };
+        Returns: undefined;
+      };
+      get_admin_marketplace_growth: {
+        Args: { p_admin_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;
