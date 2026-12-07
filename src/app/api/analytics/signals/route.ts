@@ -14,6 +14,7 @@ import {
   skipMeasurement,
 } from "@/lib/analytics/signal-request";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { measurementDevice } from "./device-class";
 
 const signalSchema = z
   .object({
@@ -42,12 +43,23 @@ export async function POST(request: Request) {
   if (!signal.success) return reply(400);
 
   try {
-    const { error } = await createAdminClient()
+    const admin = createAdminClient();
+    const args = { p_surface: signal.data.surface, p_event: signal.data.event };
+    const deadline = AbortSignal.timeout(2000);
+    const { error } = await admin
       .rpc("record_marketplace_signal", {
-        p_surface: signal.data.surface,
-        p_event: signal.data.event,
+        ...args,
+        p_device: measurementDevice(request.headers),
       })
-      .abortSignal(AbortSignal.timeout(2000));
+      .abortSignal(deadline);
+    // PostgREST could not resolve the new signature, so no write took place.
+    // Keep recording daily counts while the migration or schema reload catches up.
+    if (error?.code === "PGRST202") {
+      const legacy = await admin
+        .rpc("record_marketplace_signal", args)
+        .abortSignal(deadline);
+      return reply(legacy.error ? 503 : 204);
+    }
     return reply(error ? 503 : 204);
   } catch {
     return reply(503);

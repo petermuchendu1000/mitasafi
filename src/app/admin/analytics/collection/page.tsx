@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import type { Metadata } from "next";
 import Link from "next/link";
 import {
@@ -14,6 +14,8 @@ import {
   isMarketplaceSignalPair,
   marketplaceSignalEvents,
 } from "@/lib/analytics/signals";
+import { parseEngagementFilters } from "@/lib/analytics/engagement";
+import { getAdminMarketplaceEngagement } from "@/lib/services/admin-marketplace-engagement";
 import {
   getAdminMarketplaceSignals,
   marketplaceOperationLabels,
@@ -24,6 +26,7 @@ import {
   type MarketplaceOperation,
 } from "@/lib/services/admin-marketplace-signals";
 import { formatCount } from "../analytics-view";
+import EngagementReport from "./EngagementReport";
 import styles from "./collection.module.css";
 
 export const metadata: Metadata = { title: "Data collection | MitaSafi Admin" };
@@ -43,9 +46,7 @@ type Report = NonNullable<
   Awaited<ReturnType<typeof getAdminMarketplaceSignals>>["data"]
 >;
 
-function reportHref(days: number, trend: Trend) {
-  return `${basePath}?days=${days}&trend=${trend}`;
-}
+type ReportHref = (days: number, trend: Trend) => string;
 
 const shortDate = new Intl.DateTimeFormat("en-KE", {
   day: "numeric",
@@ -79,10 +80,12 @@ function DailyTrend({
   report,
   trend,
   period,
+  reportHref,
 }: {
   report: Report;
   trend: Trend;
   period: number;
+  reportHref: ReportHref;
 }) {
   const maximum = Math.max(1, ...report.days.map((day) => day[trend]));
   const first = report.days[0];
@@ -158,10 +161,14 @@ function CollectionReport({
   report,
   trend,
   period,
+  reportHref,
+  engagement,
 }: {
   report: Report;
   trend: Trend;
   period: number;
+  reportHref: ReportHref;
+  engagement: ReactNode;
 }) {
   const { totals } = report;
   const emptyShare = totals.searches
@@ -219,7 +226,13 @@ function CollectionReport({
           outcomes can still appear below.
         </p>
       )}
-      <DailyTrend report={report} trend={trend} period={period} />
+      {engagement}
+      <DailyTrend
+        report={report}
+        trend={trend}
+        period={period}
+        reportHref={reportHref}
+      />
       <div className={styles.twoUp}>
         <section className={styles.panel} aria-labelledby="interaction-mix">
           <header className={styles.panelHeader}>
@@ -300,8 +313,18 @@ function CollectionReport({
             several outcomes. These totals measure activity volumes.
           </li>
           <li>
-            Interaction counters store the day, page group and event type. They
-            contain no identities, search text, or message content.
+            Public counters store event totals by date, page group, action, hour
+            and estimated device type. Older totals have day-level data only.
+          </li>
+          <li>
+            Coverage includes the public page groups above. Installed web use
+            shares the same reporting. Native app activity, unique visitors and
+            conversion attribution are outside these totals.
+          </li>
+          <li>
+            Device and hour counts include repeated events. Unknown devices
+            still count towards hourly activity. No search terms, messages or
+            account identifiers enter these counters.
           </li>
         </ul>
       </details>
@@ -315,6 +338,8 @@ export default async function AnalyticsCollectionPage({
   searchParams: Promise<{
     days?: string | string[];
     trend?: string | string[];
+    metric?: string | string[];
+    surface?: string | string[];
   }>;
 }) {
   const params = await searchParams;
@@ -323,7 +348,29 @@ export default async function AnalyticsCollectionPage({
     typeof params.trend === "string" && Object.hasOwn(trends, params.trend)
       ? (params.trend as Trend)
       : "pageViews";
-  const report = await getAdminMarketplaceSignals(period);
+  const { metric, surface } = parseEngagementFilters(
+    params.metric,
+    params.surface,
+  );
+  const reportHref: ReportHref = (days, trend) => {
+    const query = new URLSearchParams({ days: String(days), trend });
+    if (metric !== "all") query.set("metric", metric);
+    if (surface !== "all") query.set("surface", surface);
+    return `${basePath}?${query}`;
+  };
+  const [report, engagementData] = await Promise.all([
+    getAdminMarketplaceSignals(period),
+    getAdminMarketplaceEngagement(period, metric, surface),
+  ]);
+  const engagement = (
+    <EngagementReport
+      report={engagementData}
+      period={period}
+      trend={trend}
+      metric={metric}
+      surface={surface}
+    />
+  );
   return (
     <section className={styles.page} aria-labelledby="collection-title">
       <Link href="/admin/analytics" className={styles.link} prefetch={false}>
@@ -355,20 +402,29 @@ export default async function AnalyticsCollectionPage({
             href={`${basePath}/export?days=${period}`}
             download
           >
-            <Download size={17} aria-hidden="true" /> Download CSV
+            <Download size={17} aria-hidden="true" /> Download daily CSV
           </a>
         )}
       </div>
       {report.data ? (
-        <CollectionReport report={report.data} trend={trend} period={period} />
+        <CollectionReport
+          report={report.data}
+          trend={trend}
+          period={period}
+          reportHref={reportHref}
+          engagement={engagement}
+        />
       ) : (
-        <div className={styles.panel} role="status">
-          <h2>Collection report unavailable</h2>
-          <p>Try loading this period again.</p>
-          <a className={styles.link} href={reportHref(period, trend)}>
-            Reload report
-          </a>
-        </div>
+        <>
+          <div className={styles.panel} role="status">
+            <h2>Collection report unavailable</h2>
+            <p>Try loading this period again.</p>
+            <a className={styles.link} href={reportHref(period, trend)}>
+              Reload report
+            </a>
+          </div>
+          {engagement}
+        </>
       )}
     </section>
   );

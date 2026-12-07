@@ -192,9 +192,11 @@ export default function PrivacyPage() {
       <LegalSection heading="8. Cookies">
         <p>
           Cookies keep you signed in and remember your analytics preference in
-          this browser. Public activity counts use the day, page group and
-          action. We measure marketplace outcomes separately from the records
-          created when people use the service.
+          this browser. Public activity counts use the day and hour, page group,
+          action and estimated device type. We estimate device type from
+          standard browser request information and store the category in the
+          counter. Marketplace outcomes are counted separately from service
+          records.
         </p>
         <AnalyticsPreference />
       </LegalSection>

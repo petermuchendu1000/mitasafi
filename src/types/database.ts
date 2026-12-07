@@ -8086,11 +8086,21 @@ export type Database = {
         Returns: Json;
       };
       record_marketplace_signal: {
-        Args: { p_surface: string; p_event: string };
+        Args: { p_surface: string; p_event: string; p_device?: string };
         Returns: undefined;
       };
       get_admin_marketplace_signals: {
         Args: { p_admin_id: string; p_days: number };
+        Returns: Json;
+      };
+      get_admin_marketplace_engagement: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_metric: string;
+          p_surface?: string | null;
+        };
         Returns: Json;
       };
       list_admin_audit_events: {

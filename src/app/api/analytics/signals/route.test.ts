@@ -39,12 +39,14 @@ beforeEach(() => {
   abortSignal.mockResolvedValue({ error: null });
 });
 
-test("sends exactly two allowlisted values to the counter, with no request metadata", async () => {
+test("sends only the allowlisted event, surface and coarse device", async () => {
   const response = await POST(
     signal(payload, {
       referer: "https://example.invalid/private?token=hidden",
       cookie: "test-identity=hidden",
       "x-forwarded-for": "192.0.2.8",
+      "user-agent":
+        "Mozilla/5.0 (Linux; Android 16; Hidden Device Model) Mobile Safari/537.36",
     }),
   );
 
@@ -53,6 +55,7 @@ test("sends exactly two allowlisted values to the counter, with no request metad
   expect(rpc).toHaveBeenCalledWith("record_marketplace_signal", {
     p_surface: "rentals",
     p_event: "search_empty",
+    p_device: "phone",
   });
   expect(rpc).toHaveBeenCalledTimes(1);
   expect(abortSignal).toHaveBeenCalledWith(expect.any(AbortSignal));
@@ -73,6 +76,7 @@ test.each([
   { ...payload, query: "Private search" },
   { ...payload, user_id: "private identifier" },
   { ...payload, privacy: "ignore" },
+  { ...payload, device: "phone" },
   { ...payload, surface: "/dashboard/profile/other-user" },
   { surface: "home", event: "search_empty" },
   { ...payload, padding: "x".repeat(140) },
@@ -106,4 +110,16 @@ test("returns a generic status when a database counter fails", async () => {
 
   expect(result.status).toBe(503);
   expect(await result.text()).toBe("");
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+test("preserves daily collection when the new RPC signature is unavailable", async () => {
+  abortSignal.mockResolvedValueOnce({ error: { code: "PGRST202" } });
+
+  expect((await POST(signal())).status).toBe(204);
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenLastCalledWith("record_marketplace_signal", {
+    p_surface: "rentals",
+    p_event: "search_empty",
+  });
 });

@@ -41,8 +41,8 @@ export function AnalyticsPreference() {
       </h3>
       <p className="text-sm">
         Let MitaSafi count public page visits and actions to improve search and
-        browsing. The counter records the type of page and action, without
-        linking either to you.
+        browsing. We group these counts by page type, action, hour and general
+        device type without linking them to you.
       </p>
       <label className="inline-flex min-h-11 cursor-pointer items-center gap-3 text-sm font-semibold text-gray-900">
         <input
