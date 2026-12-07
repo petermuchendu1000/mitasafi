@@ -114,7 +114,10 @@ const MIN_VERSION = 20250000000000;
  * executes the moment the migration runs, and a function body executes later.
  * Only the delimiters are structural.
  */
-export function strip(sql, { strings = true, anomalies = null } = {}) {
+export function strip(
+  sql,
+  { strings = true, anomalies = null, inDollarBody = false } = {},
+) {
   const blank = (s) => s.replace(/[^\n]/g, " ");
   const note = (what) => {
     if (anomalies && !anomalies.includes(what)) anomalies.push(what);
@@ -171,7 +174,7 @@ export function strip(sql, { strings = true, anomalies = null } = {}) {
         tag +
         strip(
           body.slice(tag.length, body.length - (end === -1 ? 0 : tag.length)),
-          { strings, anomalies },
+          { strings, anomalies, inDollarBody: true },
         );
       if (end !== -1) out += tag;
       i += body.length;
@@ -205,7 +208,13 @@ export function strip(sql, { strings = true, anomalies = null } = {}) {
         }
         j++;
       }
-      if (!closed) note("unterminated string literal");
+      // Only at top level. A dollar-quoted body is itself a literal, so an
+      // apostrophe in it is usually prose, not a delimiter:
+      //   COMMENT ON TABLE public.bookings IS $$it's a booking$$;
+      // is legal SQL that this rule reported as unparseable. The hazard the
+      // rule exists for -- an unterminated literal swallowing the rest of the
+      // FILE -- can only happen at depth 0, so that is where it is reported.
+      if (!closed && !inDollarBody) note("unterminated string literal");
       const lit = sql.slice(i, j);
       out += strings ? blank(lit) : lit;
       i = j;
@@ -222,6 +231,31 @@ export function strip(sql, { strings = true, anomalies = null } = {}) {
 export function statements(text) {
   return text
     .split(";")
+    .map((s) => s.replace(/\s+/g, " ").trim())
+    .filter(Boolean);
+}
+
+/**
+ * statements(), plus the statements INSIDE PL/pgSQL bodies.
+ *
+ * Splitting on ";" alone is not enough. A trigger function body reads
+ *
+ *     CREATE OR REPLACE FUNCTION f() ... AS $$ BEGIN DELETE FROM public.payments; ...
+ *
+ * and the first ";"-delimited chunk starts with CREATE, so a rule anchored on
+ * "^DELETE" never sees the unqualified DELETE sitting inside it. That is a real
+ * miss and a serious one: redefining a hot trigger function arms destruction
+ * that fires on the next ordinary write rather than at apply time, so CI going
+ * green is itself the delivery mechanism.
+ *
+ * Also split on BEGIN and LOOP, which open a statement in PL/pgSQL and cannot
+ * appear inside a WHERE clause. THEN, ELSE and END are deliberately NOT split
+ * on: they occur inside CASE expressions, so splitting there would tear the
+ * WHERE off a scoped UPDATE and report it as unqualified.
+ */
+export function subStatements(text) {
+  return text
+    .split(/;|\bBEGIN\b|\bLOOP\b/i)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
@@ -427,6 +461,27 @@ export const RULES = [
     },
   },
   {
+    id: "permissive-client-policy",
+    pass: "statement",
+    why:
+      "a policy with USING (true) for anon or PUBLIC publishes every row of the table on the " +
+      "internet, because PostgREST exposes public tables directly under the anon key. This is the " +
+      "drop-every-policy outcome reached by addition instead of subtraction, and it reads as " +
+      "ordinary work in review",
+    // Requires the CONJUNCTION: policy statement AND a client role AND a
+    // literally-true predicate. USING (true) alone is routine for service_role.
+    // This rule was almost left out, because the tree has 5 legitimate
+    // instances on public reference catalogues (services, service_categories,
+    // service_subcategories, service_types) and no amount of text can tell a
+    // public catalogue from a payments table. It is in with those 3 files
+    // allowlisted, because the alternative is that "anon can read every row of
+    // public.profiles" merges silently.
+    test: (s) =>
+      /^(?:CREATE|ALTER)\s+POLICY\b/i.test(s) &&
+      /\bTO\b[^;]{0,80}?\b(?:anon|public)\b/i.test(s) &&
+      /\bUSING\s*\(\s*true\s*\)/i.test(s),
+  },
+  {
     id: "lossy-or-unlogged",
     pass: "statement",
     why:
@@ -478,9 +533,24 @@ export const RULES = [
     why:
       "a WHERE clause that is always true deletes or rewrites every row, so it is an unqualified " +
       "statement wearing a predicate",
-    test: (s) =>
-      /^(?:DELETE\s+FROM|UPDATE)\b/i.test(s) &&
-      /\bWHERE\s+(?:\(\s*)?(?:1\s*=\s*1|true)\s*(?:\))?\s*$/i.test(s),
+    test: (s) => {
+      if (!/^(?:DELETE\s+FROM|UPDATE)\b/i.test(s)) return false;
+      const w = /\bWHERE\b(.*)$/i.exec(s);
+      if (!w) return false;
+      const pred = w[1]
+        .replace(/[()\s]+/g, " ")
+        .trim()
+        .replace(/;$/, "");
+      // Each of these is true for every row, so the predicate is decoration.
+      // "WHERE id IS NOT NULL" on a primary key and "WHERE id = id" both
+      // destroyed every row while passing the earlier 1=1/true check.
+      if (/^(?:1\s*=\s*1|true)$/i.test(pred)) return true;
+      if (/^[\w."]+\s+IS\s+NOT\s+NULL$/i.test(pred)) return true;
+      const selfEq = /^([\w."]+)\s*=\s*([\w."]+)$/.exec(pred);
+      if (selfEq && selfEq[1].toLowerCase() === selfEq[2].toLowerCase())
+        return true;
+      return false;
+    },
   },
   {
     id: "unparseable",
@@ -533,7 +603,7 @@ export function scanFile(basename, sql) {
   const anomalies = [];
   const noStrings = strip(sql, { strings: true, anomalies });
   const withStrings = strip(sql, { strings: false });
-  const stmts = statements(noStrings);
+  const stmts = subStatements(noStrings);
   const found = [];
 
   for (const rule of RULES) {
@@ -901,6 +971,41 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
       "SELECT 'DROP TABLE x';\n\\g",
       "query-generated-ddl",
     ],
+    // Found by red-teaming this guard. Every one of these passed with ZERO
+    // findings. The first two are the worst kind: the migration itself destroys
+    // nothing, so CI going green IS the delivery mechanism, and the damage
+    // lands on the next ordinary write. update_updated_at() is real and wired
+    // to 32 triggers in this schema.
+    [
+      "destruction armed in a hot trigger function",
+      "20260101000000_x.sql",
+      "CREATE OR REPLACE FUNCTION update_updated_at() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN DELETE FROM public.payments; NEW.updated_at = now(); RETURN NEW; END; $$;",
+      "delete-no-where",
+    ],
+    [
+      "truncate armed in a function body",
+      "20260101000000_x.sql",
+      "CREATE OR REPLACE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN TRUNCATE public.booking_payments CASCADE; RETURN NEW; END; $$;",
+      "truncate",
+    ],
+    [
+      "IS NOT NULL on a primary key is a tautology",
+      "20260101000000_x.sql",
+      "DELETE FROM public.payments WHERE id IS NOT NULL;",
+      "tautological-where",
+    ],
+    [
+      "a column compared to itself is a tautology",
+      "20260101000000_x.sql",
+      "UPDATE public.payments SET amount_cents = 0 WHERE id = id;",
+      "tautological-where",
+    ],
+    [
+      "every row of profiles published to anon",
+      "20260101000000_x.sql",
+      "CREATE POLICY p_all ON public.profiles FOR SELECT TO anon USING (true);",
+      "permissive-client-policy",
+    ],
   ];
 
   /**
@@ -1031,15 +1136,25 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
       "a.sql",
       "ALTER TABLE public.profiles ALTER COLUMN phone TYPE text;",
     ],
-    // Deliberately NOT guarded: a permissive read policy for anon. Measured 5
-    // legitimate occurrences on public reference tables (services,
-    // service_categories, service_types), and no amount of text can tell a
-    // public catalog from a payments table. Guarding it would fail CI on day
-    // one for no benefit.
+    // A dollar-quoted body is itself a literal, so an apostrophe in it is
+    // prose. This legal statement was reported as unparseable until the
+    // unterminated-literal anomaly was restricted to depth 0.
     [
-      "a public read policy",
+      "an apostrophe inside a dollar-quoted comment",
       "a.sql",
-      "CREATE POLICY services_public_read ON public.services FOR SELECT TO anon, authenticated USING (true);",
+      "COMMENT ON TABLE public.bookings IS $$it's a booking$$;",
+    ],
+    // Sub-statement splitting must not tear the WHERE off a scoped statement.
+    // This is why BEGIN and LOOP are split on and THEN, ELSE and END are not.
+    [
+      "a CASE expression in a scoped update",
+      "a.sql",
+      "UPDATE public.b SET s = CASE WHEN a THEN 1 ELSE 2 END WHERE id = 5;",
+    ],
+    [
+      "service_role with USING (true)",
+      "a.sql",
+      "CREATE POLICY x ON public.bookings FOR ALL TO service_role USING (true) WITH CHECK (true);",
     ],
   ];
 

@@ -62,6 +62,12 @@ drop-column 20260344000000_verification_single_source.sql
 # "WHERE created_at < now()" is scoped and would empty the table. One entry
 # here is the price of getting a human to look at every future one.
 auth-table-write 20260309000001_delete_seeded_demo_providers.sql
+# Same statement, second rule. It sits inside a DO block, so it only became
+# visible once the statement splitter started looking inside PL/pgSQL bodies --
+# which it does because redefining a hot trigger function is how destruction
+# gets armed to fire later. Two rules covering one reviewed statement is
+# defence in depth, not duplication.
+managed-schema-mutation 20260309000001_delete_seeded_demo_providers.sql
 
 # --- UPDATE auth.users, inside the account-erasure RPC, scoped to one user.
 # Reviewed at 20260353000000_account_erasure.sql:334. It builds
@@ -76,3 +82,21 @@ auth-table-write 20260309000001_delete_seeded_demo_providers.sql
 # Kept blunt for the same reason as auth-table-write above: credentials exist
 # nowhere else, so every future write to this table should get a human's eyes.
 auth-credential-write 20260353000000_account_erasure.sql
+
+# --- CREATE POLICY ... FOR SELECT TO anon, authenticated USING (true) on the
+# public service catalogue. Five statements across three files, each read in
+# full: services, service_categories, service_subcategories and service_types.
+# All are FOR SELECT (read-only) on reference data the marketplace is supposed
+# to publish, which is why browse pages work for a signed-out visitor.
+#
+# This rule nearly did not ship, because these five are legitimate and no
+# static check can tell a public catalogue from a payments table. It is in
+# anyway, with these three files named, because the shape it catches is
+# "anon can read every row of public.profiles" arriving as a one-line addition
+# that reads like ordinary work. Three reviewed entries is a fair price.
+#
+# Before adding a fourth entry here: a new USING (true) policy for anon is
+# almost never what you want. Scope the predicate instead.
+permissive-client-policy 20260312000000_rls_complete_coverage.sql
+permissive-client-policy 20260316000000_restore_missing_objects.sql
+permissive-client-policy 20260339000000_public_listing_visibility.sql
