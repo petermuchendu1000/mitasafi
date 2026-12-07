@@ -13,6 +13,7 @@ import {
   Megaphone,
   MessagesSquare,
   ScrollText,
+  SlidersHorizontal,
   Users,
   Wallet,
 } from "lucide-react";
@@ -42,6 +43,7 @@ const navItems = [
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
   { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
   { href: "/admin/announcements", label: "Announcements", icon: Megaphone },
+  { href: "/admin/features", label: "Feature flags", icon: SlidersHorizontal },
 ];
 
 export function AdminShell({
@@ -90,7 +92,10 @@ export function AdminShell({
                 aria-current={exact ? "page" : nested ? "location" : undefined}
               >
                 <Icon size={17} aria-hidden="true" />
-                {label}
+                {href === "/admin/announcements" ? <>
+                  <span className={styles.fullLabel}>{label}</span>
+                  <span className={styles.shortLabel}>Notices</span>
+                </> : label}
               </Link>
             );
           })}

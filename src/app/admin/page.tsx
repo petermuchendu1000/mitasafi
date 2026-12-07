@@ -127,6 +127,12 @@ export default async function AdminDashboardPage() {
               Manage announcements <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section className={styles.overview} aria-labelledby="feature-flags-title">
+            <h2 id="feature-flags-title">Feature flags</h2>
+            <Link className={styles.queueLink} href="/admin/features">
+              Manage rollouts <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">

@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Footer } from "@/components/landing/Footer";
@@ -10,6 +11,7 @@ import { CompareBar, CompareProvidersProvider } from "@/components/services/Comp
 import { ProviderCard } from "@/components/services/ProviderCard";
 import { ServiceSearchAutocomplete } from "@/components/services/ServiceSearchAutocomplete";
 import { PROVIDERS_PER_PAGE, SERVICE_CATEGORIES } from "@/lib/constants";
+import { isProviderComparisonEnabled } from "@/lib/feature-flags/provider-comparison";
 import { getCategoriesWithSubs } from "@/lib/services/categories";
 import { getProviders } from "@/lib/services/providers";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -55,9 +57,10 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
     if (typeof value === "string" && value) params.set(key, value);
   }
   const { filters, page, areas, location } = parseBrowseFilters(params);
-  const [result, categories] = await Promise.all([
+  const [result, categories, comparisonEnabled] = await Promise.all([
     getProviders({ filters, page, pageSize: PROVIDERS_PER_PAGE }),
     getCategoriesWithSubs(),
+    isProviderComparisonEnabled(),
   ]);
   const { providers, pagination, error } = result;
   const area = areas.length === 1 ? findMarketplaceArea(areas[0]) ?? areas[0] : undefined;
@@ -72,9 +75,10 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
     ?? categories.find((item) => item.slug === filters.category)?.name;
   const scoped = locationParams(params);
   const filtered = params.toString() !== scoped.toString();
+  const ComparisonBoundary = comparisonEnabled ? CompareProvidersProvider : Fragment;
 
   return (
-    <CompareProvidersProvider>
+    <ComparisonBoundary>
       <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
         <a className={homeStyles.skipLink} href="#provider-results">Skip to service providers</a>
         <HomeNavbar activePage="services" />
@@ -89,7 +93,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
               <div className={styles.introLayout}>
                 <div>
                   <h1 id="services-title">{placeName ? `Home services in ${placeName}` : "Find home services in Kenya"}</h1>
-                  <p>Compare local cleaners, movers and fundis.</p>
+                  <p>{comparisonEnabled ? "Compare" : "Find"} local cleaners, movers and fundis.</p>
                 </div>
                 <ServiceSearchAutocomplete key={filters.search} variant="browse" placeholder="Try “house cleaning”"
                   showPopularOnFocus className={styles.search} />
@@ -135,7 +139,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   <ul key={params.toString()} className={styles.cards} aria-label="Service providers" role="list">
                     {providers.map((provider, index) => (
                       <li key={provider.id}><ProviderCard provider={provider} variant="marketplace"
-                        priority={index === 0} eagerImage={index < 3} /></li>
+                        priority={index === 0} eagerImage={index < 3} showCompare={comparisonEnabled} /></li>
                     ))}
                   </ul>
                   {pagination.totalPages > 1 && (
@@ -162,8 +166,8 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
           </div>
         </main>
         <Footer />
-        <CompareBar className={styles.compareBar} />
+        {comparisonEnabled && <CompareBar className={styles.compareBar} />}
       </div>
-    </CompareProvidersProvider>
+    </ComparisonBoundary>
   );
 }

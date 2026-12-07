@@ -2209,6 +2209,7 @@ export type Database = {
           flag_name: string;
           id: string;
           is_enabled: boolean | null;
+          revision: number;
           rollout_percentage: number | null;
           updated_at: string | null;
         };
@@ -2221,6 +2222,7 @@ export type Database = {
           flag_name: string;
           id?: string;
           is_enabled?: boolean | null;
+          revision?: number;
           rollout_percentage?: number | null;
           updated_at?: string | null;
         };
@@ -2233,6 +2235,7 @@ export type Database = {
           flag_name?: string;
           id?: string;
           is_enabled?: boolean | null;
+          revision?: number;
           rollout_percentage?: number | null;
           updated_at?: string | null;
         };
@@ -8009,6 +8012,17 @@ export type Database = {
           p_resolution?: string | null;
         };
         Returns: boolean;
+      };
+      update_admin_feature_flag: {
+        Args: {
+          p_admin_id: string;
+          p_flag_key: string;
+          p_expected_revision: number;
+          p_enabled: boolean;
+          p_rollout_percentage: number;
+          p_reason: string;
+        };
+        Returns: string;
       };
       preview_admin_announcement: {
         Args: { p_admin_id: string; p_audience: string };

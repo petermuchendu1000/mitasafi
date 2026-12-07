@@ -102,6 +102,10 @@ export function PageViewTracker() {
     if (prevPathRef.current === pathname) return;
     prevPathRef.current = pathname;
 
+    // Keep operator traffic out of marketplace metrics and avoid queuing
+    // analytics server actions ahead of admin navigation and form submissions.
+    if (pathname === "/admin" || pathname.startsWith("/admin/")) return;
+
     track("page_view");
   }, [pathname, track]);
 
