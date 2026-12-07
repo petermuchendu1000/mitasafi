@@ -77,7 +77,6 @@ const serviceResult = {
     totalPages: 0,
     hasMore: false,
   },
-  error: null,
 };
 
 beforeEach(() => {
