@@ -159,7 +159,7 @@ async function HomeFooter() {
         <LocalSearchDirectory available={available} />
         <div className={styles.footerBottom}>
           <span>© {new Date().getFullYear()} MitaSafi</span>
-          <div><Link href="/privacy">Privacy</Link><Link href="/terms">Terms</Link></div>
+          <div><Link href="/privacy">Privacy</Link><Link href="/privacy#measurement">Analytics preference</Link><Link href="/terms">Terms</Link></div>
         </div>
       </div>
     </footer>

@@ -263,7 +263,7 @@
 .footerGrid nav a { color: var(--line); display: flex; align-items: center; min-height: 44px; font-size: .94rem; line-height: 1.42; }
 .footerGrid a:hover, .footerBottom a:hover { text-decoration: underline; text-underline-offset: .22em; }
 .footerBottom { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; border-top: 1px solid color-mix(in srgb, var(--paper) 24%, transparent); margin-top: 14px; padding-top: 7px; color: var(--line); font-size: .875rem; }
-.footerBottom > div { display: flex; align-items: center; gap: 16px; }
+.footerBottom > div { display: flex; flex-wrap: wrap; align-items: center; gap: 0 16px; }
 .footerBottom a { display: flex; align-items: center; min-height: 44px; }
 
 .directory { border-top: 1px solid var(--line); margin-top: 24px; padding-top: 21px; }

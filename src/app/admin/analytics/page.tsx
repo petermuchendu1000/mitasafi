@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { CalendarDays, ChevronDown, Info } from "lucide-react";
+import { ArrowRight, CalendarDays, ChevronDown, Info } from "lucide-react";
 import {
   adminAnalyticsPeriods,
   getAdminAnalytics,
@@ -248,6 +248,9 @@ export default async function AdminAnalyticsPage({
         <p>
           Booking, payment and provider activity for the services marketplace.
         </p>
+        <Link href="/admin/analytics/collection" className={`${styles.textLink} justify-self-start`} prefetch={false}>
+          View data collection <ArrowRight size={17} aria-hidden="true" />
+        </Link>
       </header>
       <ReportingPeriod
         filters={filters}

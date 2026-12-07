@@ -1,115 +1,128 @@
-// =============================================================================
-// MITASAFI: CLIENT-SIDE ANALYTICS HOOK
-// =============================================================================
-// React hook + utilities for tracking user interactions from client components.
-//
-// Usage:
-//   const { track } = useAnalytics();
-//   track("card_click", { providerId: "abc", position: 3 });
-//
-// Session ID persists in sessionStorage so events within one browsing
-// session can be correlated without requiring auth.
-// =============================================================================
-
 "use client";
 
-import { useCallback, useRef, useEffect } from "react";
-import { usePathname } from "next/navigation";
-import { accountDataPath } from "@/lib/account-data/options";
+import { useEffect, useRef } from "react";
+import { usePathname, useSearchParams } from "next/navigation";
 import {
-  trackEvent,
-  logSearchQuery,
-  type AnalyticsEventName,
-} from "@/lib/analytics/events";
+  analyticsOptedOut,
+  isMarketplaceSignalPair,
+  marketplaceSignalsEndpoint,
+  marketplaceSurface,
+  type MarketplaceSignalEvent,
+  type MarketplaceSignalSurface,
+} from "./signals";
 
-// =============================================================================
-// SESSION ID
-// =============================================================================
+export function trackMarketplaceSignal(
+  surface: MarketplaceSignalSurface,
+  event: MarketplaceSignalEvent,
+) {
+  if (!isMarketplaceSignalPair(surface, event)) return;
+  sendMeasurement(marketplaceSignalsEndpoint, { surface, event });
+}
 
-const SESSION_KEY = "mts_sid";
+export function sendMeasurement(
+  endpoint: string,
+  payload: Record<string, string>,
+) {
+  if (typeof window === "undefined") return;
 
-function getSessionId(): string {
-  if (typeof window === "undefined") return "";
+  try {
+    const browser = navigator as Navigator & { globalPrivacyControl?: boolean };
+    if (
+      browser.globalPrivacyControl ||
+      browser.doNotTrack === "1" ||
+      analyticsOptedOut(document.cookie)
+    )
+      return;
 
-  let sid = sessionStorage.getItem(SESSION_KEY);
-  if (!sid) {
-    sid = crypto.randomUUID();
-    sessionStorage.setItem(SESSION_KEY, sid);
+    void fetch(endpoint, {
+      method: "POST",
+      mode: "same-origin",
+      credentials: "omit",
+      referrerPolicy: "no-referrer",
+      cache: "no-store",
+      headers: { "Content-Type": "application/json" },
+      keepalive: true,
+      body: JSON.stringify(payload),
+    }).catch(() => {});
+  } catch {
+    // Measurement is optional even in browsers that disable cookie access.
   }
-  return sid;
 }
-
-// =============================================================================
-// HOOK
-// =============================================================================
-
-export function useAnalytics() {
-  const pathname = usePathname();
-  const pathnameRef = useRef(pathname);
-
-  useEffect(() => {
-    pathnameRef.current = pathname;
-  }, [pathname]);
-
-  /**
-   * Track a generic event. Fire-and-forget — never blocks UI.
-   */
-  const track = useCallback(
-    (eventName: AnalyticsEventName, properties?: Record<string, unknown>) => {
-      // Intentionally not awaited — fire and forget
-      trackEvent({
-        eventName,
-        properties,
-        pagePath: pathnameRef.current,
-        referrer: typeof document !== "undefined" ? document.referrer : undefined,
-        sessionId: getSessionId(),
-      }).catch(() => {
-        // Swallow — analytics must never break UX
-      });
-    },
-    []
-  );
-
-  /**
-   * Log a search query for search analytics.
-   */
-  const logSearch = useCallback(
-    (query: string, resultsCount: number, categoryContext?: string) => {
-      logSearchQuery({
-        query,
-        resultsCount,
-        categoryContext,
-      }).catch(() => {});
-    },
-    []
-  );
-
-  return { track, logSearch } as const;
-}
-
-// =============================================================================
-// PAGE VIEW TRACKER (drop-in component)
-// =============================================================================
-// Place <PageViewTracker /> in layout.tsx to auto-track page_view events.
-// =============================================================================
 
 export function PageViewTracker() {
-  const { track } = useAnalytics();
   const pathname = usePathname();
-  const prevPathRef = useRef<string | null>(null);
+  const previous = useRef<string | null>(null);
 
   useEffect(() => {
-    // Avoid double-fire for the same path (StrictMode)
-    if (prevPathRef.current === pathname) return;
-    prevPathRef.current = pathname;
+    if (previous.current === pathname) return;
+    previous.current = pathname;
 
-    // Keep operator traffic out of marketplace metrics and avoid queuing
-    // analytics server actions ahead of admin navigation and form submissions.
-    if (pathname === "/admin" || pathname.startsWith("/admin/")) return;
-    if (pathname === accountDataPath) return;
+    const surface = marketplaceSurface(pathname);
+    if (!surface) return;
 
-    track("page_view");
-  }, [pathname, track]);
+    trackMarketplaceSignal(surface, "page_view");
+  }, [pathname]);
+
+  useEffect(() => {
+    function handleNavigation(event: MouseEvent) {
+      if (!(event.target instanceof Element)) return;
+      const target = event.target.closest(
+        "a[href], button, input, select, textarea, summary",
+      );
+      if (
+        !(target instanceof HTMLAnchorElement) ||
+        target.origin !== location.origin
+      )
+        return;
+
+      const surface = marketplaceSurface(location.pathname);
+      if (!surface) return;
+      if (target.dataset.marketplaceFilter === "true")
+        trackMarketplaceSignal(surface, "filter_use");
+      const destination = marketplaceSurface(target.pathname);
+      if (destination === "provider_detail")
+        trackMarketplaceSignal(surface, "provider_open");
+      if (destination === "rental_detail")
+        trackMarketplaceSignal(surface, "listing_open");
+    }
+
+    document.addEventListener("click", handleNavigation, true);
+    return () => document.removeEventListener("click", handleNavigation, true);
+  }, []);
+
+  return null;
+}
+
+export function RequestOpenSignal() {
+  const measured = useRef(false);
+
+  useEffect(() => {
+    if (measured.current) return;
+    measured.current = true;
+    trackMarketplaceSignal("service_request", "request_open");
+  }, []);
+
+  return null;
+}
+
+export function SearchResultSignal({
+  surface,
+  found,
+}: {
+  surface: "service_browse" | "rentals";
+  found: boolean;
+}) {
+  const search = useSearchParams();
+  const lastView = useRef<string | null>(null);
+
+  useEffect(() => {
+    // The query is used only to distinguish navigations in this view. The
+    // request contains only the surface and the presence of results.
+    const view = search.toString();
+    if (lastView.current === view) return;
+    lastView.current = view;
+    trackMarketplaceSignal(surface, found ? "search_results" : "search_empty");
+  }, [found, search, surface]);
 
   return null;
 }

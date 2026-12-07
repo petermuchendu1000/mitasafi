@@ -46,6 +46,7 @@ const footerLinks = {
     title: "Legal",
     links: [
       { label: "Privacy Policy", href: "/privacy" },
+      { label: "Analytics preference", href: "/privacy#measurement" },
       { label: "Terms of Service", href: "/terms" },
       { label: "Cookie Policy", href: "/cookies" },
       { label: "Tenant Rights", href: "/tenant-rights" },

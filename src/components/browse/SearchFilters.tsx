@@ -3,6 +3,7 @@
 import { useRef, useTransition, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
 import { findPlace, places } from "@/lib/site/places";
 import styles from "@/app/properties/rentals.module.css";
 
@@ -125,6 +126,7 @@ export function SearchFilters() {
   function navigate(next: URLSearchParams) {
     next.delete("page");
     const query = next.toString();
+    if (query !== search.toString()) trackMarketplaceSignal("rentals", "filter_use");
     startTransition(() => router.push(query ? `/properties?${query}` : "/properties", { scroll: false }));
   }
 

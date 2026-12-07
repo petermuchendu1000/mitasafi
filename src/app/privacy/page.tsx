@@ -6,6 +6,7 @@ import {
 } from "@/components/legal/LegalPage";
 import { LEGAL_CONTACT_EMAIL, SUBPROCESSORS } from "@/lib/site/legal";
 import { SITE_DOMAIN } from "@/lib/site/urls";
+import { AnalyticsPreference } from "./AnalyticsPreference";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | MitaSafi",
@@ -190,9 +191,12 @@ export default function PrivacyPage() {
 
       <LegalSection heading="8. Cookies">
         <p>
-          We use cookies that are necessary to keep you signed in. We do not use
-          advertising cookies.
+          Cookies keep you signed in and remember your analytics preference in
+          this browser. Public activity counts use the day, page group and
+          action. We measure marketplace outcomes separately from the records
+          created when people use the service.
         </p>
+        <AnalyticsPreference />
       </LegalSection>
 
       <LegalSection heading="9. Changes and contact">

@@ -8085,6 +8085,14 @@ export type Database = {
         Args: { p_admin_id: string; p_from: string; p_to: string };
         Returns: Json;
       };
+      record_marketplace_signal: {
+        Args: { p_surface: string; p_event: string };
+        Returns: undefined;
+      };
+      get_admin_marketplace_signals: {
+        Args: { p_admin_id: string; p_days: number };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

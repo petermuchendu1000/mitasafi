@@ -27,6 +27,7 @@ import Image from "next/image";
 import Link from "next/link";
 import { ChevronDown, Scale, Star, X } from "lucide-react";
 import { HomeIcon } from "@/components/landing/HomeIcons";
+import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
 import { cn } from "@/lib/utils";
 import { formatServicePrice, TIER_CONFIG, getCategoryById, type PriceType } from "@/lib/constants";
 import { canInstantBook, getResponseTimeLabel, type ServiceProviderCardData } from "@/types/service-providers";
@@ -222,7 +223,10 @@ export function CompareBar({ className }: CompareBarProps) {
           <button
             type="button"
             ref={compare}
-            onClick={() => setShowModal(true)}
+            onClick={() => {
+              setShowModal(true);
+              trackMarketplaceSignal("service_browse", "compare_open");
+            }}
             disabled={providers.length < 2}
             className={cn(
               "inline-flex min-h-11 items-center gap-2 px-2.5 rounded-lg font-medium text-sm transition-colors",

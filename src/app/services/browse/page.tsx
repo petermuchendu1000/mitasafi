@@ -10,6 +10,7 @@ import homeStyles from "@/components/landing/HomePage.module.css";
 import { CompareBar, CompareProvidersProvider } from "@/components/services/CompareProviders";
 import { ProviderCard } from "@/components/services/ProviderCard";
 import { ServiceSearchAutocomplete } from "@/components/services/ServiceSearchAutocomplete";
+import { SearchResultSignal } from "@/lib/analytics/use-analytics";
 import { PROVIDERS_PER_PAGE, SERVICE_CATEGORIES } from "@/lib/constants";
 import { isProviderComparisonEnabled } from "@/lib/feature-flags/provider-comparison";
 import { getCategoriesWithSubs } from "@/lib/services/categories";
@@ -111,13 +112,16 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   return (
                     <li key={value}>
                       <Link href={browseHref(next)} aria-current={value === (filters.category ?? "") ? "page" : undefined}
-                        scroll={false} prefetch={false}><HomeIcon name={icon} size={19} /> {label}</Link>
+                        scroll={false} prefetch={false} data-marketplace-filter={value !== (filters.category ?? "")}><HomeIcon name={icon} size={19} /> {label}</Link>
                     </li>
                   );
                 })}
               </ul>
             </nav>
             <BrowseControls categories={categories} />
+            {!error && page === 1 && (filters.search || filters.serviceId) && (
+              <SearchResultSignal surface="service_browse" found={pagination.total > 0} />
+            )}
 
             <section className={styles.results} id="provider-results" tabIndex={-1} aria-labelledby="provider-results-title">
               <div className={styles.resultsHeader}>
@@ -131,7 +135,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   <p>{error ? "Try again in a moment." : pagination.total ? "Return to the first page to see the results." : "Try another service or nearby location."}</p>
                   {error ? <a className={styles.outlineButton} href={browseHref(params, "#provider-results")}>Try again</a>
                     : pagination.total ? <Link className={styles.outlineButton} href={linkToPage(params, 1)}>Back to page 1</Link>
-                      : filtered ? <Link className={styles.outlineButton} href={browseHref(scoped, "#provider-results")}>Reset filters</Link>
+                      : filtered ? <Link className={styles.outlineButton} href={browseHref(scoped, "#provider-results")} data-marketplace-filter="true">Reset filters</Link>
                         : <Link className={styles.outlineButton} href={scoped.size ? "/services/browse" : "/find"}>{scoped.size ? "Browse across Kenya" : "Explore services by location"}</Link>}
                 </div>
               ) : (

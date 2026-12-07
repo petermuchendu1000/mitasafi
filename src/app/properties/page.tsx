@@ -6,6 +6,7 @@ import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { ListingsGrid, SearchFilters } from "@/components/browse";
+import { SearchResultSignal } from "@/lib/analytics/use-analytics";
 import { searchListings, type SearchParams } from "@/lib/listings/search";
 import { createClient } from "@/lib/supabase/server";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -116,6 +117,9 @@ export default async function BrowsePropertiesPage({ searchParams }: PageProps) 
 
         <div className={styles.wrap}>
           <SearchFilters />
+          {!result.error && criteria.page === 1 && criteria.query && (
+            <SearchResultSignal surface="rentals" found={result.total > 0} />
+          )}
           <ListingsGrid {...result} criteria={criteria} userAuth={userAuth} />
           <section className={styles.resources} aria-labelledby="rental-resources">
             <h2 id="rental-resources" className={styles.srOnly}>Rental resources</h2>
