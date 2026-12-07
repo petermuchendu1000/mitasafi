@@ -284,7 +284,7 @@ describe("the real rental form openings in listing reach", () => {
 
   it("counts the signed-in application form only when rendered", () => {
     renderPage(true);
-    fireEvent.click(screen.getByRole("button", { name: "Apply", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(
       screen.getByRole("button", { name: "Send application" }),
     ).toBeInTheDocument();
@@ -296,7 +296,7 @@ describe("the real rental form openings in listing reach", () => {
 
   it("does not measure an application form when only signing in is offered", () => {
     renderPage(false);
-    fireEvent.click(screen.getByRole("button", { name: "Apply", exact: true }));
+      fireEvent.click(screen.getByRole("button", { name: "Apply" }));
     expect(
       screen.getByRole("link", { name: "Sign in to apply" }),
     ).toBeInTheDocument();
