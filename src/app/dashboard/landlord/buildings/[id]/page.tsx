@@ -135,6 +135,7 @@ interface PaymentRow {
   payment_date: string;
   payment_method: string;
   reference_number: string | null;
+  mpesa_receipt: string | null;
   status: string;
 }
 
@@ -279,7 +280,7 @@ export default async function BuildingDetailPage({
         .from("payments")
         // prettier-ignore
         .select(
-          "id, lease_id, amount, payment_type, period_month, period_year, payment_date, payment_method, reference_number, status",
+          "id, lease_id, amount, payment_type, period_month, period_year, payment_date, payment_method, reference_number, mpesa_receipt, status",
         )
         .in("lease_id", leaseIds)
         .eq("status", "confirmed")
@@ -473,7 +474,7 @@ export default async function BuildingDetailPage({
     amount: num(p.amount),
     method: p.payment_method,
     type: p.payment_type,
-    reference: p.reference_number,
+    reference: p.mpesa_receipt ?? p.reference_number,
     periodLabel:
       p.period_year && p.period_month
         ? monthLabel({ year: p.period_year, month: p.period_month })

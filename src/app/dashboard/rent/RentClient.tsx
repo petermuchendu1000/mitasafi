@@ -1,36 +1,9 @@
 "use client";
 
-/**
- * The tenant's tenancy, in one place.
- *
- * COPY IS DELIBERATELY SHORT. A tenant comes here to answer "how much, by
- * when, where to send it" and leave. Labels, not sentences. The few places
- * that do carry a sentence are the ones where a short label would mislead:
- * no destination set, money received but not applied, and a payment the
- * landlord has not recorded.
- *
- * The instruction is built by the same function the landlord's preview uses,
- * so the two can never disagree — a landlord checking one thing while their
- * tenant follows another is how rent reaches the wrong account.
- */
-
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import {
-  Copy,
-  Check,
-  AlertTriangle,
-  Receipt,
-  Home,
-  FileText,
-  Wrench,
-  CalendarClock,
-} from "lucide-react";
-import { formatKes } from "@/lib/landlord/labels";
-import {
-  buildInstruction,
-  type PayoutDestination,
-} from "@/lib/landlord/payment-instructions";
+import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
 import type { Statement } from "@/lib/landlord/statement";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { submitRepairRequest } from "./actions";
@@ -39,6 +12,13 @@ import {
   REPAIR_URGENCIES,
   CATEGORY_LABEL,
 } from "@/lib/tenant/repairs";
+import { RentCheckout } from "./RentCheckout";
+import { IssuedRentStatement } from "./IssuedRentStatement";
+import {
+  formatRentAmount,
+  formatRentDate,
+  formatRentMonth,
+} from "./rent-display";
 
 export interface RentPayment {
   id: string;
@@ -47,8 +27,28 @@ export interface RentPayment {
   status: string;
   date: string | null;
   receipt: string | null;
+  receiptAttemptId?: string | null;
+  reference?: string | null;
   method?: string | null;
   period?: string | null;
+  currency?: string;
+}
+
+function PaymentReference({ payment }: { payment: RentPayment }) {
+  const reference = payment.receipt || payment.reference;
+  if (!reference) return "—";
+  const code = <code className="break-all">{reference}</code>;
+  return payment.status === "confirmed" && payment.receiptAttemptId ? (
+    <a
+      href={`/api/payments/rent/receipts/${payment.receiptAttemptId}`}
+      className="inline-flex min-h-11 items-center font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+      aria-label={`View M-Pesa receipt ${reference}`}
+    >
+      {code}
+    </a>
+  ) : (
+    code
+  );
 }
 
 export interface TenantRepair {
@@ -59,35 +59,6 @@ export interface TenantRepair {
   urgency: string | null;
   reportedAt: string | null;
   completedAt: string | null;
-}
-
-function CopyButton({ value, label }: { value: string; label: string }) {
-  const [done, setDone] = useState(false);
-  return (
-    <button
-      type="button"
-      aria-label={`Copy ${label}`}
-      onClick={() => {
-        navigator.clipboard?.writeText(value).then(
-          () => {
-            setDone(true);
-            setTimeout(() => setDone(false), 1500);
-          },
-          () => {},
-        );
-      }}
-      // 44px tall. At 22px this was the smallest control on the page and
-      // the most tapped one on it.
-      className="inline-flex min-h-11 items-center gap-1.5 rounded-lg border border-gray-300 px-3 text-sm text-gray-700 hover:bg-gray-50"
-    >
-      {done ? (
-        <Check aria-hidden="true" className="w-3 h-3" />
-      ) : (
-        <Copy aria-hidden="true" className="w-3 h-3" />
-      )}
-      {done ? "Copied" : "Copy"}
-    </button>
-  );
 }
 
 /**
@@ -295,16 +266,14 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <div className="max-w-4xl space-y-6">{children}</div>;
 }
 
-/** A small fact. Three fit across a 360px screen without wrapping. */
-function Fact({ k, v, sub }: { k: string; v: string; sub?: string }) {
+function RentUpdatesLink() {
   return (
-    <div className="rounded-xl border border-gray-200 bg-white px-2 py-3">
-      <dt className="text-[11px] uppercase tracking-wide text-gray-500">{k}</dt>
-      <dd className="mt-0.5 text-sm font-semibold text-gray-900 break-words">
-        {v}
-      </dd>
-      {sub && <dd className="text-[11px] text-gray-500">{sub}</dd>}
-    </div>
+    <Link
+      href="/dashboard/rent/updates"
+      className="inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+    >
+      <Bell aria-hidden="true" size={16} /> Rent updates
+    </Link>
   );
 }
 
@@ -319,9 +288,22 @@ function Row({ k, v }: { k: string; v: React.ReactNode }) {
 
 type TabId = "pay" | "statement" | "payments" | "lease" | "repairs";
 
+const rentTabs: { id: TabId; label: string }[] = [
+  { id: "pay", label: "Pay" },
+  { id: "statement", label: "Statement" },
+  { id: "payments", label: "Payments" },
+  { id: "lease", label: "Lease" },
+  { id: "repairs", label: "Repairs" },
+];
+
 export interface RentOkProps {
   state: "ok";
-  tenantName: string;
+  leaseId: string;
+  leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
+  primaryLease?: boolean;
+  issuedBilling?: boolean;
+  hasCurrentBill?: boolean;
+  currency?: string;
   tenantPhone: string | null;
   unitNumber: string | null;
   buildingName: string | null;
@@ -338,7 +320,6 @@ export interface RentOkProps {
   noticePeriodMonths: number | null;
   leaseDocumentUrl: string | null;
   depositStatus: string | null;
-  destination: PayoutDestination | null;
   summary: TenancySummary;
   statement: Statement;
   payments: RentPayment[];
@@ -347,10 +328,36 @@ export interface RentOkProps {
 }
 
 export function RentClient(
-  props: { state: "not-a-tenant" } | { state: "no-lease" } | RentOkProps,
+  props:
+    | { state: "not-a-tenant" }
+    | { state: "no-lease" }
+    | { state: "unavailable" }
+    | RentOkProps,
 ) {
   const [tab, setTab] = useState<TabId>("pay");
+  const [billPeriod, setBillPeriod] = useState<string>();
   const router = useRouter();
+
+  if (props.state === "unavailable") {
+    return (
+      <Shell>
+        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
+          <p role="status" className="text-sm text-gray-700">
+            We couldn’t load your rent information.
+          </p>
+          <button
+            type="button"
+            className="min-h-11 text-sm font-semibold text-teal-700"
+            onClick={() => router.refresh()}
+          >
+            Try again
+          </button>
+        </div>
+        <RentUpdatesLink />
+      </Shell>
+    );
+  }
 
   if (props.state === "not-a-tenant") {
     return (
@@ -362,6 +369,7 @@ export function RentClient(
             phone number you signed up with.
           </p>
         </div>
+        <RentUpdatesLink />
       </Shell>
     );
   }
@@ -375,11 +383,18 @@ export function RentClient(
             No current lease. Your landlord keeps the older records.
           </p>
         </div>
+        <RentUpdatesLink />
       </Shell>
     );
   }
 
   const {
+    leaseId,
+    leaseOptions = [],
+    primaryLease = true,
+    issuedBilling = false,
+    hasCurrentBill = false,
+    currency,
     unitNumber,
     buildingName,
     area,
@@ -395,7 +410,6 @@ export function RentClient(
     noticePeriodMonths,
     leaseDocumentUrl,
     depositStatus,
-    destination,
     summary,
     statement,
     payments,
@@ -404,24 +418,23 @@ export function RentClient(
     today,
   } = props;
 
-  const instruction = destination
-    ? buildInstruction(destination, { unitNumber, tenantPhone })
-    : null;
-
-  const owingTone =
-    summary.status === "paid"
-      ? "text-teal-700"
-      : summary.daysLate > 0
-        ? "text-red-700"
-        : "text-amber-900";
-
-  const TABS: { id: TabId; label: string; count?: number }[] = [
-    { id: "pay", label: "Pay" },
-    { id: "statement", label: "Statement" },
-    { id: "payments", label: "Payments", count: payments.length },
-    { id: "lease", label: "Lease" },
-    { id: "repairs", label: "Repairs", count: maintenance.length },
-  ];
+  const liveLease =
+    leaseStatus === "active" &&
+    leaseStart <= today &&
+    (!leaseEnd || leaseEnd >= today);
+  const closedLease =
+    leaseStatus === "expired" ||
+    leaseStatus === "terminated" ||
+    leaseStatus === "renewed" ||
+    (leaseEnd !== null && leaseEnd < today);
+  const hasRentCharge = Math.round(summary.due * 100) > 0;
+  const hasRentBalance = Math.round(summary.balance * 100) > 0;
+  const formatAmount = (value: number) => formatRentAmount(value, currency);
+  const owingTone = !hasRentBalance
+    ? "text-teal-700"
+    : summary.daysLate > 0
+      ? "text-red-700"
+      : "text-amber-900";
 
   return (
     <Shell>
@@ -436,49 +449,61 @@ export function RentClient(
             {bathrooms ? ` · ${bathrooms} bath` : ""}
           </p>
         </div>
-        <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
-          {leaseStatus.replace(/_/g, " ")}
-        </span>
+        <div className="flex items-center gap-x-3 self-start flex-wrap">
+          <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
+            {leaseStatus.replace(/_/g, " ")}
+          </span>
+          <RentUpdatesLink />
+        </div>
       </div>
 
-      {/* What they owe, then the rest small. On a phone one number should
-          dominate; four equal tiles made every number wrap onto two lines. */}
-      <div className="rounded-xl border border-gray-200 bg-white p-4">
-        <p className="text-xs uppercase tracking-wide text-gray-500">
-          This month
-        </p>
-        <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
-          {summary.balance > 0 ? formatKes(summary.balance) : "Clear"}
-        </p>
-        <p className="mt-0.5 text-sm text-gray-600">{duePhrase(summary)}</p>
-      </div>
+      {leaseOptions.length > 1 && (
+        <div className="grid max-w-md gap-1.5">
+          <label
+            className="text-sm font-medium text-gray-800"
+            htmlFor="tenant-lease"
+          >
+            Lease
+          </label>
+          <select
+            id="tenant-lease"
+            className="min-h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-base"
+            value={leaseId}
+            onChange={(event) =>
+              router.push(
+                `/dashboard/rent?${new URLSearchParams({ lease: event.target.value })}`,
+              )
+            }
+          >
+            {leaseOptions.map((option) => (
+              <option key={option.id} value={option.id}>
+                {option.unitNumber ? `Unit ${option.unitNumber}` : "Lease"} ·{" "}
+                {formatRentDate(option.startsOn)}
+              </option>
+            ))}
+          </select>
+        </div>
+      )}
 
-      <dl className="grid grid-cols-3 gap-2 text-center">
-        {/* No "KES" prefix here. At 360px it pushed the figure onto a
-            second line in every one of these; the currency is obvious from
-            the card above and exact on the Lease tab. */}
-        <Fact
-          k="Rent"
-          v={formatKes(monthlyRent).replace("KES ", "")}
-          sub={rentDueDay ? `Day ${rentDueDay}` : "No due day"}
-        />
-        <Fact
-          k="Deposit"
-          v={formatKes(summary.depositHeld).replace("KES ", "")}
-          sub={depositStatus ?? "held"}
-        />
-        <Fact
-          k="Lease ends"
-          v={leaseEnd ?? "Open"}
-          sub={
-            summary.daysUntilEnd === null
-              ? ""
-              : summary.daysUntilEnd < 0
-                ? `${Math.abs(summary.daysUntilEnd)}d ago`
-                : `${summary.daysUntilEnd}d`
-          }
-        />
-      </dl>
+      {liveLease && (
+        <div className="rounded-xl border border-gray-200 bg-white p-4">
+          <p className="text-sm text-gray-600">This month</p>
+          <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
+            {issuedBilling && !hasCurrentBill
+              ? "No rent bill yet"
+              : hasRentBalance
+                ? formatAmount(summary.balance)
+                : hasRentCharge
+                  ? "Clear"
+                  : "No rent due"}
+          </p>
+          {hasRentCharge && (!issuedBilling || hasCurrentBill) && (
+            <p className="mt-0.5 text-sm text-gray-600">
+              {hasRentBalance ? duePhrase(summary) : "Paid"}
+            </p>
+          )}
+        </div>
+      )}
 
       {summary.daysUntilEnd !== null &&
         summary.daysUntilEnd >= 0 &&
@@ -498,101 +523,92 @@ export function RentClient(
       <div
         role="tablist"
         aria-label="My home"
-        className="flex gap-1 overflow-x-auto border-b border-gray-200 -mx-4 px-4 sm:mx-0 sm:px-0"
+        className="flex w-full border-b border-gray-200 sm:w-fit sm:gap-1"
       >
-        {TABS.map((t) => (
+        {rentTabs.map((t, index) => (
           <button
             key={t.id}
+            type="button"
             role="tab"
             id={`tab-${t.id}`}
             aria-selected={tab === t.id}
-            aria-controls={`panel-${t.id}`}
+            aria-controls={tab === t.id ? `panel-${t.id}` : undefined}
+            tabIndex={tab === t.id ? 0 : -1}
             onClick={() => setTab(t.id)}
-            className={`shrink-0 whitespace-nowrap px-4 min-h-11 text-sm font-medium border-b-2 -mb-px ${
+            onKeyDown={(event) => {
+              const count = rentTabs.length;
+              const destinations: Record<string, number> = {
+                ArrowLeft: (index + count - 1) % count,
+                ArrowRight: (index + 1) % count,
+                Home: 0,
+                End: count - 1,
+              };
+              const next = rentTabs[destinations[event.key]];
+              if (!next) return;
+              event.preventDefault();
+              setTab(next.id);
+              document.getElementById(`tab-${next.id}`)?.focus();
+            }}
+            className={`flex-auto min-h-11 whitespace-nowrap border-b-2 -mb-px px-1 text-[13px] font-medium sm:px-4 sm:text-sm ${
               tab === t.id
                 ? "border-teal-600 text-teal-700"
                 : "border-transparent text-gray-600 hover:text-gray-900"
             }`}
           >
             {t.label}
-            {t.count !== undefined && t.count > 0 && (
-              <span className="ml-1.5 text-xs text-gray-400">{t.count}</span>
-            )}
           </button>
         ))}
       </div>
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {/* ---------------- pay ---------------- */}
-        {tab === "pay" && (
-          <section className="bg-white rounded-xl border border-gray-200 p-5">
-            {instruction === null ? (
-              <div
-                role="alert"
-                className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3"
-              >
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="w-4 h-4 shrink-0 mt-0.5 text-amber-700"
-                />
-                <p className="text-sm text-amber-900">
-                  Your landlord has not set where rent should be sent. Ask them.
-                  Do not use a number from anywhere else.
+        {tab === "pay" &&
+          (issuedBilling || (liveLease && hasRentCharge) ? (
+            <RentCheckout
+              key={leaseId}
+              leaseId={leaseId}
+              defaultPhone={tenantPhone ?? ""}
+              initialPeriod={billPeriod}
+              onViewPayments={() => {
+                setTab("payments");
+                document.getElementById("tab-payments")?.focus();
+              }}
+            />
+          ) : (
+            <section className="space-y-1 rounded-xl border border-gray-200 bg-white p-4">
+              <h2 className="text-base font-semibold text-gray-900">
+                {closedLease
+                  ? "This lease has ended"
+                  : liveLease
+                    ? "No payment needed this month"
+                    : "Rent checkout isn’t open yet"}
+              </h2>
+              {closedLease && (
+                <p className="text-sm text-gray-600">
+                  Your previous payments are in Payment history.
                 </p>
-              </div>
-            ) : (
-              <>
-                <p className="text-sm font-semibold text-gray-900">
-                  {instruction.headline}
+              )}
+              {!liveLease && !closedLease && (
+                <p className="text-sm text-gray-600">
+                  You can pay here once your lease is active.
                 </p>
-                <ol className="mt-3 space-y-2 list-decimal list-inside">
-                  {instruction.steps.map((s) => (
-                    <li key={s} className="text-sm text-gray-700">
-                      {s}
-                    </li>
-                  ))}
-                </ol>
-                {instruction.reference && (
-                  <p className="mt-4 flex flex-wrap items-center gap-2 text-sm text-gray-800">
-                    <span className="text-gray-600">Account number:</span>
-                    <span className="font-mono font-semibold">
-                      {instruction.reference}
-                    </span>
-                    <CopyButton
-                      value={instruction.reference}
-                      label="account number"
-                    />
-                  </p>
-                )}
-                {instruction.note && (
-                  <p className="mt-3 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3 text-sm text-gray-700">
-                    {instruction.note}
-                  </p>
-                )}
-                {instruction.referenceMissing && (
-                  <p
-                    role="alert"
-                    className="mt-3 flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900"
-                  >
-                    <AlertTriangle
-                      aria-hidden="true"
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                    />
-                    This way of paying carries nothing that identifies you. Send
-                    your landlord the M-Pesa code once you have paid.
-                  </p>
-                )}
-                <p className="mt-4 text-xs text-gray-500">
-                  You pay your landlord directly. MitaSafi never receives or
-                  holds your rent, and will never ask for your M-Pesa PIN.
-                </p>
-              </>
-            )}
-          </section>
-        )}
+              )}
+            </section>
+          ))}
 
         {/* ---------------- statement ---------------- */}
-        {tab === "statement" && (
+        {tab === "statement" && issuedBilling && (
+          <IssuedRentStatement
+            statement={statement}
+            currency={currency}
+            onViewBill={(period) => {
+              setBillPeriod(period);
+              setTab("pay");
+              document.getElementById("tab-pay")?.focus();
+            }}
+          />
+        )}
+        {tab === "statement" && !issuedBilling && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             {statement.lines.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
@@ -625,13 +641,13 @@ export function RentClient(
                           {l.balance === 0
                             ? "Clear"
                             : l.balance > 0
-                              ? formatKes(l.balance)
-                              : `(${formatKes(-l.balance)})`}
+                              ? formatAmount(l.balance)
+                              : `(${formatAmount(-l.balance)})`}
                         </span>
                       </div>
                       <p className="mt-0.5 text-xs text-gray-500">
-                        Charged {formatKes(l.charged)} · Paid{" "}
-                        {l.paid > 0 ? formatKes(l.paid) : "nothing"}
+                        Rent {formatAmount(l.charged)} · Paid{" "}
+                        {formatAmount(l.paid)}
                       </p>
                     </li>
                   ))}
@@ -647,9 +663,9 @@ export function RentClient(
                       }`}
                     >
                       {statement.closingBalance > 0
-                        ? `${formatKes(statement.closingBalance)} owing`
+                        ? `${formatAmount(statement.closingBalance)} still to pay`
                         : statement.closingBalance < 0
-                          ? `${formatKes(-statement.closingBalance)} in credit`
+                          ? `${formatAmount(-statement.closingBalance)} in rent credit`
                           : "Clear"}
                     </span>
                   </li>
@@ -668,7 +684,7 @@ export function RentClient(
                         scope="col"
                         className="px-5 py-2 font-medium text-right"
                       >
-                        Charged
+                        Rent
                       </th>
                       <th
                         scope="col"
@@ -691,10 +707,10 @@ export function RentClient(
                           {l.period}
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-600">
-                          {formatKes(l.charged)}
+                          {formatAmount(l.charged)}
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-900">
-                          {l.paid > 0 ? formatKes(l.paid) : "-"}
+                          {formatAmount(l.paid)}
                         </td>
                         <td
                           className={`px-5 py-2.5 text-right font-medium ${l.balance > 0 ? "text-amber-900" : l.balance < 0 ? "text-teal-800" : "text-gray-400"}`}
@@ -702,8 +718,8 @@ export function RentClient(
                           {l.balance === 0
                             ? "-"
                             : l.balance > 0
-                              ? formatKes(l.balance)
-                              : `(${formatKes(-l.balance)})`}
+                              ? formatAmount(l.balance)
+                              : `(${formatAmount(-l.balance)})`}
                         </td>
                       </tr>
                     ))}
@@ -712,18 +728,18 @@ export function RentClient(
                     <tr>
                       <td className="px-5 py-2.5">Total</td>
                       <td className="px-5 py-2.5 text-right">
-                        {formatKes(statement.totalCharged)}
+                        {formatAmount(statement.totalCharged)}
                       </td>
                       <td className="px-5 py-2.5 text-right">
-                        {formatKes(statement.totalPaid)}
+                        {formatAmount(statement.totalPaid)}
                       </td>
                       <td
                         className={`px-5 py-2.5 text-right ${statement.closingBalance > 0 ? "text-amber-900" : "text-teal-800"}`}
                       >
                         {statement.closingBalance > 0
-                          ? `${formatKes(statement.closingBalance)} owing`
+                          ? `${formatAmount(statement.closingBalance)} still to pay`
                           : statement.closingBalance < 0
-                            ? `${formatKes(-statement.closingBalance)} in credit`
+                            ? `${formatAmount(-statement.closingBalance)} in rent credit`
                             : "Clear"}
                       </td>
                     </tr>
@@ -735,13 +751,13 @@ export function RentClient(
             {statement.unallocated.length > 0 && (
               <div className="px-5 py-4 border-t border-gray-200 bg-amber-50">
                 <p className="text-sm font-medium text-amber-900">
-                  {formatKes(statement.unallocatedTotal)} received, not yet put
-                  against a month
+                  {formatAmount(statement.unallocatedTotal)} received, not yet
+                  put against a month
                 </p>
                 <ul className="mt-1 space-y-0.5">
                   {statement.unallocated.map((u) => (
                     <li key={u.id} className="text-xs text-amber-900">
-                      {u.date} · {formatKes(u.amount)}
+                      {u.date} · {formatAmount(u.amount)}
                       {u.reference && (
                         <span className="font-mono"> · {u.reference}</span>
                       )}
@@ -756,9 +772,12 @@ export function RentClient(
         {/* ---------------- payments ---------------- */}
         {tab === "payments" && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
+            <h2 className="px-4 pt-4 text-base font-semibold text-gray-900 sm:px-5">
+              Payment history
+            </h2>
             {payments.length === 0 ? (
-              <p className="px-5 py-8 text-center text-sm text-gray-500">
-                Nothing recorded yet.
+              <p className="px-4 pb-5 pt-2 text-sm text-gray-600 sm:px-5">
+                No payments recorded for this lease yet.
               </p>
             ) : (
               <>
@@ -770,10 +789,16 @@ export function RentClient(
                     <li key={p.id} className="px-4 py-3">
                       <div className="flex items-baseline justify-between gap-3">
                         <span className="text-sm font-medium text-gray-900">
-                          {formatKes(p.amount)}
+                          {formatRentAmount(p.amount, p.currency ?? currency)}
                         </span>
                         <span className="text-xs text-gray-500">
-                          {p.date ?? ""}
+                          {p.date ? (
+                            <time dateTime={p.date}>
+                              {formatRentDate(p.date)}
+                            </time>
+                          ) : (
+                            ""
+                          )}
                         </span>
                       </div>
                       {/* capitalize only on the type. On the whole line it
@@ -782,12 +807,13 @@ export function RentClient(
                         <span className="capitalize">
                           {p.type.replace(/_/g, " ")}
                         </span>
-                        {p.period ? ` for ${p.period}` : ""}
+                        {p.period ? ` for ${formatRentMonth(p.period)}` : ""}
                         {p.status !== "confirmed" ? ` (${p.status})` : ""}
                       </p>
-                      {p.receipt && (
-                        <p className="font-mono text-[11px] text-gray-400">
-                          {p.receipt}
+                      {(p.receipt || p.reference) && (
+                        <p className="mt-1 break-all text-xs text-gray-600">
+                          {p.receipt ? "Receipt" : "Reference"}{" "}
+                          <PaymentReference payment={p} />
                         </p>
                       )}
                     </li>
@@ -796,7 +822,7 @@ export function RentClient(
 
                 <table className="hidden w-full text-sm sm:table">
                   <caption className="sr-only">
-                    Payments your landlord has recorded against this lease
+                    Payments recorded for this lease
                   </caption>
                   <thead className="bg-gray-50 text-left text-gray-600">
                     <tr>
@@ -810,7 +836,7 @@ export function RentClient(
                         Month
                       </th>
                       <th scope="col" className="px-5 py-2 font-medium">
-                        Code
+                        Receipt or reference
                       </th>
                       <th
                         scope="col"
@@ -824,7 +850,13 @@ export function RentClient(
                     {payments.map((p) => (
                       <tr key={p.id}>
                         <td className="px-5 py-2.5 text-gray-700">
-                          {p.date ?? "-"}
+                          {p.date ? (
+                            <time dateTime={p.date}>
+                              {formatRentDate(p.date)}
+                            </time>
+                          ) : (
+                            "—"
+                          )}
                         </td>
                         <td className="px-5 py-2.5 text-gray-700 capitalize">
                           {p.type.replace(/_/g, " ")}
@@ -835,13 +867,13 @@ export function RentClient(
                           )}
                         </td>
                         <td className="px-5 py-2.5 text-gray-500">
-                          {p.period ?? "-"}
+                          {p.period ? formatRentMonth(p.period) : "—"}
                         </td>
                         <td className="px-5 py-2.5 text-gray-500 font-mono text-xs">
-                          {p.receipt ?? "-"}
+                          <PaymentReference payment={p} />
                         </td>
                         <td className="px-5 py-2.5 text-right text-gray-900">
-                          {formatKes(p.amount)}
+                          {formatRentAmount(p.amount, p.currency ?? currency)}
                         </td>
                       </tr>
                     ))}
@@ -849,13 +881,9 @@ export function RentClient(
                 </table>
               </>
             )}
-            <p className="px-5 py-3 border-t border-gray-100 flex items-start gap-2 text-xs text-gray-500">
-              <Receipt
-                aria-hidden="true"
-                className="w-3.5 h-3.5 shrink-0 mt-0.5"
-              />
-              What your landlord has recorded. If one is missing, send them the
-              code. You cannot add it here, and nor can anyone else.
+            <p className="border-t border-gray-100 px-4 py-3 text-sm text-gray-600 sm:px-5">
+              If a recent payment is missing, keep your receipt and check its
+              status in Pay.
             </p>
           </section>
         )}
@@ -867,7 +895,7 @@ export function RentClient(
               <Row k="Unit" v={unitNumber ?? "-"} />
               <Row k="Building" v={buildingName ?? "-"} />
               <Row k="Area" v={area ?? "-"} />
-              <Row k="Rent" v={formatKes(monthlyRent)} />
+              <Row k="Rent" v={formatAmount(monthlyRent)} />
               <Row k="Due day" v={rentDueDay ? `Day ${rentDueDay}` : "-"} />
               <Row k="Grace" v={`${gracePeriodDays} days`} />
               <Row k="Started" v={leaseStart} />
@@ -882,9 +910,12 @@ export function RentClient(
               />
               <Row
                 k="Deposit"
-                v={`${formatKes(summary.depositHeld)}${depositStatus ? ` · ${depositStatus}` : ""}`}
+                v={`${formatAmount(summary.depositHeld)}${depositStatus ? ` · ${depositStatus}` : ""}`}
               />
-              <Row k="Paid to date" v={formatKes(summary.lifetimeRentPaid)} />
+              <Row
+                k="Paid to date"
+                v={formatAmount(summary.lifetimeRentPaid)}
+              />
               <Row
                 k="Agreement"
                 v={
@@ -921,7 +952,9 @@ export function RentClient(
         {/* ---------------- repairs ---------------- */}
         {tab === "repairs" && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            <RepairForm onDone={() => router.refresh()} />
+            {liveLease && primaryLease && (
+              <RepairForm onDone={() => router.refresh()} />
+            )}
             {maintenance.length === 0 ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
                 No repair requests.
@@ -966,7 +999,7 @@ export function RentClient(
         )}
       </div>
 
-      <p className="text-xs text-gray-400">As at {today}</p>
+      <p className="text-xs text-gray-600">As of {formatRentDate(today)}</p>
     </Shell>
   );
 }

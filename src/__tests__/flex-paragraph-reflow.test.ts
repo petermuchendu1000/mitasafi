@@ -77,8 +77,11 @@ export function flexParagraphs(source: string, file = ""): FlexParagraph[] {
 }
 
 const FILES = ROOTS.flatMap((r) => walk(r));
-const FLEX_PARAGRAPHS = FILES.flatMap((f) =>
-  flexParagraphs(fs.readFileSync(f, "utf8"), f),
+const SOURCES = FILES.map(
+  (file) => [file, fs.readFileSync(file, "utf8")] as const,
+);
+const FLEX_PARAGRAPHS = SOURCES.flatMap(([file, source]) =>
+  flexParagraphs(source, file),
 );
 
 describe("the rule itself can fail", () => {
@@ -119,10 +122,13 @@ describe("the rule itself can fail", () => {
 
 describe("no paragraph splits a sentence across flex items", () => {
   it("scanned enough to be meaningful", () => {
-    // Measured when written: 358 components, 34 flex paragraphs. Floors sit
-    // below those so a walk that silently stops finding files is a failure.
+    // Check the scan covers the app, even as paragraphs stop using flex.
     expect(FILES.length).toBeGreaterThanOrEqual(300);
-    expect(FLEX_PARAGRAPHS.length).toBeGreaterThanOrEqual(25);
+    const paragraphs = SOURCES.reduce(
+      (count, [, source]) => count + (source.match(/<p\b/g)?.length ?? 0),
+      0,
+    );
+    expect(paragraphs).toBeGreaterThanOrEqual(1000);
   });
 
   it("has no offenders", () => {

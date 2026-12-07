@@ -94,13 +94,15 @@ BEGIN
 
   -- ===== T5: BUT CANNOT RECORD ONE =======================================
   -- A tenant marking their own rent received is the worst write in this schema.
-  PERFORM set_config('request.jwt.claim.sub', v_u::text, true);
-  SET LOCAL ROLE authenticated;
-  UPDATE public.payments SET status='confirmed' WHERE lease_id=v_l1;
-  GET DIAGNOSTICS v_n = ROW_COUNT;
-  RESET ROLE;
-  IF v_n=0 THEN pass:=pass+1; rep:=rep||'PASS T5  a tenant cannot write a payment'||E'\n';
-  ELSE fail:=fail+1; rep:=rep||'FAIL T5  a tenant updated '||v_n||' payment(s)'||E'\n'; END IF;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_u::text, true);
+    SET LOCAL ROLE authenticated;
+    UPDATE public.payments SET status='confirmed' WHERE lease_id=v_l1;
+    RESET ROLE;
+    fail:=fail+1; rep:=rep||'FAIL T5  a tenant can write the payment ledger'||E'\n';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE; pass:=pass+1; rep:=rep||'PASS T5  a tenant cannot write a payment'||E'\n';
+  END;
 
   -- ===== T6: the destination to pay into =================================
   PERFORM set_config('request.jwt.claim.sub', v_u::text, true);

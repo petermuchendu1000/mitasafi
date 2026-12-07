@@ -51,15 +51,14 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "setup-order",
         question: "What order do I set everything up in?",
         answer: [
-          "Each step depends on the one before it: a lease needs a unit and a tenant, and rent cannot be matched to a lease that does not exist yet.",
+          "Start with a unit and tenant. Their lease tells MitaSafi how much rent to expect and when.",
         ],
         steps: [
           "Add a property, and the units inside it.",
           "Add a tenant.",
           "Create a lease: the rent, the day it is due, and how many days' grace you allow.",
-          "Tell MitaSafi where rent should be paid, under Settings.",
-          "Give the tenant the instruction. They can also see it themselves once they have an account.",
-          "Record what arrives, either by hand or by pasting your M-Pesa messages into Reconcile.",
+          "Save your rent destination under Settings so it can be set up for Palpluss collection.",
+          "Once setup is complete, tenants pay from My home. Confirmed payments appear automatically on the lease.",
         ],
         links: [
           {
@@ -92,24 +91,35 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "rent",
     title: "Collecting rent",
-    blurb: "Where the money goes, and how it gets matched to a tenant.",
+    blurb: "How tenants pay and where to see their payments.",
     topics: [
+      {
+        id: "rent-overview-and-payments",
+        question: "Where do I see rent balances and payments?",
+        answer: [
+          "Rent overview shows what tenants have paid and what is still to pay this month. Use it to find overdue rent or open a tenant’s statement for a specific lease.",
+          "Rent payments shows M-Pesa activity, including prompts that are still waiting for approval and receipts from payments Palpluss has confirmed.",
+        ],
+        links: [
+          { label: "Rent overview", href: "/dashboard/landlord/rent" },
+          { label: "Rent payments", href: "/dashboard/landlord/reconcile" },
+        ],
+        keywords: ["overview", "overdue", "statement", "receipt"],
+      },
       {
         id: "who-holds-the-money",
         question: "Does MitaSafi hold my rent?",
         answer: [
-          "No. Not at any point, and there is no plan to.",
-          "Rent goes straight from your tenant to the paybill, till, M-Pesa number or bank account you nominate. MitaSafi never stands between the two. There is no MitaSafi balance, no float, and nothing to be released or withheld.",
-          "What MitaSafi does is tell the tenant exactly where to send it, and then help you work out whose rent each payment was.",
+          "Rent goes straight from the tenant’s M-Pesa to your verified destination. MitaSafi records the confirmation on their lease.",
         ],
         keywords: ["escrow", "float", "balance", "hold", "wallet", "payout"],
       },
       {
         id: "where-rent-goes",
-        question: "How do I tell MitaSafi where rent should be paid?",
+        question: "How is my rent destination set up?",
         answer: [
-          "Under Settings, add a collection method. You can use a Pay Bill number, a Buy Goods till, your own M-Pesa number, or a bank account.",
-          "One method is the default, and that is the one tenants are shown. You can add more than one, for instance a different paybill for a different block.",
+          "Your Paybill or Till is verified once when Palpluss collection is set up. The Rent payments page shows whether tenants can pay online.",
+          "You can save destination details under Settings. Updating those details does not change the verified destination.",
         ],
         links: [{ label: "Settings", href: "/dashboard/landlord/settings" }],
         keywords: [
@@ -125,23 +135,21 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: "account-reference",
-        question: "What should my tenant type in the account field?",
+        question: "Does my tenant need a Paybill account reference?",
         answer: [
-          "Their unit number, unless you have set something else. That single field is what makes an automatic match possible: it is the only part of an M-Pesa confirmation that says which tenant the money is for.",
-          "The tenant does not have to remember it. Their own page shows the exact business number and the exact account reference to type, and they can copy it.",
+          "The tenant opens My home, confirms the rent amount and phone number, and approves the M-Pesa prompt. The payment is already linked to their lease and rent month.",
         ],
         keywords: ["reference", "unit number", "account", "what to type"],
       },
       {
         id: "reconcile",
-        question: "How does Reconcile match payments?",
+        question: "When does a payment appear in my rent ledger?",
         answer: [
-          "Paste your M-Pesa confirmation messages, one or a hundred. MitaSafi reads the code, the amount, the payer and the account reference out of each one.",
-          "It matches on the account reference the tenant typed. If that reference identifies exactly one unit, the payment is placed. If the reference is missing, the payer's phone number is used instead, but only if that number is on exactly one lease.",
-          "It never matches on the amount. A tenant who pays half their rent has still paid, and matching on the amount would strand exactly the people most likely to be chased.",
-          "Anything it cannot place without guessing is left for you under “Needs your decision”, with the reason it could not be matched. Two units whose references look the same produce a question, not a coin toss. Putting rent on the wrong account means the tenant who paid still shows as owing, and somebody else's account is quietly wrong.",
+          "Once Palpluss confirms the M-Pesa payment, MitaSafi records the receipt against the lease and rent month automatically. A pending phone prompt does not change the rent balance.",
         ],
-        links: [{ label: "Reconcile", href: "/dashboard/landlord/reconcile" }],
+        links: [
+          { label: "Rent payments", href: "/dashboard/landlord/reconcile" },
+        ],
         keywords: [
           "match",
           "automatic",
@@ -153,10 +161,9 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: "duplicate-paste",
-        question: "What if I paste the same message twice?",
+        question: "What if a payment confirmation is delivered twice?",
         answer: [
-          "Nothing is credited twice. Each M-Pesa code may only be recorded once against you, and a repeat is reported back as a duplicate.",
-          "This is deliberate: pasting an overlapping batch of messages is the normal way to use the page, so it has to be safe.",
+          "MitaSafi records each verified payment once. A repeat confirmation keeps the same ledger entry and receipt.",
         ],
         keywords: ["duplicate", "twice", "double", "again"],
       },
@@ -164,18 +171,15 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "which-month",
         question: "Which month does a matched payment settle?",
         answer: [
-          "The oldest month that is still owing, which is how an unallocated payment is normally applied: the older debt first.",
-          "It never reaches back before the first month you recorded rent against that lease. If a tenancy began in February but you only started recording in August, February to July are months with no records, not months of arrears, and money will not be filed against them.",
-          "If nothing is owing, the payment settles the current month. One payment is never split across two months.",
+          "The rent month shown before the tenant approves the M-Pesa prompt is the month credited. The payment date is when M-Pesa confirmed the transfer.",
         ],
         keywords: ["period", "allocate", "arrears", "which month", "oldest"],
       },
       {
         id: "callback",
-        question: "Can Safaricom send the confirmations automatically?",
+        question: "Where does the rent go?",
         answer: [
-          "Only you can arrange that, because it is your paybill, not MitaSafi's. Safaricom sends a paybill's confirmations to whatever address the paybill's owner has registered.",
-          "MitaSafi cannot register an address on somebody else's paybill, and there is no flow inside MitaSafi to set it up for you yet. Pasting the messages reconciles exactly as well in the meantime.",
+          "Palpluss sends the M-Pesa prompt to pay your verified destination. Your Rent payments page shows whether automatic collection is active.",
         ],
         keywords: [
           "c2b",
@@ -234,8 +238,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "tenant-view",
         question: "What can my tenant see?",
         answer: [
-          "Their own unit and building, their rent and the day it is due, the exact instruction for paying you, and every payment you have recorded against their lease.",
-          "They cannot record a payment themselves. Only you, or staff you have given the right to, can do that, so what a tenant sees is always what you have confirmed, never what they say they sent.",
+          "Their own unit and building, their rent and due date, and the payments on their lease.",
+          "They can pay their rent from My home and get a receipt when Palpluss confirms the payment.",
           "They can see nothing about any other tenant, unit or lease.",
         ],
         keywords: ["tenant", "portal", "see", "privacy", "statement"],
@@ -343,16 +347,8 @@ export const NOT_BUILT: { what: string; why: string }[] = [
     why: "Rules can be written and assigned, and lateness is shown. The fee itself is not calculated or charged.",
   },
   {
-    what: "Automatic paybill confirmations",
-    why: "Safaricom sends them wherever your paybill's owner registered. MitaSafi cannot register an address on your paybill, and has no flow to help you do it. Pasting works today.",
-  },
-  {
     what: "Splitting one payment across two months",
     why: "A payment settles one month. If it covers more, the rest stays showing as owed until you record it.",
-  },
-  {
-    what: "Matching a payment you already recorded by hand",
-    why: "Record a payment yourself and then paste the same M-Pesa message, and you will have two. Pasting the same message twice is safe; this is not.",
   },
   {
     what: "A general expenses ledger",

@@ -118,6 +118,7 @@ export default async function AdminPaymentDetailPage({
     queueState,
   } = result;
   const isMpesa = payment.payment_method === "mpesa";
+  const isPalpluss = payment.collection_gateway === "palpluss";
   const syncStates = [
     "customer_confirmed",
     "payment_failed",
@@ -210,7 +211,7 @@ export default async function AdminPaymentDetailPage({
     payment.settlement_verified_by === "manual_reconciliation"
       ? "M-Pesa business statement"
       : payment.settlement_verified_by === "authoritative_query"
-        ? "M-Pesa checkout query"
+        ? isPalpluss ? "PalPluss transaction query" : "M-Pesa checkout query"
         : null;
   const bookingAttempts = paymentQueueHref({
     status: "all",
@@ -293,10 +294,22 @@ export default async function AdminPaymentDetailPage({
             )}
             {isMpesa && (
               <div>
-                <dt>Checkout reference</dt>
+                <dt>{isPalpluss ? "PalPluss reference" : "Checkout reference"}</dt>
                 <dd className={styles.ref}>
-                  {payment.mpesa_checkout_request_id ?? "Unavailable"}
+                  {(isPalpluss ? payment.palpluss_reference : payment.mpesa_checkout_request_id) ?? "Unavailable"}
                 </dd>
+              </div>
+            )}
+            {isPalpluss && payment.palpluss_transaction_id && (
+              <div>
+                <dt>PalPluss transaction</dt>
+                <dd className={styles.ref}>{payment.palpluss_transaction_id}</dd>
+              </div>
+            )}
+            {isPalpluss && payment.reconciliation_note && (
+              <div>
+                <dt>Review note</dt>
+                <dd>{payment.reconciliation_note}</dd>
               </div>
             )}
             {payment.claimed_amount !== null && payment.amount_mismatch && (
@@ -350,11 +363,12 @@ export default async function AdminPaymentDetailPage({
               <dd className={styles.ref}>{payment.id}</dd>
             </div>
           </dl>
-          {isMpesa && payment.mpesa_checkout_request_id && (
+          {isMpesa && (isPalpluss ? payment.palpluss_reference : payment.mpesa_checkout_request_id) && (
             <PaymentStatusCheck
               key={payment.updated_at}
               id={payment.id}
               version={payment.updated_at}
+              gateway={isPalpluss ? "PalPluss" : "M-Pesa"}
             />
           )}
         </section>

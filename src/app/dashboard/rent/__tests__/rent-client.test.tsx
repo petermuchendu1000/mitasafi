@@ -1,17 +1,3 @@
-/**
- * What a tenant is shown about their own tenancy.
- *
- * The failure that matters is not a broken layout — it is a page that shows
- * a plausible destination when none was configured, stays silent about a
- * payment that cannot be matched, or offers the tenant a way to mark their
- * own rent paid. All three are pinned here.
- *
- * The copy assertions were shortened when the page was, but every CLAIM they
- * make is the same one: no invented destination, a warning when the method
- * cannot identify the payer, MitaSafi never holds the money, and no control
- * that records a payment.
- */
-
 import { render, screen, within, fireEvent } from "@testing-library/react";
 
 // The component imports a "use server" module; loading it under jsdom pulls
@@ -23,29 +9,14 @@ const submitRepairRequest = jest.fn(async (_input?: unknown) => ({
 jest.mock("../actions", () => ({
   submitRepairRequest: (input: unknown) => submitRepairRequest(input),
 }));
+jest.mock("../RentCheckout", () => ({
+  RentCheckout: ({ initialPeriod }: { initialPeriod?: string }) => (
+    <div>Rent checkout{initialPeriod ? ` for ${initialPeriod}` : ""}</div>
+  ),
+}));
 import { RentClient } from "../RentClient";
-import type { PayoutDestination } from "@/lib/landlord/payment-instructions";
 import { tenancySummary } from "@/lib/tenant/summary";
 import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
-
-const paybill: PayoutDestination = {
-  id: "d1",
-  label: "Main",
-  method: "mpesa_paybill",
-  paybill_number: "522533",
-  till_number: null,
-  mpesa_phone: null,
-  account_reference_mode: "unit_number",
-  account_reference: null,
-  bank_name: null,
-  bank_account_name: null,
-  bank_account_number: null,
-  bank_branch: null,
-  instructions: "Pay by the 5th.",
-  is_default: true,
-  all_properties: true,
-  building_ids: [],
-};
 
 const TODAY = { year: 2026, month: 11, day: 20 };
 
@@ -71,7 +42,7 @@ type OkProps = Extract<
 const ok = (over: Partial<OkProps> = {}) => {
   const props: OkProps = {
     state: "ok",
-    tenantName: "Wanjiru Kariuki",
+    leaseId: LEASE.id,
     tenantPhone: "+254712345678",
     unitNumber: "A1",
     buildingName: "Kilimani Heights",
@@ -88,7 +59,6 @@ const ok = (over: Partial<OkProps> = {}) => {
     noticePeriodMonths: 2,
     leaseDocumentUrl: null,
     depositStatus: "held",
-    destination: paybill,
     summary: tenancySummary(LEASE, [], TODAY),
     statement: buildStatement(LEASE, [], TODAY),
     payments: [],
@@ -99,69 +69,52 @@ const ok = (over: Partial<OkProps> = {}) => {
   return render(<RentClient {...props} />);
 };
 
-describe("paying", () => {
-  it("shows the paybill and the account number to type", () => {
-    ok();
-    expect(screen.getByText("M-Pesa paybill 522533")).toBeInTheDocument();
-    expect(screen.getByText(/Business number: 522533/)).toBeInTheDocument();
-    // The reference is surfaced separately, because it is the thing people
-    // get wrong and the thing that makes the payment reconcilable.
-    // "Account number" also appears inside the numbered steps, so the
-    // discriminating assertion is the copy control beside the value.
-    expect(screen.getByLabelText("Copy account number")).toBeInTheDocument();
-    const panel = screen.getByRole("tabpanel");
-    expect(within(panel).getAllByText("A1").length).toBeGreaterThan(0);
-  });
-
-  it("says plainly when the landlord has set no destination", () => {
-    // The alternative — a blank panel, or a plausible-looking number — is
-    // how rent goes to the wrong account.
-    ok({ destination: null });
-    expect(
-      screen.getByText(/has not set where rent should be sent/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/do not use a number from anywhere else/i),
-    ).toBeInTheDocument();
-    expect(screen.queryByText(/paybill/i)).toBeNull();
-  });
-
-  it("warns when the method cannot identify the payer", () => {
-    ok({
-      destination: {
-        ...paybill,
-        method: "mpesa_till",
-        paybill_number: null,
-        till_number: "888999",
-      },
-    });
-    expect(
-      screen.getByText(
-        /Send your landlord the M-Pesa code once you have paid/i,
-      ),
-    ).toBeInTheDocument();
-  });
-
-  it("does not warn for a paybill, which identifies the payer", () => {
-    ok();
-    expect(
-      screen.queryByText(/carries nothing that identifies you/i),
-    ).toBeNull();
-  });
-
-  it("states that MitaSafi never holds the money, and never asks for a PIN", () => {
-    ok();
-    expect(
-      screen.getByText(/MitaSafi never receives or holds your rent/i),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/never ask for your M-Pesa PIN/i),
-    ).toBeInTheDocument();
-  });
-});
-
-describe("the tenant cannot write anything", () => {
+describe("tenant record permissions", () => {
   beforeEach(() => submitRepairRequest.mockClear());
+
+  it("links to rent updates from My home before any bills exist", () => {
+    render(<RentClient state="no-lease" />);
+    expect(screen.getByRole("link", { name: "Rent updates" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent/updates",
+    );
+  });
+
+  it("links only confirmed payments with a verified receipt in payment history", () => {
+    const payment = {
+      id: "verified-payment",
+      amount: 2500,
+      type: "rent",
+      status: "confirmed",
+      date: "2026-11-05",
+      receipt: "TST22ABCDE",
+      receiptAttemptId: "a8818d34-78be-43b0-b8f6-a76fa528d122",
+    };
+    ok({
+      payments: [
+        payment,
+        {
+          ...payment,
+          id: "pending-payment",
+          status: "pending",
+          receipt: "PENDING123",
+        },
+      ],
+    });
+    fireEvent.click(screen.getByRole("tab", { name: /Payments/ }));
+    const links = screen.getAllByRole("link", {
+      name: "View M-Pesa receipt TST22ABCDE",
+    });
+    for (const link of links) {
+      expect(link).toHaveAttribute(
+        "href",
+        `/api/payments/rent/receipts/${payment.receiptAttemptId}`,
+      );
+    }
+    expect(
+      screen.queryByRole("link", { name: "View M-Pesa receipt PENDING123" }),
+    ).not.toBeInTheDocument();
+  });
 
   it("offers no way to record a payment", () => {
     ok({
@@ -188,7 +141,9 @@ describe("the tenant cannot write anything", () => {
     expect(buttons.some((b) => /add|record|mark.*paid|confirm/i.test(b))).toBe(
       false,
     );
-    expect(screen.getByText(/you cannot add it here/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/keep your receipt and check its status in Pay/i),
+    ).toBeInTheDocument();
   });
 
   it("offers no way to set a cost, an assignee or a status on a repair", () => {
@@ -205,7 +160,7 @@ describe("the tenant cannot write anything", () => {
     );
   });
 
-  it("sends only what the tenant typed, and no ids", () => {
+  it("sends only what the tenant typed, and no ids", async () => {
     ok();
     fireEvent.click(screen.getByRole("tab", { name: /Repairs/ }));
     fireEvent.click(screen.getByRole("button", { name: "Report a repair" }));
@@ -216,6 +171,9 @@ describe("the tenant cannot write anything", () => {
       target: { value: "It drips all night and the sink stains." },
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
+    expect(
+      await screen.findByText("Sent. Your landlord has been told."),
+    ).toBeInTheDocument();
 
     expect(submitRepairRequest).toHaveBeenCalledTimes(1);
     const sent = submitRepairRequest.mock.calls[0][0] as Record<
@@ -251,6 +209,69 @@ describe("the tenant cannot write anything", () => {
 });
 
 describe("this month, at a glance", () => {
+  it("keeps issued bills payable after move-out and opens the selected statement month", () => {
+    const statement = buildStatement(LEASE, [], TODAY, 36, {
+      startsOn: "2026-10-01",
+      bills: [
+        {
+          id: "bill-10",
+          periodStart: "2026-10-01",
+          dueOn: "2026-10-05",
+          graceEndsOn: "2026-10-10",
+          amount: 24000,
+          currency: "KES",
+        },
+      ],
+    });
+    ok({
+      leaseStatus: "expired",
+      leaseEnd: "2026-10-31",
+      issuedBilling: true,
+      statement,
+    });
+    expect(screen.getByText("Rent checkout")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Statement" }));
+    expect(screen.getByText("KES 24,000 still to pay")).toBeInTheDocument();
+    fireEvent.click(
+      screen.getByRole("button", { name: "View bill for Oct 2026" }),
+    );
+    expect(screen.getByText("Rent checkout for 2026-10")).toBeInTheDocument();
+  });
+
+  it("keeps payment history usable after a lease ends", () => {
+    ok({ leaseStatus: "expired", leaseEnd: "2026-10-31" });
+    expect(screen.queryByText("This month")).toBeNull();
+    expect(
+      screen.getByRole("heading", { name: "This lease has ended" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByText("Rent checkout")).toBeNull();
+    fireEvent.click(screen.getByRole("tab", { name: "Payments" }));
+    expect(
+      screen.getByRole("heading", { name: "Payment history" }),
+    ).toBeInTheDocument();
+  });
+
+  it.each([{ leaseStart: "2026-12-01" }, { leaseStatus: "pending_signature" }])(
+    "does not show a prompt before the lease is live (%o)",
+    (overrides) => {
+      ok(overrides);
+      expect(
+        screen.getByRole("heading", { name: "Rent checkout isn’t open yet" }),
+      ).toBeInTheDocument();
+      expect(screen.queryByText("This month")).toBeNull();
+      expect(screen.queryByText("Rent checkout")).toBeNull();
+    },
+  );
+
+  it("describes a month with no rent charge without claiming a payment", () => {
+    const rentFree = { ...LEASE, monthly_rent: 0 };
+    ok({ monthlyRent: 0, summary: tenancySummary(rentFree, [], TODAY) });
+    const tile = screen.getByText("This month").closest("div") as HTMLElement;
+    expect(within(tile).getByText("No rent due")).toBeInTheDocument();
+    expect(within(tile).queryByText("Paid")).toBeNull();
+    expect(screen.queryByText("Rent checkout")).toBeNull();
+  });
+
   it("shows the balance and how late it is", () => {
     // Due the 5th, grace 5 days, today the 20th, nothing paid.
     ok();
@@ -298,6 +319,18 @@ describe("this month, at a glance", () => {
     ok();
     expect(screen.queryByText(/Lease ends in/)).toBeNull();
   });
+});
+
+it("moves keyboard focus between the rent tabs and presents the selected panel", () => {
+  ok();
+  const pay = screen.getByRole("tab", { name: "Pay" });
+  pay.focus();
+  fireEvent.keyDown(pay, { key: "ArrowRight" });
+  const statement = screen.getByRole("tab", { name: "Statement" });
+  expect(statement).toHaveFocus();
+  expect(screen.getByRole("tabpanel")).toHaveAccessibleName("Statement");
+  fireEvent.keyDown(statement, { key: "End" });
+  expect(screen.getByRole("tab", { name: "Repairs" })).toHaveFocus();
 });
 
 describe("the statement the tenant can read themselves", () => {

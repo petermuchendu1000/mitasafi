@@ -13,15 +13,10 @@
  *   where the column is square metres, `floor` where the column is
  *   `floor_level`, and a `features` array for a column that does not exist.
  *
- *   The "Record Payment" button opened a modal reading "Payment recording form
- *   coming soon..." whose Save button closed it and did nothing. That mattered
- *   more than it looks: every rent figure across the landlord dashboard is
- *   computed from confirmed payments, and there was no way to create one.
- *
  * WHAT IS HERE NOW
  *   The unit, the tenant and lease in force, the full payment history for that
  *   lease, this month's rent position from the shared rule, and the unit's open
- *   maintenance. The payment modal writes.
+ *   maintenance. Palpluss confirmation updates the rent ledger.
  */
 
 import { notFound } from "next/navigation";
@@ -142,7 +137,7 @@ export default async function UnitDetailPage({
         .from("payments")
         // prettier-ignore
         .select(
-          "id, amount, payment_type, period_year, period_month, payment_date, payment_method, reference_number, status, notes",
+          "id, amount, payment_type, period_year, period_month, payment_date, payment_method, reference_number, mpesa_receipt, status, notes",
         )
         .eq("lease_id", live.id)
         .order("payment_date", { ascending: false })
@@ -266,7 +261,7 @@ export default async function UnitDetailPage({
       type: p.payment_type,
       date: p.payment_date,
       method: p.payment_method,
-      reference: p.reference_number,
+      reference: p.mpesa_receipt ?? p.reference_number,
       status: p.status ?? "confirmed",
       periodYear: p.period_year,
       periodMonth: p.period_month,

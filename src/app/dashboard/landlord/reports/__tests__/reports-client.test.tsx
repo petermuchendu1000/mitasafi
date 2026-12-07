@@ -129,10 +129,11 @@ const collections = [
   },
 ];
 
-function renderReports() {
+function renderReports(useRentOverview = false) {
   return render(
     <ReportsClient
       generatedOn="2026-11-27"
+      useRentOverview={useRentOverview}
       rentRoll={rentRoll}
       arrears={arrears}
       deposits={deposits}
@@ -142,6 +143,20 @@ function renderReports() {
     />,
   );
 }
+
+test("issued-bill portfolios reach current rent figures from Rent overview", () => {
+  renderReports(true);
+  expect(
+    screen.getByRole("link", { name: "Open Rent overview" }),
+  ).toHaveAttribute("href", "/dashboard/landlord/rent");
+  expect(
+    screen.queryByRole("tab", { name: "Arrears" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("tab", { name: "Deposits held" })).toHaveAttribute(
+    "aria-selected",
+    "true",
+  );
+});
 
 /** The card list of whichever report is open. */
 function cards(container: HTMLElement): HTMLElement {

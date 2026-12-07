@@ -587,7 +587,9 @@ export function buildCollections(
  */
 export function csvCell(value: string | number | null | undefined): string {
   if (value === null || value === undefined) return "";
-  let s = String(value);
+  if (typeof value === "number")
+    return Number.isFinite(value) ? String(value) : "";
+  let s = value;
   const stripped = s.replace(/^[\s\t\r\n]+/, "");
   if (/^[=+\-@]/.test(stripped)) s = `'${s}`;
   if (/[",\r\n]/.test(s)) s = `"${s.replace(/"/g, '""')}"`;

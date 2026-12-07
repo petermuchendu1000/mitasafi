@@ -21,6 +21,7 @@ export async function getAdminPaymentDetail(paymentId: string) {
         id, booking_id, payer_id, provider_id, status, payment_method, amount, currency, platform_fee,
         provider_amount, initiated_at, confirmed_at, failed_at, refunded_at, updated_at,
         mpesa_checkout_request_id, mpesa_receipt_number, mpesa_phone, settlement_verified_by,
+        collection_gateway, palpluss_reference, palpluss_transaction_id, reconciliation_note,
         amount_mismatch, claimed_amount, needs_reconciliation, reconciliation_reviewed_at,
         settlement_conflict:metadata->>settlement_conflict,
         booking:bookings!booking_payments_booking_id_fkey (

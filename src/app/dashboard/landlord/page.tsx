@@ -60,7 +60,7 @@ import {
 } from "lucide-react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
-import { nairobiToday } from "@/lib/landlord/rent-status";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import {
   rollUpPortfolio,
   mergeActivity,
@@ -128,6 +128,7 @@ export default async function LandlordDashboardPage() {
     { data: unitRows },
     { data: maintenanceRows },
     { data: inquiryRows },
+    billing,
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -162,6 +163,11 @@ export default async function LandlordDashboardPage() {
       .eq("landlord_id", landlordId)
       .order("created_at", { ascending: false })
       .limit(200),
+    supabase
+      .from("landlord_rent_billing")
+      .select("starts_on")
+      .eq("landlord_id", landlordId)
+      .maybeSingle(),
   ]);
 
   const buildings = buildingRows ?? [];
@@ -202,6 +208,10 @@ export default async function LandlordDashboardPage() {
   // ---------------------------------------------------------------- rollup
 
   const today = nairobiToday();
+  const usesRentBills = Boolean(
+    billing.error ||
+    (billing.data && billing.data.starts_on <= formatCivil(today)),
+  );
   const now = new Date();
   const period = { year: today.year, month: today.month };
 
@@ -475,7 +485,7 @@ export default async function LandlordDashboardPage() {
             <div className="p-2 bg-success-100 rounded-lg shrink-0">
               <Wallet className="w-5 h-5 text-success-600" />
             </div>
-            {stats.collectionRate !== null && (
+            {!usesRentBills && stats.collectionRate !== null && (
               <span
                 className={cn(
                   "text-xs font-medium whitespace-nowrap",
@@ -492,15 +502,21 @@ export default async function LandlordDashboardPage() {
               force is not collecting nothing, there is nothing to collect, and
               the words say so. */}
           <p className="mt-3 text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            {stats.collectionRate === null
-              ? "Nothing"
-              : formatKesCompact(stats.rentCollected)}
+            {usesRentBills
+              ? "Rent overview"
+              : stats.collectionRate === null
+                ? "Nothing"
+                : formatKesCompact(stats.rentCollected)}
           </p>
-          <p className="text-sm text-gray-500">Rent this month</p>
+          <p className="text-sm text-gray-500">
+            {usesRentBills ? "Bills and balances" : "Rent this month"}
+          </p>
           <p className="mt-1 text-xs text-gray-500">
-            {stats.collectionRate === null
-              ? "No lease in force"
-              : `of ${formatKesCompact(stats.rentExpected)}`}
+            {usesRentBills
+              ? "View this month"
+              : stats.collectionRate === null
+                ? "No lease in force"
+                : `of ${formatKesCompact(stats.rentExpected)}`}
           </p>
         </Link>
 
@@ -557,13 +573,13 @@ export default async function LandlordDashboardPage() {
 
           Each of these is derived, so none of them can fire at a landlord
           who does not have the problem. */}
-      {(stats.rentOutstanding > 0 ||
+      {((!usesRentBills && stats.rentOutstanding > 0) ||
         stats.urgentMaintenance > 0 ||
         expiring.length > 0) && (
         <div className="space-y-2">
           <h2 className="font-semibold text-gray-900">Needs you</h2>
 
-          {stats.rentOutstanding > 0 && (
+          {!usesRentBills && stats.rentOutstanding > 0 && (
             <Link
               href="/dashboard/landlord/rent"
               className="flex items-center gap-3 p-4 bg-orange-50 border border-orange-200 rounded-xl hover:bg-orange-100 transition-colors"
@@ -794,11 +810,11 @@ export default async function LandlordDashboardPage() {
               <div className="p-2 bg-success-100 rounded-lg">
                 <Wallet className="w-4 h-4 text-success-600" />
               </div>
-              <span className="font-medium">Rent collection</span>
+              <span className="font-medium">Rent overview</span>
               {/* Compact, because this badge lives in a narrow sidebar
                   column: the full "KES 165,000" wrapped onto two lines and
                   pushed the row out of line with the five above it. */}
-              {stats.rentOutstanding > 0 && (
+              {!usesRentBills && stats.rentOutstanding > 0 && (
                 <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-red-100 text-red-600 rounded-full whitespace-nowrap">
                   {formatKesCompact(stats.rentOutstanding)}
                 </span>

@@ -86,9 +86,11 @@ export function ReloadPayment({ children }: { children: string }) {
 export function PaymentStatusCheck({
   id,
   version,
+  gateway = "M-Pesa",
 }: {
   id: string;
   version: string;
+  gateway?: "M-Pesa" | "PalPluss";
 }) {
   const [state, check, pending] = useActionState(
     checkPaymentWithMpesa.bind(null, id, version),
@@ -96,13 +98,13 @@ export function PaymentStatusCheck({
   );
   return (
     <form action={check} className={styles.form} aria-busy={pending}>
-      <p>Check the result of this checkout from M-Pesa.</p>
+      <p>Check the result of this checkout from {gateway}.</p>
       <Feedback state={state} />
       {state.status === "stale" ? (
         <ReloadPayment>Reload payment</ReloadPayment>
       ) : (
         <button className={styles.secondary} type="submit" disabled={pending}>
-          {pending ? "Checking…" : "Check with M-Pesa"}
+          {pending ? "Checking…" : `Check with ${gateway}`}
         </button>
       )}
     </form>

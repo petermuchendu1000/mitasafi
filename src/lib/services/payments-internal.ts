@@ -63,6 +63,7 @@ export async function processPaymentCallback(params: {
         "id, booking_id, payer_id, provider_id, amount, provider_amount, status, mpesa_checkout_request_id"
       )
       .eq("mpesa_checkout_request_id", params.checkoutRequestId)
+      .eq("collection_gateway", "daraja")
       .single();
 
     if (findError || !payment) {

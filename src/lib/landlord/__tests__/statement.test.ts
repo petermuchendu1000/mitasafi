@@ -39,6 +39,106 @@ function pay(over: Partial<StatementPayment> = {}): StatementPayment {
   };
 }
 
+test("issued bills preserve their terms and retain credits without cancelling another bill", () => {
+  const first = {
+    id: "bill-a",
+    periodStart: "2026-09-01",
+    dueOn: "2026-09-02",
+    graceEndsOn: "2026-09-06",
+    amount: 1200.25,
+    currency: "KES",
+  };
+  const last = {
+    ...first,
+    id: "bill-b",
+    periodStart: "2026-11-01",
+    dueOn: "2026-11-07",
+    graceEndsOn: "2026-11-10",
+    amount: 1400.75,
+  };
+  const statement = buildStatement(
+    lease({ monthly_rent: 9000 }),
+    [
+      pay({ period_month: 6, amount: 9000 }),
+      pay({ period_month: 9, amount: 1300.25, payment_date: "2026-09-02" }),
+      pay({ period_month: 10, amount: 8999, payment_date: "2026-10-09" }),
+      pay({ period_month: 11, amount: 500, payment_date: "2026-11-11" }),
+      pay({ period_month: 11, amount: 500, payment_date: "2026-11-21" }),
+    ],
+    TODAY,
+    36,
+    { startsOn: "2026-09-01", bills: [last, first] },
+  );
+  expect(statement.lines.map((line) => line.period)).toEqual([
+    "Jun 2026",
+    "Jul 2026",
+    "Aug 2026",
+    "Sep 2026",
+    "Nov 2026",
+  ]);
+  expect(statement.lines.at(-1)).toMatchObject({
+    billId: "bill-b",
+    charged: 1400.75,
+    paid: 500,
+    balance: 900.75,
+    dueOn: "2026-11-07",
+    graceEndsOn: "2026-11-10",
+  });
+  expect(statement.legacyBalance).toBe(18_000);
+  expect(statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 2601,
+      paid: 1700.25,
+      remaining: 900.75,
+      credit: 100,
+    },
+  ]);
+  expect(statement.outsidePeriodPayments).toEqual([
+    expect.objectContaining({ reason: "bill_not_issued", amount: 8999 }),
+    expect.objectContaining({ reason: "future_period", amount: 500 }),
+  ]);
+});
+
+test("a cutover can begin with unpaid bills, including out-of-window and mixed-currency bills", () => {
+  const initial = {
+    id: "bill-older",
+    periodStart: "2025-10-01",
+    dueOn: "2025-10-02",
+    graceEndsOn: "2025-10-06",
+    amount: 110.25,
+    currency: "KES",
+  };
+  const later = {
+    ...initial,
+    id: "bill-new",
+    periodStart: "2026-11-01",
+    dueOn: "2026-11-02",
+    graceEndsOn: "2026-11-06",
+    amount: 200,
+    currency: "USD",
+  };
+  const statement = buildStatement(
+    lease({ billingEndUnknown: true }),
+    [],
+    TODAY,
+    2,
+    { startsOn: "2025-10-01", bills: [later, initial] },
+  );
+  expect(statement.lines.map((line) => line.balance)).toEqual([110.25, 200]);
+  expect(statement.issuedBalances).toEqual([
+    {
+      currency: "KES",
+      totalRent: 110.25,
+      paid: 0,
+      remaining: 110.25,
+      credit: 0,
+    },
+    { currency: "USD", totalRent: 200, paid: 0, remaining: 200, credit: 0 },
+  ]);
+  expect(statement.legacyBalance).toBe(0);
+});
+
 describe("the rent ledger", () => {
   it("charges each month from the first recorded rent, with a running balance", () => {
     const s = buildStatement(
@@ -110,6 +210,7 @@ describe("the rent ledger", () => {
       "Jul 2026",
       "Aug 2026",
     ]);
+    expect(s.to).toBe("Aug 2026");
   });
 });
 
@@ -185,6 +286,112 @@ describe("accounting for every payment", () => {
     );
     expect(s.lines[1]).toMatchObject({ period: "Jul 2026", paid: 0 });
     expect(s.unconfirmedCount).toBe(1);
+  });
+
+  it("preserves the receipt and merchant reference for each confirmed rent transfer", () => {
+    const s = buildStatement(
+      lease(),
+      [
+        pay({
+          amount: 12000.25,
+          payment_date: "2026-06-05",
+          reference_number: "R12AB34567CD",
+          mpesa_receipt: "SFG12ABCDE",
+        }),
+        pay({
+          amount: 17999.75,
+          payment_method: "bank",
+          reference_number: "BANK-22",
+        }),
+        pay({ amount: 5000, status: "reversed" }),
+      ],
+      TODAY,
+    );
+    expect(s.rentPayments).toMatchObject([
+      {
+        method: "mpesa",
+        receipt: "SFG12ABCDE",
+        paymentReference: "R12AB34567CD",
+        reference: "SFG12ABCDE",
+        date: "2026-06-05",
+        amount: 12000.25,
+        period: "Jun 2026",
+        periodKey: "2026-6",
+        reason: null,
+      },
+      {
+        method: "bank",
+        receipt: null,
+        paymentReference: "BANK-22",
+        amount: 17999.75,
+      },
+    ]);
+    expect(s.lines[0]).toMatchObject({
+      period: "Jun 2026",
+      paid: 30000,
+      balance: 0,
+    });
+  });
+
+  it("never hides confirmations with older, upcoming, or out-of-lease allocations", () => {
+    const s = buildStatement(
+      lease({ start_date: "2026-04-01", end_date: "2026-10-31" }),
+      [
+        pay({ period_month: 3 }),
+        pay({ period_month: 5 }),
+        pay({ period_month: 9 }),
+        pay({ period_month: 11 }),
+        pay({ period_month: 12 }),
+        pay({ period_month: 99, mpesa_receipt: "SFG22ABCDE" }),
+      ],
+      TODAY,
+      3,
+    );
+    expect(s.outsidePeriodPayments).toMatchObject([
+      { period: "Mar 2026", reason: "outside_lease" },
+      { period: "May 2026", reason: "before_window" },
+      { period: "Nov 2026", reason: "outside_lease" },
+      { period: "Dec 2026", reason: "future_period" },
+    ]);
+    expect(s.unallocated).toMatchObject([
+      { period: null, reason: "unassigned", reference: "SFG22ABCDE" },
+    ]);
+    expect(s.rentPayments.map((p) => p.period)).toEqual(["Sep 2026"]);
+    expect(s.lines.map((l) => l.period)).toEqual(["Sep 2026", "Oct 2026"]);
+    expect(s.totalPaid).toBe(30000);
+  });
+
+  it("does not use a receipt before move-in to infer a start for rent charges", () => {
+    const s = buildStatement(lease(), [pay({ period_month: 3 })], TODAY);
+    expect(s.lines).toEqual([]);
+    expect(s.totalCharged).toBe(0);
+    expect(s.outsidePeriodPayments).toMatchObject([
+      { period: "Mar 2026", reason: "outside_lease" },
+    ]);
+  });
+
+  it("shows payment evidence without projecting charges for a lease with no recorded end", () => {
+    const s = buildStatement(
+      lease({ end_date: null, billingEndUnknown: true }),
+      [pay(), pay({ payment_type: "deposit" })],
+      TODAY,
+    );
+    expect(s.billingEndUnknown).toBe(true);
+    expect(s.lines).toEqual([]);
+    expect(s.outsidePeriodPayments).toMatchObject([
+      { period: "Jun 2026", reason: "lease_end_unknown" },
+    ]);
+    expect(s.depositPayments).toHaveLength(1);
+  });
+
+  it("closes a fully paid fractional balance without leaving rounding residue", () => {
+    const s = buildStatement(
+      lease({ monthly_rent: 0.3, end_date: "2026-06-30" }),
+      [pay({ amount: 0.1 }), pay({ amount: 0.2 })],
+      TODAY,
+    );
+    expect(s.lines[0]).toMatchObject({ charged: 0.3, paid: 0.3, balance: 0 });
+    expect(s.closingBalance).toBe(0);
   });
 });
 

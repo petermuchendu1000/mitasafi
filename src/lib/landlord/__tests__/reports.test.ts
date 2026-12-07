@@ -364,8 +364,7 @@ describe("CSV", () => {
   });
 
   it("leaves an ordinary negative number readable", () => {
-    // Still escaped, because it has to be — but the value is intact.
-    expect(csvCell(-2)).toBe("'-2");
+    expect(csvCell(-2)).toBe("-2");
   });
 
   it("builds a sheet with CRLF rows", () => {

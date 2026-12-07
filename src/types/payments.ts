@@ -52,6 +52,7 @@ export interface Payment {
 
   // Method
   payment_method: PaymentMethodType;
+  collection_gateway?: string;
 
   // M-Pesa specific
   mpesa_checkout_request_id: string | null;

@@ -64,9 +64,9 @@ export const SUBPROCESSORS = [
     note: "Project hosted in the EU (eu-central-2).",
   },
   {
-    name: "Safaricom (M-Pesa Daraja)",
-    purpose: "Processing M-Pesa payments initiated from the platform.",
-    note: "Receives the paying phone number and the amount.",
+    name: "Palpluss and Safaricom (M-Pesa)",
+    purpose: "Send M-Pesa payment prompts and return confirmation for rent and home-service payments.",
+    note: "Payment processing uses the paying phone number, amount, and payment reference.",
   },
   {
     name: "Fly.io",

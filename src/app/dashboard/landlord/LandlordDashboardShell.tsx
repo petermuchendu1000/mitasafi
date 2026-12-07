@@ -148,7 +148,7 @@ export function LandlordDashboardShell({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-gray-50">
+      <div className="min-h-screen bg-gray-50" data-landlord-shell>
         {/* Sidebar */}
         <LandlordSidebar
           profile={profile}
@@ -160,6 +160,7 @@ export function LandlordDashboardShell({
 
         {/* Main content area */}
         <div
+          data-landlord-content
           className={cn(
             "transition-all duration-300",
             // Push content to the right on desktop

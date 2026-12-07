@@ -4,7 +4,7 @@
 // GET /api/payments/mpesa/query?paymentId=xxx
 //
 // Returns the current status of a payment.
-// Optionally polls Daraja if the payment is still pending.
+// Optionally checks the payment's original gateway if it is still pending.
 //
 // Authentication: Required (payer or provider)
 // =============================================================================
@@ -42,7 +42,7 @@ export async function GET(request: NextRequest) {
       return NextResponse.json(result, { status: result.error === "Access denied." ? 403 : 400 });
     }
 
-    return NextResponse.json(result, { status: 200 });
+    return NextResponse.json(result, { status: 200, headers: { "Cache-Control": "private, no-store" } });
   } catch (err) {
     console.error("[API] GET /api/payments/mpesa/query error:", err);
     return NextResponse.json(

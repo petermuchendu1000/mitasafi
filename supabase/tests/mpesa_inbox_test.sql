@@ -9,8 +9,8 @@
 --   overlapping window. The unique index is the only thing standing between
 --   that and a tenant's account showing double what they paid.
 --
---   ATTACHING MONEY TO SOMEONE ELSE'S LEASE — `matched_lease_id` arrives from
---   a client. A forged id must be refused by the database, not by the caller.
+--   ATTACHING MONEY TO SOMEONE ELSE'S LEASE — the current write RPC verifies
+--   actor ownership; the original table trigger also guards maintenance writes.
 --
 --   SHOWING IT TO THE WRONG PERSON — who paid what, from which number, is
 --   among the most sensitive things here.
@@ -50,6 +50,8 @@ BEGIN
     (v_ll,'mi-ll@test.invalid','Landlord',NULL),
     (v_ll2,'mi-ll2@test.invalid','Other Landlord',NULL),
     (v_staff,'mi-st@test.invalid','Caretaker','+254715550000');
+  INSERT INTO public.user_roles (user_id, role, is_active) VALUES
+    (v_ll,'landlord',true), (v_ll2,'landlord',true);
   INSERT INTO public.buildings (id,landlord_id,name,address,area,building_type) VALUES
     (v_b1,v_ll,'Block A','1 Rd','Kilimani','apartment'),
     (v_b2,v_ll2,'Block C','3 Rd','Lavington','apartment');
@@ -62,16 +64,12 @@ BEGIN
   INSERT INTO public.leases (id,unit_id,tenant_id,landlord_id,start_date,monthly_rent) VALUES
     (v_l1,v_un1,v_t1,v_ll,current_date,30000),
     (v_l2,v_un2,v_t2,v_ll2,current_date,45000);
+  UPDATE public.leases SET status = 'active' WHERE id IN (v_l1, v_l2);
 
   -- ===== I1: a landlord can record money that arrived =====================
-  -- Note what is NOT passed: landlord_id. A client holds no privilege on that
-  -- column, so the trigger derives it from auth.uid(). If that ever stopped
-  -- working this insert would fail the NOT NULL, not quietly mis-file.
-  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-  SET LOCAL ROLE authenticated;
-  INSERT INTO public.mpesa_inbox (trans_id, trans_amount, bill_ref, msisdn, payer_name)
-  VALUES ('  sfg12abcde ', 30000, ' A1 ', '254711000001', 'TENANT ONE')
-  RETURNING id INTO v_i1;
+  SET LOCAL ROLE service_role;
+  v_i1 := (public.import_landlord_mpesa_rent(v_ll, '  sfg12abcde ', 30000, NULL,
+    ' A1 ', '254711000001', 'TENANT ONE')->>'inbox_id')::uuid;
   RESET ROLE;
   SELECT landlord_id::text INTO v_txt FROM public.mpesa_inbox WHERE id=v_i1;
   IF v_txt = v_ll::text THEN
@@ -94,24 +92,18 @@ BEGIN
   -- The same confirmation, pasted again with different case and spacing. If
   -- the unique key were on the raw text this would be accepted and the tenant
   -- would be credited 60,000 for a 30,000 payment.
-  BEGIN
-    PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-    SET LOCAL ROLE authenticated;
-    INSERT INTO public.mpesa_inbox (trans_id, trans_amount)
-    VALUES ('SFG12ABCDE', 30000);
-    RESET ROLE;
-    fail:=fail+1; rep:=rep||'FAIL I4  the same M-Pesa code was recorded twice'||E'\n';
-  EXCEPTION WHEN unique_violation THEN
-    RESET ROLE; pass:=pass+1; rep:=rep||'PASS I4  the same M-Pesa code cannot be recorded twice'||E'\n';
-  END;
+  SET LOCAL ROLE service_role;
+  v_txt := public.import_landlord_mpesa_rent(v_ll, 'SFG12ABCDE', 30000)->>'outcome';
+  RESET ROLE;
+  IF v_txt = 'duplicate' THEN
+    pass:=pass+1; rep:=rep||'PASS I4  the same M-Pesa code cannot be recorded twice'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL I4  the same code was not recognized'||E'\n'; END IF;
 
   -- ===== I5: but the key is PER LANDLORD ==================================
   -- Two landlords can legitimately receive codes that collide; a global
   -- unique key would silently drop the second landlord's money.
-  PERFORM set_config('request.jwt.claim.sub', v_ll2::text, true);
-  SET LOCAL ROLE authenticated;
-  INSERT INTO public.mpesa_inbox (trans_id, trans_amount)
-  VALUES ('SFG12ABCDE', 45000) RETURNING id INTO v_i2;
+  SET LOCAL ROLE service_role;
+  v_i2 := (public.import_landlord_mpesa_rent(v_ll2, 'SFG12ABCDE', 45000)->>'inbox_id')::uuid;
   RESET ROLE;
   IF v_i2 IS NOT NULL THEN
     pass:=pass+1; rep:=rep||'PASS I5  the same code is accepted for a different landlord'||E'\n';
@@ -119,22 +111,18 @@ BEGIN
 
   -- ===== I6: money with no amount is not money ============================
   BEGIN
-    PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-    SET LOCAL ROLE authenticated;
-    INSERT INTO public.mpesa_inbox (trans_id, trans_amount) VALUES ('ZERO000001', 0);
+    SET LOCAL ROLE service_role;
+    PERFORM public.import_landlord_mpesa_rent(v_ll, 'ZERO000001', 0);
     RESET ROLE;
     fail:=fail+1; rep:=rep||'FAIL I6  a zero-amount payment was recorded'||E'\n';
-  EXCEPTION WHEN check_violation THEN
+  EXCEPTION WHEN invalid_parameter_value THEN
     RESET ROLE; pass:=pass+1; rep:=rep||'PASS I6  a zero or negative amount is refused'||E'\n';
   END;
 
   -- ===== I7: "matched" without a lease is a lie ===========================
   BEGIN
-    PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-    SET LOCAL ROLE authenticated;
-    INSERT INTO public.mpesa_inbox (trans_id, trans_amount, status)
-    VALUES ('NOLEASE001', 1000, 'matched');
-    RESET ROLE;
+    INSERT INTO public.mpesa_inbox (landlord_id, trans_id, trans_amount, status)
+    VALUES (v_ll, 'NOLEASE001', 1000, 'matched');
     fail:=fail+1; rep:=rep||'FAIL I7  a row claims to be matched with no lease'||E'\n';
   EXCEPTION WHEN check_violation THEN
     RESET ROLE; pass:=pass+1; rep:=rep||'PASS I7  a matched row must name the lease it matched'||E'\n';
@@ -146,22 +134,17 @@ BEGIN
   -- another landlord's books, and RLS alone does not stop it — the row being
   -- written is theirs, it is the id INSIDE it that is not.
   BEGIN
-    PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-    SET LOCAL ROLE authenticated;
-    INSERT INTO public.mpesa_inbox (trans_id, trans_amount, status, matched_lease_id)
-    VALUES ('THEFT00001', 1000, 'matched', v_l2);
-    RESET ROLE;
+    INSERT INTO public.mpesa_inbox (landlord_id, trans_id, trans_amount, status, matched_lease_id)
+    VALUES (v_ll, 'THEFT00001', 1000, 'matched', v_l2);
     fail:=fail+1; rep:=rep||'FAIL I8  money was attached to another landlord''s lease'||E'\n';
   EXCEPTION WHEN invalid_authorization_specification THEN
     RESET ROLE; pass:=pass+1; rep:=rep||'PASS I8  a lease you do not own is refused (28000)'||E'\n';
   END;
 
   -- ===== I9: matching your own lease works, and is timestamped ============
-  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
-  SET LOCAL ROLE authenticated;
-  UPDATE public.mpesa_inbox
-     SET status='matched', matched_lease_id=v_l1, match_reason='Account "A1" matches unit A1.'
-   WHERE id=v_i1;
+  SET LOCAL ROLE service_role;
+  PERFORM public.act_on_landlord_mpesa_rent(v_ll, v_i1, 'assign', v_l1,
+    current_date, EXTRACT(YEAR FROM current_date)::integer, EXTRACT(MONTH FROM current_date)::integer, true);
   RESET ROLE;
   SELECT matched_at INTO v_ts FROM public.mpesa_inbox WHERE id=v_i1;
   IF v_ts IS NOT NULL THEN
@@ -218,28 +201,27 @@ BEGIN
     pass:=pass+1; rep:=rep||'PASS I13 a caretaker without access_invoice sees no payments'||E'\n';
   ELSE fail:=fail+1; rep:=rep||'FAIL I13 a caretaker read the inbox uninvited'||E'\n'; END IF;
 
-  -- ===== I14: granting access_invoice shows them ==========================
-  -- Without this the gate above could be passing for the wrong reason (no
-  -- staff policy at all, a broken join) and look identical.
+  -- ===== I14: invoice permissions do not disclose the receipt queue =======
   UPDATE public.property_staff SET access_invoice='view' WHERE landlord_id=v_ll;
   PERFORM set_config('request.jwt.claim.sub', v_staff::text, true);
   SET LOCAL ROLE authenticated;
   SELECT count(*) INTO v_n FROM public.mpesa_inbox WHERE id = v_i1;
   RESET ROLE;
-  IF v_n=1 THEN
-    pass:=pass+1; rep:=rep||'PASS I14 access_invoice is load-bearing, not decorative'||E'\n';
-  ELSE fail:=fail+1; rep:=rep||'FAIL I14 with access_invoice they see '||v_n||', expected 1'||E'\n'; END IF;
+  IF v_n=0 THEN
+    pass:=pass+1; rep:=rep||'PASS I14 invoice access does not display raw landlord receipts'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL I14 with access_invoice they see '||v_n||', expected 0'||E'\n'; END IF;
 
   -- ===== I15: and still cannot reconcile ==================================
   -- Deciding whose rent a payment is counts as changing someone's account.
-  PERFORM set_config('request.jwt.claim.sub', v_staff::text, true);
-  SET LOCAL ROLE authenticated;
-  UPDATE public.mpesa_inbox SET status='ignored', match_reason='not rent' WHERE id=v_i1;
-  GET DIAGNOSTICS v_n = ROW_COUNT;
-  RESET ROLE;
-  IF v_n=0 THEN
-    pass:=pass+1; rep:=rep||'PASS I15 a caretaker cannot reconcile (0 rows matched)'||E'\n';
-  ELSE fail:=fail+1; rep:=rep||'FAIL I15 a caretaker reconciled a payment'||E'\n'; END IF;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_staff::text, true);
+    SET LOCAL ROLE authenticated;
+    UPDATE public.mpesa_inbox SET status='ignored', match_reason='not rent' WHERE id=v_i1;
+    RESET ROLE;
+    fail:=fail+1; rep:=rep||'FAIL I15 a caretaker can write the inbox'||E'\n';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE; pass:=pass+1; rep:=rep||'PASS I15 a caretaker cannot write the inbox'||E'\n';
+  END;
 
   -- ===== I16: a suspended caretaker loses sight immediately ===============
   UPDATE public.property_staff SET status='suspended' WHERE landlord_id=v_ll;

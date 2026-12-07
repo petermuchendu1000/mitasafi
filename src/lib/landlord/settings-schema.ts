@@ -67,10 +67,9 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
   {
     key: "accept_partial_payment",
     label: "Accept partial payments",
-    description: "A tenant may pay part of an invoice rather than all of it.",
-    inForce: false,
-    notYet:
-      "Saved, but not in effect: invoices do not yet check this before accepting an amount.",
+    description:
+      "Let tenants pay part of an automatically issued rent bill through M-Pesa.",
+    inForce: true,
   },
   {
     key: "accept_future_payments",
@@ -282,14 +281,6 @@ export const STAFF_PERMISSIONS = [
     inForce: false,
     notYet:
       "Recorded, but not yet granted: tenant records stay landlord-only until this is wired deliberately.",
-  },
-  {
-    key: "can_record_payments",
-    label: "Record payments",
-    blurb: "Enter rent received on your behalf.",
-    inForce: false,
-    notYet:
-      "Recorded, but not yet granted: nobody but you can write to payments today.",
   },
 ] as const;
 

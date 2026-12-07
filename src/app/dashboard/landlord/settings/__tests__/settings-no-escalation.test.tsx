@@ -144,13 +144,15 @@ it("marks every feature toggle that is not actually in force", () => {
   const notYet = screen
     .getAllByText(/Saved, but not in effect/i)
     .filter((el) => el.tagName === "P");
-  // Five of the seven gate features that do not exist yet.
-  expect(notYet).toHaveLength(5);
-  // ...and the two that ARE in force carry no such note.
-  const live = screen.getByRole("switch", {
-    name: /Applications and screening/i,
+  expect(notYet).toHaveLength(4);
+  const partialPayment = screen.getByRole("switch", {
+    name: /Accept partial payments/i,
   });
-  expect(live).toBeInTheDocument();
+  const row = partialPayment.parentElement?.parentElement;
+  expect(row).toHaveTextContent(
+    /automatically issued rent bill through M-Pesa/i,
+  );
+  expect(row).not.toHaveTextContent(/saved, but not in effect/i);
 });
 
 it("hides caretaker management until staff access is switched on", () => {
@@ -165,11 +167,14 @@ it("hides caretaker management until staff access is switched on", () => {
 it("says plainly that MitaSafi does not hold the rent", () => {
   open();
   fireEvent.click(screen.getByRole("button", { name: "Bank" }));
-  // The Bank tab is now a real form, so the claim moved: MitaSafi routes the
-  // rent and never receives it. The absence of a BALANCE is what says it does
-  // not hold money, not the absence of a form.
-  expect(screen.getByText(/MitaSafi never receives it/i)).toBeInTheDocument();
-  expect(screen.getByText(/owes you no payout/i)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /rent goes directly to your verified Palpluss destination/i,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/changes here do not switch the account tenants pay/i),
+  ).toBeInTheDocument();
   const names = screen.getAllByRole("button").map((b) => b.textContent ?? "");
   expect(names.some((n) => /withdraw|payout|balance/i.test(n))).toBe(false);
 });
