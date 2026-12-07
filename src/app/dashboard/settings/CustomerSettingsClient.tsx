@@ -23,6 +23,7 @@ import {
 } from "lucide-react";
 import { useToast } from "@/components/ui";
 import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import { accountDataHref } from "@/lib/account-data/options";
 import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
@@ -146,6 +147,28 @@ export function CustomerSettingsClient({
             <ChevronRight className="w-5 h-5 text-gray-400" />
           </Link>
         </div>
+      </section>
+
+      <section className="mb-8" aria-labelledby="account-data-heading">
+        <h2
+          id="account-data-heading"
+          className="mb-4 text-lg font-semibold text-gray-900"
+        >
+          Account data
+        </h2>
+        <Link
+          href={accountDataHref("customer")}
+          className="flex min-h-[44px] items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4 hover:bg-gray-50"
+        >
+          <span className="text-sm font-medium text-gray-900">
+            Download your data
+          </span>
+          <ChevronRight
+            size={17}
+            className="shrink-0 text-gray-500"
+            aria-hidden="true"
+          />
+        </Link>
       </section>
 
       <section aria-labelledby="account-closure-heading">

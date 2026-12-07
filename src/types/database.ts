@@ -8028,6 +8028,14 @@ export type Database = {
         Args: { p_subject_id: string };
         Returns: string;
       };
+      account_data_export_sections: {
+        Args: { p_user_id: string };
+        Returns: string[] | null;
+      };
+      build_account_data_export: {
+        Args: { p_user_id: string; p_sections: string[]; p_from?: string; p_to?: string };
+        Returns: Json;
+      };
       list_admin_privacy_requests: {
         Args: {
           p_admin_id: string;

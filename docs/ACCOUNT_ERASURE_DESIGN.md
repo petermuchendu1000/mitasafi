@@ -190,9 +190,9 @@ searching the row for the fixture's real name and email.
    fails loudly with a named error if either is missing, so a misconfigured
    watchdog shows as a red run rather than as silence — but **until they are
    set, nothing is watching.**
-4. **No data export.** The DPA gives a right of access alongside erasure;
-   `SERVICE_PROVIDER_MODULE_MILESTONES.md:601` lists "data export" next to
-   account deletion. Not in scope here.
+4. **Account data download.** Customers, providers and landlords can download their
+   provided account details and selected activity from Settings. See §10 for
+   the coverage and the route for broader requests.
 5. **The other three crons still do not run.** See §9 — this was found while
    building the watchdog and is a separate, live defect.
 
@@ -350,3 +350,27 @@ Actions → "Erasure queue watchdog" → Run workflow. Or locally:
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/cron/erasure-queue
 ```
+
+## 10. Account data download
+
+The **Download your data** link in Settings opens `/dashboard/account-data`.
+The file is generated on demand for the verified signed-in account, delivered
+as versioned JSON, and never stored as an export archive. The endpoint returns
+an attachment with `Cache-Control: private, no-store`. The database functions
+are service-only and build the file from explicit field lists and owner joins.
+
+The form offers Profile and settings, Rentals and bookings, and the account’s
+applicable Service business and Property management sections. Optional dates
+are inclusive and use Africa/Nairobi calendar days. Activity is grouped by
+recorded date, with payout requests and rent payments using their relevant
+business dates. Current preferences and standing provider configuration are
+included with their section regardless of the date range. Each collection has
+a 2,000-row limit. If a selection exceeds that limit or the archive size
+limit, the endpoint returns an error so the user can narrow the selection.
+
+The file includes the account’s own profile and activity, with limited booking,
+tenancy, and financial summaries. Message bodies, document and attachment
+payloads, security secrets, payment credentials, device telemetry, internal
+metadata, and other people’s contact and private records are excluded.
+Use the privacy contact for a broader access request, assistance with a large
+archive, or information held outside the self-service download.

@@ -6,6 +6,7 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
+  Download,
   Eye,
   LifeBuoy,
   LockKeyhole,
@@ -13,6 +14,7 @@ import {
   MessageSquare,
 } from "lucide-react";
 import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import { accountDataHref } from "@/lib/account-data/options";
 import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
@@ -273,6 +275,16 @@ export function SettingsClient({
               </div>
             </li>
           )}
+          <li>
+            <Link className={styles.row} href={accountDataHref("provider")}>
+              <Download size={20} strokeWidth={1.65} aria-hidden="true" />
+              <div className={styles.rowText}>
+                <strong>Download your data</strong>
+                <p>Get a file with your account and business records.</p>
+              </div>
+              <ChevronRight size={16} aria-hidden="true" />
+            </Link>
+          </li>
           <li>
             <a className={styles.row} href={`mailto:${SUPPORT_EMAIL}`}>
               <LifeBuoy size={20} strokeWidth={1.65} aria-hidden="true" />

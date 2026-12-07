@@ -9,8 +9,10 @@
  */
 
 import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
 import { BadgeCheck, Mail } from "lucide-react";
 import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import { accountDataHref } from "@/lib/account-data/options";
 import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import {
   GENERAL_TOGGLES,
@@ -463,6 +465,15 @@ export function SettingsClient({
                   {settingsBar}
                 </Card>
               )}
+
+              <Card title="Account data">
+                <Link
+                  href={accountDataHref("landlord")}
+                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                >
+                  Download your data
+                </Link>
+              </Card>
 
               <Card title="Closing your account">
                 <AccountClosureControl

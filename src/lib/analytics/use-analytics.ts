@@ -15,6 +15,7 @@
 
 import { useCallback, useRef, useEffect } from "react";
 import { usePathname } from "next/navigation";
+import { accountDataPath } from "@/lib/account-data/options";
 import {
   trackEvent,
   logSearchQuery,
@@ -105,6 +106,7 @@ export function PageViewTracker() {
     // Keep operator traffic out of marketplace metrics and avoid queuing
     // analytics server actions ahead of admin navigation and form submissions.
     if (pathname === "/admin" || pathname.startsWith("/admin/")) return;
+    if (pathname === accountDataPath) return;
 
     track("page_view");
   }, [pathname, track]);
