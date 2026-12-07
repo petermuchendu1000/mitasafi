@@ -326,5 +326,11 @@ function main() {
   process.exit(survived.length || notApplied.length ? 1 : 0);
 }
 
-if (process.argv.includes("--self-test")) selfTest();
-else main();
+// Only run when executed directly. Without this guard, importing the module to
+// reuse MUTANTS would run the whole suite as a side effect, which made the
+// export above unusable by any other tool.
+const invokedDirectly = (process.argv[1] ?? "").endsWith("mutate-identity-guards.mjs");
+if (invokedDirectly) {
+  if (process.argv.includes("--self-test")) selfTest();
+  else main();
+}
