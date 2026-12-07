@@ -199,6 +199,13 @@ export default function PrivacyPage() {
           records.
         </p>
         <p>
+          A service provider can see aggregate counts for their public profile,
+          services, request form, and contact links. Landlords can see aggregate
+          counts for listing views, saves, shares, and form opens. These counts
+          group actions by public business or listing and day. They do not
+          include who viewed a page, a phone number used, or a message.
+        </p>
+        <p>
           Journey analytics is optional. If you enable it, we count public page
           transitions, approximate active time, scroll milestones, broad sources
           of visits and categories of outbound clicks. We group those totals
@@ -216,6 +223,15 @@ export default function PrivacyPage() {
           respond, how stable they look as they load, and whether a browser
           error occurred. We store broad performance ratings and error
           categories, without recording error messages or precise measurements.
+        </p>
+        <p>
+          Acquisition and onboarding analytics is a separate optional setting.
+          It counts campaign arrivals and broad sign-in, sign-up and provider
+          setup outcomes. Two short-lived browser cookies help distinguish first
+          observed arrivals from repeat arrivals. They store a fixed value,
+          expire after 30 minutes and 30 days, and are removed when you switch
+          this setting off here. The reports do not contain a browser
+          identifier, account information or the values entered into forms.
         </p>
         <AnalyticsPreference />
       </LegalSection>

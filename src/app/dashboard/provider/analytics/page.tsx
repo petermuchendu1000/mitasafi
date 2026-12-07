@@ -1,8 +1,8 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowDownToLine, ArrowLeft } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
-import { getProviderAnalytics, type AnalyticsRange } from "./actions";
+import { getProviderAnalytics, parseAnalyticsPeriod, periods } from "./actions";
 import { AnalyticsDashboard } from "./AnalyticsDashboard";
 import headerStyles from "../jobs/[id]/job-detail.module.css";
 import styles from "./analytics.module.css";
@@ -13,16 +13,18 @@ export const metadata: Metadata = {
 };
 
 const path = "/dashboard/provider/analytics";
-const ranges = [3, 6] as const;
 
 export default async function ProviderAnalyticsPage({
   searchParams,
 }: {
-  searchParams: Promise<{ months?: string | string[] }>;
+  searchParams: Promise<{
+    days?: string | string[];
+    months?: string | string[];
+  }>;
 }) {
-  const { months } = await searchParams;
-  const range: AnalyticsRange = months === "3" ? 3 : 6;
-  const data = await getProviderAnalytics(range);
+  const { days, months } = await searchParams;
+  const period = parseAnalyticsPeriod(days, months);
+  const data = await getProviderAnalytics(period);
 
   return (
     <article
@@ -35,30 +37,45 @@ export default async function ProviderAnalyticsPage({
             <ArrowLeft size={17} aria-hidden="true" /> Dashboard
           </Link>
           <h1 id="analytics-title">Analytics</h1>
+          <p>
+            See how customers find your services and what happens after they
+            book.
+          </p>
         </div>
+      </header>
+      <div className={styles.controls}>
         <nav className={styles.filters} aria-label="Reporting period">
-          {ranges.map((value) => (
-            <Link
+          {periods.map((value) => (
+            <a
               key={value}
-              href={value === 6 ? path : `${path}?months=${value}`}
-              aria-current={range === value ? "page" : undefined}
-              prefetch={false}
+              href={`${path}?days=${value}`}
+              aria-current={period === value ? "page" : undefined}
             >
-              {value} months
-            </Link>
+              Last {value} days
+            </a>
           ))}
         </nav>
-      </header>
+        {data && (
+          <a
+            className={styles.link}
+            href={`${path}/export?days=${period}`}
+            download
+          >
+            <ArrowDownToLine size={16} aria-hidden="true" /> Download analytics
+            CSV
+          </a>
+        )}
+      </div>
       {data ? (
         <AnalyticsDashboard data={data} />
       ) : (
-        <section className={styles.panel}>
+        <section className={styles.panel} role="status">
           <h2>Analytics unavailable</h2>
           <p className={styles.note}>
             Try again to load your performance data.
           </p>
           <form method="get" action={path}>
-            {range === 3 && <input type="hidden" name="months" value="3" />}
+            <input type="hidden" name="days" value={period} />
             <button type="submit" className={styles.link}>
               Reload analytics
             </button>

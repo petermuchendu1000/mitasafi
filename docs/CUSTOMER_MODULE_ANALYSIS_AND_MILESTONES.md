@@ -240,7 +240,7 @@ VISIT → BROWSE SERVICES → VIEW PROVIDER → REGISTER/LOGIN → REQUEST BOOKI
 | L11 | Listing inquiry (to landlord)            | ✅ Complete  | `api/listings/inquire/route.ts`                            | Auth required, email notification        |
 | L12 | Map view                                 | ❌ Missing   | —                                                          | Placeholder div with icon, no actual map |
 | L13 | Photo lightbox ("View all")              | ⚠️ Stub      | ListingDetailClient                                        | Button exists, **no handler**            |
-| L14 | Legacy /properties/[id] redirect         | ⚠️ Needs Fix | `app/properties/[id]/page.tsx`                             | Should redirect to /listings/[slug]      |
+| L14 | Legacy /properties/[id] redirect         | ✅ Done      | `next.config.ts`                                         | UUID links permanently redirect to the listing detail route |
 
 #### M. Notifications & Communication
 
@@ -453,7 +453,7 @@ These are bugs, stubs, and production-readiness fixes that should be done first.
 | 1.3 | Wire CompareButton into ProviderCard          | `src/components/services/ProviderCard.tsx`        | Render `<CompareButton>` when `showCompare` prop is true                                        |
 | 1.4 | Fix "Show all reviews" button                 | `src/app/services/provider/[id]/page.tsx`         | Add onClick handler → expand or paginate reviews                                                |
 | 1.5 | Add listing photo lightbox                    | `src/app/listings/[slug]/ListingDetailClient.tsx` | Wire "View all photos" button → lightbox (reuse `PortfolioGallery` pattern)                     |
-| 1.6 | Redirect /properties/[id] to /listings/[slug] | `src/app/properties/[id]/page.tsx`                | `redirect()` to canonical slug URL                                                              |
+| 1.6 | Redirect /properties/[id] to listing detail  | `next.config.ts`                                 | HTTP 308 to the exact listing ID, with canonical slug metadata on the listing page                |
 | 1.7 | Implement slug mismatch redirect              | `src/app/listings/[slug]/page.tsx`                | Uncomment/implement the redirect to correct slug                                                |
 | 1.8 | Fix saved search pause/resume                 | `src/components/dashboard/SavedSearchesList.tsx`  | Implement `handleTogglePause` → `PATCH /api/search-alerts` with `is_active` toggle              |
 

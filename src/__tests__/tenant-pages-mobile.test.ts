@@ -30,7 +30,6 @@ const FILES = {
   listingDetail: "src/app/listings/[slug]/ListingDetailClient.tsx",
   listingDetails: "src/components/listings/ListingDetails.tsx",
   priceCard: "src/components/listings/ListingPriceCard.tsx",
-  propertyDetail: "src/app/properties/[id]/page.tsx",
 } as const;
 
 type Name = keyof typeof FILES;
@@ -164,23 +163,6 @@ describe("tenant pages and the listing detail", () => {
       expect(CSS.detail).toMatch(
         /\.mobileBar button \{[^}]*flex: none;[^}]*min-height: 44px/,
       );
-    });
-  });
-
-  describe("the public property page", () => {
-    it("renders no control that does nothing when pressed", () => {
-      // A share button and a heart button stood in its header with no
-      // onClick, no form and no handler of any kind: two unnamed 36px
-      // circles on the page a visitor lands on from a search result.
-      expect(CODE.propertyDetail).not.toMatch(
-        /className="p-2 rounded-full hover:bg-gray-100 transition-colors"/,
-      );
-      expect(CODE.propertyDetail).not.toMatch(/<Share2\b/);
-      expect(CODE.propertyDetail).not.toMatch(/<Heart\b/);
-    });
-
-    it("still shows the listing, so the check above is not vacuous", () => {
-      expect(CODE.propertyDetail).toMatch(/Back to search/);
     });
   });
 

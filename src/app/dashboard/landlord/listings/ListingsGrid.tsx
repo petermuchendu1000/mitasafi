@@ -278,7 +278,7 @@ export function ListingsGrid({ listings: initialListings }: ListingsGridProps) {
   };
 
   const handleCopyLink = (id: string) => {
-    const url = `${window.location.origin}/properties/${id}`;
+    const url = `${window.location.origin}/listings/${id}`;
     navigator.clipboard.writeText(url);
     success("Link copied");
   };

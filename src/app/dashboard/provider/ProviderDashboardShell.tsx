@@ -349,11 +349,12 @@ export function ProviderDashboardShell({
             <div className="flex items-center gap-2">
               <Link
                 href="/dashboard/provider/messages"
+                aria-label={profile.unreadMessageCount > 0 ? `Messages, ${profile.unreadMessageCount} unread` : "Messages"}
                 className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg relative inline-flex items-center min-h-[44px]"
               >
-                <MessageSquare className="w-5 h-5" />
+                <MessageSquare className="w-5 h-5" aria-hidden="true" />
                 {profile.unreadMessageCount > 0 && (
-                  <span className="absolute top-1 right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold text-white bg-red-500 rounded-full">
+                  <span aria-hidden="true" className="absolute top-1 right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold text-white bg-red-500 rounded-full">
                     {profile.unreadMessageCount > 99
                       ? "99+"
                       : profile.unreadMessageCount}

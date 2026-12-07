@@ -28,6 +28,7 @@
  */
 
 import { render, screen, act, fireEvent } from "@testing-library/react";
+import { StrictMode } from "react";
 import { ListingDetailClient } from "../ListingDetailClient";
 import {
   writeSavedListings,
@@ -50,7 +51,9 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/components/landing", () => ({
   Footer: () => null,
 }));
-jest.mock("@/components/landing/HomeNavbar", () => ({ HomeNavbar: () => null }));
+jest.mock("@/components/landing/HomeNavbar", () => ({
+  HomeNavbar: () => null,
+}));
 jest.mock("@/components/listings", () => ({
   ListingGallery: () => null,
   ListingPriceCard: () => null,
@@ -140,14 +143,19 @@ const priceBreakdown: PriceBreakdown = {
 
 const similarListings: ListingCard[] = [];
 
-function renderPage() {
+function renderPage(
+  overrides: Partial<React.ComponentProps<typeof ListingDetailClient>> = {},
+) {
   return render(
-    <ListingDetailClient
-      listing={listing}
-      priceBreakdown={priceBreakdown}
-      similarListings={similarListings}
-      isAuthenticated={false}
-    />,
+    <StrictMode>
+      <ListingDetailClient
+        listing={listing}
+        priceBreakdown={priceBreakdown}
+        similarListings={similarListings}
+        isAuthenticated={false}
+        {...overrides}
+      />
+    </StrictMode>,
   );
 }
 
@@ -231,5 +239,112 @@ describe("ListingDetailClient saved state", () => {
     window.removeEventListener = realRemove;
 
     expect(after).toBe(before);
+  });
+});
+
+describe("listing reach", () => {
+  const realFetch = globalThis.fetch;
+  const send = jest.fn();
+  const originalShare = Object.getOwnPropertyDescriptor(navigator, "share");
+  const originalClipboard = Object.getOwnPropertyDescriptor(
+    navigator,
+    "clipboard",
+  );
+
+  function setBrowserMethod(key: "clipboard" | "share", value: unknown) {
+    Object.defineProperty(navigator, key, { configurable: true, value });
+  }
+
+  function reach() {
+    return send.mock.calls.map(([url, request]) => {
+      expect(url).toBe("/api/analytics/rental-touch");
+      expect(request).toMatchObject({
+        credentials: "omit",
+        referrerPolicy: "no-referrer",
+        keepalive: true,
+      });
+      return JSON.parse(request.body);
+    });
+  }
+
+  beforeEach(() => {
+    localStorage.clear();
+    resetSavedListingsCacheForTests();
+    send.mockClear().mockResolvedValue({ ok: true });
+    globalThis.fetch = send;
+  });
+
+  afterEach(() => {
+    globalThis.fetch = realFetch;
+    document.cookie = "mitasafi_analytics=; Max-Age=0; Path=/";
+    if (originalShare) Object.defineProperty(navigator, "share", originalShare);
+    else Reflect.deleteProperty(navigator, "share");
+    if (originalClipboard)
+      Object.defineProperty(navigator, "clipboard", originalClipboard);
+    else Reflect.deleteProperty(navigator, "clipboard");
+  });
+
+  it("reports one mounted listing view and verified save, and leaves unsave out", () => {
+    renderPage();
+    fireEvent.click(screen.getByLabelText(SAVE));
+    fireEvent.click(screen.getByLabelText(UNSAVE));
+    expect(reach()).toEqual([
+      { listingId: listing.id, metric: "listing_view" },
+      { listingId: listing.id, metric: "save_intent" },
+    ]);
+  });
+
+  it("keeps owner previews, unavailable listings and opt-out outside reach", () => {
+    renderPage({
+      isAuthenticated: true,
+      userId: listing.landlord_id,
+    }).unmount();
+    renderPage({ listing: { ...listing, status: "paused" } }).unmount();
+    document.cookie = "mitasafi_analytics=off; Path=/";
+    renderPage();
+    fireEvent.click(screen.getByLabelText(SAVE));
+    expect(screen.getByLabelText(UNSAVE)).toBeInTheDocument();
+    expect(reach()).toEqual([]);
+  });
+
+  it("counts successful sharing and copy without adding title or URL to analytics", async () => {
+    const nativeShare = jest
+      .fn()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(new Error("No native share"));
+    const clipboard = jest.fn().mockResolvedValue(undefined);
+    setBrowserMethod("share", nativeShare);
+    setBrowserMethod("clipboard", { writeText: clipboard });
+    renderPage();
+    const share = screen.getByLabelText("Share listing");
+    await act(async () => fireEvent.click(share));
+    await act(async () => fireEvent.click(share));
+    expect(screen.getByText("Link copied")).toBeInTheDocument();
+    expect(reach()).toEqual([
+      { listingId: listing.id, metric: "listing_view" },
+      { listingId: listing.id, metric: "share_intent" },
+      { listingId: listing.id, metric: "share_intent" },
+    ]);
+  });
+
+  it("excludes canceled native sharing and a clipboard fallback that failed", async () => {
+    setBrowserMethod(
+      "share",
+      jest
+        .fn()
+        .mockRejectedValueOnce(new DOMException("canceled", "AbortError"))
+        .mockRejectedValueOnce(new Error("failed")),
+    );
+    setBrowserMethod("clipboard", {
+      writeText: jest.fn().mockRejectedValue(new Error("failed")),
+    });
+    renderPage();
+    const share = screen.getByLabelText("Share listing");
+    await act(async () => fireEvent.click(share));
+    await act(async () => fireEvent.click(share));
+    expect(screen.getByLabelText("Listing link")).toBeInTheDocument();
+    expect(reach()).toEqual([
+      { listingId: listing.id, metric: "listing_view" },
+    ]);
   });
 });

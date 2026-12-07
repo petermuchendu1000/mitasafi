@@ -3,6 +3,7 @@
 import { useState, Suspense } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import Link from "next/link";
+import { trackGrowth } from "@/lib/analytics/use-growth";
 import { createClient } from "@/lib/supabase/client";
 import { readActiveRoles, type RoleQueryClient } from "@/lib/identity/roles";
 import {
@@ -19,6 +20,7 @@ import {
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
+import { trackAuthFailure, useOnboardingView } from "../onboarding-measurement";
 import {
   AuthCode,
   AuthError,
@@ -37,6 +39,7 @@ export default function LoginPage() {
 }
 
 function LoginPageContent() {
+  useOnboardingView("signin_view");
   const router = useRouter();
   const searchParams = useSearchParams();
   // SECURITY: Sanitize redirect URL to prevent open redirect attacks
@@ -70,6 +73,8 @@ function LoginPageContent() {
   };
 
   const handleGoogleLogin = async () => {
+    if (isLoading) return;
+    trackGrowth("onboarding", "signin_submit");
     setIsLoading(true);
     setError(null);
 
@@ -81,7 +86,7 @@ function LoginPageContent() {
           window.history.replaceState({}, "", redirectTo);
         }
 
-        const { error } = await supabase.auth.signInWithOAuth({
+        const { data, error } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
             redirectTo: `${window.location.origin}/auth/callback?redirectTo=${encodeURIComponent(redirectTo)}`,
@@ -89,12 +94,16 @@ function LoginPageContent() {
         });
 
         if (error) {
+          trackAuthFailure("signin", error);
           setError(error.message);
           setIsLoading(false);
+        } else if (data.url) {
+          trackGrowth("onboarding", "signin_google_handoff");
         }
       });
       // If no error, user will be redirected to Google
     } catch {
+      trackGrowth("onboarding", "signin_unavailable");
       setError("Failed to connect to Google. Please try again.");
       setIsLoading(false);
     }
@@ -103,10 +112,12 @@ function LoginPageContent() {
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
+    trackGrowth("onboarding", "signin_submit");
     setTouched(true);
     setError(null);
 
     if (phoneValidation) {
+      trackGrowth("onboarding", "signin_validation_failed");
       return;
     }
 
@@ -120,11 +131,14 @@ function LoginPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signin", error);
         setError(error.message);
       } else {
+        trackGrowth("onboarding", "signin_code_sent");
         setOtpSent(true);
       }
     } catch {
+      trackGrowth("onboarding", "signin_unavailable");
       setError("We couldn’t send a code. Please try again.");
     } finally {
       setIsLoading(false);
@@ -134,10 +148,12 @@ function LoginPageContent() {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
+    trackGrowth("onboarding", "signin_submit");
     setCodeStatus("");
     setError(null);
 
     if (otp.length !== 6) {
+      trackGrowth("onboarding", "signin_validation_failed");
       setError("Enter the 6-digit code from your text message.");
       return;
     }
@@ -155,19 +171,20 @@ function LoginPageContent() {
         });
 
         if (error) {
+          trackAuthFailure("signin", error);
           setError(error.message);
         } else if (data.user) {
           // One shared read. A user with no roles is a normal state -- they
           // are browsing and saving listings -- so an empty list is not an
           // error here.
-          const { roles } = await readActiveRoles(
+          const { roles, error: rolesError } = await readActiveRoles(
             supabase as unknown as RoleQueryClient,
             data.user.id,
           );
 
           if (roles.length === 0) {
             // Check if profile exists
-            const { data: profile } = await supabase
+            const { data: profile, error: profileError } = await supabase
               .from("profiles")
               .select("id")
               .eq("id", data.user.id)
@@ -177,6 +194,12 @@ function LoginPageContent() {
               // No account exists - show "no account found" message
               // Sign out the user since they don't have an account
               await supabase.auth.signOut();
+              trackGrowth(
+                "onboarding",
+                rolesError || (profileError && profileError.code !== "PGRST116")
+                  ? "signin_unavailable"
+                  : "signin_validation_failed",
+              );
               setNoAccountFound(true);
               setOtpSent(false);
               setOtp("");
@@ -186,15 +209,23 @@ function LoginPageContent() {
                 redirectTo !== "/dashboard"
                   ? `/signup?redirectTo=${encodeURIComponent(redirectTo)}`
                   : "/signup";
+              trackGrowth(
+                "onboarding",
+                rolesError ? "signin_unavailable" : "signin_success",
+              );
               router.push(signupUrl);
             }
           } else {
             // Has roles - go to intended destination
+            trackGrowth("onboarding", "signin_success");
             router.push(redirectTo);
           }
+        } else {
+          trackGrowth("onboarding", "signin_unavailable");
         }
       });
     } catch {
+      trackGrowth("onboarding", "signin_unavailable");
       setError("Verification failed. Please try again.");
     } finally {
       setIsLoading(false);
@@ -203,6 +234,7 @@ function LoginPageContent() {
 
   const handleResendOtp = async () => {
     if (isLoading) return;
+    trackGrowth("onboarding", "signin_submit");
     setCodeStatus("");
     setError(null);
     setIsLoading(true);
@@ -216,12 +248,15 @@ function LoginPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signin", error);
         setError(error.message);
       } else {
+        trackGrowth("onboarding", "signin_code_sent");
         setOtp("");
         setCodeStatus("We sent a new code.");
       }
     } catch {
+      trackGrowth("onboarding", "signin_unavailable");
       setError("We couldn’t resend the code. Please try again.");
     } finally {
       setIsLoading(false);

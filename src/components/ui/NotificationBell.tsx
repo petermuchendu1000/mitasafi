@@ -118,7 +118,7 @@ export function NotificationBell() {
                 {notifications.map((notification) => (
                   <Link
                     key={notification.id}
-                    href={notification.type === "deleted" ? "/saved" : `/properties/${notification.listingId}`}
+                    href={notification.type === "deleted" ? "/saved" : `/listings/${notification.listingId}`}
                     onClick={() => {
                       handleNotificationClick(notification);
                       setIsOpen(false);

@@ -268,6 +268,10 @@ export default async function AdminAnalyticsPage({
           <a className={styles.textLink} href="/admin/analytics/experience">
             Site experience <ArrowRight size={17} aria-hidden="true" />
           </a>
+          <a className={styles.textLink} href="/admin/analytics/growth">
+            Acquisition and onboarding{" "}
+            <ArrowRight size={17} aria-hidden="true" />
+          </a>
         </nav>
       </header>
       <ReportingPeriod

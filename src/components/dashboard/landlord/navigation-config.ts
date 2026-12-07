@@ -28,6 +28,7 @@ import {
   Plus,
   MessageSquare,
   ArrowLeftRight,
+  ChartNoAxesCombined,
 } from "lucide-react";
 import type { NavSection, NavItem } from "./types";
 
@@ -46,6 +47,13 @@ export const landlordNavSections: NavSection[] = [
         href: "/dashboard/landlord",
         icon: LayoutDashboard,
         description: "View your property management overview",
+      },
+      {
+        id: "analytics",
+        label: "Analytics",
+        href: "/dashboard/landlord/analytics",
+        icon: ChartNoAxesCombined,
+        description: "Track listing interest and portfolio activity",
       },
     ],
   },

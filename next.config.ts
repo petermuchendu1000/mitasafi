@@ -29,6 +29,17 @@ const nextConfig: NextConfig = {
   // dependency tree, which is what keeps the runtime image small.
   output: "standalone",
 
+  async redirects() {
+    return [
+      {
+        source:
+          "/properties/:id([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})",
+        destination: "/listings/:id",
+        permanent: true,
+      },
+    ];
+  },
+
   experimental: {
     optimizePackageImports: ["lucide-react"],
     // Provider photo uploads accept 5 MB files plus multipart form metadata.

@@ -249,7 +249,6 @@ function InquiryModalContent({
         user_id: userId || null,
       };
 
-      console.log("[InquiryModal] Sending request:", requestBody);
 
       const response = await fetch("/api/inquiries", {
         method: "POST",

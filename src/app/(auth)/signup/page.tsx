@@ -4,6 +4,7 @@ import { useState, useEffect, Suspense } from "react";
 import { useSearchParams, useRouter } from "next/navigation";
 import Link from "next/link";
 import { Building2, House, Wrench } from "lucide-react";
+import { trackGrowth } from "@/lib/analytics/use-growth";
 import { createClient } from "@/lib/supabase/client";
 import type {
   UserRole,
@@ -25,6 +26,7 @@ import {
 // login/page.tsx: this file held a byte-identical private copy.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
+import { trackAuthFailure, useOnboardingView } from "../onboarding-measurement";
 import {
   AuthCode,
   AuthError,
@@ -54,6 +56,7 @@ export default function SignupPage() {
 }
 
 function SignupPageContent() {
+  useOnboardingView("signup_view");
   const searchParams = useSearchParams();
   const router = useRouter();
   // Only set role if explicitly passed as landlord or provider
@@ -170,6 +173,8 @@ function SignupPageContent() {
   };
 
   const handleGoogleSignup = async () => {
+    if (isLoading) return;
+    trackGrowth("onboarding", "signup_submit");
     setIsLoading(true);
     setError(null);
 
@@ -204,7 +209,7 @@ function SignupPageContent() {
         callbackUrl.searchParams.set("intent", intent);
       }
 
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { data, error } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
           redirectTo: callbackUrl.toString(),
@@ -212,10 +217,14 @@ function SignupPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signup", error);
         setError(error.message);
         setIsLoading(false);
+      } else if (data.url) {
+        trackGrowth("onboarding", "signup_google_handoff");
       }
     } catch {
+      trackGrowth("onboarding", "signup_unavailable");
       setError("Failed to connect to Google. Please try again.");
       setIsLoading(false);
     }
@@ -224,10 +233,12 @@ function SignupPageContent() {
   const handlePhoneSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
+    trackGrowth("onboarding", "signup_submit");
     setTouched(true);
     setError(null);
 
     if (phoneValidation) {
+      trackGrowth("onboarding", "signup_validation_failed");
       return;
     }
 
@@ -241,11 +252,14 @@ function SignupPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signup", error);
         setError(error.message);
       } else {
+        trackGrowth("onboarding", "signup_code_sent");
         setOtpSent(true);
       }
     } catch {
+      trackGrowth("onboarding", "signup_unavailable");
       setError("We couldn’t send a code. Please try again.");
     } finally {
       setIsLoading(false);
@@ -255,10 +269,12 @@ function SignupPageContent() {
   const handleVerifyOtp = async (e: React.FormEvent) => {
     e.preventDefault();
     if (isLoading) return;
+    trackGrowth("onboarding", "signup_submit");
     setCodeStatus("");
     setError(null);
 
     if (otp.length !== 6) {
+      trackGrowth("onboarding", "signup_validation_failed");
       setError("Enter the 6-digit code from your text message.");
       return;
     }
@@ -275,13 +291,14 @@ function SignupPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signup", error);
         setError(error.message);
       } else if (data.user) {
         // null = no role needed; this user is browsing and saving listings.
         const userRole: UserRole | null = normalizeRoleParam(selectedRole);
 
         // Check existing roles from user_roles table
-        const { roles: activeRoles } = await readActiveRoles(
+        const { roles: activeRoles, error: rolesError } = await readActiveRoles(
           supabase as unknown as RoleQueryClient,
           data.user.id,
         );
@@ -322,6 +339,7 @@ function SignupPageContent() {
           );
 
           if (provisionError) {
+            trackGrowth("onboarding", "signup_unavailable");
             console.error("Error provisioning identity:", provisionError);
             setError(
               "We could not finish creating your account. Please try again.",
@@ -335,6 +353,7 @@ function SignupPageContent() {
           // User wants a specific role (landlord/provider)
           if (currentRoles.includes(userRole)) {
             // Already has this role - welcome back
+            trackGrowth("onboarding", "signup_account_ready");
             setWelcomeBack(true);
             setTimeout(() => {
               router.push(getIntentBasedRedirect(userRole));
@@ -348,7 +367,11 @@ function SignupPageContent() {
               setRoleUpgradeWarning(warning);
             } else {
               // Add role without friction
-              await addRoleToUser(data.user.id, userRole);
+              const roleSaved = await addRoleToUser(data.user.id, userRole);
+              trackGrowth(
+                "onboarding",
+                roleSaved ? "signup_account_ready" : "signup_unavailable",
+              );
 
               router.push(
                 getRoleSetupDestination(
@@ -359,7 +382,11 @@ function SignupPageContent() {
             }
           } else {
             // New user with role request - add it
-            await addRoleToUser(data.user.id, userRole);
+            const roleSaved = await addRoleToUser(data.user.id, userRole);
+            trackGrowth(
+              "onboarding",
+              roleSaved ? "signup_account_ready" : "signup_unavailable",
+            );
 
             // primary_role is derived from user_roles by trigger
             // (20260352000000_primary_role_derived.sql), so addRoleToUser above
@@ -377,6 +404,12 @@ function SignupPageContent() {
           }
         } else {
           // No role selected - basic user, just redirect
+          trackGrowth(
+            "onboarding",
+            rolesError && existingProfile
+              ? "signup_unavailable"
+              : "signup_account_ready",
+          );
           if (currentRoles.length > 0) {
             // Existing user with roles
             setWelcomeBack(true);
@@ -391,8 +424,11 @@ function SignupPageContent() {
             );
           }
         }
+      } else {
+        trackGrowth("onboarding", "signup_unavailable");
       }
     } catch {
+      trackGrowth("onboarding", "signup_unavailable");
       setError("Verification failed. Please try again.");
     } finally {
       setIsLoading(false);
@@ -427,11 +463,13 @@ function SignupPageContent() {
     if (roleError) {
       console.error("Role creation error:", roleError);
     }
+    return !roleError;
   };
 
   // Handle role upgrade confirmation
   const handleConfirmRoleUpgrade = async () => {
     if (!existingUserId || !roleUpgradeWarning || isLoading) return;
+    trackGrowth("onboarding", "signup_submit");
 
     setError(null);
     setIsLoading(true);
@@ -448,9 +486,9 @@ function SignupPageContent() {
         .eq("role", targetRole)
         .single();
 
-      if (!existingRole) {
-        await addRoleToUser(existingUserId, targetRole);
-      }
+      const roleSaved =
+        Boolean(existingRole) ||
+        (await addRoleToUser(existingUserId, targetRole));
 
       // Confirm the provider role is active before opening account setup.
       if (targetRole === "service_provider") {
@@ -459,6 +497,7 @@ function SignupPageContent() {
           existingUserId,
         );
         if (rolesError || !hasRole(roles, "service_provider")) {
+          trackGrowth("onboarding", "signup_unavailable");
           setError("We couldn’t add your provider role. Please try again.");
           return;
         }
@@ -481,8 +520,13 @@ function SignupPageContent() {
         targetUrl.startsWith("/dashboard") && !targetUrl.includes("?")
           ? `${targetUrl}?newRole=${targetRole}`
           : targetUrl;
+      trackGrowth(
+        "onboarding",
+        roleSaved ? "signup_account_ready" : "signup_unavailable",
+      );
       router.push(getRoleSetupDestination(targetRole, finalUrl));
     } catch {
+      trackGrowth("onboarding", "signup_unavailable");
       setError("Failed to add role. Please try again.");
     } finally {
       setIsLoading(false);
@@ -514,6 +558,7 @@ function SignupPageContent() {
 
   const handleResendOtp = async () => {
     if (isLoading) return;
+    trackGrowth("onboarding", "signup_submit");
     setCodeStatus("");
     setError(null);
     setIsLoading(true);
@@ -527,12 +572,15 @@ function SignupPageContent() {
       });
 
       if (error) {
+        trackAuthFailure("signup", error);
         setError(error.message);
       } else {
+        trackGrowth("onboarding", "signup_code_sent");
         setOtp("");
         setCodeStatus("We sent a new code.");
       }
     } catch {
+      trackGrowth("onboarding", "signup_unavailable");
       setError("We couldn’t resend the code. Please try again.");
     } finally {
       setIsLoading(false);

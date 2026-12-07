@@ -12,8 +12,18 @@
 }
 .filters {
   display: flex;
+  flex-wrap: wrap;
   gap: 12px;
   border-bottom: 1px solid var(--line);
+}
+
+.controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 4px 14px;
+  margin-bottom: 12px;
 }
 .filters a,
 .link {
@@ -90,24 +100,137 @@
   font-variant-numeric: tabular-nums;
 }
 
-.retry {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0 12px;
-  margin-bottom: 12px;
-}
 .sections {
   display: grid;
   align-items: start;
   gap: 16px;
 }
-.sections + .sections,
-.sections + .panel {
-  margin-top: 16px;
+.report {
+  display: grid;
+  min-width: 0;
+  gap: 16px;
 }
 .panel {
   padding: clamp(13px, 2.5vw, 19px);
+}
+
+.sparkGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 15rem), 1fr));
+  gap: 12px;
+  margin-top: 14px;
+}
+
+.sparkCard {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 10px;
+}
+
+.sparkCard h3 {
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.spark {
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  gap: min(1px, calc(35% / var(--days)));
+  height: 59px;
+  border-bottom: 1px solid var(--control-line);
+  background: repeating-linear-gradient(
+    to top,
+    transparent 0 calc(50% - 1px),
+    var(--line) calc(50% - 1px) 50%
+  );
+}
+
+.spark > div {
+  display: flex;
+  align-items: end;
+}
+
+.spark i {
+  width: 100%;
+  background: var(--brand-link);
+}
+
+.details summary {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  color: var(--brand-link);
+  font-size: 0.85rem;
+  font-weight: 660;
+  list-style: none;
+}
+
+.details summary::-webkit-details-marker {
+  display: none;
+}
+
+.details summary svg {
+  flex: none;
+}
+
+.details[open] summary svg {
+  transform: rotate(180deg);
+}
+
+.serviceList {
+  margin-top: 10px;
+}
+
+.serviceList .details {
+  border-top: 1px solid var(--line);
+}
+
+.serviceList summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  overflow-wrap: anywhere;
+}
+
+.serviceList summary span {
+  color: var(--muted);
+  font-size: 0.77rem;
+  font-weight: 540;
+  text-align: end;
+}
+
+.table {
+  width: 100%;
+  table-layout: fixed;
+  border-collapse: collapse;
+  color: var(--ink);
+  font-size: 0.79rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.table :is(th, td) {
+  padding: 7px 3px;
+  border-bottom: 1px solid var(--line);
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.table :is(th, td):first-child {
+  width: 18%;
+  text-align: start;
+}
+
+.table th[scope="col"] {
+  font-size: 0.76rem;
+}
+
+.page :is(summary, a):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
 }
 .panelHeading {
   display: flex;
@@ -126,22 +249,6 @@
   margin-top: 6px;
 }
 
-.track {
-  grid-column: 1 / -1;
-  width: 100%;
-  height: 5px;
-  border-radius: 3px;
-  background: var(--soft);
-  overflow: hidden;
-}
-.track span {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: var(--brand-link);
-  transform-origin: left;
-  animation: reveal 400ms ease-out both;
-}
 .rows {
   margin-top: 10px;
 }
@@ -159,11 +266,6 @@
 .rows dd {
   font-weight: 650;
 }
-.ratingDetails {
-  display: grid;
-  gap: 14px;
-}
-
 @media (min-width: 575px) {
   .totals {
     grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -192,203 +294,6 @@
     transform: translateY(4px);
   }
 }
-@keyframes reveal {
-  from {
-    transform: scaleX(0.02);
-  }
-}
-.chart {
-  --series: var(--brand-link);
-  min-width: 0;
-  margin: 14px 0 0;
-}
-
-.chart[data-metric="jobs"] {
-  --series: var(--action-hover-bg);
-}
-
-.chartReadout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 3px 10px;
-  margin-bottom: 15px;
-}
-
-.chartReadout strong {
-  font-size: clamp(1.14rem, 2.5vw, 1.45rem);
-  font-weight: 690;
-  letter-spacing: -0.03em;
-  font-variant-numeric: tabular-nums;
-}
-
-.chartReadout span,
-.yAxis,
-.monthLabel {
-  color: var(--muted);
-  font-size: 0.75rem;
-}
-
-.chartBody {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 7px;
-}
-
-.yAxis {
-  position: relative;
-  text-align: end;
-  margin-bottom: 34px;
-  font-variant-numeric: tabular-nums;
-}
-
-.yAxis::before {
-  content: "888.8K";
-  visibility: hidden;
-}
-
-.chart[data-metric="jobs"] .yAxis::before {
-  content: "888";
-}
-
-.yAxis span {
-  position: absolute;
-  transform: translateY(-50%);
-  inset-inline-end: 0;
-  white-space: nowrap;
-}
-
-.plot {
-  position: relative;
-  --plot-height: clamp(116px, 24vw, 160px);
-}
-
-.gridLines,
-.areaChart {
-  position: absolute;
-  inset: 0 0 auto;
-  height: var(--plot-height);
-  width: 100%;
-  pointer-events: none;
-}
-
-.gridLines span {
-  position: absolute;
-  width: 100%;
-  border-top: 1px dashed var(--line);
-}
-
-.gridLines span[data-zero="true"] {
-  border-top-style: solid;
-}
-
-.areaChart {
-  color: var(--series);
-  overflow: visible;
-  animation: draw-area 420ms ease-out both;
-}
-
-.line {
-  fill: none;
-  stroke: currentColor;
-  stroke-width: 2.3;
-  vector-effect: non-scaling-stroke;
-  stroke-linecap: round;
-  stroke-linejoin: round;
-}
-
-.chartHitArea {
-  display: grid;
-}
-
-.chartMonth {
-  position: relative;
-  min-width: 0;
-  min-height: calc(var(--plot-height) + 34px);
-  border-radius: 5px;
-  display: grid;
-  grid-template-rows: var(--plot-height) 34px;
-  padding: 0;
-  color: var(--series);
-}
-
-.plotColumn {
-  position: relative;
-  display: block;
-}
-
-.monthLabel {
-  align-self: center;
-  text-align: center;
-  font-weight: 550;
-}
-
-.chartMonth[aria-pressed="true"] .monthLabel {
-  color: var(--series);
-  font-weight: 700;
-}
-
-.chartMonth:focus-visible,
-.legend button:focus-visible {
-  outline: 2px solid var(--brand-focus);
-  outline-offset: -2px;
-}
-
-.point {
-  position: absolute;
-  inset-inline-start: 50%;
-  width: 7px;
-  height: 7px;
-  transform: translate(-50%, -50%);
-  border: 1.5px solid var(--series);
-  border-radius: 50%;
-  background: var(--paper);
-}
-
-.chartMonth:hover .point,
-.chartMonth[aria-pressed="true"] .point {
-  width: 10px;
-  height: 10px;
-  border-width: 2px;
-  background: var(--series);
-  box-shadow: 0 0 0 2px var(--paper);
-}
-
-.bar {
-  position: absolute;
-  inset: auto 0 0;
-  width: min(58%, 36px);
-  margin-inline: auto;
-  border-radius: 4px 4px 0 0;
-  background: var(--series);
-  opacity: 0.72;
-  transform-origin: bottom;
-  animation: draw-bar 400ms ease-out both;
-}
-
-.chartMonth:hover .bar,
-.chartMonth[aria-pressed="true"] .bar {
-  opacity: 1;
-}
-
-.ranked {
-  margin-top: 10px;
-}
-
-.ranked > li {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  gap: 6px 12px;
-  padding-block: 9px;
-  border-top: 1px solid var(--line);
-  font-size: 0.88rem;
-  overflow-wrap: anywhere;
-}
-
-.ranked strong {
-  font-weight: 650;
-}
-
 .ratingChart {
   display: grid;
   grid-template-columns: minmax(106px, 0.9fr) minmax(116px, 1fr);
@@ -503,33 +408,21 @@
   background: var(--segment-color);
 }
 
-@media (min-width: 1000px) {
-  .ratingDetails {
-    grid-template-columns: 1.2fr 1fr;
-    gap: 25px;
-    align-items: center;
-  }
-}
-
 @keyframes draw-area {
   from {
     opacity: 0;
   }
 }
 
-@keyframes draw-bar {
-  from {
-    transform: scaleY(0.02);
-  }
-}
-
 @media (prefers-reduced-motion: reduce) {
   .totals,
-  .track span,
-  .areaChart,
-  .bar,
   .ringSegment {
     animation: none;
     transition: none;
   }
+}
+
+.legend button:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: -2px;
 }

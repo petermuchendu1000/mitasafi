@@ -117,7 +117,7 @@ function ActionsMenu({
           {/* View Public - only if not draft */}
           {listing.status !== "draft" && (
             <Link
-              href={`/properties/${listing.id}`}
+              href={`/listings/${listing.id}`}
               target="_blank"
               className="flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-50"
               onClick={() => setIsMenuOpen(false)}
@@ -133,7 +133,7 @@ function ActionsMenu({
               if (onCopyLink) {
                 onCopyLink(listing.id);
               } else {
-                navigator.clipboard.writeText(`${window.location.origin}/properties/${listing.id}`);
+                navigator.clipboard.writeText(`${window.location.origin}/listings/${listing.id}`);
               }
               setIsMenuOpen(false);
             }}

@@ -69,7 +69,7 @@ export function ListingActions({ listing }: ListingActionsProps) {
   };
 
   const handleCopyLink = () => {
-    const url = `${window.location.origin}/properties/${listing.id}`;
+    const url = `${window.location.origin}/listings/${listing.id}`;
     navigator.clipboard.writeText(url);
     success("Link copied");
   };
