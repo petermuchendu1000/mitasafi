@@ -67,14 +67,14 @@ test("call and WhatsApp activations preserve navigation and keep the destination
       <ProviderContactLink
         providerId={providerId}
         metric="call_intent"
-        href="tel:+254700000000"
+        href="tel:+12025550123"
       >
         <span>Call</span>
       </ProviderContactLink>
       <ProviderContactLink
         providerId={providerId}
         metric="whatsapp_intent"
-        href="https://wa.me/254700000000?text=private"
+        href="https://wa.me/12025550123?text=private"
         target="_blank"
         rel="noopener noreferrer"
       >
@@ -83,7 +83,7 @@ test("call and WhatsApp activations preserve navigation and keep the destination
       <ProviderContactLink
         providerId={providerId}
         metric="call_intent"
-        href="tel:+254700000000"
+        href="tel:+12025550123"
         onClick={(event) => event.preventDefault()}
       >
         Blocked
@@ -91,7 +91,7 @@ test("call and WhatsApp activations preserve navigation and keep the destination
       <ProviderContactLink
         providerId={null}
         metric="call_intent"
-        href="tel:+254700000000"
+        href="tel:+12025550123"
       >
         Own profile
       </ProviderContactLink>
@@ -101,7 +101,7 @@ test("call and WhatsApp activations preserve navigation and keep the destination
   const whatsapp = getByRole("link", { name: "WhatsApp" });
   expect(whatsapp).toHaveAttribute(
     "href",
-    "https://wa.me/254700000000?text=private",
+    "https://wa.me/12025550123?text=private",
   );
   expect(whatsapp).toHaveAttribute("target", "_blank");
   expect(fireEvent.click(call.querySelector("span")!)).toBe(true);
@@ -141,7 +141,7 @@ test.each(["off", "globalPrivacyControl", "doNotTrack"] as const)(
           <ProviderContactLink
             providerId={providerId}
             metric="call_intent"
-            href="tel:+254700000000"
+            href="tel:+12025550123"
           >
             Call
           </ProviderContactLink>
