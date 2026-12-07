@@ -301,6 +301,7 @@ export interface EarningsTransaction {
   reference: string | null;
   bookingId: string | null;
   createdAt: string;
+  walletReturned?: boolean;
 }
 
 /** Payout request form data. */

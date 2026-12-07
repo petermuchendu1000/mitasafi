@@ -53,11 +53,11 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
         : filters.priceMax !== null ? `Up to KES ${formatMoney.format(filters.priceMax)}` : null;
   const chips: { label: string; keys: string[] }[] = [];
   if (location || areas.length) chips.push({ label: location?.name ?? areas.join(", "), keys: ["location", "area"] });
-  if (filters.category) chips.push({ label: category?.name ?? filters.category, keys: ["category", "subcategory", "services"] });
-  if (filters.subcategory) chips.push({ label: subcategory?.name ?? filters.subcategory, keys: ["subcategory", "services"] });
+  if (filters.category) chips.push({ label: category?.name ?? filters.category, keys: ["category", "subcategory", "services", "service"] });
+  if (filters.subcategory) chips.push({ label: subcategory?.name ?? filters.subcategory, keys: ["subcategory", "services", "service"] });
   if (budget) chips.push({ label: budget, keys: ["price", "priceMin", "priceMax"] });
   if (filters.ratingMin) chips.push({ label: `${filters.ratingMin}+ stars`, keys: ["rating"] });
-  if (filters.search) chips.push({ label: filters.search, keys: ["q"] });
+  if (filters.search) chips.push({ label: filters.search, keys: ["q", "service"] });
   for (const { key, label } of featureFilters) {
     if (current.get(key) === "true") chips.push({ label, keys: [key] });
   }
@@ -168,7 +168,10 @@ function FilterForm({ current, categories, close, apply }: {
       if (form.has(key)) next.set(key, "true");
       else next.delete(key);
     }
-    if (form.get("category") !== initialCategory || form.get("subcategory") !== (filters.subcategory ?? "")) next.delete("services");
+    if (form.get("category") !== initialCategory || form.get("subcategory") !== (filters.subcategory ?? "")) {
+      next.delete("services");
+      next.delete("service");
+    }
     apply(next);
   }
 

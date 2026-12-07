@@ -24,6 +24,7 @@ import {
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import { setAuditContext } from "@/lib/services/audit-context";
+import { acceptBookingQuote } from "@/lib/services/booking-quote-acceptance";
 
 // =============================================================================
 // TYPES
@@ -164,85 +165,10 @@ export async function acceptQuote(
 
     const { userId, booking } = verification;
 
-    // Only allow from quote_sent status
-    if (booking.status !== "quote_sent") {
-      return {
-        success: false,
-        error: `Cannot accept a quote when booking is "${booking.status}".`,
-      };
-    }
-
-    if (!booking.quoted_price) {
-      return {
-        success: false,
-        error: "No quoted price found on this booking.",
-      };
-    }
-
     const admin = createAdminClient();
 
-    // Verify the quote belongs to this booking
-    const { data: quote, error: quoteError } = await admin
-      .from("booking_quotes")
-      .select("id, booking_id, provider_id, quoted_price, status")
-      .eq("id", quoteId)
-      .single();
-
-    if (quoteError || !quote) {
-      return { success: false, error: "Quote not found." };
-    }
-
-    if (quote.booking_id !== bookingId) {
-      return {
-        success: false,
-        error: "Quote does not belong to this booking.",
-      };
-    }
-
-    // Set audit context
-    await setAuditContext(admin, userId, "customer");
-
-    // ── Update quote status ──
-    const { error: quoteUpdateError } = await admin
-      .from("booking_quotes")
-      .update({
-        status: "accepted",
-        responded_at: new Date().toISOString(),
-      })
-      .eq("id", quoteId);
-
-    if (quoteUpdateError) {
-      console.error(
-        "[CustomerQuote] Accept quote update error:",
-        quoteUpdateError,
-      );
-      return {
-        success: false,
-        error: "Failed to accept quote. Please try again.",
-      };
-    }
-
-    // ── Update booking status ──
-    const { error: bookingUpdateError } = await admin
-      .from("bookings")
-      .update({
-        status: "quote_accepted",
-        agreed_price: quote.quoted_price,
-      })
-      .eq("id", bookingId);
-
-    if (bookingUpdateError) {
-      console.error(
-        "[CustomerQuote] Accept booking update error:",
-        bookingUpdateError,
-      );
-      return {
-        success: false,
-        error: bookingUpdateError.message.includes("Invalid transition")
-          ? "This booking cannot accept a quote in its current state."
-          : "Failed to update booking. Please try again.",
-      };
-    }
+    const decision = await acceptBookingQuote(admin, bookingId, quoteId, userId);
+    if (!decision.success) return { success: false, error: decision.message };
 
     // ── Notify provider ──
     const customerName = await getCustomerName(admin, userId);
@@ -259,7 +185,7 @@ export async function acceptQuote(
         bookingId,
         customerName,
         serviceName,
-        agreedPrice: quote.quoted_price,
+        agreedPrice: decision.price,
       }).catch((err) => {
         console.error("[CustomerQuote] Notification failed:", err);
       });
@@ -322,7 +248,7 @@ export async function rejectQuote(
     // Verify the quote belongs to this booking
     const { data: quote, error: quoteError } = await admin
       .from("booking_quotes")
-      .select("id, booking_id, provider_id, status")
+      .select("id, booking_id, provider_id, status, customer_response")
       .eq("id", quoteId)
       .single();
 
@@ -340,34 +266,48 @@ export async function rejectQuote(
     // Set audit context
     await setAuditContext(admin, userId, "customer");
 
-    // ── Update quote status ──
-    const { error: quoteUpdateError } = await admin
-      .from("booking_quotes")
-      .update({
-        status: "rejected",
-        customer_response: reason?.trim() || null,
-        responded_at: new Date().toISOString(),
-      })
-      .eq("id", quoteId);
+    const customerResponse =
+      quote.status === "rejected" ? quote.customer_response : reason?.trim();
 
-    if (quoteUpdateError) {
-      console.error(
-        "[CustomerQuote] Reject quote update error:",
-        quoteUpdateError,
-      );
-      return {
-        success: false,
-        error: "Failed to decline quote. Please try again.",
-      };
+    // A retry can finish the booking update after the rejection was saved.
+    // A concurrently accepted quote cannot be overwritten by the decline.
+    if (quote.status !== "rejected") {
+      const { data: updatedQuote, error: quoteUpdateError } = await admin
+        .from("booking_quotes")
+        .update({
+          status: "rejected",
+          customer_response: customerResponse || null,
+          responded_at: new Date().toISOString(),
+        })
+        .eq("id", quoteId)
+        .in("status", ["sent", "viewed"])
+        .select("id")
+        .maybeSingle();
+
+      if (quoteUpdateError) {
+        console.error(
+          "[CustomerQuote] Reject quote update error:",
+          quoteUpdateError,
+        );
+        return {
+          success: false,
+          error: "Failed to decline quote. Please try again.",
+        };
+      }
+      if (!updatedQuote)
+        return { success: false, error: "This quote can no longer be declined." };
     }
 
     // ── Update booking status ──
-    const { error: bookingUpdateError } = await admin
+    const { data: updatedBooking, error: bookingUpdateError } = await admin
       .from("bookings")
       .update({
         status: "quote_rejected",
       })
-      .eq("id", bookingId);
+      .eq("id", bookingId)
+      .eq("status", "quote_sent")
+      .select("id")
+      .maybeSingle();
 
     if (bookingUpdateError) {
       console.error(
@@ -379,6 +319,12 @@ export async function rejectQuote(
         error: bookingUpdateError.message.includes("Invalid transition")
           ? "This booking cannot decline a quote in its current state."
           : "Failed to update booking. Please try again.",
+      };
+    }
+    if (!updatedBooking) {
+      return {
+        success: false,
+        error: "This booking can no longer decline a quote.",
       };
     }
 
@@ -397,7 +343,7 @@ export async function rejectQuote(
         bookingId,
         customerName,
         serviceName,
-        reason: reason?.trim(),
+        reason: customerResponse ?? undefined,
       }).catch((err) => {
         console.error("[CustomerQuote] Notification failed:", err);
       });

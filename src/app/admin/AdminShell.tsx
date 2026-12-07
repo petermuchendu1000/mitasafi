@@ -2,7 +2,19 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ClipboardCheck, LayoutDashboard, LogOut } from "lucide-react";
+import {
+  ChartNoAxesCombined,
+  ClipboardCheck,
+  CreditCard,
+  FolderTree,
+  Flag,
+  LayoutDashboard,
+  LogOut,
+  MessagesSquare,
+  ScrollText,
+  Users,
+  Wallet,
+} from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { Logo } from "@/components/ui/Logo";
 import styles from "./admin-shell.module.css";
@@ -20,6 +32,14 @@ const navItems = [
     label: "Verifications",
     icon: ClipboardCheck,
   },
+  { href: "/admin/reviews", label: "Reviews", icon: Flag },
+  { href: "/admin/providers", label: "Providers", icon: Users },
+  { href: "/admin/services", label: "Catalog", icon: FolderTree },
+  { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
+  { href: "/admin/payments", label: "Payments", icon: CreditCard },
+  { href: "/admin/payouts", label: "Payouts", icon: Wallet },
+  { href: "/admin/audit", label: "Audit log", icon: ScrollText },
+  { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
 ];
 
 export function AdminShell({

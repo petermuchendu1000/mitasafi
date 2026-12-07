@@ -33,11 +33,14 @@ const statuses: Record<
   },
 };
 
-const refundLabels: Record<RefundStatus, string> = {
-  pending: "Pending",
-  approved: "Approved",
-  rejected: "Declined",
-  processed: "Processed",
+const refundStates: Record<
+  RefundStatus,
+  { label: string; amountLabel: string }
+> = {
+  pending: { label: "Under review", amountLabel: "Proposed refund" },
+  approved: { label: "Approved", amountLabel: "Approved amount" },
+  rejected: { label: "Declined", amountLabel: "Proposed refund" },
+  processed: { label: "Processed", amountLabel: "Processed amount" },
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-KE", {
@@ -55,6 +58,19 @@ export function DisputeStatusView({
   const status = statuses[dispute.status] ?? statuses.open;
   const Icon = status.icon;
   const finished = dispute.status === "resolved" || dispute.status === "closed";
+  const refund =
+    dispute.refund_status && Object.hasOwn(refundStates, dispute.refund_status)
+      ? refundStates[dispute.refund_status]
+      : null;
+  const refundReviewReason = dispute.refund_review_reason?.trim();
+  const receivedAt =
+    dispute.created_at && Number.isFinite(Date.parse(dispute.created_at))
+      ? dispute.created_at
+      : null;
+  const decidedAt =
+    dispute.resolved_at && Number.isFinite(Date.parse(dispute.resolved_at))
+      ? dispute.resolved_at
+      : null;
   const stages =
     dispute.status === "closed"
       ? ["Received", "Under review", "Closed"]
@@ -73,7 +89,7 @@ export function DisputeStatusView({
         </h2>
         <p>{status.note}</p>
       </header>
-      {(dispute.refund_status || (finished && dispute.resolution)) && (
+      {(refund || (finished && dispute.resolution)) && (
         <div className={styles.outcome}>
           {finished && dispute.resolution && (
             <>
@@ -81,12 +97,19 @@ export function DisputeStatusView({
               <p>{dispute.resolution}</p>
             </>
           )}
-          {dispute.refund_status && (
-            <p>
-              <strong>Refund</strong> · {refundLabels[dispute.refund_status]}
-              {dispute.refund_amount !== null &&
-                ` · KES ${dispute.refund_amount.toLocaleString("en-KE")}`}
-            </p>
+          {refund && (
+            <>
+              <p>
+                <strong>Refund</strong> · {refund.label}
+              </p>
+              {dispute.refund_amount !== null && (
+                <p>
+                  {refund.amountLabel} · KES{" "}
+                  {dispute.refund_amount.toLocaleString("en-KE")}
+                </p>
+              )}
+              {refundReviewReason && <p>{refundReviewReason}</p>}
+            </>
           )}
         </div>
       )}
@@ -101,21 +124,21 @@ export function DisputeStatusView({
             >
               <span>
                 {stage}
-                {index === 0 && (
+                {index === 0 && receivedAt && (
                   <>
                     {" "}
                     ·{" "}
-                    <time dateTime={dispute.created_at}>
-                      {dateFormat.format(new Date(dispute.created_at))}
+                    <time dateTime={receivedAt}>
+                      {dateFormat.format(new Date(receivedAt))}
                     </time>
                   </>
                 )}
-                {index === 2 && dispute.resolved_at && (
+                {index === 2 && decidedAt && (
                   <>
                     {" "}
                     ·{" "}
-                    <time dateTime={dispute.resolved_at}>
-                      {dateFormat.format(new Date(dispute.resolved_at))}
+                    <time dateTime={decidedAt}>
+                      {dateFormat.format(new Date(decidedAt))}
                     </time>
                   </>
                 )}

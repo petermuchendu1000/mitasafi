@@ -41,12 +41,12 @@ export interface Review {
   review_photos: string[] | null;
   provider_response: string | null;
   provider_responded_at: string | null;
-  is_verified_booking: boolean;
-  is_flagged: boolean;
+  is_verified_booking: boolean | null;
+  is_flagged: boolean | null;
   flag_reason: string | null;
-  is_hidden: boolean;
-  created_at: string;
-  updated_at: string;
+  is_hidden: boolean | null;
+  created_at: string | null;
+  updated_at: string | null;
 }
 
 /** Insert shape for the `reviews` table. */
@@ -88,7 +88,7 @@ export interface ReviewHelpfulVoteInsert {
 // =============================================================================
 
 /** Review with joined reviewer profile and helpful vote counts. */
-export interface ReviewWithReviewer extends Review {
+export interface ReviewWithReviewer extends Omit<Review, "flag_reason" | "is_flagged"> {
   reviewer: {
     id: string;
     full_name: string | null;
@@ -145,6 +145,7 @@ export interface VoteActionResult {
 /** Result shape returned by flag/report actions. */
 export interface FlagActionResult {
   success: boolean;
+  alreadyReported?: boolean;
   error?: string;
 }
 

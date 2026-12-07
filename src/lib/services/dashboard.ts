@@ -9,6 +9,7 @@
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 
 // =============================================================================
 // TYPES
@@ -339,12 +340,16 @@ async function getRecentActivity(userId: string): Promise<ActivityEvent[]> {
 
 async function getSavedProvidersCount(userId: string): Promise<number> {
   try {
-    const admin = createAdminClient();
+    const supabase = await createClient();
 
-    const { count, error } = await admin
+    const { count, error } = await supabase
       .from("saved_providers")
-      .select("id", { count: "exact", head: true })
-      .eq("user_id", userId);
+      .select("id, provider:service_providers!provider_id!inner(id)", {
+        count: "exact",
+        head: true,
+      })
+      .eq("user_id", userId)
+      .eq("provider.account_status", "active");
 
     if (error) {
       console.error("[Dashboard] getSavedProvidersCount error:", error);
@@ -489,16 +494,16 @@ export async function getSavedProviders(
   userId: string,
 ): Promise<{ providers: SavedProviderItem[]; error: string | null }> {
   try {
-    const admin = createAdminClient();
+    const supabase = await createClient();
 
-    const { data, error } = await admin
+    const { data, error } = await supabase
       .from("saved_providers")
       .select(
         `
         id,
         created_at,
         provider_id,
-        provider:service_providers!provider_id (
+        provider:service_providers!provider_id!inner (
           id,
           business_name,
           profile_photo_url,
@@ -510,6 +515,7 @@ export async function getSavedProviders(
         `,
       )
       .eq("user_id", userId)
+      .eq("provider.account_status", "active")
       .order("created_at", { ascending: false });
 
     if (error) {

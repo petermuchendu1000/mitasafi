@@ -120,6 +120,7 @@ DO $assert$
 DECLARE
   t text;
   v_fn text;
+  readable_column text;
 BEGIN
   -- No client role may write any money or booking table.
   FOREACH t IN ARRAY ARRAY['bookings','booking_payments','provider_payouts',
@@ -132,8 +133,23 @@ BEGIN
        OR has_table_privilege('anon', 'public.'||t, 'INSERT') THEN
       RAISE EXCEPTION 'FAILED: a client role can still write %', t;
     END IF;
-    -- ...but reading must be untouched, or the UI breaks.
-    IF NOT has_table_privilege('authenticated', 'public.'||t, 'SELECT') THEN
+    -- Dispute review later narrows participant access to this projection.
+    -- On first apply, and for every other table, retain the table-level check.
+    IF t = 'booking_disputes' AND EXISTS (
+      SELECT 1 FROM pg_attribute
+      WHERE attrelid = 'public.booking_disputes'::regclass
+        AND attname = 'booking_status_before_dispute' AND NOT attisdropped
+    ) THEN
+      FOREACH readable_column IN ARRAY ARRAY[
+        'id','booking_id','reported_by','reported_by_role','dispute_type','severity',
+        'description','evidence_urls','desired_resolution','status','resolution',
+        'resolved_at','refund_amount','refund_status','created_at','updated_at'
+      ] LOOP
+        IF NOT has_column_privilege('authenticated', 'public.booking_disputes', readable_column, 'SELECT') THEN
+          RAISE EXCEPTION 'OVERREACH: authenticated lost SELECT on booking_disputes.%', readable_column;
+        END IF;
+      END LOOP;
+    ELSIF NOT has_table_privilege('authenticated', 'public.'||t, 'SELECT') THEN
       RAISE EXCEPTION 'OVERREACH: authenticated lost SELECT on %', t;
     END IF;
   END LOOP;

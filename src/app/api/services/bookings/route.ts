@@ -12,6 +12,11 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerBookings } from "@/lib/services/bookings";
+import {
+  catalogPublicationSelect,
+  isCatalogServicePublished,
+  unavailableCatalogService,
+} from "@/lib/services/catalog-publication";
 import { notifyProviderNewBooking } from "@/lib/notifications/triggers";
 import { bookingLimiter, getClientIp, rateLimitResponse } from "@/lib/security/rate-limit";
 import type { BookingFlowType, BookingMetadata } from "@/types/bookings";
@@ -158,6 +163,7 @@ export async function POST(request: NextRequest) {
           id,
           name,
           service_type_id,
+          ${catalogPublicationSelect},
           service_type:service_types!service_type_id (
             id,
             booking_flow
@@ -231,6 +237,12 @@ export async function POST(request: NextRequest) {
         { status: 500 }
       );
     }
+    if (!isCatalogServicePublished(serviceData)) {
+      return NextResponse.json(
+        { error: unavailableCatalogService },
+        { status: 422 },
+      );
+    }
 
     const serviceTypeData = Array.isArray(serviceData.service_type)
       ? serviceData.service_type[0]
@@ -281,13 +293,17 @@ export async function POST(request: NextRequest) {
         .from("locations")
         .select("address_line1, area, city")
         .eq("id", locationId)
+        .eq("user_id", user.id)
         .single();
 
-      if (savedLoc) {
-        locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
-          .filter(Boolean)
-          .join(", ");
-      }
+      if (!savedLoc)
+        return NextResponse.json(
+          { error: "Couldn’t use this saved address." },
+          { status: 422 },
+        );
+      locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
+        .filter(Boolean)
+        .join(", ");
     }
 
     // ── Create booking ──
@@ -316,6 +332,12 @@ export async function POST(request: NextRequest) {
       .single();
 
     if (bookingErr || !booking) {
+      if (
+        bookingErr?.message === "This provider is currently unavailable." ||
+        bookingErr?.message === unavailableCatalogService
+      ) {
+        return NextResponse.json({ error: bookingErr.message }, { status: 422 });
+      }
       console.error("[API] Booking insert failed:", bookingErr);
       return NextResponse.json(
         { error: "Failed to create booking" },

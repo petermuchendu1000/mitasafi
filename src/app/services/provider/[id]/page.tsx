@@ -251,7 +251,7 @@ export default async function ProviderProfilePage({ params }: PageProps) {
       return {
         id: ps.id,
         name: ps.service?.name || "Service",
-        category: ps.service?.subcategory?.category?.name || "",
+        category: ps.service?.category?.name || ps.service?.subcategory?.category?.name || "",
         subcategory: ps.service?.subcategory?.name || "",
         priceType: (cp?.type as string) || "fixed",
         price: typeof cp?.amount === "number" ? cp.amount : null,

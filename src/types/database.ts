@@ -423,6 +423,7 @@ export type Database = {
       booking_disputes: {
         Row: {
           booking_id: string;
+          booking_status_before_dispute: Database["public"]["Enums"]["booking_status"] | null;
           created_at: string | null;
           description: string;
           desired_resolution: string | null;
@@ -430,6 +431,8 @@ export type Database = {
           evidence_urls: Json | null;
           id: string;
           refund_amount: number | null;
+          refund_payment_id: string | null;
+          refund_review_reason: string | null;
           refund_status: string | null;
           reported_by: string;
           reported_by_role: string;
@@ -442,6 +445,7 @@ export type Database = {
         };
         Insert: {
           booking_id: string;
+          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
           created_at?: string | null;
           description: string;
           desired_resolution?: string | null;
@@ -449,6 +453,8 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_payment_id?: string | null;
+          refund_review_reason?: string | null;
           refund_status?: string | null;
           reported_by: string;
           reported_by_role: string;
@@ -461,6 +467,7 @@ export type Database = {
         };
         Update: {
           booking_id?: string;
+          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
           created_at?: string | null;
           description?: string;
           desired_resolution?: string | null;
@@ -468,6 +475,8 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_payment_id?: string | null;
+          refund_review_reason?: string | null;
           refund_status?: string | null;
           reported_by?: string;
           reported_by_role?: string;
@@ -834,6 +843,7 @@ export type Database = {
           provider_amount: number;
           provider_id: string;
           reconciliation_note: string | null;
+          reconciliation_reviewed_at: string | null;
           refunded_at: string | null;
           settlement_verified_by: string | null;
           status: Database["public"]["Enums"]["payment_transaction_status"];
@@ -872,6 +882,7 @@ export type Database = {
           provider_amount: number;
           provider_id: string;
           reconciliation_note?: string | null;
+          reconciliation_reviewed_at?: string | null;
           refunded_at?: string | null;
           settlement_verified_by?: string | null;
           status?: Database["public"]["Enums"]["payment_transaction_status"];
@@ -910,6 +921,7 @@ export type Database = {
           provider_amount?: number;
           provider_id?: string;
           reconciliation_note?: string | null;
+          reconciliation_reviewed_at?: string | null;
           refunded_at?: string | null;
           settlement_verified_by?: string | null;
           status?: Database["public"]["Enums"]["payment_transaction_status"];
@@ -4506,6 +4518,8 @@ export type Database = {
           provider_id: string;
           reference: string | null;
           requested_at: string;
+          review_required: boolean;
+          reviewed_at: string | null;
           status: Database["public"]["Enums"]["payout_status"];
           updated_at: string;
         };
@@ -4528,6 +4542,8 @@ export type Database = {
           provider_id: string;
           reference?: string | null;
           requested_at?: string;
+          review_required?: boolean;
+          reviewed_at?: string | null;
           status?: Database["public"]["Enums"]["payout_status"];
           updated_at?: string;
         };
@@ -4550,6 +4566,8 @@ export type Database = {
           provider_id?: string;
           reference?: string | null;
           requested_at?: string;
+          review_required?: boolean;
+          reviewed_at?: string | null;
           status?: Database["public"]["Enums"]["payout_status"];
           updated_at?: string;
         };
@@ -5202,6 +5220,139 @@ export type Database = {
             columns: ["user_id"];
             isOneToOne: false;
             referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      review_report_submissions: {
+        Row: {
+          id: string;
+          report_id: string;
+          reporter_id: string | null;
+          reason: string;
+          reported_at: string;
+        };
+        Insert: {
+          id?: string;
+          report_id: string;
+          reporter_id?: string | null;
+          reason: string;
+          reported_at?: string;
+        };
+        Update: {
+          id?: string;
+          report_id?: string;
+          reporter_id?: string | null;
+          reason?: string;
+          reported_at?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "review_report_submissions_report_id_fkey";
+            columns: ["report_id"];
+            isOneToOne: false;
+            referencedRelation: "review_reports";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_report_submissions_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      review_reports: {
+        Row: {
+          restored_at: string | null;
+          restored_by: string | null;
+          restore_reason: string | null;
+          reviewed_evidence: Json | null;
+          warning_target: string | null;
+          id: string;
+          review_id: string;
+          reporter_id: string | null;
+          reason: string;
+          status: string;
+          reported_at: string;
+          decided_at: string | null;
+          decided_by: string | null;
+          decision_reason: string | null;
+        };
+        Insert: {
+          restored_at?: string | null;
+          restored_by?: string | null;
+          restore_reason?: string | null;
+          reviewed_evidence?: Json | null;
+          warning_target?: string | null;
+          id?: string;
+          review_id: string;
+          reporter_id?: string | null;
+          reason: string;
+          status?: string;
+          reported_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_reason?: string | null;
+        };
+        Update: {
+          restored_at?: string | null;
+          restored_by?: string | null;
+          restore_reason?: string | null;
+          reviewed_evidence?: Json | null;
+          warning_target?: string | null;
+          id?: string;
+          review_id?: string;
+          reporter_id?: string | null;
+          reason?: string;
+          status?: string;
+          reported_at?: string;
+          decided_at?: string | null;
+          decided_by?: string | null;
+          decision_reason?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "review_reports_restored_by_fkey";
+            columns: ["restored_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_decided_by_fkey";
+            columns: ["decided_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_decided_by_fkey";
+            columns: ["decided_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_reporter_id_fkey";
+            columns: ["reporter_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "review_reports_review_id_fkey";
+            columns: ["review_id"];
+            isOneToOne: false;
+            referencedRelation: "reviews";
             referencedColumns: ["id"];
           },
         ];
@@ -5861,6 +6012,7 @@ export type Database = {
         Row: {
           acceptance_rate: number | null;
           account_status: string | null;
+          account_status_changed_at: string | null;
           average_rating: number | null;
           bio: string | null;
           business_name: string;
@@ -5913,6 +6065,7 @@ export type Database = {
         Insert: {
           acceptance_rate?: number | null;
           account_status?: string | null;
+          account_status_changed_at?: string | null;
           average_rating?: number | null;
           bio?: string | null;
           business_name: string;
@@ -5965,6 +6118,7 @@ export type Database = {
         Update: {
           acceptance_rate?: number | null;
           account_status?: string | null;
+          account_status_changed_at?: string | null;
           average_rating?: number | null;
           bio?: string | null;
           business_name?: string;
@@ -6974,6 +7128,28 @@ export type Database = {
       };
     };
     Views: {
+      admin_booking_payment_queue: {
+        Row: {
+          payment_id: string | null;
+          booking_id: string | null;
+          amount: number | null;
+          currency: string | null;
+          payment_status: Database["public"]["Enums"]["payment_transaction_status"] | null;
+          created_at: string | null;
+          booking_status: Database["public"]["Enums"]["booking_status"] | null;
+          receipt_number: string | null;
+          checkout_request_id: string | null;
+          service_name: string | null;
+          provider_name: string | null;
+          awaiting_confirmation: boolean | null;
+          stale: boolean | null;
+          amount_mismatch: boolean | null;
+          booking_out_of_sync: boolean | null;
+          needs_review: boolean | null;
+          reviewed_at: string | null;
+        };
+        Relationships: [];
+      };
       booking_full_details: {
         Row: {
           actual_end: string | null;
@@ -7688,6 +7864,33 @@ export type Database = {
           },
         ];
       };
+      service_catalog_public: {
+        Row: {
+          category_icon: string | null;
+          category_id: string | null;
+          category_name: string | null;
+          category_slug: string | null;
+          created_at: string | null;
+          description: string | null;
+          full_path: string | null;
+          id: string | null;
+          is_active: boolean | null;
+          keywords: string[] | null;
+          meta_description: string | null;
+          meta_title: string | null;
+          name: string | null;
+          requires_site_visit: boolean | null;
+          search_vector: unknown;
+          service_type_id: string | null;
+          short_description: string | null;
+          slug: string | null;
+          subcategory_id: string | null;
+          subcategory_name: string | null;
+          subcategory_slug: string | null;
+          updated_at: string | null;
+        };
+        Relationships: [];
+      };
       services_with_categories: {
         Row: {
           category_icon: string | null;
@@ -7726,6 +7929,167 @@ export type Database = {
       };
     };
     Functions: {
+      accept_service_booking_quote: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_quote_id: string;
+        };
+        Returns: number;
+      };
+      decide_service_review_report: {
+        Args: {
+          p_action: string;
+          p_admin_id: string;
+          p_expected_review_updated_at?: string;
+          p_reason?: string;
+          p_report_id: string;
+          p_warning_target?: string;
+        };
+        Returns: boolean;
+      };
+      record_dispute_refund_review: {
+        Args: {
+          p_dispute_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string | null;
+          p_action: "refer" | "decline";
+          p_amount?: number | null;
+          p_reason?: string | null;
+        };
+        Returns: string;
+      };
+      reconcile_booking_payment: {
+        Args: {
+          p_payment_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_action: "record_settlement" | "attach_receipt" | "sync_booking" | "dismiss_no_charge" | "flag_for_review" | "add_note";
+          p_reason: string;
+          p_receipt_number?: string | null;
+          p_amount?: number | null;
+          p_currency?: string | null;
+        };
+        Returns: string;
+      };
+      review_booking_dispute: {
+        Args: {
+          p_dispute_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string | null;
+          p_action: "investigate" | "resolve" | "close";
+          p_resolution?: string | null;
+        };
+        Returns: boolean;
+      };
+      get_admin_platform_analytics: {
+        Args: { p_admin_id: string; p_from: string; p_to: string };
+        Returns: Json;
+      };
+      list_admin_audit_events: {
+        Args: {
+          p_admin_id: string;
+          p_family?: string;
+          p_action?: string;
+          p_reference_id?: string;
+          p_actor_id?: string;
+          p_from?: string;
+          p_until?: string;
+          p_before_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          occurred_at: string;
+          family: string;
+          action: string;
+          subject_type: string;
+          subject_id: string | null;
+          actor_role: string | null;
+          actor_id: string | null;
+          previous_status: string | null;
+          new_status: string | null;
+          amount: number | null;
+          currency: string | null;
+        }[];
+      };
+      review_provider_payout: {
+        Args: {
+          p_payout_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_action: "add_note" | "flag_for_review" | "clear_flag" | "record_paid" | "record_no_transfer";
+          p_reason: string;
+          p_evidence_reference?: string | null;
+          p_amount?: number | null;
+          p_destination_last_four?: string | null;
+          p_statement_confirmed?: boolean;
+        };
+        Returns: string;
+      };
+      file_booking_dispute: {
+        Args: {
+          p_booking_id: string;
+          p_customer_id: string;
+          p_dispute_id: string;
+          p_dispute_type: string;
+          p_description: string;
+          p_desired_resolution: string;
+          p_evidence_paths?: string[];
+        };
+        Returns: {
+          outcome: string;
+          dispute_id: string | null;
+          provider_id: string | null;
+          service_id: string | null;
+        }[];
+      };
+      search_published_service_catalog: {
+        Args: {
+          p_limit?: number;
+          p_query: string;
+        };
+        Returns: {
+          id: string;
+          name: string;
+          category_id: string;
+          category_name: string;
+          category_slug: string;
+          subcategory_id: string | null;
+          subcategory_name: string | null;
+          subcategory_slug: string | null;
+        }[];
+      };
+      save_service_catalog_entry: {
+        Args: {
+          p_admin_id: string;
+          p_expected_updated_at?: string;
+          p_id?: string;
+          p_kind: string;
+          p_values: Json;
+        };
+        Returns: string | null;
+      };
+      set_service_provider_account_status: {
+        Args: {
+          p_admin_id: string;
+          p_expected_status: string;
+          p_expected_status_changed_at?: string;
+          p_provider_id: string;
+          p_reason: string;
+          p_target_status: string;
+        };
+        Returns: boolean;
+      };
+      report_service_review: {
+        Args: {
+          p_review_id: string;
+          p_reporter_id: string;
+          p_reason: string;
+        };
+        Returns: boolean;
+      };
       review_provider_verification: {
         Args: {
           p_provider_id: string;

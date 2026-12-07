@@ -338,6 +338,7 @@ export interface BookingWithDetails extends Booking {
     profile_photo_url: string | null;
     phone: string | null;
     average_rating: number | null;
+    profile_visible?: boolean;
   };
   customer?: {
     full_name: string | null;
@@ -501,6 +502,7 @@ export interface BookingDispute {
   resolved_at: string | null;
   refund_amount: number | null;
   refund_status: RefundStatus | null;
+  refund_review_reason?: string | null;
   created_at: string;
   updated_at: string;
 }

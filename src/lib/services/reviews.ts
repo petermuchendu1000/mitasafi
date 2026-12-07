@@ -22,6 +22,12 @@
 //   7. Revalidate caches
 // =============================================================================
 
+import { z } from "zod";
+import {
+  getReviewPhotoLinks,
+  getReviewPhotoReferences,
+  reviewPhotoBucket,
+} from "@/lib/storage/review-photos";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
@@ -134,6 +140,14 @@ export async function submitReview(
       };
     }
 
+    const photos = data.photoUrls ?? [];
+    if (getReviewPhotoReferences(photos, user.id).length !== photos.length) {
+      return {
+        success: false,
+        error: "Upload the photos again before submitting your review.",
+      };
+    }
+
     // 5. Profanity / abuse filter
     const contentCheck = checkMultipleContent([data.title, data.reviewText]);
     if (contentCheck.flagged) {
@@ -181,7 +195,10 @@ export async function submitReview(
       };
     }
 
-    if (!booking.status || !REVIEWABLE_BOOKING_STATUSES.includes(booking.status)) {
+    if (
+      !booking.status ||
+      !REVIEWABLE_BOOKING_STATUSES.includes(booking.status)
+    ) {
       return {
         success: false,
         error: "You can only review a booking after confirming completion.",
@@ -232,7 +249,7 @@ export async function submitReview(
         timeliness_rating: toEnum(data.timelinessRating),
         professionalism_rating: toEnum(data.professionalismRating),
         value_rating: toEnum(data.valueRating),
-        review_photos: data.photoUrls?.length ? data.photoUrls : null,
+        review_photos: photos.length ? photos : null,
         is_verified_booking: true,
       })
       .select("id")
@@ -253,10 +270,7 @@ export async function submitReview(
       };
     }
 
-    // 11. Recalculate provider average rating and total reviews
-    await recalculateProviderRating(booking.provider_id);
-
-    // 12. Notify the provider
+    // 11. Notify the provider
     try {
       // Fetch provider user_id for notification
       const { data: provider } = await admin
@@ -295,11 +309,13 @@ export async function submitReview(
       console.error("[Reviews] Notification error:", notifErr);
     }
 
-    // 13. Revalidate caches
+    // 12. Revalidate caches
     revalidatePath(`/dashboard/bookings/${bookingId}`);
     revalidatePath(`/dashboard/bookings/${bookingId}/review`);
     revalidatePath(`/dashboard/provider/reviews`);
     revalidatePath(`/services/provider/${booking.provider_id}`);
+    revalidatePath("/services/provider/[id]/service/[serviceId]", "page");
+    revalidatePath("/services/browse");
 
     return { success: true, reviewId: newReview.id };
   } catch (err) {
@@ -313,57 +329,6 @@ export async function submitReview(
 }
 
 // =============================================================================
-// RECALCULATE PROVIDER RATING
-// =============================================================================
-
-/**
- * Recalculate and update provider's average_rating and total_reviews.
- * Uses an aggregate query over all non-hidden reviews.
- */
-async function recalculateProviderRating(providerId: string): Promise<void> {
-  try {
-    const admin = createAdminClient();
-
-    // Aggregate all visible reviews for this provider
-    const { data: reviews, error } = await admin
-      .from("reviews")
-      .select("rating")
-      .eq("provider_id", providerId)
-      .eq("is_hidden", false);
-
-    if (error) {
-      console.error("[Reviews] Rating recalculation query error:", error);
-      return;
-    }
-
-    const total = reviews?.length ?? 0;
-    let average: number | null = null;
-
-    if (total > 0) {
-      const sum = reviews.reduce(
-        (acc: number, r: { rating: string }) => acc + parseInt(r.rating, 10),
-        0,
-      );
-      average = parseFloat((sum / total).toFixed(2));
-    }
-
-    const { error: updateError } = await admin
-      .from("service_providers")
-      .update({
-        average_rating: average,
-        total_reviews: total,
-      })
-      .eq("id", providerId);
-
-    if (updateError) {
-      console.error("[Reviews] Provider rating update error:", updateError);
-    }
-  } catch (err) {
-    console.error("[Reviews] recalculateProviderRating error:", err);
-  }
-}
-
-// =============================================================================
 // SUBMIT PROVIDER RESPONSE
 // =============================================================================
 
@@ -373,7 +338,7 @@ async function recalculateProviderRating(providerId: string): Promise<void> {
  * Authorization: Only the provider referenced in the review can respond.
  * Business rules:
  *   - One response per review (overwrites if already exists)
- *   - Cannot respond to hidden/flagged reviews
+ *   - Cannot respond to hidden reviews
  */
 export async function submitProviderResponse(
   reviewId: string,
@@ -412,7 +377,7 @@ export async function submitProviderResponse(
     // 3. Fetch the review and verify ownership
     const { data: review, error: fetchError } = await admin
       .from("reviews")
-      .select("id, provider_id, reviewer_id, booking_id, is_hidden, is_flagged")
+      .select("id, provider_id, reviewer_id, booking_id, is_hidden")
       .eq("id", reviewId)
       .single();
 
@@ -427,18 +392,22 @@ export async function submitProviderResponse(
       };
     }
 
-    if (review.is_hidden) {
+    if (review.is_hidden !== false) {
       return { success: false, error: "Cannot respond to a hidden review." };
     }
 
     // 4. Update the review with provider response
-    const { error: updateError } = await admin
+    const { data: updated, error: updateError } = await admin
       .from("reviews")
       .update({
         provider_response: trimmed,
         provider_responded_at: new Date().toISOString(),
       })
-      .eq("id", reviewId);
+      .eq("id", reviewId)
+      .eq("provider_id", providerId)
+      .eq("is_hidden", false)
+      .select("id")
+      .maybeSingle();
 
     if (updateError) {
       console.error("[Reviews] Provider response update error:", updateError);
@@ -446,6 +415,10 @@ export async function submitProviderResponse(
         success: false,
         error: "Failed to save response. Please try again.",
       };
+    }
+
+    if (!updated) {
+      return { success: false, error: "This review is no longer available." };
     }
 
     // 5. Notify the customer
@@ -470,6 +443,7 @@ export async function submitProviderResponse(
     revalidatePath(`/dashboard/provider/reviews`);
     revalidatePath(`/dashboard/bookings/${review.booking_id}`);
     revalidatePath(`/services/provider/${providerId}`);
+    revalidatePath("/admin/reviews");
 
     return { success: true, reviewId };
   } catch (err) {
@@ -599,65 +573,46 @@ export async function flagReview(
   try {
     const { user, error: authError } = await getCachedUser();
     if (authError || !user) {
-      return {
-        success: false,
-        error: "You must be signed in to report a review.",
-      };
+      return { success: false, error: "Sign in to report a review." };
     }
 
-    const trimmedReason = reason.trim();
-    if (!trimmedReason) {
-      return {
-        success: false,
-        error: "Please provide a reason for reporting.",
-      };
-    }
-    if (trimmedReason.length > 500) {
-      return { success: false, error: "Reason must be under 500 characters." };
-    }
-
-    const admin = createAdminClient();
-
-    // Verify the review exists
-    const { data: review, error: fetchError } = await admin
-      .from("reviews")
-      .select("id, is_flagged")
-      .eq("id", reviewId)
-      .single();
-
-    if (fetchError || !review) {
-      return { success: false, error: "Review not found." };
-    }
-
-    if (review.is_flagged) {
-      return {
-        success: false,
-        error: "This review has already been reported.",
-      };
-    }
-
-    // Flag the review
-    const { error: updateError } = await admin
-      .from("reviews")
-      .update({
-        is_flagged: true,
-        flag_reason: trimmedReason,
+    const input = z
+      .object({
+        reviewId: z.string().uuid(),
+        reason: z.string().trim().min(1).max(500),
       })
-      .eq("id", reviewId);
-
-    if (updateError) {
-      console.error("[Reviews] Flag update error:", updateError);
-      return { success: false, error: "Failed to report review." };
+      .safeParse({ reviewId, reason });
+    if (!input.success) {
+      return { success: false, error: "Enter a reason up to 500 characters." };
     }
 
+    const { data, error } = await createAdminClient().rpc(
+      "report_service_review",
+      {
+        p_review_id: input.data.reviewId,
+        p_reporter_id: user.id,
+        p_reason: input.data.reason,
+      },
+    );
+    if (error) {
+      if (error.message === "This review is no longer available to report.") {
+        return { success: false, error: error.message };
+      }
+
+      console.error("[Reviews] Couldn’t save report:", error.code);
+      return {
+        success: false,
+        error: "Couldn’t report this review. Refresh and try again.",
+      };
+    }
+
+    if (data === false) return { success: true, alreadyReported: true };
+
+    revalidatePath("/admin");
+    revalidatePath("/admin/reviews");
     return { success: true };
-  } catch (err) {
-    console.error("[Reviews] flagReview error:", err);
-    return {
-      success: false,
-      error:
-        err instanceof Error ? err.message : "An unexpected error occurred.",
-    };
+  } catch {
+    return { success: false, error: "Couldn’t report this review. Try again." };
   }
 }
 
@@ -691,7 +646,16 @@ export async function getReviewForBooking(
       return { review: null, error: error.message };
     }
 
-    return { review: data as Review | null, error: null };
+    if (!data) return { review: null, error: null };
+    const photos = getReviewPhotoLinks(
+      data.id,
+      data.review_photos,
+      data.reviewer_id,
+    );
+    return {
+      review: { ...data, review_photos: photos.length ? photos : null },
+      error: null,
+    };
   } catch (err) {
     console.error("[Reviews] getReviewForBooking unexpected:", err);
     return {
@@ -802,6 +766,7 @@ export async function getCustomerReviews(
     const enriched: CustomerReviewItem[] = reviews.map(
       (r: Record<string, unknown>) => {
         const provider = providerMap.get(r.provider_id as string);
+        const photos = getReviewPhotoLinks(r.id as string, r.review_photos, userId);
         return {
           id: r.id as string,
           booking_id: r.booking_id as string,
@@ -810,7 +775,7 @@ export async function getCustomerReviews(
           rating: r.rating as ReviewRatingEnum,
           title: (r.title as string | null) ?? null,
           review_text: (r.review_text as string | null) ?? null,
-          review_photos: (r.review_photos as string[] | null) ?? null,
+          review_photos: photos.length ? photos : null,
           provider_response: (r.provider_response as string | null) ?? null,
           provider_responded_at:
             (r.provider_responded_at as string | null) ?? null,
@@ -900,7 +865,13 @@ export async function getProviderReviewsWithVotes(
     // Build the query
     let query = supabase
       .from("reviews")
-      .select("*", { count: "exact" })
+      .select(
+        `id, booking_id, reviewer_id, provider_id, service_id, rating, title, review_text,
+        quality_rating, communication_rating, timeliness_rating, professionalism_rating,
+        value_rating, review_photos, provider_response, provider_responded_at,
+        is_verified_booking, is_hidden, created_at, updated_at`,
+        { count: "exact" },
+      )
       .eq("provider_id", providerId)
       .eq("is_hidden", false);
 
@@ -1031,23 +1002,22 @@ export async function getProviderReviewsWithVotes(
     }
 
     // Assemble enriched reviews
-    const enrichedReviews: ReviewWithReviewer[] = reviews.map(
-      (review: Record<string, unknown>) => {
-        const votes = voteCountMap.get(review.id as string) ?? {
-          helpful: 0,
-          unhelpful: 0,
-        };
-        return {
-          ...review,
-          reviewer: profileMap.get(review.reviewer_id as string) ?? null,
-          helpful_count: votes.helpful,
-          unhelpful_count: votes.unhelpful,
-          current_user_vote: userVoteMap.has(review.id as string)
-            ? userVoteMap.get(review.id as string)
-            : null,
-        } as ReviewWithReviewer;
-      },
-    );
+    const enrichedReviews: ReviewWithReviewer[] = reviews.map((review) => {
+      const votes = voteCountMap.get(review.id);
+      const photos = getReviewPhotoLinks(
+        review.id,
+        review.review_photos,
+        review.reviewer_id,
+      );
+      return {
+        ...review,
+        review_photos: photos.length ? photos : null,
+        reviewer: profileMap.get(review.reviewer_id) ?? null,
+        helpful_count: votes?.helpful ?? 0,
+        unhelpful_count: votes?.unhelpful ?? 0,
+        current_user_vote: userVoteMap.get(review.id) ?? null,
+      };
+    });
 
     const total = count ?? 0;
     const totalPages = Math.ceil(total / pageSize);
@@ -1174,7 +1144,7 @@ export async function getProviderReviewSummary(
 
 /**
  * Upload a review photo to Supabase Storage.
- * Returns the public URL of the uploaded image.
+ * Returns the private storage path for the review submission.
  */
 export async function uploadReviewPhoto(
   formData: FormData,
@@ -1205,13 +1175,14 @@ export async function uploadReviewPhoto(
     }
 
     const admin = createAdminClient();
-    const fileExt = file.name.split(".").pop()?.toLowerCase() || "jpg";
-    const fileName = `review-photos/${user.id}/${Date.now()}_${Math.random().toString(36).slice(2, 8)}.${fileExt}`;
+    const fileExt = file.type === "image/jpeg" ? "jpg" : file.type.slice(6);
+    const fileName = `review-photos/${user.id}/${crypto.randomUUID()}.${fileExt}`;
 
     const { data, error: uploadError } = await admin.storage
-      .from("provider-public")
+      .from(reviewPhotoBucket)
       .upload(fileName, file, {
         contentType: file.type,
+        cacheControl: "0",
         upsert: false,
       });
 
@@ -1220,11 +1191,7 @@ export async function uploadReviewPhoto(
       return { success: false, error: "Failed to upload photo." };
     }
 
-    const {
-      data: { publicUrl },
-    } = admin.storage.from("provider-public").getPublicUrl(data.path);
-
-    return { success: true, url: publicUrl };
+    return { success: true, url: data.path };
   } catch (err) {
     console.error("[Reviews] uploadReviewPhoto error:", err);
     return {

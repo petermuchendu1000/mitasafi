@@ -1,32 +1,8 @@
 // =============================================================================
-// MITASAFI: INTERNAL PAYMENT OPERATIONS — NOT SERVER ACTIONS
+// M-Pesa booking payment callback handling.
 // =============================================================================
-// SECURITY: this module deliberately has NO "use server" directive, and must
-// never acquire one.
-//
-// WHAT WAS WRONG: these two functions lived in src/lib/services/payments.ts,
-// whose first line is "use server". A single client component
-// (earnings/payout/PayoutForm.tsx) imports requestPayout from that module, and
-// that one import registers EVERY export of the module as a publicly callable
-// Server Action endpoint. So:
-//
-//   - processPayoutCompletion, which has no authentication and no ownership
-//     check at all, became an internet-reachable endpoint that marks a payout
-//     'completed' with an attacker-chosen receipt number. The wallet is already
-//     debited when a payout is requested, so closing one ERASES the obligation:
-//     the balance is gone and the record says it was paid.
-//   - processPaymentCallback became reachable without passing the M-Pesa
-//     callback route, bypassing the IP whitelist, the fail-closed config gate
-//     and the body-size guard that were added to protect it.
-//
-// A comment in the old location asserted processPayoutCompletion was
-// "deliberately NOT wired up" because it disburses real money. The "use server"
-// directive had already wired it up. That comment was mine and it was wrong.
-//
-// These are internal operations invoked by trusted server-side callers only:
-// processPaymentCallback by the M-Pesa callback route handler, and
-// processPayoutCompletion by a future operator approval surface which does not
-// exist yet and which must authenticate and authorise before calling it.
+// Keep this module free of the "use server" directive so callbacks always pass
+// through the route handler's checks before they reach the settlement code.
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -35,9 +11,7 @@ import {
   notifyProviderPaymentReceived,
   notifyCustomerPaymentConfirmed,
   notifyCustomerPaymentFailed,
-  notifyProviderPayoutCompleted,
 } from "@/lib/notifications/triggers";
-import { revalidatePath } from "next/cache";
 import { parseStkResultCode } from "@/lib/payments/result-codes";
 
 export interface ProcessCallbackResult {
@@ -409,116 +383,6 @@ export async function processPaymentCallback(params: {
     return {
       success: false,
       error: err instanceof Error ? err.message : "Callback processing failed.",
-    };
-  }
-}
-
-/**
- * Mark a pending payout as completed and notify the provider.
- *
- * Called when the actual M-Pesa B2C disbursement succeeds — either from:
- *   - A Daraja B2C callback webhook
- *   - An admin manual completion action
- *
- * This is intentionally NOT behind getCachedUser() auth because it is
- * invoked from webhook / admin contexts where the acting user is not the
- * provider. Callers must authenticate at their own layer.
- *
- * @param payoutId    The `provider_payouts.id` to complete
- * @param mpesaReceipt  Optional M-Pesa receipt number from B2C callback
- */
-export async function processPayoutCompletion(
-  payoutId: string,
-  mpesaReceipt?: string
-): Promise<{ success: boolean; error?: string }> {
-  try {
-    const admin = createAdminClient();
-
-    // 1. Fetch the payout and verify it is still pending/processing
-    const { data: payout, error: fetchError } = await admin
-      .from("provider_payouts")
-      .select("id, provider_id, amount, status, reference")
-      .eq("id", payoutId)
-      .single();
-
-    if (fetchError || !payout) {
-      return { success: false, error: "Payout not found." };
-    }
-
-    if (payout.status === "completed") {
-      // Idempotent — already completed (e.g. duplicate callback)
-      return { success: true };
-    }
-
-    if (payout.status !== "pending" && payout.status !== "processing") {
-      return {
-        success: false,
-        error: `Cannot complete payout in "${payout.status}" status.`,
-      };
-    }
-
-    // 2. Update payout status to completed.
-    //
-    // WHAT WAS WRONG: this wrote `completed_at`, which is not a column on
-    // provider_payouts (the column is `processed_at`). PostgREST rejects the
-    // whole write, so this function could never have completed a payout even
-    // once it had a caller — and it has none: the only reference to
-    // processPayoutCompletion in the repository is its own console.error.
-    // Combined with the one-open-payout guard, a provider's first payout
-    // request therefore blocked every later one, permanently.
-    //
-    // Fixing the column makes the function correct, but it is still unreachable
-    // until an operator surface calls it. Wiring that surface is deliberately
-    // NOT done here: it disburses real money and needs an approval flow and
-    // explicit sign-off, not a quiet addition inside a bug fix.
-    const updatePayload: Record<string, unknown> = {
-      status: "completed",
-      processed_at: new Date().toISOString(),
-    };
-    if (mpesaReceipt) {
-      updatePayload.mpesa_receipt_number = mpesaReceipt;
-    }
-
-    const { error: updateError } = await admin
-      .from("provider_payouts")
-      .update(updatePayload)
-      .eq("id", payoutId)
-      // Compare-and-set: only a payout still open may complete, so a duplicate
-      // or late callback cannot re-complete one that has already been closed.
-      .in("status", ["pending", "processing"]);
-
-    if (updateError) {
-      console.error("[Payments] Payout completion update error:", updateError);
-      return { success: false, error: "Failed to update payout status." };
-    }
-
-    // 3. Resolve provider's user_id for notification delivery
-    const { data: provider } = await admin
-      .from("service_providers")
-      .select("user_id")
-      .eq("id", payout.provider_id)
-      .single();
-
-    if (provider?.user_id) {
-      // Fire-and-forget — notification failure must never block payout flow
-      notifyProviderPayoutCompleted({
-        providerUserId: provider.user_id,
-        providerId: payout.provider_id,
-        amount: payout.amount,
-        reference: mpesaReceipt ?? payout.reference ?? payoutId.slice(0, 8),
-      }).catch((err) =>
-        console.error("[Payments] Payout notification failed:", err)
-      );
-    }
-
-    revalidatePath("/dashboard/provider/earnings");
-
-    return { success: true };
-  } catch (err) {
-    console.error("[Payments] processPayoutCompletion error:", err);
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Payout completion failed.",
     };
   }
 }

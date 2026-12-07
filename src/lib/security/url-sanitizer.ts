@@ -57,6 +57,50 @@ export function sanitizeRedirectUrl(
     return fallback;
   }
 
+  // These destinations have fixed paths and typed filters. Keep punctuation
+  // encoded as query data across sign-in and authentication callbacks.
+  const queryStart = url.indexOf("?");
+  const path = queryStart === -1 ? url : url.slice(0, queryStart);
+  if (
+    queryStart >= 0 &&
+    ["/admin/providers", "/admin/services"].includes(path)
+  ) {
+    const input = new URLSearchParams(
+      url.slice(queryStart + 1).split("#", 1)[0],
+    );
+    const output = new URLSearchParams();
+    const catalog = path === "/admin/services";
+    const kind = input.get("kind");
+    if (
+      catalog &&
+      kind &&
+      ["service", "category", "subcategory"].includes(kind)
+    ) {
+      output.set("kind", kind);
+    }
+    const query = input.get("q")?.trim().slice(0, 100);
+    if (query && !/[<>\u0000-\u001f\u007f]/.test(query)) output.set("q", query);
+    const status = input.get("status");
+    const statuses = catalog
+      ? ["published", "unpublished"]
+      : ["active", "suspended", "other"];
+    if (status && statuses.includes(status)) output.set("status", status);
+    const page = input.get("page");
+    if (page && /^[1-9]\d{0,6}$/.test(page) && Number(page) <= 1_000_000) {
+      output.set("page", page);
+    }
+    if (catalog) {
+      const edit = input.get("edit");
+      if (edit && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(edit)) {
+        output.set("edit", edit);
+      } else if (input.get("new") === "1") {
+        output.set("new", "1");
+      }
+    }
+    const queryString = output.toString();
+    return queryString ? `${path}?${queryString}` : path;
+  }
+
   try {
     // Decode URL to catch encoded bypass attempts
     const decoded = decodeURIComponent(url);

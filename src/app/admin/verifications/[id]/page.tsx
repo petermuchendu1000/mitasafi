@@ -1,10 +1,11 @@
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ArrowRight } from "lucide-react";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import {
   getVerificationDetail,
   type VerificationDocument,
 } from "@/lib/services/admin-verification";
+import { auditHref } from "../../audit/audit-view";
 import { queueHref, readQueueView, type QueueParams } from "../queue-view";
 import { DocumentViewer } from "./DocumentViewer";
 import { VerificationActions } from "./VerificationActions";
@@ -158,6 +159,10 @@ export default async function VerificationDetailPage({
               </p>
             </div>
           )}
+
+          <Link className={styles.back} href={auditHref({ family: "verification", reference: detail.providerId })} prefetch={false}>
+            Verification audit log <ArrowRight size={16} aria-hidden="true" />
+          </Link>
 
           {(detail.providerEmail || detail.providerPhone) && (
             <details className={styles.disclosure}>

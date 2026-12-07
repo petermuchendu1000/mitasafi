@@ -22,6 +22,11 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyProviderNewBooking } from "@/lib/notifications/triggers";
+import {
+  catalogPublicationSelect,
+  isCatalogServicePublished,
+  unavailableCatalogService,
+} from "@/lib/services/catalog-publication";
 import { revalidatePath } from "next/cache";
 import type { Database, Json } from "@/types/database";
 import type {
@@ -130,6 +135,7 @@ export async function createBookingRequest(
           id,
           name,
           service_type_id,
+          ${catalogPublicationSelect},
           service_type:service_types!service_type_id (
             id,
             booking_flow
@@ -192,6 +198,9 @@ export async function createBookingRequest(
     if (!serviceData) {
       return { success: false, error: "Service details could not be loaded." };
     }
+    if (!isCatalogServicePublished(serviceData)) {
+      return { success: false, error: unavailableCatalogService };
+    }
 
     const serviceId: string = serviceData.id;
     const serviceTypeId: string = serviceData.service_type_id;
@@ -250,13 +259,14 @@ export async function createBookingRequest(
         .from("locations")
         .select("address_line1, area, city")
         .eq("id", locationId)
+        .eq("user_id", user.id)
         .single();
 
-      if (savedLoc) {
-        locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
-          .filter(Boolean)
-          .join(", ");
-      }
+      if (!savedLoc)
+        return { success: false, error: "Couldn’t use this saved address." };
+      locationSummary = [savedLoc.address_line1, savedLoc.area, savedLoc.city]
+        .filter(Boolean)
+        .join(", ");
     }
 
     // ── 5. Create booking ──
@@ -289,6 +299,12 @@ export async function createBookingRequest(
       .single();
 
     if (bookingError || !booking) {
+      if (
+        bookingError?.message === "This provider is currently unavailable." ||
+        bookingError?.message === unavailableCatalogService
+      ) {
+        return { success: false, error: bookingError.message };
+      }
       console.error("[Booking] Insert failed:", bookingError);
       return {
         success: false,

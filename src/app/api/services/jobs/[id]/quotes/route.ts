@@ -133,7 +133,7 @@ export async function POST(
 
     const { data: provider } = await admin
       .from("service_providers")
-      .select("id, user_id")
+      .select("id, user_id, account_status")
       .eq("id", booking.provider_id)
       .single();
 
@@ -141,6 +141,12 @@ export async function POST(
       return NextResponse.json(
         { error: "Only the assigned provider can create a quote" },
         { status: 403 }
+      );
+    }
+    if (provider.account_status === "suspended") {
+      return NextResponse.json(
+        { error: "This provider is currently unavailable." },
+        { status: 409 },
       );
     }
 
@@ -169,6 +175,10 @@ export async function POST(
 
     if (insertError) {
       console.error("[API] POST /quotes insert error:", insertError);
+
+      if (insertError.message === "This provider is currently unavailable.") {
+        return NextResponse.json({ error: insertError.message }, { status: 409 });
+      }
 
       if (insertError.code === "23505") {
         return NextResponse.json(

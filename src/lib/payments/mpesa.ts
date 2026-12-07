@@ -367,14 +367,61 @@ export interface StkQueryResult {
   error?: string;
 }
 
+const unverifiedCheckoutStatus =
+  "M-Pesa did not return a verified status for this checkout.";
+
+function readCorrelatedStkStatus(
+  payload: unknown,
+  checkoutRequestId: string,
+): StkQueryResult {
+  if (
+    typeof payload !== "object" ||
+    payload === null ||
+    !("CheckoutRequestID" in payload) ||
+    payload.CheckoutRequestID !== checkoutRequestId ||
+    !("ResponseCode" in payload) ||
+    (payload.ResponseCode !== "0" && payload.ResponseCode !== 0) ||
+    !("ResultCode" in payload)
+  ) {
+    return { success: false, error: unverifiedCheckoutStatus };
+  }
+
+  const resultCode =
+    typeof payload.ResultCode === "number"
+      ? String(payload.ResultCode)
+      : payload.ResultCode;
+  if (
+    typeof resultCode !== "string" ||
+    !/^\d+$/.test(resultCode) ||
+    !Number.isSafeInteger(Number(resultCode))
+  ) {
+    return { success: false, error: unverifiedCheckoutStatus };
+  }
+
+  return {
+    success: true,
+    resultCode,
+    resultDesc:
+      "ResultDesc" in payload && typeof payload.ResultDesc === "string"
+        ? payload.ResultDesc
+        : undefined,
+  };
+}
+
 /**
  * Query the status of a previously initiated STK Push.
  *
- * Useful for polling when the callback hasn't arrived yet.
+ * A strict check requires a result code and an accepted response for the same
+ * checkout. It observes that checkout's status without settling the payment.
  */
 export async function queryStkPushStatus(
   checkoutRequestId: string,
+  options?: { requireMatchingCheckout?: boolean },
 ): Promise<StkQueryResult> {
+  if (options?.requireMatchingCheckout && !checkoutRequestId.trim()) {
+    return { success: false, error: unverifiedCheckoutStatus };
+  }
+
   try {
     const config = getMpesaConfig();
     const token = await getAccessToken();
@@ -415,8 +462,12 @@ export async function queryStkPushStatus(
       };
     }
 
-    const data: MpesaStkQueryResponse = await response.json();
+    const payload: unknown = await response.json();
+    if (options?.requireMatchingCheckout) {
+      return readCorrelatedStkStatus(payload, checkoutRequestId);
+    }
 
+    const data = payload as MpesaStkQueryResponse;
     return {
       success: true,
       resultCode: data.ResultCode,
@@ -426,8 +477,11 @@ export async function queryStkPushStatus(
     console.error("[M-Pesa] STK Query error:", err);
     return {
       success: false,
-      error:
-        err instanceof Error ? err.message : "Failed to query payment status.",
+      error: options?.requireMatchingCheckout
+        ? unverifiedCheckoutStatus
+        : err instanceof Error
+          ? err.message
+          : "Failed to query payment status.",
     };
   }
 }
