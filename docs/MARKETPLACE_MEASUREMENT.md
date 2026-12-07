@@ -47,7 +47,7 @@ The active `/listings/[slug]` lookup also maintains a lifetime property view cou
 
 ## Product records outside the activity report
 
-The application stores records needed to provide the marketplace. These include account and role information, contact and profile details, saved items and search alerts, listings and provider details, inquiries and bookings, messages and shared files, applications and leases, rent and maintenance requests, reviews, disputes, payments and payouts, verification files, and support or privacy requests. Operational security includes the audit trail. Account data access follows the relevant product and administrative permissions. The public interaction tracker does not copy these records. Outcome reports read only aggregate counts from the applicable sources. The public [Privacy Policy](/privacy) describes the categories and uses of personal data.
+The application stores records needed to provide the marketplace. These include account and role information, contact and profile details, saved items and search alerts, listings and provider details, inquiries and bookings, messages and shared files, applications and leases, rent and maintenance requests, reviews, disputes, payments and payouts, verification files, and support or privacy requests. Operational security includes the audit trail. Account data access follows the relevant product and administrative permissions. The public interaction tracker does not copy these records. Outcome reports read only aggregate counts from the applicable sources. The public Privacy Policy describes the categories and uses of personal data. [Privacy Policy source](../src/app/privacy/page.tsx)
 
 The former `analytics_events` and `search_queries` datasets can contain legacy data. Browser writes are disabled and there is no active application writer. Historical raw rows are excluded from these reports and remain subject to the existing privacy workflows.
 
@@ -75,3 +75,7 @@ Optional analytics excludes raw search and form text, private messages and uploa
 ## Release and verification
 
 Apply the marketplace signals migration and then the marketplace engagement migration before deploying the application. The engagement migration preserves the original daily interface during rollout. A deployed version and real incoming traffic are required for observed device shares or peak hours. The SQL tests check private privileges, inputs, Nairobi hours, device and hourly counts, filters, and the split between segmented and daily-only historical data.
+
+## Reporting references
+
+Matomo reports hourly activity in the site's time zone. Google Analytics groups traffic by general device category. MitaSafi uses the site time zone, groups device types at intake, and measures aggregate event counts. [Matomo Visitors Times](https://matomo.org/faq/reports/the-visitors-times-report/) · [Google Analytics Tech overview](https://support.google.com/analytics/answer/13820344?hl=en) · [MDN User-Agent reduction](https://developer.mozilla.org/en-US/docs/Web/HTTP/Guides/User-agent_reduction)

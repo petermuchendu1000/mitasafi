@@ -46,7 +46,8 @@
 
 .filters label {
   display: grid;
-  flex: 1 1 130px;
+  flex: 1 1 100%;
+  grid-template-columns: minmax(0, 1fr);
   min-width: 0;
   gap: 4px;
   color: var(--muted);
@@ -66,10 +67,16 @@
 }
 
 .filters button {
+  width: 100%;
   cursor: pointer;
   padding-inline: 16px;
   color: var(--brand-link);
   font-weight: 675;
+}
+
+.filters select {
+  width: 100%;
+  min-width: 0;
 }
 
 .filters :is(select, button):focus-visible {
@@ -253,9 +260,13 @@
   text-align: end;
 }
 
-@media (min-width: 480px) {
+@media (min-width: 560px) {
   .filters label {
     flex: 0 1 215px;
+  }
+
+  .filters button {
+    width: auto;
   }
 }
 
