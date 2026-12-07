@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
+  ChartNoAxesCombined,
   ClipboardCheck,
   CreditCard,
   FolderTree,
@@ -38,6 +39,7 @@ const navItems = [
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
+  { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
 ];
 
 export function AdminShell({

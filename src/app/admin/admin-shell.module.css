@@ -55,7 +55,7 @@
 
 .navigation {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   padding: 0 12px 8px;
 }
@@ -133,6 +133,16 @@
 @media (min-width: 560px) and (max-width: 759px) {
   .navigation {
     grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 559px) {
+  .navigation a:nth-last-child(-n + 2) {
+    grid-column: span 2;
+  }
+
+  .navigation a {
+    padding-inline: 2px;
   }
 }
 

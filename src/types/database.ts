@@ -7982,6 +7982,10 @@ export type Database = {
         };
         Returns: boolean;
       };
+      get_admin_platform_analytics: {
+        Args: { p_admin_id: string; p_from: string; p_to: string };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

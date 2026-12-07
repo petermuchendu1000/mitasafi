@@ -115,6 +115,12 @@ export default async function AdminDashboardPage() {
               View activity <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
+          <section className={styles.overview} aria-labelledby="analytics-title">
+            <h2 id="analytics-title">Platform analytics</h2>
+            <Link className={styles.queueLink} href="/admin/analytics">
+              View marketplace metrics <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
         </div>
 
         <section className={styles.work} aria-labelledby="next-to-review-title">
