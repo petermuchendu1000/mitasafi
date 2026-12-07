@@ -2,6 +2,8 @@
 
 Open **Admin → Analytics → Data collection**. The report covers the last 7, 30, or 90 calendar days, including the current day so far. All dates and hours use East Africa Time (Africa/Nairobi, UTC+3). This inventory describes the application code and database schema. Actual coverage depends on the deployed version, migrations, and activity.
 
+**Site journeys** adds an opt-in breakdown of public page visits, entry channels, page-group transitions, approximate active time, scroll depth, outbound action categories and installed web use. Its counts use a separate collection preference and should be read on their own. See the [analytics milestones](ANALYTICS_MILESTONES.md#phase-1--journeys-and-attention).
+
 ## Public activity inventory
 
 | Page group       | Recorded events                                                                            |

@@ -439,6 +439,9 @@ export default async function JourneysPage({
         <a className={common.link} href="/admin/analytics/collection">
           Data collection
         </a>
+        <a className={common.link} href="/admin/analytics/progression">
+          Marketplace progression
+        </a>
         <span aria-current="page">Site journeys</span>
       </nav>
       <header className={common.heading}>

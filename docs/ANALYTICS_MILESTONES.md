@@ -31,6 +31,8 @@ Visits are public route loads. Scroll counts reflect browser scrolling, which ca
 2. Distinguish lifecycle milestones from current state and report modelled branches separately when quoting or payment is optional. Avoid cross-table conversion rates where the source records lack a reliable link.
 3. Validate admin access, finance semantics, terminal/open states, and history with controlled SQL fixtures and browser checks.
 
+**Marketplace progression** groups requests and applications by their original submission date. Outcomes shown for those cohorts can arrive after the selected period. More recent requests have had less time to progress. Service milestones are evidenced independently by timestamps and history. Quotes and settled M-Pesa payments apply to specific workflows. Booking status groups are current, and a booking can have a recorded completion even if it is subsequently reopened. Rental application statuses are current. Decision-time percentiles use current approvals or rejections with recorded decision dates. Response-time percentiles use the first evidenced reply. Both show their sample size. Rental applications have no verified link to a signed lease in this report.
+
 ## Phase 3 — Demand and search availability
 
 1. Measure successful first result pages and search failures by approved catalogue categories, location group and price band where the search UI supports those fields. A free-text field may trigger an observation without contributing its text.

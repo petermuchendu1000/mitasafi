@@ -8116,6 +8116,10 @@ export type Database = {
         Args: { p_admin_id: string; p_start: string; p_end: string };
         Returns: Json;
       };
+      get_admin_marketplace_progression: {
+        Args: { p_admin_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;
