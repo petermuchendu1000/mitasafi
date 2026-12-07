@@ -10,6 +10,7 @@ import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { ServiceImageGallery } from "@/components/services/ServiceImageGallery";
 import { ShareButton } from "@/components/services/ShareButton";
+import { ProviderContactLink, ProviderTouchView } from "@/lib/analytics/use-provider-touch";
 import { formatRating } from "@/lib/constants";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
 import { getProviderByIdCached } from "@/lib/services/providers";
@@ -180,6 +181,7 @@ export default async function ServiceDetailPage({ params }: PageProps) {
       <HomeNavbar activePage="services" />
 
       <main id="service-content" tabIndex={-1} className={styles.wrap}>
+        {!isOwner && <ProviderTouchView key={listing.id} providerId={provider.id} metric="service_view" />}
         <div className={styles.returnRow}>
           <Link href={providerPath} className={styles.utility}>
             <ChevronLeft size={18} aria-hidden="true" /> Provider profile
@@ -277,9 +279,9 @@ export default async function ServiceDetailPage({ params }: PageProps) {
             {hasContact && (
               <div className={styles.contact}>
                 {whatsappUrl && (
-                  <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"><FaWhatsapp size={17} aria-hidden="true" /> WhatsApp</a>
+                  <ProviderContactLink providerId={isOwner ? null : provider.id} metric="whatsapp_intent" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><FaWhatsapp size={17} aria-hidden="true" /> WhatsApp</ProviderContactLink>
                 )}
-                {phoneUrl && <a href={phoneUrl}><Phone size={15} aria-hidden="true" /> Call</a>}
+                {phoneUrl && <ProviderContactLink providerId={isOwner ? null : provider.id} metric="call_intent" href={phoneUrl}><Phone size={15} aria-hidden="true" /> Call</ProviderContactLink>}
               </div>
             )}
             {hasResponseTime && <p className={styles.response}>{getResponseTimeLabel(provider.response_time_minutes)}</p>}

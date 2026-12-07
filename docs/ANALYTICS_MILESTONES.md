@@ -69,6 +69,14 @@ For an owned link, put one approved tag on the destination, for example `/proper
 
 A person can launch several actions within one screen, including SMS resend or verification, Google handoff, and account confirmation. The screen and action counts identify friction. They cannot establish how many distinct visitors abandoned a joined funnel. Installed web use appears in Site journeys and this repo contains no native app to instrument. [Google on acquisition scope](https://support.google.com/analytics/answer/14731736) · [Google recommended events](https://support.google.com/analytics/answer/9267735) · [ODPC data protection principles](https://www.odpc.go.ke/rights-of-a-data-subject/index.html)
 
+## Phase 6 — Service provider analytics
+
+The provider dashboard separates public profile reach, booking work, payments, payouts, and reviews. Upwork’s reporting separates profile activity from proposals and earnings. MitaSafi follows that distinction and measures the work created by its own booking model. [Upwork Stats and Trends](https://support.upwork.com/hc/en-us/articles/211062968-How-to-use-your-Upwork-stats-and-trends)
+
+Public reach counts include profile and service detail views, an opened request form, and Call or WhatsApp link activations. The event contains only the public business identifier and an approved action. The collector uses the standard analytics preference, Global Privacy Control and Do Not Track. Only rendered public surfaces record activity, with available owner previews excluded. The collection date uses Africa/Nairobi time. These signals do not identify customers or establish that a call, message or booking happened. The existing provider social link stream is reported separately.
+
+Booking requests use their submission dates. Cohort statuses and first response timing are scoped to those requests. Completions that happened in the window and settlements posted in the window have their own event dates. Gross captured M-Pesa, provider credits, platform fees and completed payouts represent different parts of the payment process. The original capture can remain visible after a refund. Reviews count eligible public ratings in the period. All reads derive the business from the signed-in provider, including CSV exports.
+
 ## Adding measurements
 
 Define the product decision, what triggers the event, and the unit before adding a counter. Add the smallest set of closed dimensions to the browser contract, validation, and database write together. Use a new replay-safe migration for dimension changes and keep older readers working during rollout. Extend the admin report and CSV, document the new coverage and its privacy preference, and test actual page paths, excluded cases, access, failure and concurrency. Signed business actions should use their authoritative product record when it already captures the result.

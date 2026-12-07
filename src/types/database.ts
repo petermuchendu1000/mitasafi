@@ -8166,6 +8166,14 @@ export type Database = {
         Args: { p_admin_id: string; p_start: string; p_end: string };
         Returns: Json;
       };
+      get_provider_marketplace_analytics: {
+        Args: { p_actor_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
+      record_provider_marketplace_touch: {
+        Args: { p_provider_id: string; p_metric: string };
+        Returns: boolean;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

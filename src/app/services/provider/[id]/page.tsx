@@ -35,6 +35,7 @@ import { ProviderCard } from "@/components/services/ProviderCard";
 import { SocialLinksSection } from "@/components/services/SocialLinksSection";
 import { ShareButton } from "@/components/services/ShareButton";
 import { TrackProviderView } from "@/components/services/TrackProviderView";
+import { ProviderContactLink, ProviderTouchView } from "@/lib/analytics/use-provider-touch";
 import { createClient } from "@/lib/supabase/server";
 import { ExpandableText } from "@/components/ui/ExpandableText";
 import { siteUrl } from "@/lib/site/urls";
@@ -462,6 +463,7 @@ export default async function ProviderProfilePage({ params }: PageProps) {
 
   return (
     <div className={[homeFont.variable, homeStyles.home, styles.page, !isOwnProfile && styles.withAction].filter(Boolean).join(" ")}>
+      {!isOwnProfile && <ProviderTouchView providerId={provider.id} metric="profile_view" />}
       <TrackProviderView
         id={provider.id}
         businessName={provider.business_name}
@@ -559,8 +561,8 @@ export default async function ProviderProfilePage({ params }: PageProps) {
                   : <Link href={requestHref} className={styles.primary}>Request a service <HomeIcon name="arrow" size={17} /></Link>}
                 {(whatsappUrl || phoneUrl) && (
                   <div className={styles.contactLinks}>
-                    {whatsappUrl && <a href={whatsappUrl} target="_blank" rel="noopener noreferrer"><FaWhatsapp size={18} aria-hidden="true" /> WhatsApp</a>}
-                    {phoneUrl && <a href={phoneUrl}><Phone size={16} aria-hidden="true" /> Call</a>}
+                    {whatsappUrl && <ProviderContactLink providerId={isOwnProfile ? null : provider.id} metric="whatsapp_intent" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><FaWhatsapp size={18} aria-hidden="true" /> WhatsApp</ProviderContactLink>}
+                    {phoneUrl && <ProviderContactLink providerId={isOwnProfile ? null : provider.id} metric="call_intent" href={phoneUrl}><Phone size={16} aria-hidden="true" /> Call</ProviderContactLink>}
                   </div>
                 )}
                 {provider.response_time_minutes != null && <p className={styles.note}>{getResponseTimeLabel(provider.response_time_minutes)}</p>}

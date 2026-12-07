@@ -1,242 +1,315 @@
 import "server-only";
 
 import { cache } from "react";
-import { getCachedProviderId } from "@/lib/cache/queries";
-import { getVisitFields, parseVisitTime } from "@/lib/booking-time";
-import { PROVIDER_JOB_STATUS_TABS } from "@/lib/constants/booking";
-import { createClient } from "@/lib/supabase/server";
+import { z } from "zod";
+import { providerTouchMetrics } from "@/lib/analytics/provider-touch";
+import { getVisitFields } from "@/lib/booking-time";
+import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { hasRole } from "@/lib/identity/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 
-export type AnalyticsRange = 3 | 6;
+export const periods = [7, 30, 90, 180] as const;
+export type AnalyticsPeriod = (typeof periods)[number];
+export const reviewDimensions = [
+  "quality",
+  "communication",
+  "timeliness",
+  "professionalism",
+  "value",
+] as const;
+const socialPlatforms = [
+  "website",
+  "facebook",
+  "instagram",
+  "tiktok",
+  "twitter",
+  "linkedin",
+  "youtube",
+] as const;
 
-const monthLabel = new Intl.DateTimeFormat("en-KE", {
-  month: "short",
-  year: "numeric",
-  timeZone: "UTC",
-});
-
-export function analyticsMonths(range: AnalyticsRange, now: Date) {
-  const [year, month] = getVisitFields(now).date.split("-").map(Number);
-  return Array.from({ length: range }, (_, index) => {
-    const date = new Date(Date.UTC(year, month - range + index, 1));
-    const key = date.toISOString().slice(0, 7);
-    const start = parseVisitTime(`${key}-01`, "00:00")!.toISOString();
-    return { key, start, label: monthLabel.format(date) };
-  });
+export function parseAnalyticsPeriod(
+  days: unknown,
+  months?: unknown,
+): AnalyticsPeriod {
+  return (
+    periods.find((period) => String(period) === days) ??
+    (months === "3" ? 90 : months === "6" ? 180 : 30)
+  );
 }
 
-async function readRows<T extends { id: string }>(
-  label: string,
-  read: (
-    after: string | undefined,
-    limit: number,
-  ) => PromiseLike<{ data: T[] | null; error: unknown }>,
-) {
-  const rows: T[] = [];
-  let cursor: string | undefined;
-  const limit = 500;
-  try {
-    while (true) {
-      const { data, error } = await read(cursor, limit);
-      if (error || !data) throw error ?? new Error("No data returned");
-      rows.push(...data);
-      if (data.length < limit) return rows;
-      cursor = data[data.length - 1].id;
-    }
-  } catch (error) {
-    console.error(`[Provider analytics] Could not load ${label}:`, error);
+const count = z.number().int().safe().nonnegative();
+const latency = count.nullable();
+const stars = z.number().int().min(1).max(5);
+const score = z.number().min(1).max(5);
+const asCents = (value: number) => Math.round(value * 100);
+const money = z
+  .number()
+  .nonnegative()
+  .refine(
+    (value) =>
+      Number.isSafeInteger(asCents(value)) && asCents(value) / 100 === value,
+  );
+const reach = z
+  .object({
+    profile_view: count,
+    service_view: count,
+    request_form_open: count,
+    call_intent: count,
+    whatsapp_intent: count,
+  })
+  .strict();
+const dailyFields = {
+  requests: count,
+  completed_jobs: count,
+  settled_payments: count,
+  gross_kes: money,
+  platform_fees_kes: money,
+  provider_credit_kes: money,
+  completed_payouts: count,
+  paid_out_kes: money,
+  social_clicks: count,
+};
+
+function moneyReconciles(row: {
+  gross_kes: number;
+  platform_fees_kes: number;
+  provider_credit_kes: number;
+}) {
+  return (
+    asCents(row.gross_kes) ===
+    asCents(row.platform_fees_kes) + asCents(row.provider_credit_kes)
+  );
+}
+
+const totals = z
+  .object({
+    ...dailyFields,
+    responded: count,
+    response_samples: count,
+    response_p50_seconds: latency,
+    response_p90_seconds: latency,
+    cohort_completed: count,
+    cohort_current_completed: count,
+    cohort_open: count,
+    cohort_attention: count,
+    cohort_cancelled: count,
+  })
+  .strict()
+  .refine(
+    (row) =>
+      row.cohort_current_completed +
+        row.cohort_open +
+        row.cohort_attention +
+        row.cohort_cancelled ===
+        row.requests &&
+      row.cohort_completed <= row.requests &&
+      row.response_samples <= row.responded &&
+      row.responded <= row.requests &&
+      (row.response_samples === 0
+        ? row.response_p50_seconds === null && row.response_p90_seconds === null
+        : row.response_p50_seconds !== null &&
+          row.response_p90_seconds !== null &&
+          row.response_p50_seconds <= row.response_p90_seconds) &&
+      moneyReconciles(row),
+  );
+
+const daily = z
+  .object({ day: z.string().date(), ...dailyFields, reach })
+  .strict()
+  .refine(moneyReconciles);
+const service = z
+  .object({
+    service_id: z.string().uuid(),
+    name: z.string().min(1).max(600),
+    requests: count,
+    responded: count,
+    cohort_completed: count,
+    completed_jobs: count,
+  })
+  .strict()
+  .refine(
+    (row) =>
+      row.responded <= row.requests &&
+      row.cohort_completed <= row.requests &&
+      (row.requests > 0 || row.completed_jobs > 0),
+  );
+
+const review = z
+  .object({
+    count,
+    average: score.nullable(),
+    distribution: z
+      .array(z.object({ rating: stars, count }).strict())
+      .length(5),
+    dimensions: z
+      .array(
+        z
+          .object({
+            dimension: z.enum(reviewDimensions),
+            count: count.positive(),
+            average: score,
+          })
+          .strict(),
+      )
+      .max(reviewDimensions.length),
+  })
+  .strict()
+  .refine(
+    (row) =>
+      new Set(row.distribution.map(({ rating }) => rating)).size === 5 &&
+      new Set(row.dimensions.map(({ dimension }) => dimension)).size ===
+        row.dimensions.length &&
+      row.distribution.reduce((sum, entry) => sum + entry.count, 0) ===
+        row.count &&
+      row.dimensions.every((dimension) => dimension.count <= row.count) &&
+      (row.count === 0 ? row.average === null : row.average !== null),
+  );
+
+const snapshotSchema = z
+  .object({
+    totals,
+    reach,
+    daily: z.array(daily).max(180),
+    services: z.array(service).max(8),
+    reviews: review,
+    social: z
+      .array(
+        z
+          .object({
+            platform: z.enum(socialPlatforms),
+            count: count.positive(),
+          })
+          .strict(),
+      )
+      .max(socialPlatforms.length),
+  })
+  .strict();
+
+export type ProviderAnalytics = z.infer<typeof snapshotSchema> & {
+  from: string;
+  to: string;
+  period: AnalyticsPeriod;
+};
+
+const dailyCountKeys = [
+  "requests",
+  "completed_jobs",
+  "settled_payments",
+  "completed_payouts",
+  "social_clicks",
+] as const;
+const dailyMoneyKeys = [
+  "gross_kes",
+  "platform_fees_kes",
+  "provider_credit_kes",
+  "paid_out_kes",
+] as const;
+const serviceCountKeys = [
+  "requests",
+  "responded",
+  "cohort_completed",
+  "completed_jobs",
+] as const;
+const emptyDay = {
+  requests: 0,
+  completed_jobs: 0,
+  settled_payments: 0,
+  gross_kes: 0,
+  platform_fees_kes: 0,
+  provider_credit_kes: 0,
+  completed_payouts: 0,
+  paid_out_kes: 0,
+  social_clicks: 0,
+  reach: {
+    profile_view: 0,
+    service_view: 0,
+    request_form_open: 0,
+    call_intent: 0,
+    whatsapp_intent: 0,
+  },
+};
+
+function buildReport(
+  data: z.infer<typeof snapshotSchema>,
+  from: string,
+  to: string,
+  period: AnalyticsPeriod,
+): ProviderAnalytics | null {
+  const days = new Map(data.daily.map((row) => [row.day, row]));
+  if (
+    days.size !== data.daily.length ||
+    data.daily.some(({ day }) => day < from || day > to) ||
+    new Set(data.services.map(({ service_id }) => service_id)).size !==
+      data.services.length ||
+    new Set(data.social.map(({ platform }) => platform)).size !==
+      data.social.length ||
+    data.social.reduce((sum, row) => sum + row.count, 0) !==
+      data.totals.social_clicks ||
+    dailyCountKeys.some(
+      (key) =>
+        data.daily.reduce((sum, row) => sum + row[key], 0) !== data.totals[key],
+    ) ||
+    dailyMoneyKeys.some(
+      (key) =>
+        data.daily.reduce((sum, row) => sum + asCents(row[key]), 0) !==
+        asCents(data.totals[key]),
+    ) ||
+    providerTouchMetrics.some(
+      (key) =>
+        data.daily.reduce((sum, row) => sum + row.reach[key], 0) !==
+        data.reach[key],
+    ) ||
+    serviceCountKeys.some(
+      (key) =>
+        data.services.reduce((sum, row) => sum + row[key], 0) >
+        data.totals[key],
+    )
+  )
     return null;
-  }
+
+  const date = new Date(`${from}T00:00:00Z`);
+  const daily = Array.from({ length: period }, () => {
+    const day = date.toISOString().slice(0, 10);
+    date.setUTCDate(date.getUTCDate() + 1);
+    return days.get(day) ?? { day, ...emptyDay };
+  });
+  return { ...data, daily, from, to, period };
 }
 
-function reviewSummary(
-  reviews: Array<{
-    rating: string | null;
-    quality_rating: string | null;
-    communication_rating: string | null;
-    timeliness_rating: string | null;
-    professionalism_rating: string | null;
-    value_rating: string | null;
-  }>,
-) {
-  const ratings = reviews
-    .map((review) => Number(review.rating))
-    .filter((rating) => Number.isInteger(rating) && rating >= 1 && rating <= 5);
-  const dimensions = [
-    ["Quality", "quality_rating"],
-    ["Communication", "communication_rating"],
-    ["Timeliness", "timeliness_rating"],
-    ["Professionalism", "professionalism_rating"],
-    ["Value", "value_rating"],
-  ] as const;
-  return {
-    count: ratings.length,
-    average: ratings.length
-      ? ratings.reduce((total, value) => total + value, 0) / ratings.length
-      : 0,
-    distribution: [5, 4, 3, 2, 1].map((value) => ({
-      value,
-      count: ratings.filter((rating) => rating === value).length,
-    })),
-    dimensions: dimensions.flatMap(([label, key]) => {
-      const values = reviews
-        .map((review) => Number(review[key]))
-        .filter(
-          (rating) => Number.isInteger(rating) && rating >= 1 && rating <= 5,
-        );
-      return values.length
-        ? [
-            {
-              label,
-              value:
-                values.reduce((total, value) => total + value, 0) /
-                values.length,
-            },
-          ]
-        : [];
-    }),
-  };
-}
-
-export const getProviderAnalytics = cache(async (range: AnalyticsRange) => {
-  const { providerId, error } = await getCachedProviderId();
-  if (error || !providerId) return null;
-
-  const now = new Date();
-  const months = analyticsMonths(range, now);
-  const start = months[0].start;
-  const end = now.toISOString();
-  const supabase = await createClient();
-  const [jobs, payments, requests, reviews] = await Promise.all([
-    readRows("completed jobs", (after, limit) => {
-      const query = supabase
-        .from("bookings")
-        .select(
-          "id, completed_at, service_id, service:services!service_id(name)",
-        )
-        .eq("provider_id", providerId)
-        .in("status", PROVIDER_JOB_STATUS_TABS.completed)
-        .gte("completed_at", start)
-        .lte("completed_at", end)
-        .order("id")
-        .limit(limit);
-      return after ? query.gt("id", after) : query;
-    }),
-    readRows("settled payments", (after, limit) => {
-      const query = supabase
-        .from("booking_payments")
-        .select("id, confirmed_at, provider_amount")
-        .eq("provider_id", providerId)
-        .eq("status", "completed")
-        .gte("confirmed_at", start)
-        .lte("confirmed_at", end)
-        .order("id")
-        .limit(limit);
-      return after ? query.gt("id", after) : query;
-    }),
-    readRows("requests", (after, limit) => {
-      const query = supabase
-        .from("bookings")
-        .select("id, status, created_at, provider_responded_at")
-        .eq("provider_id", providerId)
-        .neq("status", "draft")
-        .gte("created_at", start)
-        .lte("created_at", end)
-        .order("id")
-        .limit(limit);
-      return after ? query.gt("id", after) : query;
-    }),
-    readRows("reviews", (after, limit) => {
-      const query = supabase
-        .from("reviews")
-        .select(
-          "id, rating, quality_rating, communication_rating, timeliness_rating, professionalism_rating, value_rating",
-        )
-        .eq("provider_id", providerId)
-        .eq("is_hidden", false)
-        .gte("created_at", start)
-        .lte("created_at", end)
-        .order("id")
-        .limit(limit);
-      return after ? query.gt("id", after) : query;
-    }),
-  ]);
-
-  const jobsByMonth = new Map<string, number>();
-  const paymentCents = new Map<string, number>();
-  const services = new Map<
-    string,
-    { id: string; name: string; count: number }
-  >();
-  for (const job of jobs ?? []) {
-    if (!job.completed_at) continue;
-    const key = getVisitFields(new Date(job.completed_at)).date.slice(0, 7);
-    jobsByMonth.set(key, (jobsByMonth.get(key) ?? 0) + 1);
-    const service = Array.isArray(job.service) ? job.service[0] : job.service;
-    const existing = services.get(job.service_id);
-    if (existing) existing.count += 1;
-    else
-      services.set(job.service_id, {
-        id: job.service_id,
-        name: service?.name || "Home service",
-        count: 1,
-      });
-  }
-  for (const payment of payments ?? []) {
-    if (!payment.confirmed_at) continue;
-    const key = getVisitFields(new Date(payment.confirmed_at)).date.slice(0, 7);
-    paymentCents.set(
-      key,
-      (paymentCents.get(key) ?? 0) + Math.round(payment.provider_amount * 100),
-    );
-  }
-
-  const responseMinutes = (requests ?? [])
-    .flatMap((request) => {
-      if (!request.created_at || !request.provider_responded_at) return [];
-      const minutes =
-        (Date.parse(request.provider_responded_at) -
-          Date.parse(request.created_at)) /
-        60_000;
-      return Number.isFinite(minutes) && minutes >= 0 ? [minutes] : [];
-    })
-    .sort((a, b) => a - b);
-  const middle = Math.floor(responseMinutes.length / 2);
-  const median =
-    responseMinutes.length === 0
-      ? null
-      : responseMinutes.length % 2
-        ? responseMinutes[middle]
-        : (responseMinutes[middle - 1] + responseMinutes[middle]) / 2;
-
-  return {
-    months: months.map(({ label, key }) => ({
-      label,
-      key,
-      jobs: jobs === null ? null : (jobsByMonth.get(key) ?? 0),
-      earnings: payments === null ? null : (paymentCents.get(key) ?? 0) / 100,
-    })),
-    completedJobs: jobs?.length ?? null,
-    settledEarnings:
-      payments === null
-        ? null
-        : [...paymentCents.values()].reduce(
-            (total, value) => total + value,
-            0,
-          ) / 100,
-    topServices:
-      jobs === null
-        ? null
-        : [...services.values()]
-            .sort((a, b) => b.count - a.count || a.name.localeCompare(b.name))
-            .slice(0, 5),
-    requests:
-      requests === null
-        ? null
-        : {
-            total: requests.length,
-            recordedResponses: responseMinutes.length,
-            medianMinutes: median,
-          },
-    reviews: reviews === null ? null : reviewSummary(reviews),
-  };
+export const getProviderAnalyticsActor = cache(async () => {
+  const [{ user, error: authError }, { roles, error: roleError }] =
+    await Promise.all([getCachedUser(), getCachedRoles()]);
+  return !authError && !roleError && user && hasRole(roles, "service_provider")
+    ? user.id
+    : null;
 });
+
+export const getProviderAnalytics = cache(
+  async (
+    period: AnalyticsPeriod,
+    now = new Date(),
+  ): Promise<ProviderAnalytics | null> => {
+    if (!periods.includes(period)) return null;
+    try {
+      const actor = await getProviderAnalyticsActor();
+      if (!actor) return null;
+
+      const to = getVisitFields(now).date;
+      const first = new Date(`${to}T00:00:00Z`);
+      first.setUTCDate(first.getUTCDate() - period + 1);
+      const from = first.toISOString().slice(0, 10);
+      const { data, error } = await createAdminClient()
+        .rpc("get_provider_marketplace_analytics", {
+          p_actor_id: actor,
+          p_start: from,
+          p_end: to,
+        })
+        .abortSignal(AbortSignal.timeout(7_000));
+      if (error) return null;
+      const parsed = snapshotSchema.safeParse(data);
+      return parsed.success ? buildReport(parsed.data, from, to, period) : null;
+    } catch {
+      return null;
+    }
+  },
+);
