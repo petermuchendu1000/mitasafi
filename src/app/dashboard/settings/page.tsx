@@ -10,6 +10,8 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { getCachedUser } from "@/lib/cache/queries";
+import { getAccountErasureRequest } from "@/lib/erasure/request";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import { getCustomerNotificationPreferences } from "./actions";
 import { CustomerSettingsClient } from "./CustomerSettingsClient";
 import {
@@ -33,10 +35,18 @@ export default async function CustomerSettingsPage() {
   }
 
   // ── Data (parallel fetch) ───────────────────────────────────────────────
-  const [preferences, unreadMessageCount, profileResult] = await Promise.all([
+  const [
+    preferences,
+    unreadMessageCount,
+    profileResult,
+    closureRequest,
+    showAccountData,
+  ] = await Promise.all([
     getCustomerNotificationPreferences(),
     getCustomerUnreadMessageCount(user.id),
     getCustomerProfile(user.id),
+    getAccountErasureRequest(user.id),
+    isAccountDataExportEnabled(),
   ]);
 
   const profile = profileResult.profile;
@@ -54,6 +64,8 @@ export default async function CustomerSettingsPage() {
   return (
     <CustomerDashboardShell profile={shellProfile}>
       <CustomerSettingsClient
+        closureRequest={closureRequest}
+        showAccountData={showAccountData}
         initialPreferences={{
           email_notifications: preferences.email_notifications,
           sms_notifications: preferences.sms_notifications,

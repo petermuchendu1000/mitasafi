@@ -13,6 +13,7 @@ import { useState, useRef, useEffect } from "react";
 import { Share2, Copy, Mail, MessageCircle, Check, X, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { useToast } from "@/components/ui/Toast";
+import { trackJourneyOutbound } from "@/lib/analytics/journey-browser";
 
 interface ShareMenuProps {
   listingId: string;
@@ -83,6 +84,7 @@ export function ShareMenu({
   };
 
   const handleWhatsApp = () => {
+    trackJourneyOutbound("social");
     window.open(whatsappUrl, "_blank");
     setIsOpen(false);
   };

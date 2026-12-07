@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { Fragment } from "react";
 import Link from "next/link";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import { Footer } from "@/components/landing/Footer";
@@ -9,7 +10,12 @@ import homeStyles from "@/components/landing/HomePage.module.css";
 import { CompareBar, CompareProvidersProvider } from "@/components/services/CompareProviders";
 import { ProviderCard } from "@/components/services/ProviderCard";
 import { ServiceSearchAutocomplete } from "@/components/services/ServiceSearchAutocomplete";
+import { demandArea, demandBudget, demandCategory } from "@/lib/analytics/demand";
+import { SearchResultSignal } from "@/lib/analytics/use-analytics";
+import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { PROVIDERS_PER_PAGE, SERVICE_CATEGORIES } from "@/lib/constants";
+import { isProviderComparisonEnabled } from "@/lib/feature-flags/provider-comparison";
+import { sanitizeSearchQuery } from "@/lib/security/sanitize";
 import { getCategoriesWithSubs } from "@/lib/services/categories";
 import { getProviders } from "@/lib/services/providers";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -55,9 +61,10 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
     if (typeof value === "string" && value) params.set(key, value);
   }
   const { filters, page, areas, location } = parseBrowseFilters(params);
-  const [result, categories] = await Promise.all([
+  const [result, categories, comparisonEnabled] = await Promise.all([
     getProviders({ filters, page, pageSize: PROVIDERS_PER_PAGE }),
     getCategoriesWithSubs(),
+    isProviderComparisonEnabled(),
   ]);
   const { providers, pagination, error } = result;
   const area = areas.length === 1 ? findMarketplaceArea(areas[0]) ?? areas[0] : undefined;
@@ -72,9 +79,19 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
     ?? categories.find((item) => item.slug === filters.category)?.name;
   const scoped = locationParams(params);
   const filtered = params.toString() !== scoped.toString();
+  const ComparisonBoundary = comparisonEnabled ? CompareProvidersProvider : Fragment;
+  const measuresDemand = page === 1 && Boolean(
+    sanitizeSearchQuery(filters.search) || filters.serviceId || areas.length || location ||
+    filters.category?.trim() || filters.subcategory || filters.priceMin !== null ||
+    filters.priceMax !== null || filters.ratingMin !== null || filters.verifiedOnly ||
+    filters.availableNow || filters.instantBooking,
+  );
+  const demandCategorySlug = filters.category ?? (filters.subcategory
+    ? categories.find(({ subcategories }) => subcategories.some(({ slug }) => slug === filters.subcategory))?.slug
+    : undefined);
 
   return (
-    <CompareProvidersProvider>
+    <ComparisonBoundary>
       <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
         <a className={homeStyles.skipLink} href="#provider-results">Skip to service providers</a>
         <HomeNavbar activePage="services" />
@@ -89,7 +106,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
               <div className={styles.introLayout}>
                 <div>
                   <h1 id="services-title">{placeName ? `Home services in ${placeName}` : "Find home services in Kenya"}</h1>
-                  <p>Compare local cleaners, movers and fundis.</p>
+                  <p>{comparisonEnabled ? "Compare" : "Find"} local cleaners, movers and fundis.</p>
                 </div>
                 <ServiceSearchAutocomplete key={filters.search} variant="browse" placeholder="Try “house cleaning”"
                   showPopularOnFocus className={styles.search} />
@@ -107,13 +124,25 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   return (
                     <li key={value}>
                       <Link href={browseHref(next)} aria-current={value === (filters.category ?? "") ? "page" : undefined}
-                        scroll={false} prefetch={false}><HomeIcon name={icon} size={19} /> {label}</Link>
+                        scroll={false} prefetch={false} data-marketplace-filter={value !== (filters.category ?? "")}><HomeIcon name={icon} size={19} /> {label}</Link>
                     </li>
                   );
                 })}
               </ul>
             </nav>
             <BrowseControls categories={categories} />
+            {!error && page === 1 && (filters.search || filters.serviceId) && (
+              <SearchResultSignal surface="service_browse" found={pagination.total > 0} />
+            )}
+            {measuresDemand && (
+              <DemandResultSignal observation={{
+                market: "services",
+                area: demandArea(location?.slug, areas),
+                category: demandCategory("services", demandCategorySlug),
+                budget: demandBudget(filters.priceMin, filters.priceMax),
+                outcome: error ? "unavailable" : pagination.total > 0 ? "matches" : "no_matches",
+              }} />
+            )}
 
             <section className={styles.results} id="provider-results" tabIndex={-1} aria-labelledby="provider-results-title">
               <div className={styles.resultsHeader}>
@@ -127,7 +156,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   <p>{error ? "Try again in a moment." : pagination.total ? "Return to the first page to see the results." : "Try another service or nearby location."}</p>
                   {error ? <a className={styles.outlineButton} href={browseHref(params, "#provider-results")}>Try again</a>
                     : pagination.total ? <Link className={styles.outlineButton} href={linkToPage(params, 1)}>Back to page 1</Link>
-                      : filtered ? <Link className={styles.outlineButton} href={browseHref(scoped, "#provider-results")}>Reset filters</Link>
+                      : filtered ? <Link className={styles.outlineButton} href={browseHref(scoped, "#provider-results")} data-marketplace-filter="true">Reset filters</Link>
                         : <Link className={styles.outlineButton} href={scoped.size ? "/services/browse" : "/find"}>{scoped.size ? "Browse across Kenya" : "Explore services by location"}</Link>}
                 </div>
               ) : (
@@ -135,7 +164,7 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
                   <ul key={params.toString()} className={styles.cards} aria-label="Service providers" role="list">
                     {providers.map((provider, index) => (
                       <li key={provider.id}><ProviderCard provider={provider} variant="marketplace"
-                        priority={index === 0} eagerImage={index < 3} /></li>
+                        priority={index === 0} eagerImage={index < 3} showCompare={comparisonEnabled} /></li>
                     ))}
                   </ul>
                   {pagination.totalPages > 1 && (
@@ -162,8 +191,8 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
           </div>
         </main>
         <Footer />
-        <CompareBar className={styles.compareBar} />
+        {comparisonEnabled && <CompareBar className={styles.compareBar} />}
       </div>
-    </CompareProvidersProvider>
+    </ComparisonBoundary>
   );
 }

@@ -1,37 +1,18 @@
-/**
- * Social Links Section (Client Component)
- *
- * Renders a provider's social media links with:
- * 1. Brand icons and colors (react-icons)
- * 2. Click tracking via navigator.sendBeacon() (Option 4)
- * 3. Fallback redirect URL if JS fails (Option 3)
- * 4. No noreferrer — destination sites see MitaSafi as referrer (Option 1)
- *
- * Used on the public provider profile page sidebar.
- */
-
 "use client";
 
-import { useCallback } from "react";
-import { SOCIAL_HOVER_COLOR_MAP, SOCIAL_ICON_MAP } from "@/components/ui/SocialIcons";
 import { ArrowUpRight } from "lucide-react";
+import {
+  SOCIAL_HOVER_COLOR_MAP,
+  SOCIAL_ICON_MAP,
+} from "@/components/ui/SocialIcons";
+import { socialDestination } from "@/lib/analytics/social-links";
+import { sendMeasurement } from "@/lib/analytics/use-analytics";
 import type { SocialPlatformKey } from "@/types/provider-profile";
 
 interface SocialLinksSectionProps {
   providerId: string;
-  socialEntries: [string, string][];  // [platform, url][]
+  socialEntries: [string, string][];
   labelMap: Record<string, string>;
-}
-
-/**
- * Generate a short random ID for deduplication.
- * Uses crypto.randomUUID when available, falls back to timestamp+random.
- */
-function generateSessionId(): string {
-  if (typeof crypto !== "undefined" && crypto.randomUUID) {
-    return crypto.randomUUID();
-  }
-  return `${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
 }
 
 export function SocialLinksSection({
@@ -39,95 +20,48 @@ export function SocialLinksSection({
   socialEntries,
   labelMap,
 }: SocialLinksSectionProps) {
-  /**
-   * Fire a tracking beacon on click.
-   * sendBeacon is fire-and-forget — it won't delay navigation.
-   */
-  const trackClick = useCallback(
-    (platform: string, url: string) => {
-      try {
-        const sessionId = generateSessionId();
-        const payload = JSON.stringify({
-          provider_id: providerId,
-          platform,
-          url,
-          session_id: sessionId,
-        });
-
-        // Primary: sendBeacon (reliable even if page unloads)
-        if (navigator.sendBeacon) {
-          const blob = new Blob([payload], { type: "application/json" });
-          navigator.sendBeacon("/api/social-click", blob);
-        } else {
-          // Fallback: fetch with keepalive
-          fetch("/api/social-click", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: payload,
-            keepalive: true,
-          }).catch(() => {
-            // Swallow — tracking is non-critical
-          });
-        }
-      } catch {
-        // Never block the user's click
-      }
-    },
-    [providerId]
-  );
-
-  /**
-   * Build a redirect URL for the GET fallback.
-   * If JS is disabled, the href itself goes through the redirect endpoint.
-   * If JS is enabled, onClick fires the beacon and we use the direct URL.
-   */
-  const buildRedirectUrl = (platform: string, url: string): string => {
-    const params = new URLSearchParams({
-      provider_id: providerId,
-      platform,
-      url,
-    });
-    return `/api/social-click?${params.toString()}`;
-  };
-
-  const handleClick = (
-    e: React.MouseEvent<HTMLAnchorElement>,
-    platform: string,
-    directUrl: string
-  ) => {
-    // Fire the beacon
-    trackClick(platform, directUrl);
-
-    // Override the href to go directly to the destination URL
-    // (the href is the redirect fallback for no-JS)
-    e.preventDefault();
-    window.open(directUrl, "_blank", "noopener");
-  };
-
-  if (socialEntries.length === 0) return null;
+  const links = socialEntries.flatMap(([key, value]) => {
+    const destination = socialDestination(value);
+    return destination ? [{ key, destination }] : [];
+  });
+  if (!links.length) return null;
 
   return (
     <div className="rounded-[15px] border border-gray-200 bg-white px-4 py-3 sm:px-5">
-      <h3 className="text-sm font-semibold text-gray-900 mb-1">Find online</h3>
+      <h3 className="mb-1 text-sm font-semibold text-gray-900">Find online</h3>
       <div>
-        {socialEntries.map(([key, url]) => {
+        {links.map(({ key, destination }) => {
           const Icon = SOCIAL_ICON_MAP[key as SocialPlatformKey];
-          const hoverColorClass = SOCIAL_HOVER_COLOR_MAP[key as SocialPlatformKey];
+          const hoverColorClass =
+            SOCIAL_HOVER_COLOR_MAP[key as SocialPlatformKey];
           return (
             <a
               key={key}
-              href={buildRedirectUrl(key, url)}
-              onClick={(e) => handleClick(e, key, url)}
+              href={destination.href}
+              onClick={() =>
+                sendMeasurement("/api/social-click", {
+                  provider_id: providerId,
+                  platform: key,
+                })
+              }
               target="_blank"
-              rel="noopener"
+              rel="noopener noreferrer"
               aria-label={`Visit ${labelMap[key] || key}`}
               className="group/social flex min-h-11 items-center justify-between gap-2 rounded-md px-1.5 text-sm hover:bg-slate-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-teal-500/60 transition-colors"
             >
-              <span className="flex items-center gap-2.5 text-slate-600 group-hover/social:text-slate-900 group-focus-visible/social:text-slate-900 transition-colors">
-                {Icon && <Icon aria-hidden="true" className={`w-4 h-4 text-slate-600 transition-colors ${hoverColorClass}`} />}
+              <span className="flex items-center gap-2.5 text-slate-600 group-hover/social:text-slate-900 transition-colors">
+                {Icon && (
+                  <Icon
+                    aria-hidden="true"
+                    className={`w-4 h-4 text-slate-600 transition-colors ${hoverColorClass}`}
+                  />
+                )}
                 {labelMap[key] || key}
               </span>
-              <ArrowUpRight aria-hidden="true" className="w-3.5 h-3.5 text-slate-600 group-hover/social:text-teal-700 group-focus-visible/social:text-teal-700 transition-colors" />
+              <ArrowUpRight
+                aria-hidden="true"
+                className="w-3.5 h-3.5 text-slate-400 group-hover/social:text-teal-700 transition-colors"
+              />
             </a>
           );
         })}

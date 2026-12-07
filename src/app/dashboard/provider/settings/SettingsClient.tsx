@@ -6,18 +6,21 @@ import {
   ArrowUpRight,
   Check,
   ChevronRight,
+  Download,
   Eye,
   LifeBuoy,
   LockKeyhole,
   Mail,
   MessageSquare,
-  UserRoundX,
 } from "lucide-react";
-import { LEGAL_CONTACT_EMAIL } from "@/lib/site/legal";
+import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import { accountDataHref } from "@/lib/account-data/options";
+import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
   deactivateProviderAccount,
   reactivateProviderAccount,
+  requestProviderAccountDeletion,
   updateNotificationPreferences,
   type NotificationPreferences,
 } from "./actions";
@@ -67,6 +70,8 @@ const visibilityCopy = {
 } as const;
 
 interface SettingsClientProps {
+  closureRequest: AccountErasureRequest | null;
+  showAccountData?: boolean;
   initialPreferences: NotificationPreferences | null;
   signInPhone: string | null;
   signInEmail: string | null;
@@ -74,6 +79,8 @@ interface SettingsClientProps {
 }
 
 export function SettingsClient({
+  closureRequest,
+  showAccountData = false,
   initialPreferences,
   signInPhone,
   signInEmail,
@@ -270,6 +277,22 @@ export function SettingsClient({
               </div>
             </li>
           )}
+          {showAccountData && (
+            <li>
+              <Link
+                className={styles.row}
+                href={accountDataHref("provider")}
+                prefetch={false}
+              >
+                <Download size={20} strokeWidth={1.65} aria-hidden="true" />
+                <div className={styles.rowText}>
+                  <strong>Download your data</strong>
+                  <p>Get a file with your account and business records.</p>
+                </div>
+                <ChevronRight size={16} aria-hidden="true" />
+              </Link>
+            </li>
+          )}
           <li>
             <a className={styles.row} href={`mailto:${SUPPORT_EMAIL}`}>
               <LifeBuoy size={20} strokeWidth={1.65} aria-hidden="true" />
@@ -280,20 +303,17 @@ export function SettingsClient({
               <ArrowUpRight size={16} aria-hidden="true" />
             </a>
           </li>
-          <li>
-            <a
-              className={styles.row}
-              href={`mailto:${LEGAL_CONTACT_EMAIL}?subject=MitaSafi%20account%20deletion%20request`}
-            >
-              <UserRoundX size={20} strokeWidth={1.65} aria-hidden="true" />
-              <div className={styles.rowText}>
-                <strong>Request account deletion</strong>
-                <p>Open an email to our support team.</p>
-              </div>
-              <ArrowUpRight size={16} aria-hidden="true" />
-            </a>
-          </li>
         </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="closure-heading">
+        <header className={styles.sectionHeading}>
+          <h2 id="closure-heading">Closing your account</h2>
+        </header>
+        <AccountClosureControl
+          request={closureRequest}
+          requestAction={requestProviderAccountDeletion}
+        />
       </section>
 
       <dialog

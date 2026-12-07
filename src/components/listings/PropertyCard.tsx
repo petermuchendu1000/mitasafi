@@ -13,6 +13,7 @@
 import { useState, useEffect, useRef } from "react";
 import Link from "next/link";
 import Image from "next/image";
+import { trackJourneyOutbound } from "@/lib/analytics/journey-browser";
 import {
   Bed,
   Bath,
@@ -365,6 +366,7 @@ export function PropertyCard({
     e.stopPropagation();
     const url = `${window.location.origin}/listings/${listing.slug}`;
     const text = `Check out this ${listing.bedrooms} bed ${listing.property_type} in ${listing.area}: ${url}`;
+    trackJourneyOutbound("social");
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
     setShowShareMenu(false);
   };

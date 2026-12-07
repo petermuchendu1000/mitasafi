@@ -18,6 +18,8 @@
  */
 
 import type { Metadata } from "next";
+import { readAccountErasureRequest } from "@/lib/erasure/request-status";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import { createClient } from "@/lib/supabase/server";
 import { SettingsClient } from "./SettingsClient";
 
@@ -42,11 +44,12 @@ export default async function LandlordSettingsPage() {
     { data: buildings },
     { data: payouts },
     { data: sampleUnitRow },
+    showAccountData,
   ] = await Promise.all([
     supabase
       .from("profiles")
       .select(
-        "full_name, email, phone, primary_role, is_verified, verification_level, created_at, metadata",
+        "full_name, email, phone, primary_role, is_verified, verification_level, created_at, requested_at:metadata->deletion_requested_at",
       )
       .eq("id", userId)
       .maybeSingle(),
@@ -83,15 +86,15 @@ export default async function LandlordSettingsPage() {
       .eq("landlord_id", userId)
       .limit(1)
       .maybeSingle(),
+    isAccountDataExportEnabled(),
   ]);
 
   const settingsMissing = MISSING_TABLE.has(settingsError?.code ?? "");
 
-  const metadata = (profile?.metadata as Record<string, unknown>) ?? {};
-
   return (
     <SettingsClient
       settingsMissing={settingsMissing}
+      showAccountData={showAccountData}
       profile={{
         fullName: profile?.full_name ?? "",
         email: profile?.email ?? user?.email ?? "",
@@ -100,10 +103,9 @@ export default async function LandlordSettingsPage() {
         isVerified: profile?.is_verified ?? false,
         verificationLevel: profile?.verification_level ?? null,
         memberSince: profile?.created_at ?? null,
-        deletionRequestedAt:
-          typeof metadata.deletion_requested_at === "string"
-            ? metadata.deletion_requested_at
-            : null,
+        closureRequest: profile
+          ? readAccountErasureRequest(profile.requested_at)
+          : null,
       }}
       channels={{
         email_notifications: prefs?.email_notifications ?? true,

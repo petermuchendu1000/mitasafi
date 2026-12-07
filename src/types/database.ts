@@ -2209,6 +2209,7 @@ export type Database = {
           flag_name: string;
           id: string;
           is_enabled: boolean | null;
+          revision: number;
           rollout_percentage: number | null;
           updated_at: string | null;
         };
@@ -2221,6 +2222,7 @@ export type Database = {
           flag_name: string;
           id?: string;
           is_enabled?: boolean | null;
+          revision?: number;
           rollout_percentage?: number | null;
           updated_at?: string | null;
         };
@@ -2233,6 +2235,7 @@ export type Database = {
           flag_name?: string;
           id?: string;
           is_enabled?: boolean | null;
+          revision?: number;
           rollout_percentage?: number | null;
           updated_at?: string | null;
         };
@@ -6616,6 +6619,34 @@ export type Database = {
           },
         ];
       };
+      admin_system_announcements: {
+        Row: {
+          id: string;
+          title: string;
+          message: string;
+          audience: string;
+          status: string;
+          created_at: string;
+          updated_at: string;
+          published_at: string | null;
+          archived_at: string | null;
+          recipient_count: number | null;
+        };
+        Insert: {
+          id: string;
+          title: string;
+          message: string;
+          audience: string;
+          status?: string;
+          created_at?: string;
+          updated_at?: string;
+          published_at?: string | null;
+          archived_at?: string | null;
+          recipient_count?: number | null;
+        };
+        Update: Partial<Database["public"]["Tables"]["admin_system_announcements"]["Insert"]>;
+        Relationships: [];
+      };
       system_announcements: {
         Row: {
           announcement_type: string | null;
@@ -7982,8 +8013,149 @@ export type Database = {
         };
         Returns: boolean;
       };
+      update_admin_feature_flag: {
+        Args: {
+          p_admin_id: string;
+          p_flag_key: string;
+          p_expected_revision: number;
+          p_enabled: boolean;
+          p_rollout_percentage: number;
+          p_reason: string;
+        };
+        Returns: string;
+      };
+      request_my_account_erasure: {
+        Args: { p_subject_id: string };
+        Returns: string;
+      };
+      account_data_export_sections: {
+        Args: { p_user_id: string };
+        Returns: string[] | null;
+      };
+      build_account_data_export: {
+        Args: { p_user_id: string; p_sections: string[]; p_from?: string; p_to?: string };
+        Returns: Json;
+      };
+      list_admin_privacy_requests: {
+        Args: {
+          p_admin_id: string;
+          p_status: string;
+          p_before_requested_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          requested_at: string | null;
+          erased_at: string | null;
+        }[];
+      };
+      admin_privacy_case: {
+        Args: { p_admin_id: string; p_subject_id: string };
+        Returns: Json;
+      };
+      complete_admin_privacy_request: {
+        Args: {
+          p_admin_id: string;
+          p_subject_id: string;
+          p_expected_request: string;
+          p_confirmation: string;
+          p_reference: string;
+        };
+        Returns: string;
+      };
+      preview_admin_announcement: {
+        Args: { p_admin_id: string; p_audience: string };
+        Returns: number;
+      };
+      mutate_admin_announcement: {
+        Args: {
+          p_admin_id: string;
+          p_action: string;
+          p_announcement_id: string;
+          p_title?: string | null;
+          p_message?: string | null;
+          p_audience?: string | null;
+          p_expected_updated_at?: string | null;
+          p_expected_recipient_count?: number | null;
+        };
+        Returns: Json;
+      };
       get_admin_platform_analytics: {
         Args: { p_admin_id: string; p_from: string; p_to: string };
+        Returns: Json;
+      };
+      record_marketplace_signal: {
+        Args: { p_surface: string; p_event: string; p_device?: string };
+        Returns: undefined;
+      };
+      get_admin_marketplace_signals: {
+        Args: { p_admin_id: string; p_days: number };
+        Returns: Json;
+      };
+      get_admin_marketplace_engagement: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_metric: string;
+          p_surface?: string | null;
+        };
+        Returns: Json;
+      };
+      record_marketplace_journey: {
+        Args: {
+          p_surface: string;
+          p_kind: string;
+          p_bucket: string;
+          p_value: number;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_journey: {
+        Args: { p_admin_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
+      get_admin_marketplace_progression: {
+        Args: { p_admin_id: string; p_start: string; p_end: string };
+        Returns: Json;
+      };
+      record_marketplace_demand: {
+        Args: {
+          p_market: string;
+          p_area: string;
+          p_category: string;
+          p_budget: string;
+          p_outcome: string;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_demand: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_market: string;
+          p_axis: string;
+        };
+        Returns: Json;
+      };
+      record_marketplace_experience: {
+        Args: {
+          p_surface: string;
+          p_device: string;
+          p_metric: string;
+          p_bucket: string;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_experience: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_device?: string | null;
+        };
         Returns: Json;
       };
       list_admin_audit_events: {

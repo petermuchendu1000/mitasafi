@@ -1,0 +1,31 @@
+.reportNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: clamp(12px, 3vw, 22px);
+}
+
+.reportNav span {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 700;
+}
+
+.share {
+  margin-inline-start: 0.55rem;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 565;
+}
+
+.routeTable {
+  table-layout: fixed;
+}
+
+.routeTable :is(td, th) {
+  overflow-wrap: anywhere;
+}
+
+.routeTable :is(td, th):last-child {
+  width: 23%;
+}

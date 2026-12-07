@@ -27,7 +27,6 @@ import { CompareButton } from "./CompareProviders";
 import marketStyles from "./marketplace-card.module.css";
 import { cn } from "@/lib/utils";
 import { formatServicePrice, getCategoryById } from "@/lib/constants";
-import { useAnalytics } from "@/lib/analytics/use-analytics";
 import { getResponseTimeLabel } from "@/types/service-providers";
 import type { ServiceProviderCardData } from "@/types/service-providers";
 
@@ -115,28 +114,10 @@ export function ProviderCard({
   const [imageErrorIndexes, setImageErrorIndexes] = useState<number[]>([]);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
   const [isHovered, setIsHovered] = useState(false);
-  const { track } = useAnalytics();
 
   // =============================================
   // EVENT HANDLERS
   // =============================================
-
-  const handleCardClick = useCallback(() => {
-    track("card_click", {
-      provider_id: provider.id,
-      provider_name: provider.business_name,
-      rating: provider.rating_average,
-      tier: provider.tier,
-      variant,
-    });
-  }, [
-    track,
-    provider.id,
-    provider.business_name,
-    provider.rating_average,
-    provider.tier,
-    variant,
-  ]);
 
   const handleSaveClick = useCallback(
     (e: React.MouseEvent) => {
@@ -330,7 +311,7 @@ export function ProviderCard({
 
         <div className={marketStyles.body}>
           <div className={marketStyles.identity}>
-            <h3><Link href={`/services/provider/${provider.id}`} prefetch={false} onClick={handleCardClick}>{provider.business_name}</Link></h3>
+            <h3><Link href={`/services/provider/${provider.id}`} prefetch={false}>{provider.business_name}</Link></h3>
             {description && <p className={marketStyles.description}>{description}</p>}
           </div>
 
@@ -382,7 +363,6 @@ export function ProviderCard({
           href={`/services/provider/${provider.id}`}
           className="flex"
           prefetch={false}
-          onClick={handleCardClick}
         >
           {/* IMAGE — Fixed-width left column */}
           <div className="relative w-32 sm:w-40 flex-shrink-0 overflow-hidden bg-gray-100">
@@ -521,7 +501,6 @@ export function ProviderCard({
         href={`/services/provider/${provider.id}`}
         className="flex flex-col flex-1"
         prefetch={false}
-        onClick={handleCardClick}
       >
         {/* ============================================= */}
         {/* IMAGE SECTION — 16:9                         */}

@@ -6,6 +6,9 @@ import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { ListingsGrid, SearchFilters } from "@/components/browse";
+import { demandArea, demandBudget, demandCategory } from "@/lib/analytics/demand";
+import { SearchResultSignal } from "@/lib/analytics/use-analytics";
+import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { searchListings, type SearchParams } from "@/lib/listings/search";
 import { createClient } from "@/lib/supabase/server";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -81,6 +84,12 @@ export default async function BrowsePropertiesPage({ searchParams }: PageProps) 
     pathname: "/services/browse",
     query: location ? { location: location.slug } : serviceArea ? { area: serviceArea } : {},
   };
+  const measuresDemand = criteria.page === 1 && Boolean(
+    criteria.query || criteria.area?.trim() || location || criteria.propertyType?.trim() ||
+    criteria.minBedrooms !== undefined || criteria.maxBedrooms !== undefined ||
+    criteria.minPrice !== undefined || criteria.maxPrice !== undefined ||
+    criteria.verified || criteria.availableNow,
+  );
 
   return (
     <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
@@ -116,6 +125,18 @@ export default async function BrowsePropertiesPage({ searchParams }: PageProps) 
 
         <div className={styles.wrap}>
           <SearchFilters />
+          {!result.error && criteria.page === 1 && criteria.query && (
+            <SearchResultSignal surface="rentals" found={result.total > 0} />
+          )}
+          {measuresDemand && (
+            <DemandResultSignal observation={{
+              market: "rentals",
+              area: demandArea(location?.slug, criteria.area ? [criteria.area] : undefined),
+              category: demandCategory("rentals", criteria.propertyType),
+              budget: demandBudget(criteria.minPrice, criteria.maxPrice),
+              outcome: result.error ? "unavailable" : result.total > 0 ? "matches" : "no_matches",
+            }} />
+          )}
           <ListingsGrid {...result} criteria={criteria} userAuth={userAuth} />
           <section className={styles.resources} aria-labelledby="rental-resources">
             <h2 id="rental-resources" className={styles.srOnly}>Rental resources</h2>

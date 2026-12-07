@@ -174,7 +174,7 @@ It is **idempotent** — a second call returns `already_erased: true` and does n
 overwrite `erased_at`, because that timestamp is the evidence of when the
 obligation was discharged. It **requires a reason**, which is stored.
 
-Every call writes an `audit_log` row with `entity_id` = the erased profile, so
+Each completed erasure writes one `audit_log` row with `entity_id` = the erased profile, so
 the trail is searchable by subject. The audit row deliberately records **no
 personal data** — not the old email, not the old name. An audit trail that
 preserved what was erased would defeat the erasure. `E20` asserts this by
@@ -190,13 +190,25 @@ searching the row for the fixture's real name and email.
    fails loudly with a named error if either is missing, so a misconfigured
    watchdog shows as a red run rather than as silence — but **until they are
    set, nothing is watching.**
-4. **No data export.** The DPA gives a right of access alongside erasure;
-   `SERVICE_PROVIDER_MODULE_MILESTONES.md:601` lists "data export" next to
-   account deletion. Not in scope here.
+4. **Account data download.** Customers, providers and landlords can download their
+   provided account details and selected activity from Settings. See §10 for
+   the coverage and the route for broader requests.
 5. **The other three crons still do not run.** See §9 — this was found while
    building the watchdog and is a separate, live defect.
 
 ## 8. Running it — the operator path
+
+In **Admin → Privacy requests**, open a pending case to review its request date,
+target, and the records affected. Use its `PR-<profile UUID>` reference to find
+it again. Confirm the account holder’s request before entering `ERASE`. The
+dashboard records the admin and the completion summary in the erasure audit
+event. Duplicate saves show the existing result. A changed request must be
+reviewed again. Requests involving active admins or unreadable legacy dates
+need separate operator review.
+
+Customer, landlord, and provider settings create the same request marker using
+the verified session and the database clock. The dashboard, watchdog, and CLI
+all read that marker.
 
 `scripts/ops/erase-account.mjs`. It needs `NEXT_PUBLIC_SUPABASE_URL` and
 `SUPABASE_SERVICE_ROLE_KEY` in the environment or `.env.local`; the key is never
@@ -338,3 +350,31 @@ Actions → "Erasure queue watchdog" → Run workflow. Or locally:
 ```bash
 curl -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/cron/erasure-queue
 ```
+
+## 10. Account data download
+
+The download is off by default. An admin can turn it on in **Admin → Feature flags →
+Account data**. While it is off, Settings hides the download link and the page
+and export endpoint refuse access.
+
+The **Download your data** link in Settings opens `/dashboard/account-data`.
+The file is generated on demand for the verified signed-in account, delivered
+as versioned JSON, and never stored as an export archive. The endpoint returns
+an attachment with `Cache-Control: private, no-store`. The database functions
+are service-only and build the file from explicit field lists and owner joins.
+
+The form offers Profile and settings, Rentals and bookings, and the account’s
+applicable Service business and Property management sections. Optional dates
+are inclusive and use Africa/Nairobi calendar days. Activity is grouped by
+recorded date, with payout requests and rent payments using their relevant
+business dates. Current preferences and standing provider configuration are
+included with their section regardless of the date range. Each collection has
+a 2,000-row limit. If a selection exceeds that limit or the archive size
+limit, the endpoint returns an error so the user can narrow the selection.
+
+The file includes the account’s own profile and activity, with limited booking,
+tenancy, and financial summaries. Message bodies, document and attachment
+payloads, security secrets, payment credentials, device telemetry, internal
+metadata, and other people’s contact and private records are excluded.
+Use the privacy contact for a broader access request, assistance with a large
+archive, or information held outside the self-service download.

@@ -109,16 +109,51 @@ export default async function AdminDashboardPage() {
               Review payouts <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
-          <section className={styles.overview} aria-labelledby="audit-log-title">
+          <section
+            className={styles.overview}
+            aria-labelledby="audit-log-title"
+          >
             <h2 id="audit-log-title">Audit log</h2>
             <Link className={styles.queueLink} href="/admin/audit">
               View activity <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
-          <section className={styles.overview} aria-labelledby="analytics-title">
+          <section
+            className={styles.overview}
+            aria-labelledby="analytics-title"
+          >
             <h2 id="analytics-title">Platform analytics</h2>
             <Link className={styles.queueLink} href="/admin/analytics">
-              View marketplace metrics <ArrowRight size={17} aria-hidden="true" />
+              View marketplace metrics{" "}
+              <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="announcements-title"
+          >
+            <h2 id="announcements-title">System announcements</h2>
+            <Link className={styles.queueLink} href="/admin/announcements">
+              Manage announcements <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="feature-flags-title"
+          >
+            <h2 id="feature-flags-title">Feature flags</h2>
+            <Link className={styles.queueLink} href="/admin/features">
+              Manage rollouts <ArrowRight size={17} aria-hidden="true" />
+            </Link>
+          </section>
+          <section
+            className={styles.overview}
+            aria-labelledby="privacy-requests-title"
+          >
+            <h2 id="privacy-requests-title">Privacy requests</h2>
+            <Link className={styles.queueLink} href="/admin/privacy">
+              Review deletion requests{" "}
+              <ArrowRight size={17} aria-hidden="true" />
             </Link>
           </section>
         </div>

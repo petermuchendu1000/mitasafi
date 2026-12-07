@@ -143,20 +143,14 @@ export function NotificationsPageClient({
   initialNotifications,
 }: NotificationsPageClientProps) {
   const {
-    notifications: realtimeNotifications,
+    notifications,
     unreadCount,
     isLoading,
     isConnected,
     markAsRead,
     markAllAsRead,
     deleteNotification,
-  } = useNotifications();
-
-  // Use realtime notifications if available, otherwise initial
-  const notifications =
-    realtimeNotifications.length > 0
-      ? realtimeNotifications
-      : initialNotifications;
+  } = useNotifications({ initialNotifications, limit: 100 });
 
   const [filter, setFilter] = useState<"all" | "unread" | "read">("all");
 
@@ -269,12 +263,12 @@ export function NotificationsPageClient({
                   {/* Content */}
                   <div className="flex-1 min-w-0">
                     <p
-                      className={`text-sm ${isUnread ? "font-semibold text-gray-900" : "text-gray-700"}`}
+                      className={`text-sm [overflow-wrap:anywhere] ${isUnread ? "font-semibold text-gray-900" : "text-gray-700"}`}
                     >
                       {notification.title}
                     </p>
                     {notification.message && (
-                      <p className="text-sm text-gray-500 mt-1">
+                      <p className={`text-sm text-gray-500 mt-1 [overflow-wrap:anywhere]${notification.type === "system_announcement" ? " whitespace-pre-wrap" : ""}`}>
                         {notification.message}
                       </p>
                     )}

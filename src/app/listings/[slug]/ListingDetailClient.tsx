@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { useSearchParams } from "next/navigation";
 import { Bell, ChevronLeft, Heart, Share2 } from "lucide-react";
@@ -15,6 +15,7 @@ import {
 import { ApplyModal } from "@/components/listings/ApplyModal";
 import { UnavailableListingModal } from "@/components/listings/UnavailableListingModal";
 import { formatCurrency } from "@/components/shared/listing-types";
+import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
 import { sessionFlagStore } from "@/lib/browser-storage/local-store";
 import { useLocalStore } from "@/lib/browser-storage/useLocalStore";
 import { generateListingSlug, type Listing, type ListingCard, type PriceBreakdown } from "@/lib/listings/types";
@@ -59,6 +60,12 @@ export function ListingDetailClient({
   const inquiryOpen = !isUnavailable && (
     inquiry !== null || (isAuthenticated && (arrivedForInquiry || urlWantsInquiry) && !inquiryDismissed)
   );
+  const measuredInquiry = useRef(false);
+
+  useEffect(() => {
+    if (inquiryOpen && !measuredInquiry.current) trackMarketplaceSignal("rental_detail", "inquiry_open");
+    measuredInquiry.current = inquiryOpen;
+  }, [inquiryOpen]);
 
   useEffect(() => {
     if (!urlWantsInquiry) return;

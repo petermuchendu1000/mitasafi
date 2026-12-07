@@ -6,6 +6,7 @@ import {
 } from "@/components/legal/LegalPage";
 import { LEGAL_CONTACT_EMAIL, SUBPROCESSORS } from "@/lib/site/legal";
 import { SITE_DOMAIN } from "@/lib/site/urls";
+import { AnalyticsPreference } from "./AnalyticsPreference";
 
 export const metadata: Metadata = {
   title: "Privacy Policy | MitaSafi",
@@ -190,9 +191,33 @@ export default function PrivacyPage() {
 
       <LegalSection heading="8. Cookies">
         <p>
-          We use cookies that are necessary to keep you signed in. We do not use
-          advertising cookies.
+          Cookies keep you signed in and remember your analytics preference in
+          this browser. Public activity counts use the day and hour, page group,
+          action and estimated device type. We estimate device type from
+          standard browser request information and store the category in the
+          counter. Marketplace outcomes are counted separately from service
+          records.
         </p>
+        <p>
+          Journey analytics is optional. If you enable it, we count public page
+          transitions, approximate active time, scroll milestones, broad sources
+          of visits and categories of outbound clicks. We group those totals
+          without storing your browsing history, identity or the exact pages or
+          links in the report.
+        </p>
+        <p>
+          With the same preference enabled, we count whether searches found
+          results, using recognized marketplace areas, service or home types and
+          broad budget ranges. We do not record the words you search for, a
+          location from your device or an exact budget in these counts.
+        </p>
+        <p>
+          The same preference allows counts of how quickly public pages load and
+          respond, how stable they look as they load, and whether a browser
+          error occurred. We store broad performance ratings and error
+          categories, without recording error messages or precise measurements.
+        </p>
+        <AnalyticsPreference />
       </LegalSection>
 
       <LegalSection heading="9. Changes and contact">

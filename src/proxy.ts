@@ -23,6 +23,7 @@ import {
 import type { RoleQueryClient } from "@/lib/identity/roles";
 import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
+import { accountDataHref, accountDataPath, accountDataSource } from "@/lib/account-data/options";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import {
   isPublicRoute,
@@ -166,6 +167,7 @@ export async function proxy(request: NextRequest) {
   perf.start("route-classification");
   const isProtected = isProtectedRoute(pathname);
   const isAuth = isAuthRoute(pathname);
+  const isAccountData = pathname === accountDataPath;
   perf.end("route-classification");
 
   // Provider setup pages validate and preserve their own continuation.
@@ -177,9 +179,11 @@ export async function proxy(request: NextRequest) {
   ) {
     perf.start("redirect-to-login");
     const redirectUrl = new URL("/login", request.url);
-    const destination = isAdminRoute(pathname)
-      ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
-      : pathname;
+    const destination = isAccountData
+      ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
+      : isAdminRoute(pathname)
+        ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
+        : pathname;
     redirectUrl.searchParams.set("redirectTo", destination);
     perf.end("redirect-to-login");
     perf.logSummary(100);
@@ -316,7 +320,7 @@ export async function proxy(request: NextRequest) {
 
   // Check role status for authenticated users on protected routes
   // AdminLayout checks admin authority independently from marketplace roles.
-  if (isProtected && user && !isAdminRoute(pathname)) {
+  if (isProtected && user && !isAdminRoute(pathname) && !isAccountData) {
     perf.start("protected-route-role-check");
     // PERFORMANCE: Reuse cached roles if already fetched, otherwise fetch
     const roles = await getUserRoles();

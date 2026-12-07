@@ -19,7 +19,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { getCachedUser } from "@/lib/cache/queries";
 import { revalidatePath } from "next/cache";
-import { SUPPORT_EMAIL } from "@/lib/site/urls";
+import { submitAccountErasureRequest } from "@/lib/erasure/request";
 
 // =============================================================================
 // TYPES
@@ -163,75 +163,8 @@ export async function updateCustomerNotificationPreferences(
 // DELETE ACCOUNT REQUEST
 // =============================================================================
 
-/**
- * Submit an account deletion request.
- * For safety, this does NOT immediately delete — it flags the account
- * and sends a notification to the support team.
- *
- * This is a soft-delete: sets a `deletion_requested_at` timestamp
- * in the profile metadata. Actual deletion handled by support.
- */
-export async function requestAccountDeletion(): Promise<ActionResult> {
-  try {
-    const { user, error: authError } = await getCachedUser();
-    if (authError || !user) {
-      return { success: false, error: "Not authenticated" };
-    }
-
-    const supabase = await createClient();
-
-    // Fetch current metadata to merge
-    const { data: profile, error: fetchError } = await supabase
-      .from("profiles")
-      .select("metadata")
-      .eq("id", user.id)
-      .single();
-
-    if (fetchError) {
-      console.error(
-        "[CustomerSettings] Fetch profile for deletion:",
-        fetchError,
-      );
-      return { success: false, error: "Failed to process request" };
-    }
-
-    const existingMeta = (profile?.metadata as Record<string, unknown>) ?? {};
-
-    // Check if already requested
-    if (existingMeta.deletion_requested_at) {
-      return {
-        success: false,
-        error: `Deletion already requested. Contact ${SUPPORT_EMAIL} for status.`,
-      };
-    }
-
-    // Set deletion flag in metadata
-    const { error: updateError } = await supabase
-      .from("profiles")
-      .update({
-        metadata: {
-          ...existingMeta,
-          deletion_requested_at: new Date().toISOString(),
-        },
-        updated_at: new Date().toISOString(),
-      })
-      .eq("id", user.id);
-
-    if (updateError) {
-      console.error("[CustomerSettings] Deletion request update:", updateError);
-      return { success: false, error: "Failed to submit request" };
-    }
-
-    revalidatePath("/dashboard/settings");
-    return { success: true };
-  } catch (err) {
-    console.error(
-      "[CustomerSettings] Unexpected error in deletion request:",
-      err,
-    );
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Unknown error",
-    };
-  }
+export async function requestAccountDeletion(
+  confirmation: string,
+): Promise<ActionResult> {
+  return submitAccountErasureRequest(confirmation);
 }

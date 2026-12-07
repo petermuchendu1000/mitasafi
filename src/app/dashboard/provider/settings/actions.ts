@@ -20,6 +20,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
+import { submitAccountErasureRequest } from "@/lib/erasure/request";
 import { revalidatePath } from "next/cache";
 
 // =============================================================================
@@ -35,6 +36,12 @@ export interface NotificationPreferences {
 interface ActionResult {
   success: boolean;
   error?: string;
+}
+
+export async function requestProviderAccountDeletion(
+  confirmation: string,
+): Promise<ActionResult> {
+  return submitAccountErasureRequest(confirmation);
 }
 
 // Allowed preference keys — used to validate input

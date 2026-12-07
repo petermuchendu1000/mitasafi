@@ -4,6 +4,7 @@ import { useRef, useState, useTransition, type FormEvent, type ReactNode } from 
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
+import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
 import { PROVIDER_SORT_OPTIONS, SERVICE_CATEGORIES } from "@/lib/constants";
 import { marketplaceAreaNames } from "@/lib/site/marketplace";
 import { places } from "@/lib/site/places";
@@ -64,6 +65,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
 
   function apply(next: URLSearchParams) {
     next.delete("page");
+    if (next.toString() !== search.toString()) trackMarketplaceSignal("service_browse", "filter_use");
     transition(() => router.push(browseHref(next), { scroll: false }));
   }
 
@@ -89,14 +91,14 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
             for (const key of [...keys, "page"]) without.delete(key);
             return (
               <li key={keys[0]}>
-                <Link href={browseHref(without)} aria-label={`Remove filter ${label}`} scroll={false}>
+                <Link href={browseHref(without)} aria-label={`Remove filter ${label}`} scroll={false} data-marketplace-filter="true">
                   <span>{label}</span><X size={14} aria-hidden="true" />
                 </Link>
               </li>
             );
           })}
           {chips.some(({ keys }) => keys[0] !== "location") &&
-            <li><Link className={styles.clear} href={browseHref(locationParams(current))} scroll={false}>Reset filters</Link></li>}
+            <li><Link className={styles.clear} href={browseHref(locationParams(current))} scroll={false} data-marketplace-filter="true">Reset filters</Link></li>}
         </ul>
       )}
       {pending && <p className={styles.srOnly} role="status">Updating providers</p>}

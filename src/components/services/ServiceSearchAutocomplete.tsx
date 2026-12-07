@@ -18,7 +18,6 @@ import { useState, useEffect, useRef, useCallback, useMemo, useId, memo } from "
 import { useRouter, useSearchParams } from "next/navigation";
 import { Search, X, Loader2 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { useAnalytics } from "@/lib/analytics/use-analytics";
 import { SERVICE_CATEGORIES } from "@/lib/constants";
 import { createArrayStore } from "@/lib/browser-storage/local-store";
 import { useLocalStore } from "@/lib/browser-storage/useLocalStore";
@@ -240,7 +239,6 @@ export function ServiceSearchAutocomplete({
   const router = useRouter();
   const searchParams = useSearchParams();
   const suggestionsId = useId();
-  const { track, logSearch } = useAnalytics();
 
   // State
   const [query, setQuery] = useState(searchParams.get("q") || "");
@@ -417,16 +415,6 @@ export function ServiceSearchAutocomplete({
         saveRecentSearch(trimmed);
       }
 
-      // Analytics: log the search query
-      if (trimmed) {
-        logSearch(trimmed, suggestions.length, categoryId);
-        track("search", {
-          query: trimmed,
-          category: categoryId,
-          results_count: suggestions.length,
-        });
-      }
-
       // Build search URL
       const params = new URLSearchParams(variant === "browse" ? searchParams.toString() : "");
       params.delete("page");
@@ -458,7 +446,7 @@ export function ServiceSearchAutocomplete({
       setIsOpen(false);
       setActiveIndex(-1);
     },
-    [router, onSearch, logSearch, track, suggestions.length, searchParams, variant],
+    [router, onSearch, searchParams, variant],
   );
 
   // Handle form submit

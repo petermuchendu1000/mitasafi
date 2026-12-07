@@ -12,6 +12,7 @@ import { Metadata } from "next";
 import { notFound, redirect } from "next/navigation";
 import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
+import { RequestOpenSignal } from "@/lib/analytics/use-analytics";
 import { createClient } from "@/lib/supabase/server";
 import { getProviderByIdCached } from "@/lib/services/providers";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
@@ -171,6 +172,7 @@ export default async function BookingRequestPage({
       </header>
 
       <main id="request-form" tabIndex={-1} className={styles.wrap}>
+        <RequestOpenSignal key={selectedPs.id} />
         <BookingRequestForm
           service={serviceInfo}
           provider={providerInfo}

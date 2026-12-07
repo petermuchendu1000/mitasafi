@@ -1,0 +1,136 @@
+.reportPage {
+  container-type: inline-size;
+}
+
+.reportNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: clamp(12px, 3vw, 22px);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px 12px;
+  align-items: end;
+}
+
+.filters label {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 660;
+}
+
+.filters :is(select, button) {
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--ink);
+  background-color: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.filters button {
+  cursor: pointer;
+  color: var(--brand-link);
+  font-size: 0.87rem;
+  font-weight: 690;
+}
+
+.filters :is(select, button):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px 12px;
+}
+
+.legend span {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--muted);
+  font-size: 0.78rem;
+}
+
+.legend span::before {
+  content: "";
+  width: 9px;
+  height: 9px;
+  border-radius: 2px;
+  background: var(--brand-link);
+}
+
+.legend span:nth-child(2)::before,
+.graph > div:nth-child(n) i:nth-child(2) {
+  background: #a64e24;
+}
+
+.legend span:last-child::before,
+.graph > div:nth-child(n) i:last-child {
+  background: var(--control-line);
+}
+
+.graph > div {
+  flex-direction: column-reverse;
+  align-items: stretch;
+}
+
+.graph > div:nth-child(n) i:first-child {
+  background: var(--brand-link);
+}
+
+.graph > div:nth-child(n) i {
+  flex: none;
+  border-radius: 0;
+}
+
+.dailyTable,
+.breakdownTable {
+  table-layout: fixed;
+}
+
+.dailyTable :is(td, th),
+.breakdownTable :is(td, th) {
+  padding-inline: 3px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.breakdownTable :is(td, th):first-child {
+  width: 30%;
+}
+
+.dailyTable :is(td, th):first-child,
+.breakdownTable :is(td, th):first-child {
+  text-align: start;
+}
+
+.dailyTable th[scope="col"],
+.breakdownTable th[scope="col"] {
+  font-size: 0.76rem;
+}
+
+@container (min-width: 560px) {
+  .filters {
+    grid-template-columns:
+      minmax(90px, 1fr) minmax(125px, 1.25fr) minmax(210px, 1.6fr)
+      auto;
+  }
+
+  .filters button {
+    padding-inline: 18px;
+  }
+}
