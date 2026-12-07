@@ -1,0 +1,78 @@
+# Destructive statements in migrations that are known, reviewed and already
+# applied to production.
+#
+# Format:  <ruleId> <filename>
+#
+# Keyed on the rule AND the file, not the file alone, so excusing a migration
+# for one rule does not stop every other rule checking it. A file listed here
+# for drop-table is still checked for drop-schema, truncate, and the rest.
+#
+# scripts/ci/check-destructive-migrations.mjs fails on MOVEMENT in either
+# direction:
+#
+#   a finding that is NOT listed here      -> fail. That is the regression.
+#   an entry here with no matching finding -> fail. It is stale, so it has
+#                                             stopped being evidence.
+#
+# Do not add an entry to make CI green. Every line below was read in full and
+# each one is a statement that had already run against production before this
+# guard existed. A NEW destructive statement should be scoped instead: add a
+# WHERE, name the table, or confine the DROP to an object the same migration
+# creates.
+#
+# Measured on 2026-12-07 against 179 migrations: these 7 are the complete set,
+# and 14 of the 21 rules match nothing anywhere in the tree.
+
+# --- DROP TABLE IF EXISTS <named table>, immediately followed by CREATE TABLE
+# of that same table. Table replacement, not teardown. All four predate the
+# guard and are in the production ledger.
+#
+# property_management.sql does this twice: units at :121 and payments at :455.
+# Its own comment at :119 concedes "In production, use ALTER TABLE to preserve
+# data", which was true and is now moot: it applied long ago, when both tables
+# were empty.
+drop-table 20260101000003_property_management.sql
+
+# notifications is dropped and recreated with a different schema, across two
+# consecutive migrations.
+drop-table 20260108120004_5_drop_old_notifications.sql
+drop-table 20260108120005_support_tables.sql
+
+# --- ALTER TABLE ... DROP COLUMN IF EXISTS, each immediately followed by
+# ADD COLUMN of the same name with a different type or definition. Column
+# rewrites, scoped to one named column.
+#
+# overlapping_bookings_allowed (boolean) -> concurrent_units (integer)
+drop-column 20260109120032_adversarial_blockers_fix.sql
+
+# search_vector rebuilt so the generated tsvector includes headline
+drop-column 20260309000000_fix_search_vector_include_headline.sql
+
+# profiles.is_verified rebuilt as part of the single-source refactor
+drop-column 20260344000000_verification_single_source.sql
+
+# --- DELETE FROM auth.users, scoped to 25 explicitly listed demo UUIDs
+# (20000000-0000-4000-b000-0000000000NN), removing seeded demo providers that
+# were masking real pipeline bugs. Reviewed: every id is spelled out, there is
+# no predicate that could widen, and it is wrapped in an exception handler so a
+# non-admin run does not fail.
+#
+# The auth-table-write rule is deliberately blunt and fires on ANY write to
+# auth.users, scoped or not, because a WHERE clause is not proof of safety:
+# "WHERE created_at < now()" is scoped and would empty the table. One entry
+# here is the price of getting a human to look at every future one.
+auth-table-write 20260309000001_delete_seeded_demo_providers.sql
+
+# --- UPDATE auth.users, inside the account-erasure RPC, scoped to one user.
+# Reviewed at 20260353000000_account_erasure.sql:334. It builds
+# "UPDATE auth.users SET email = $2 ... WHERE id = $1" from the columns that
+# actually exist, so the migration stays appliable against the CI bootstrap's
+# narrower auth.users, and runs per user when the RPC is called. The predicate
+# is a single id passed as a parameter.
+#
+# Caught on the DYNAMIC pass, from the string literal holding the statement,
+# which is the two-pass design doing its job rather than an accident.
+#
+# Kept blunt for the same reason as auth-table-write above: credentials exist
+# nowhere else, so every future write to this table should get a human's eyes.
+auth-credential-write 20260353000000_account_erasure.sql

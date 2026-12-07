@@ -53,6 +53,21 @@ jobs:
       - name: Idempotency checker self-test
         run: node scripts/ci/check-migration-idempotency.mjs --self-test
 
+      # Proves the destructive-migration guard still detects the shapes it
+      # exists for, the real reset_database script among them, and still leaves
+      # the tree's legitimate REVOKE ... TRUNCATE and commented-out drops alone.
+      # A guard whose own test cannot fail is decoration.
+      - name: Destructive-migration guard self-test
+        run: node scripts/ci/check-destructive-migrations.mjs --self-test
+
+      # 00000000000000_reset_database.sql dropped every table, view, enum and
+      # function in the public schema. It was absent from the production ledger
+      # and sorted lowest, so `supabase db push` would have applied it FIRST and
+      # destroyed production. It was deleted in 729d311; this step is what stops
+      # the next one. No database needed: it reads the .sql files as text.
+      - name: No destructive migrations
+        run: node scripts/ci/check-destructive-migrations.mjs
+
       # Proves the harness can report SURVIVED. A mutation harness that can
       # only ever report KILLED proves nothing, and is the easy one to write.
       - name: Mutation harness self-test

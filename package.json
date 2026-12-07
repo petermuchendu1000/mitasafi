@@ -22,6 +22,8 @@
     "prepare": "husky install",
     "test:sql": "node scripts/ci/run-sql-suites.mjs",
     "test:sql:self": "node scripts/ci/run-sql-suites.mjs --self-test",
+    "test:destructive": "node scripts/ci/check-destructive-migrations.mjs",
+    "test:destructive:self": "node scripts/ci/check-destructive-migrations.mjs --self-test",
     "test:idempotency": "node scripts/ci/check-migration-idempotency.mjs",
     "test:idempotency:self": "node scripts/ci/check-migration-idempotency.mjs --self-test",
     "test:mutation": "node scripts/ci/mutate-identity-guards.mjs",
