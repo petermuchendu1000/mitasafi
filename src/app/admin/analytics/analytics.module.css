@@ -79,7 +79,7 @@
 
 .periods a,
 .textLink,
-.custom summary,
+.customToggle,
 .notes summary,
 .chartData summary {
   display: inline-flex;
@@ -109,20 +109,18 @@
   text-underline-offset: 4px;
 }
 
-.custom summary,
 .notes summary,
 .chartData summary {
   cursor: pointer;
   list-style: none;
 }
 
-.custom summary::-webkit-details-marker,
 .notes summary::-webkit-details-marker,
 .chartData summary::-webkit-details-marker {
   display: none;
 }
 
-.custom[open] summary svg:last-child,
+.customToggle[aria-expanded="true"] svg,
 .notes[open] summary svg:last-child {
   transform: rotate(180deg);
 }

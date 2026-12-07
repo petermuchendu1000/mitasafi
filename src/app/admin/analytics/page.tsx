@@ -10,9 +10,9 @@ import {
 } from "@/lib/services/admin-analytics";
 import { AnalyticsTrend } from "./AnalyticsTrend";
 import { BookingStatusChart, CategoryDemand } from "./AnalyticsBreakdowns";
+import { CustomDates } from "./CustomDates";
 import {
   analyticsHref,
-  analyticsPath,
   formatCount,
   formatKes,
   fullDateRange,
@@ -72,49 +72,13 @@ function ReportingPeriod({
           ))}
         </nav>
       </div>
-      <details className={styles.custom} open={custom || undefined}>
-        <summary>
-          Custom dates <ChevronDown size={15} aria-hidden="true" />
-        </summary>
-        <form
-          method="get"
-          action={analyticsPath}
-          className={styles.dateForm}
-          aria-label="Custom reporting dates"
-        >
-          <input type="hidden" name="period" value="custom" />
-          {(
-            [
-              ["from", "From date"],
-              ["to", "To date"],
-            ] as const
-          ).map(([name, label]) => (
-            <div className={styles.dateField} key={name}>
-              <label htmlFor={`analytics-${name}`}>{label}</label>
-              <input
-                id={`analytics-${name}`}
-                type="date"
-                name={name}
-                defaultValue={filters[name]}
-                max={currentDate}
-                required
-                aria-invalid={Boolean(issues[name]) || undefined}
-                aria-describedby={
-                  issues[name] ? `analytics-${name}-error` : undefined
-                }
-              />
-              {issues[name] && (
-                <p className={styles.error} id={`analytics-${name}-error`}>
-                  {issues[name]}
-                </p>
-              )}
-            </div>
-          ))}
-          <button className={styles.apply} type="submit">
-            Apply dates
-          </button>
-        </form>
-      </details>
+      <CustomDates
+        key={analyticsHref(filters)}
+        dates={filters}
+        issues={issues}
+        currentDate={currentDate}
+        initiallyOpen={custom}
+      />
       {issues.period && (
         <p className={styles.error} role="alert">
           {issues.period}
