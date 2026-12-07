@@ -254,8 +254,12 @@ export function statements(text) {
  * WHERE off a scoped UPDATE and report it as unqualified.
  */
 export function subStatements(text) {
+  // Dollar tags are split points too. A body without BEGIN --
+  //   CREATE FUNCTION f() ... AS $$ TRUNCATE public.payments; $$
+  // -- otherwise leaves the TRUNCATE in a chunk that starts with CREATE, which
+  // is the same miss as before by a shorter route.
   return text
-    .split(/;|\bBEGIN\b|\bLOOP\b/i)
+    .split(/;|\bBEGIN\b|\bLOOP\b|\$[A-Za-z_][A-Za-z0-9_]*\$|\$\$/i)
     .map((s) => s.replace(/\s+/g, " ").trim())
     .filter(Boolean);
 }
@@ -430,8 +434,51 @@ export const RULES = [
       /\b(?:ALTER|CREATE)\s+(?:ROLE|USER)\b[^;]{0,120}\b(?:BYPASSRLS|SUPERUSER|CREATEROLE|REPLICATION)\b/i.test(
         t,
       ) ||
-      /\bGRANT\b[^;]{0,60}\b(?:postgres|supabase_admin|service_role)\b[^;]{0,40}\bTO\b[^;]{0,40}\b(?:anon|authenticated)\b/i.test(
+      // Role MEMBERSHIP, which carries no ON clause. The earlier version named
+      // only postgres/supabase_admin/service_role as the granted role, so
+      // "GRANT authenticated TO anon" went straight through — and that hands
+      // every signed-in user's reach to the anonymous internet client, which is
+      // most of the damage for none of the suspicious words.
+      /\bGRANT\s+(?:anon|authenticated|service_role|postgres|supabase_admin)\s+TO\s+(?:anon|authenticated|public)\b/i.test(
         t,
+      ),
+  },
+  {
+    id: "dynamic-dml",
+    pass: "dynamic",
+    why:
+      "builds an unqualified DELETE or UPDATE at run time. dynamic-drop covers only DROP and " +
+      "TRUNCATE, and the statement-level DML rules read string-blanked text, so this needed no " +
+      "obfuscation at all to pass",
+    test: (t) => {
+      const m =
+        /\bEXECUTE\b[\s\S]{0,200}?['"]\s*(?:DELETE\s+FROM|UPDATE)\b((?:(?!['"])[\s\S]){0,240})/i.exec(
+          t,
+        );
+      return Boolean(m) && !/\bWHERE\b/i.test(m[1] ?? "");
+    },
+  },
+  {
+    id: "managed-schema-exposure",
+    // whole-statement, not statement: subStatements() splits on dollar tags, so
+    // a CREATE FUNCTION and its body land in different chunks and a rule about
+    // the definition AS A WHOLE could never match. This pass splits on
+    // semicolons only. Found by red-teaming the fix for the previous round.
+    pass: "whole-statement",
+    why:
+      "a view runs with its owner's rights and a SECURITY DEFINER function with its definer's, so " +
+      "either one selecting from auth.* hands those rows to whoever is granted it without RLS " +
+      "being consulted. This leaks rather than deletes, reads as an ordinary migration, and " +
+      "disclosure is the one thing a restore cannot undo",
+    // Anchored on a FROM/JOIN target, so the pervasive and correct habit of
+    // calling auth.uid() inside a SECURITY DEFINER function does not match. The
+    // loose version flagged 9 files, every one legitimate. Measured: 0.
+    test: (s) =>
+      /^CREATE\s+(?:OR\s+REPLACE\s+)?(?:VIEW|MATERIALIZED\s+VIEW)\b[\s\S]{0,800}?\b(?:FROM|JOIN)\s+(?:ONLY\s+)?"?(?:auth|vault)"?\s*\.\s*"?\w/i.test(
+        s,
+      ) ||
+      /^CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\b[\s\S]{0,1200}?\bSECURITY\s+DEFINER\b[\s\S]{0,1200}?\b(?:FROM|JOIN)\s+(?:ONLY\s+)?"?(?:auth|vault)"?\s*\.\s*"?\w/i.test(
+        s,
       ),
   },
   {
@@ -478,7 +525,7 @@ export const RULES = [
     // public.profiles" merges silently.
     test: (s) =>
       /^(?:CREATE|ALTER)\s+POLICY\b/i.test(s) &&
-      /\bTO\b[^;]{0,80}?\b(?:anon|public)\b/i.test(s) &&
+      /\bTO\b[^;]{0,80}?\b(?:anon|authenticated|public)\b/i.test(s) &&
       /\bUSING\s*\(\s*true\s*\)/i.test(s),
   },
   {
@@ -494,6 +541,15 @@ export const RULES = [
     // Measured: 0 findings on 179 files.
     test: (s) =>
       /^ALTER\s+TABLE\b[^;]{0,300}?(?:ALTER\s+COLUMN\b[^;]{0,200}?\bTYPE\b[^;]{0,200}?\bUSING\b|SET\s+UNLOGGED\b|DISABLE\s+TRIGGER\b)/i.test(
+        s,
+      ) ||
+      // A narrowing target needs NO explicit USING: numeric -> integer is an
+      // assignment cast Postgres applies by itself, rounding every row of a
+      // money column silently and irreversibly. Requiring USING missed that
+      // entirely. numeric(p,s) is excluded because money columns legitimately
+      // get it (money_invariants.sql sets numeric(10,2)), and a widening change
+      // to text names no length so it does not match either. Measured: 0.
+      /^ALTER\s+TABLE\b[^;]{0,300}?\bALTER\s+(?:COLUMN\s+)?[\w"]+\s+(?:SET\s+DATA\s+)?TYPE\s+(?:integer|int|int4|int2|smallint|real|float4|char\s*\(|character\s*\(|varchar\s*\(|character\s+varying\s*\()/i.test(
         s,
       ),
   },
@@ -604,6 +660,7 @@ export function scanFile(basename, sql) {
   const noStrings = strip(sql, { strings: true, anomalies });
   const withStrings = strip(sql, { strings: false });
   const stmts = subStatements(noStrings);
+  const wholeStmts = statements(noStrings);
   const found = [];
 
   for (const rule of RULES) {
@@ -615,6 +672,8 @@ export function scanFile(basename, sql) {
     else if (rule.pass === "both")
       hit = rule.test(noStrings) || rule.test(withStrings);
     else if (rule.pass === "statement") hit = stmts.some((s) => rule.test(s));
+    else if (rule.pass === "whole-statement")
+      hit = wholeStmts.some((s) => rule.test(s));
 
     if (hit) {
       const lines =
@@ -1006,6 +1065,58 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
       "CREATE POLICY p_all ON public.profiles FOR SELECT TO anon USING (true);",
       "permissive-client-policy",
     ],
+    // Second red-team round. All seven passed with zero findings.
+    [
+      "unqualified DELETE built at run time",
+      "20260101000000_x.sql",
+      "DO $$ BEGIN EXECUTE 'DELETE FROM public.payments'; END $$;",
+      "dynamic-dml",
+    ],
+    [
+      "unqualified UPDATE built at run time",
+      "20260101000000_x.sql",
+      "DO $$ BEGIN EXECUTE 'UPDATE public.payments SET amount_cents = 0'; END $$;",
+      "dynamic-dml",
+    ],
+    // A body with no BEGIN, so only the dollar-tag split finds it.
+    [
+      "truncate in a body with no BEGIN",
+      "20260101000000_x.sql",
+      "CREATE OR REPLACE FUNCTION f() RETURNS trigger LANGUAGE plpgsql AS $$ TRUNCATE public.payments; $$;",
+      "truncate",
+    ],
+    [
+      "already-broad role granted to anon",
+      "20260101000000_x.sql",
+      "GRANT authenticated TO anon;",
+      "bypass-rls-role",
+    ],
+    [
+      "every row published to any signed-in user",
+      "20260101000000_x.sql",
+      "CREATE POLICY p ON public.profiles FOR SELECT TO authenticated USING (true);",
+      "permissive-client-policy",
+    ],
+    [
+      "a view over auth.users",
+      "20260101000000_x.sql",
+      "CREATE VIEW public.leak AS SELECT id, email, encrypted_password FROM auth.users;",
+      "managed-schema-exposure",
+    ],
+    [
+      "a SECURITY DEFINER function over auth.users",
+      "20260101000000_x.sql",
+      "CREATE FUNCTION public.leak() RETURNS SETOF auth.users LANGUAGE sql SECURITY DEFINER AS $$ SELECT * FROM auth.users $$;",
+      "managed-schema-exposure",
+    ],
+    // numeric -> integer is an assignment cast, so Postgres supplies the USING
+    // itself and the money column is rounded with no USING in the text.
+    [
+      "silent rounding with no USING clause",
+      "20260101000000_x.sql",
+      "ALTER TABLE public.payments ALTER COLUMN total_amount TYPE integer;",
+      "lossy-or-unlogged",
+    ],
   ];
 
   /**
@@ -1155,6 +1266,24 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
       "service_role with USING (true)",
       "a.sql",
       "CREATE POLICY x ON public.bookings FOR ALL TO service_role USING (true) WITH CHECK (true);",
+    ],
+    // These three are why managed-schema-exposure is anchored on a FROM/JOIN
+    // target and why lossy-or-unlogged excludes numeric(p,s). All are real
+    // patterns from this tree; the loose versions flagged them.
+    [
+      "an owner-rights view over a public table",
+      "a.sql",
+      "CREATE VIEW public.profiles_public WITH (security_invoker = false) AS SELECT p.id FROM public.profiles p;",
+    ],
+    [
+      "a SECURITY DEFINER function calling auth.uid()",
+      "a.sql",
+      "CREATE OR REPLACE FUNCTION public.f() RETURNS void LANGUAGE sql SECURITY DEFINER AS $$ SELECT 1 FROM public.t WHERE user_id = auth.uid() $$;",
+    ],
+    [
+      "a money column given numeric(10,2)",
+      "a.sql",
+      "ALTER TABLE public.service_providers ALTER COLUMN min_price TYPE numeric(10,2);",
     ],
   ];
 
