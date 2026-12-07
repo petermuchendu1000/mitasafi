@@ -5,6 +5,7 @@ import { ArrowLeft } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
 import { getAccountErasureRequest } from "@/lib/erasure/request";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import headerStyles from "../jobs/[id]/job-detail.module.css";
 import { getNotificationPreferences } from "./actions";
 import { SettingsClient } from "./SettingsClient";
@@ -21,11 +22,12 @@ export default async function SettingsPage() {
   const { user } = await getCachedUser();
   if (!user) redirect(`/login?redirectTo=${encodeURIComponent(settingsPath)}`);
 
-  const [{ data }, { error, ...preferences }, closureRequest] =
+  const [{ data }, { error, ...preferences }, closureRequest, showAccountData] =
     await Promise.all([
       getProviderWithProfile(user.id),
       getNotificationPreferences(),
       getAccountErasureRequest(user.id),
+      isAccountDataExportEnabled(),
     ]);
   if (!data?.hasProviderRole) return null;
 
@@ -56,6 +58,7 @@ export default async function SettingsPage() {
       </header>
       <SettingsClient
         closureRequest={closureRequest}
+        showAccountData={showAccountData}
         initialPreferences={error ? null : preferences}
         signInPhone={user.phone ? `+${user.phone.replace(/^\+/, "")}` : null}
         signInEmail={user.email ?? null}

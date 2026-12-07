@@ -2,14 +2,27 @@
 
 import { useActionState, useState } from "react";
 import { Save } from "lucide-react";
+import type { FeatureFlagDefinition } from "@/lib/feature-flags/definitions";
 import type { AdminFlag } from "@/lib/services/admin-feature-flags";
 import { changeRollout } from "./actions";
-import { featureHref, rolloutAudience, rolloutState } from "./feature-view";
+import {
+  accountDataAvailability,
+  featureHref,
+  rolloutAudience,
+  rolloutState,
+} from "./feature-view";
 import styles from "./features.module.css";
 
 const presets = [0, 10, 25, 50, 100];
 
-export function RolloutEditor({ flag }: { flag: AdminFlag }) {
+export function RolloutEditor({
+  flag,
+  definition,
+}: {
+  flag: AdminFlag;
+  definition: FeatureFlagDefinition;
+}) {
+  const binary = definition.mode === "switch";
   const [enabled, setEnabled] = useState(flag.enabled);
   const [percentage, setPercentage] = useState(String(flag.percentage));
   const [reason, setReason] = useState("");
@@ -28,15 +41,19 @@ export function RolloutEditor({ flag }: { flag: AdminFlag }) {
   return (
     <section className={styles.panel} aria-labelledby="edit-rollout">
       <header>
-        <h2 id="edit-rollout">Change rollout</h2>
+        <h2 id="edit-rollout">
+          {binary ? "Change availability" : "Change rollout"}
+        </h2>
         <p>
-          Changes apply the next time visitors load the services browse page.
+          {binary
+            ? "Changes apply the next time users open Settings or request a download."
+            : "Changes apply the next time visitors load the services browse page."}
         </p>
       </header>
       <form action={action} className={styles.form} aria-busy={pending}>
         <fieldset disabled={pending || state.stale} className={styles.fields}>
           <label className={styles.switchRow}>
-            <span>Feature enabled</span>
+            <span>{binary ? "Enable Account data" : "Feature enabled"}</span>
             <span className={styles.switchControl}>
               <input
                 type="checkbox"
@@ -50,41 +67,43 @@ export function RolloutEditor({ flag }: { flag: AdminFlag }) {
             </span>
           </label>
 
-          <div className={styles.field}>
-            <label htmlFor="rollout-percentage">Rollout percentage</label>
-            <div className={styles.percentInput}>
-              <input
-                id="rollout-percentage"
-                name="percentage"
-                type="number"
-                inputMode="numeric"
-                min={0}
-                max={100}
-                step={1}
-                required
-                value={percentage}
-                onChange={(event) => setPercentage(event.target.value)}
-                aria-describedby={showEffect ? "rollout-effect" : undefined}
-              />
-              <span aria-hidden="true">%</span>
+          {!binary && (
+            <div className={styles.field}>
+              <label htmlFor="rollout-percentage">Rollout percentage</label>
+              <div className={styles.percentInput}>
+                <input
+                  id="rollout-percentage"
+                  name="percentage"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={100}
+                  step={1}
+                  required
+                  value={percentage}
+                  onChange={(event) => setPercentage(event.target.value)}
+                  aria-describedby={showEffect ? "rollout-effect" : undefined}
+                />
+                <span aria-hidden="true">%</span>
+              </div>
+              <div
+                className={styles.presets}
+                role="group"
+                aria-label="Rollout presets"
+              >
+                {presets.map((preset) => (
+                  <button
+                    key={preset}
+                    type="button"
+                    aria-pressed={value === preset}
+                    onClick={() => setPercentage(String(preset))}
+                  >
+                    {preset}%
+                  </button>
+                ))}
+              </div>
             </div>
-            <div
-              className={styles.presets}
-              role="group"
-              aria-label="Rollout presets"
-            >
-              {presets.map((preset) => (
-                <button
-                  key={preset}
-                  type="button"
-                  aria-pressed={value === preset}
-                  onClick={() => setPercentage(String(preset))}
-                >
-                  {preset}%
-                </button>
-              ))}
-            </div>
-          </div>
+          )}
 
           <div
             id="rollout-effect"
@@ -95,11 +114,21 @@ export function RolloutEditor({ flag }: { flag: AdminFlag }) {
             {showEffect && (
               <>
                 <strong>
-                  {value === null
-                    ? "Choose a percentage"
-                    : rolloutState(enabled, value)}
+                  {binary
+                    ? enabled
+                      ? "On"
+                      : "Off"
+                    : value === null
+                      ? "Choose a percentage"
+                      : rolloutState(enabled, value)}
                 </strong>
-                {value !== null && <p>{rolloutAudience(enabled, value)}</p>}
+                {value !== null && (
+                  <p>
+                    {binary
+                      ? accountDataAvailability(enabled)
+                      : rolloutAudience(enabled, value)}
+                  </p>
+                )}
               </>
             )}
           </div>
@@ -134,7 +163,7 @@ export function RolloutEditor({ flag }: { flag: AdminFlag }) {
         )}
         {state.stale && (
           <a className={styles.link} href={featureHref(flag.key)}>
-            Reload rollout
+            {binary ? "Reload status" : "Reload rollout"}
           </a>
         )}
       </form>

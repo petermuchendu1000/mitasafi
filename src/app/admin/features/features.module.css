@@ -55,6 +55,11 @@
   list-style: none;
 }
 
+.list {
+  display: grid;
+  gap: 10px;
+}
+
 .flagRow,
 .panel {
   border: 1px solid var(--line);

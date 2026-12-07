@@ -2,13 +2,17 @@ import "server-only";
 
 import { z } from "zod";
 import {
-  providerComparisonFlag,
-  providerComparisonSettings,
+  featureFlagSettings,
+  getFeatureFlagDefinition,
+  type FeatureFlagKey,
 } from "@/lib/feature-flags/definitions";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 
-const flagKey = z.literal(providerComparisonFlag.key);
+const flagKey = z.custom<FeatureFlagKey>(
+  (key) =>
+    typeof key === "string" && getFeatureFlagDefinition(key) !== undefined,
+);
 const revision = z.number().int().min(1).max(2_147_483_647);
 const rollout = z.number().int().min(0).max(100);
 const versionTime = z.string().datetime({ offset: true });
@@ -66,7 +70,8 @@ export async function getAdminFeatureFlag(
   key: string,
   includeHistory = false,
 ): Promise<FeatureFlagResult> {
-  if (!flagKey.safeParse(key).success) return { kind: "missing" };
+  const definition = getFeatureFlagDefinition(key);
+  if (!definition) return { kind: "missing" };
   try {
     const { userId, error } = await requireAdmin();
     if (error || !userId) return { kind: "error" };
@@ -87,7 +92,7 @@ export async function getAdminFeatureFlag(
     const parsed = settingRow.safeParse(row.data);
     if (!parsed.success) return { kind: "error" };
     const value = parsed.data;
-    const settings = providerComparisonSettings(value);
+    const settings = featureFlagSettings(definition, value);
     const flag = {
       key: value.flag_key,
       enabled: settings.isEnabled,
@@ -144,10 +149,18 @@ export async function saveAdminFeatureFlag(
 ) {
   const checked = flagChangeSchema.safeParse(input);
   if (!checked.success) return "invalid" as const;
+  const { key, revision, enabled, percentage, reason } = checked.data;
+  const definition = getFeatureFlagDefinition(key);
+  if (
+    !definition ||
+    (definition.mode === "switch" &&
+      percentage !== definition.defaultPercentage)
+  ) {
+    return "invalid" as const;
+  }
   try {
     const { userId, error: authError } = await requireAdmin();
     if (authError || !userId) return "denied" as const;
-    const { key, revision, enabled, percentage, reason } = checked.data;
     const { data, error } = await createAdminClient().rpc(
       "update_admin_feature_flag",
       {

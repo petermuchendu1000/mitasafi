@@ -1,11 +1,15 @@
 /** @jest-environment node */
 
 import { getCachedUser } from "@/lib/cache/queries";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { POST } from "./route";
 
 jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("@/lib/cache/queries", () => ({ getCachedUser: jest.fn() }));
+jest.mock("@/lib/feature-flags/account-data-export", () => ({
+  isAccountDataExportEnabled: jest.fn(),
+}));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const origin = "http://localhost:4000";
@@ -31,6 +35,7 @@ function send(body: unknown = payload, caller = origin) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  jest.mocked(isAccountDataExportEnabled).mockResolvedValue(true);
   jest.mocked(getCachedUser).mockResolvedValue({
     user: { id: userId } as NonNullable<
       Awaited<ReturnType<typeof getCachedUser>>["user"]
@@ -43,6 +48,17 @@ beforeEach(() => {
       typeof createAdminClient
     >);
   response.mockResolvedValue({ data: archive, error: null });
+});
+
+test("refuses a direct download while the export is off, including an already-open tab", async () => {
+  jest.mocked(isAccountDataExportEnabled).mockResolvedValue(false);
+
+  const response = await POST(send());
+  expect(response.status).toBe(404);
+  expect(response.headers.get("cache-control")).toContain("no-store");
+  expect(response.headers.has("content-disposition")).toBe(false);
+  expect(getCachedUser).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
 });
 
 test("downloads the exact requested archive for the verified user with private headers", async () => {

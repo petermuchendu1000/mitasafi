@@ -2,7 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, ArrowUpRight } from "lucide-react";
-import { providerComparisonFlag } from "@/lib/feature-flags/definitions";
+import { getFeatureFlagDefinition } from "@/lib/feature-flags/definitions";
 import { getAdminFeatureFlag } from "@/lib/services/admin-feature-flags";
 import { CurrentRollout } from "../CurrentRollout";
 import { RolloutEditor } from "../RolloutEditor";
@@ -22,7 +22,9 @@ export default async function AdminFeaturePage({
   params: Promise<{ key: string }>;
 }) {
   const { key } = await params;
-  if (key !== providerComparisonFlag.key) notFound();
+  const definition = getFeatureFlagDefinition(key);
+  if (!definition) notFound();
+  const binary = definition.mode === "switch";
   const result = await getAdminFeatureFlag(key, true);
 
   return (
@@ -32,32 +34,38 @@ export default async function AdminFeaturePage({
       </Link>
       <header className={styles.caseHeader}>
         <div className={styles.heading}>
-          <h1 id="feature-title">{providerComparisonFlag.name}</h1>
-          <p>{providerComparisonFlag.description}</p>
+          <h1 id="feature-title">{definition.name}</h1>
+          <p>{definition.description}</p>
         </div>
-        <Link
-          className={styles.link}
-          href={providerComparisonFlag.href}
-          prefetch={false}
-        >
-          Open services browse <ArrowUpRight size={16} aria-hidden="true" />
-        </Link>
+        {!binary && (
+          <Link className={styles.link} href={definition.href} prefetch={false}>
+            Open services browse <ArrowUpRight size={16} aria-hidden="true" />
+          </Link>
+        )}
       </header>
 
       {result.kind === "found" ? (
         <>
           <div className={styles.caseGrid}>
-            <CurrentRollout flag={result.flag} />
-            <RolloutEditor key={result.flag.revision} flag={result.flag} />
+            <CurrentRollout definition={definition} flag={result.flag} />
+            <RolloutEditor
+              key={result.flag.revision}
+              definition={definition}
+              flag={result.flag}
+            />
           </div>
           <section className={styles.panel} aria-labelledby="rollout-history">
-            <h2 id="rollout-history">Rollout history</h2>
+            <h2 id="rollout-history">
+              {binary ? "Change history" : "Rollout history"}
+            </h2>
             {result.hasOlderChanges && (
               <p className={styles.muted}>Showing the latest 20 changes.</p>
             )}
             {result.changes === null ? (
               <p className={styles.muted} role="status">
-                Couldn’t load rollout history.
+                {binary
+                  ? "Couldn’t load change history."
+                  : "Couldn’t load rollout history."}
               </p>
             ) : result.changes.length === 0 ? (
               <p className={styles.muted}>No changes recorded yet.</p>
@@ -67,15 +75,23 @@ export default async function AdminFeaturePage({
                   <li key={entry.id}>
                     <p className={styles.transition}>
                       <span>
-                        {rolloutHistoryLabel(
-                          entry.previous_enabled,
-                          entry.previous_rollout,
-                        )}
+                        {binary
+                          ? entry.previous_enabled
+                            ? "On"
+                            : "Off"
+                          : rolloutHistoryLabel(
+                              entry.previous_enabled,
+                              entry.previous_rollout,
+                            )}
                       </span>
                       <span className={styles.srOnly}> changed to </span>
                       <ArrowRight size={15} aria-hidden="true" />
                       <strong>
-                        {rolloutHistoryLabel(entry.enabled, entry.rollout)}
+                        {binary
+                          ? entry.enabled
+                            ? "On"
+                            : "Off"
+                          : rolloutHistoryLabel(entry.enabled, entry.rollout)}
                       </strong>
                     </p>
                     <p>{entry.reason}</p>
@@ -94,8 +110,8 @@ export default async function AdminFeaturePage({
         <div className={styles.panel} role="status">
           <h2>
             {result.kind === "missing"
-              ? "Rollout setup is unavailable"
-              : "Couldn’t load the rollout"}
+              ? "Feature setup is unavailable"
+              : "Couldn’t load the feature"}
           </h2>
           <a className={styles.link} href={featureHref(key)}>
             Try again

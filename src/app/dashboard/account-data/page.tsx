@@ -1,10 +1,11 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { redirect } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ShieldCheck } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { Logo } from "@/components/ui/Logo";
 import { LEGAL_CONTACT_EMAIL } from "@/lib/site/legal";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import {
   accountDataBack,
   accountDataHref,
@@ -18,6 +19,8 @@ import {
 import { ExportForm } from "./ExportForm";
 import styles from "./account-data.module.css";
 
+export const dynamic = "force-dynamic";
+
 export const metadata: Metadata = {
   title: "Account data | MitaSafi",
   robots: { index: false, follow: false },
@@ -28,6 +31,8 @@ export default async function AccountDataPage({
 }: {
   searchParams: Promise<{ from?: string | string[] }>;
 }) {
+  if (!(await isAccountDataExportEnabled())) notFound();
+
   const { from } = await searchParams;
   const href = accountDataHref(accountDataSource(from));
   const userId = await getAccountDataOwner();

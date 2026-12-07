@@ -25,6 +25,12 @@ export function rolloutAudience(enabled: boolean, percentage: number) {
   return "Available to a consistent group of signed-in accounts. Guests are excluded during partial rollout.";
 }
 
+export function accountDataAvailability(enabled: boolean) {
+  return enabled
+    ? "Signed-in users can open Account data and download their own records."
+    : "Users can’t see Account data or download their records from Settings.";
+}
+
 const dateFormat = new Intl.DateTimeFormat("en-KE", {
   dateStyle: "medium",
   timeStyle: "short",

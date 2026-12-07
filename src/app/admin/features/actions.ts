@@ -2,19 +2,28 @@
 
 import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { providerComparisonFlag } from "@/lib/feature-flags/definitions";
+import {
+  getFeatureFlagDefinition,
+  type FeatureFlagKey,
+} from "@/lib/feature-flags/definitions";
 import { saveAdminFeatureFlag } from "@/lib/services/admin-feature-flags";
 import { featureHref, featuresPath } from "./feature-view";
 
 export type RolloutState = { error?: string; stale?: boolean };
 
 export async function changeRollout(
-  key: typeof providerComparisonFlag.key,
+  key: FeatureFlagKey,
   revision: number,
   _previous: RolloutState,
   form: FormData,
 ): Promise<RolloutState> {
-  const percentage = form.get("percentage");
+  const definition = getFeatureFlagDefinition(key);
+  if (!definition) return { error: "This feature is unavailable." };
+
+  const percentage =
+    definition.mode === "rollout"
+      ? form.get("percentage")
+      : String(definition.defaultPercentage);
   const reason = form.get("reason");
   if (
     typeof percentage !== "string" ||
@@ -41,20 +50,25 @@ export async function changeRollout(
   if (outcome === "updated" || outcome === "unchanged") {
     revalidatePath(featuresPath);
     revalidatePath(featureHref(key));
-    revalidatePath(providerComparisonFlag.href);
+    for (const path of definition.affectedPaths) revalidatePath(path);
     redirect(featureHref(key));
   }
   if (outcome === "stale" || outcome === "not_found") {
     return {
       error:
-        "This rollout changed while you were editing. Reload the saved settings before trying again.",
+        definition.mode === "rollout"
+          ? "This rollout changed while you were editing. Reload the saved settings before trying again."
+          : "This feature changed while you were editing. Reload to see its current status.",
       stale: true,
     };
   }
   if (outcome === "denied")
     return { error: "Your admin session couldn’t be verified. Sign in again." };
   return {
-    error: "Couldn’t confirm the update. Reload to check the current rollout.",
+    error:
+      definition.mode === "rollout"
+        ? "Couldn’t confirm the update. Reload to check the current rollout."
+        : "Couldn’t confirm the update. Reload to check the current status.",
     stale: true,
   };
 }

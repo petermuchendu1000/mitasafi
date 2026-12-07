@@ -14,6 +14,7 @@ type State =
   | "working"
   | "downloaded"
   | "signed_out"
+  | "disabled"
   | "too_large"
   | "busy"
   | "invalid"
@@ -24,6 +25,7 @@ const statusMessages: Record<State, string> = {
   working: "Preparing your file…",
   downloaded: "Download started. Check your downloads for the JSON file.",
   signed_out: "Your session expired. Sign in again to download your data.",
+  disabled: "Downloads are currently unavailable. Return to Settings.",
   too_large:
     "This selection is too large. Try one section at a time or choose a shorter date range.",
   busy: "You’ve made several downloads. Wait a minute and try again.",
@@ -76,13 +78,15 @@ export function ExportForm({
         setState(
           response.status === 401
             ? "signed_out"
-            : response.status === 413
-              ? "too_large"
-              : response.status === 429
-                ? "busy"
-                : response.status === 400
-                  ? "invalid"
-                  : "error",
+            : response.status === 404
+              ? "disabled"
+              : response.status === 413
+                ? "too_large"
+                : response.status === 429
+                  ? "busy"
+                  : response.status === 400
+                    ? "invalid"
+                    : "error",
         );
         return;
       }

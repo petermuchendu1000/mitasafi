@@ -1,6 +1,7 @@
 import { createRateLimiter } from "@/lib/security/rate-limit";
 import { SITE_URL } from "@/lib/site/urls";
 import { localExportDate } from "@/lib/account-data/options";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import {
   buildAccountDataFile,
   exportSelection,
@@ -84,6 +85,7 @@ export async function POST(request: Request) {
   ) {
     return problem("invalid", 415);
   }
+  if (!(await isAccountDataExportEnabled())) return problem("not_found", 404);
 
   const userId = await getAccountDataOwner();
   if (!userId) return problem("signed_out", 401);

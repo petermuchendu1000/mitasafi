@@ -353,6 +353,10 @@ curl -H "Authorization: Bearer $CRON_SECRET" https://<site>/api/cron/erasure-que
 
 ## 10. Account data download
 
+The download is off by default. An admin can turn it on in **Admin → Feature flags →
+Account data**. While it is off, Settings hides the download link and the page
+and export endpoint refuse access.
+
 The **Download your data** link in Settings opens `/dashboard/account-data`.
 The file is generated on demand for the verified signed-in account, delivered
 as versioned JSON, and never stored as an export archive. The endpoint returns

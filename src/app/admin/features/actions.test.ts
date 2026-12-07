@@ -71,3 +71,39 @@ test("stale edits prompt a reload without reporting a successful save", async ()
   expect(revalidatePath).not.toHaveBeenCalled();
   expect(redirect).not.toHaveBeenCalled();
 });
+
+test.each([
+  { enabled: true, forgedPercentage: "12" },
+  { enabled: false, forgedPercentage: null },
+])(
+  "saves Account data as a site-wide switch with enabled=$enabled",
+  async ({ enabled, forgedPercentage }) => {
+    const accountDataKey = "account_data_export";
+    const accountDataDetail = `/admin/features/${accountDataKey}`;
+    const form = new FormData();
+    if (enabled) form.set("enabled", "yes");
+    if (forgedPercentage) form.set("percentage", forgedPercentage);
+    form.set("reason", "Update Account data availability");
+    jest.mocked(saveAdminFeatureFlag).mockResolvedValue("updated");
+
+    await expect(changeRollout(accountDataKey, 2, {}, form)).rejects.toThrow(
+      "redirect",
+    );
+    expect(saveAdminFeatureFlag).toHaveBeenCalledWith({
+      key: accountDataKey,
+      revision: 2,
+      enabled,
+      percentage: 100,
+      reason: "Update Account data availability",
+    });
+    expect(jest.mocked(revalidatePath).mock.calls).toEqual([
+      ["/admin/features"],
+      [accountDataDetail],
+      ["/dashboard/account-data"],
+      ["/dashboard/settings"],
+      ["/dashboard/provider/settings"],
+      ["/dashboard/landlord/settings"],
+    ]);
+    expect(redirect).toHaveBeenCalledWith(accountDataDetail);
+  },
+);

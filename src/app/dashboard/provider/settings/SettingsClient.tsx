@@ -71,6 +71,7 @@ const visibilityCopy = {
 
 interface SettingsClientProps {
   closureRequest: AccountErasureRequest | null;
+  showAccountData?: boolean;
   initialPreferences: NotificationPreferences | null;
   signInPhone: string | null;
   signInEmail: string | null;
@@ -79,6 +80,7 @@ interface SettingsClientProps {
 
 export function SettingsClient({
   closureRequest,
+  showAccountData = false,
   initialPreferences,
   signInPhone,
   signInEmail,
@@ -275,16 +277,22 @@ export function SettingsClient({
               </div>
             </li>
           )}
-          <li>
-            <Link className={styles.row} href={accountDataHref("provider")}>
-              <Download size={20} strokeWidth={1.65} aria-hidden="true" />
-              <div className={styles.rowText}>
-                <strong>Download your data</strong>
-                <p>Get a file with your account and business records.</p>
-              </div>
-              <ChevronRight size={16} aria-hidden="true" />
-            </Link>
-          </li>
+          {showAccountData && (
+            <li>
+              <Link
+                className={styles.row}
+                href={accountDataHref("provider")}
+                prefetch={false}
+              >
+                <Download size={20} strokeWidth={1.65} aria-hidden="true" />
+                <div className={styles.rowText}>
+                  <strong>Download your data</strong>
+                  <p>Get a file with your account and business records.</p>
+                </div>
+                <ChevronRight size={16} aria-hidden="true" />
+              </Link>
+            </li>
+          )}
           <li>
             <a className={styles.row} href={`mailto:${SUPPORT_EMAIL}`}>
               <LifeBuoy size={20} strokeWidth={1.65} aria-hidden="true" />

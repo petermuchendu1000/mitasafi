@@ -19,6 +19,7 @@
 
 import type { Metadata } from "next";
 import { readAccountErasureRequest } from "@/lib/erasure/request-status";
+import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
 import { createClient } from "@/lib/supabase/server";
 import { SettingsClient } from "./SettingsClient";
 
@@ -43,6 +44,7 @@ export default async function LandlordSettingsPage() {
     { data: buildings },
     { data: payouts },
     { data: sampleUnitRow },
+    showAccountData,
   ] = await Promise.all([
     supabase
       .from("profiles")
@@ -84,6 +86,7 @@ export default async function LandlordSettingsPage() {
       .eq("landlord_id", userId)
       .limit(1)
       .maybeSingle(),
+    isAccountDataExportEnabled(),
   ]);
 
   const settingsMissing = MISSING_TABLE.has(settingsError?.code ?? "");
@@ -91,6 +94,7 @@ export default async function LandlordSettingsPage() {
   return (
     <SettingsClient
       settingsMissing={settingsMissing}
+      showAccountData={showAccountData}
       profile={{
         fullName: profile?.full_name ?? "",
         email: profile?.email ?? user?.email ?? "",

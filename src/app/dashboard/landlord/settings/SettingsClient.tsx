@@ -149,6 +149,7 @@ export function SettingsClient({
   payoutDestinations,
   sampleUnit,
   settingsMissing,
+  showAccountData = false,
 }: {
   profile: SettingsProfile;
   channels: NotificationPreferences;
@@ -158,6 +159,7 @@ export function SettingsClient({
   payoutDestinations: PayoutDestination[];
   sampleUnit: string | null;
   settingsMissing: boolean;
+  showAccountData?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("General");
 
@@ -466,14 +468,17 @@ export function SettingsClient({
                 </Card>
               )}
 
-              <Card title="Account data">
-                <Link
-                  href={accountDataHref("landlord")}
-                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
-                >
-                  Download your data
-                </Link>
-              </Card>
+              {showAccountData && (
+                <Card title="Account data">
+                  <Link
+                    href={accountDataHref("landlord")}
+                    prefetch={false}
+                    className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                  >
+                    Download your data
+                  </Link>
+                </Card>
+              )}
 
               <Card title="Closing your account">
                 <AccountClosureControl
