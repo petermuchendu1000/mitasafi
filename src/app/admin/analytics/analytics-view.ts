@@ -12,15 +12,20 @@ export function analyticsHref(filters: AdminAnalyticsFilters) {
   return `${analyticsPath}?${params}`;
 }
 
-const date = new Intl.DateTimeFormat("en-GB", {
-  dateStyle: "medium",
-  timeZone: "UTC",
-});
-const shortDate = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  timeZone: "UTC",
-});
+const months = [
+  "Jan",
+  "Feb",
+  "Mar",
+  "Apr",
+  "May",
+  "Jun",
+  "Jul",
+  "Aug",
+  "Sep",
+  "Oct",
+  "Nov",
+  "Dec",
+];
 const number = new Intl.NumberFormat("en-KE");
 const compact = new Intl.NumberFormat("en-KE", {
   notation: "compact",
@@ -31,16 +36,20 @@ const currency = new Intl.NumberFormat("en-KE", {
   maximumFractionDigits: 2,
 });
 
-function asDate(day: string) {
-  return new Date(`${day}T00:00:00Z`);
-}
-
 export function fullDateRange(from: string, to: string) {
-  return date.formatRange(asDate(from), asDate(to));
+  // ICU date-range spacing differs between Node and Chromium. Use the same
+  // labels on both to keep the interactive charts hydrated after navigation.
+  const toYear = to.slice(0, 4);
+  const end = `${axisDate(to)} ${toYear}`;
+  if (from === to) return end;
+  if (from.slice(0, 7) === to.slice(0, 7))
+    return `${Number(from.slice(8))}–${end}`;
+  if (from.slice(0, 4) === toYear) return `${axisDate(from)}–${end}`;
+  return `${axisDate(from)} ${from.slice(0, 4)} – ${end}`;
 }
 
 export function axisDate(day: string) {
-  return shortDate.format(asDate(day));
+  return `${Number(day.slice(8))} ${months[Number(day.slice(5, 7)) - 1]}`;
 }
 
 export function formatCount(value: number) {

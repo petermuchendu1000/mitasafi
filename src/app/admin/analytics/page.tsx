@@ -70,15 +70,27 @@ function ReportingPeriod({
               {label}
             </Link>
           ))}
+          <Link
+            href={analyticsHref({
+              period: "custom",
+              from: filters.from || currentDate,
+              to: filters.to || currentDate,
+            })}
+            prefetch={false}
+            aria-current={custom ? "page" : undefined}
+          >
+            Custom dates
+          </Link>
         </nav>
       </div>
-      <CustomDates
-        key={analyticsHref(filters)}
-        dates={filters}
-        issues={issues}
-        currentDate={currentDate}
-        initiallyOpen={custom}
-      />
+      {custom && (
+        <CustomDates
+          key={analyticsHref(filters)}
+          dates={filters}
+          issues={issues}
+          currentDate={currentDate}
+        />
+      )}
       {issues.period && (
         <p className={styles.error} role="alert">
           {issues.period}

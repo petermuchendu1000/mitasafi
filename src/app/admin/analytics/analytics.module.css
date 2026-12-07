@@ -79,7 +79,6 @@
 
 .periods a,
 .textLink,
-.customToggle,
 .notes summary,
 .chartData summary {
   display: inline-flex;
@@ -120,7 +119,6 @@
   display: none;
 }
 
-.customToggle[aria-expanded="true"] svg,
 .notes[open] summary svg:last-child {
   transform: rotate(180deg);
 }
@@ -688,6 +686,12 @@
 .page :is(a, button, input, summary, [tabindex]):focus-visible {
   outline: 2px solid var(--brand-focus);
   outline-offset: 2px;
+}
+
+@media (max-width: 430px) {
+  .periods a {
+    padding-inline: 7px;
+  }
 }
 
 @media (min-width: 560px) {
