@@ -262,6 +262,9 @@ export default async function AdminAnalyticsPage({
           <a className={styles.textLink} href="/admin/analytics/progression">
             Marketplace progression <ArrowRight size={17} aria-hidden="true" />
           </a>
+          <a className={styles.textLink} href="/admin/analytics/demand">
+            Search demand <ArrowRight size={17} aria-hidden="true" />
+          </a>
         </nav>
       </header>
       <ReportingPeriod

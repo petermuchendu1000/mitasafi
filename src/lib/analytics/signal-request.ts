@@ -2,6 +2,7 @@ import "server-only";
 
 import { createRateLimiter, getClientIp } from "@/lib/security/rate-limit";
 import { SITE_URL } from "@/lib/site/urls";
+import { journeyEnabledValue, journeyPreferenceHeader } from "./journey";
 import { analyticsOptedOut } from "./signals";
 
 const maxBytes = 128;
@@ -21,6 +22,13 @@ export function skipMeasurement(headers: Headers) {
     headers.get("sec-gpc") === "1" ||
     headers.get("dnt") === "1" ||
     analyticsOptedOut(headers.get("cookie"))
+  );
+}
+
+export function allowsJourneyMeasurement(headers: Headers) {
+  return (
+    headers.get(journeyPreferenceHeader) === journeyEnabledValue &&
+    !skipMeasurement(headers)
   );
 }
 
@@ -66,6 +74,7 @@ export function isMeasurementJson(headers: Headers) {
 
 export async function readMeasurementPayload(
   body: ReadableStream<Uint8Array> | null,
+  limit = maxBytes,
 ) {
   if (!body) return null;
   const reader = body.getReader();
@@ -77,7 +86,7 @@ export async function readMeasurementPayload(
       const { done, value } = await reader.read();
       if (done) return JSON.parse(text + decoder.decode()) as unknown;
       bytes += value.byteLength;
-      if (bytes > maxBytes) {
+      if (bytes > limit) {
         await reader.cancel();
         return null;
       }

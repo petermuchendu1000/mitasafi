@@ -4,17 +4,15 @@ import { z } from "zod";
 import {
   isJourneyBucket,
   journeyActiveMaxSeconds,
-  journeyEnabledValue,
   journeyKinds,
-  journeyPreferenceHeader,
   journeySurfaces,
 } from "@/lib/analytics/journey";
 import {
+  allowsJourneyMeasurement,
   hasMeasurementQuota,
   isMeasurementJson,
   readMeasurementPayload,
   sameMeasurementOrigin,
-  skipMeasurement,
 } from "@/lib/analytics/signal-request";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -40,11 +38,7 @@ function reply(status: number) {
 
 export async function POST(request: Request) {
   if (!sameMeasurementOrigin(request)) return reply(403);
-  if (
-    skipMeasurement(request.headers) ||
-    request.headers.get(journeyPreferenceHeader) !== journeyEnabledValue
-  )
-    return reply(204);
+  if (!allowsJourneyMeasurement(request.headers)) return reply(204);
   if (!isMeasurementJson(request.headers)) return reply(415);
   if (!hasMeasurementQuota(request.headers)) return reply(429);
 

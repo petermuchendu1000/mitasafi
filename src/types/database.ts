@@ -8120,6 +8120,26 @@ export type Database = {
         Args: { p_admin_id: string; p_start: string; p_end: string };
         Returns: Json;
       };
+      record_marketplace_demand: {
+        Args: {
+          p_market: string;
+          p_area: string;
+          p_category: string;
+          p_budget: string;
+          p_outcome: string;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_demand: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_market: string;
+          p_axis: string;
+        };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

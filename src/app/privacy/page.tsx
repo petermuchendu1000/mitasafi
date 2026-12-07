@@ -205,6 +205,12 @@ export default function PrivacyPage() {
           without storing your browsing history, identity or the exact pages or
           links in the report.
         </p>
+        <p>
+          With the same preference enabled, we count whether searches found
+          results, using recognized marketplace areas, service or home types and
+          broad budget ranges. We do not record the words you search for, a
+          location from your device or an exact budget in these counts.
+        </p>
         <AnalyticsPreference />
       </LegalSection>
 

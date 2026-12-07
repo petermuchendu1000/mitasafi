@@ -2,11 +2,11 @@
 
 ## What we benchmarked
 
-| Platform | Approach | Application to MitaSafi |
-| --- | --- | --- |
-| Meta | Named business events such as view content, search, lead and purchase | Define each marketplace milestone once. Count genuine booking and application outcomes from their source records. |
-| Amazon | Catalog and search analytics show demand, result engagement and downstream purchasing stages | Compare demand with available supply using rental and service segments. Keep transactional progression tied to the underlying request. |
-| Google Analytics | Landing pages, adjacent steps, foreground engagement, scroll and outbound actions | Report public page-group transitions, sources of entry, engaged time and broad action categories. Keep the unit of measurement visible. |
+| Platform         | Approach                                                                                     | Application to MitaSafi                                                                                                                 |
+| ---------------- | -------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------- |
+| Meta             | Named business events such as view content, search, lead and purchase                        | Define each marketplace milestone once. Count genuine booking and application outcomes from their source records.                       |
+| Amazon           | Catalog and search analytics show demand, result engagement and downstream purchasing stages | Compare demand with available supply using rental and service segments. Keep transactional progression tied to the underlying request.  |
+| Google Analytics | Landing pages, adjacent steps, foreground engagement, scroll and outbound actions            | Report public page-group transitions, sources of entry, engaged time and broad action categories. Keep the unit of measurement visible. |
 
 [Meta Pixel standard events](https://business-auth.facebook.com/business/tools/meta-pixel) · [Amazon Brand Analytics](https://sell.amazon.com/blog/brand-analytics) · [Google Analytics pages and path exploration](https://support.google.com/analytics/answer/12926732) · [Google Analytics engagement](https://support.google.com/analytics/answer/11109416) · [Google Analytics automatic events](https://support.google.com/analytics/answer/9234069)
 
@@ -38,6 +38,8 @@ Visits are public route loads. Scroll counts reflect browser scrolling, which ca
 1. Measure successful first result pages and search failures by approved catalogue categories, location group and price band where the search UI supports those fields. A free-text field may trigger an observation without contributing its text.
 2. Report no-match counts, share and volume by segment and business line. Keep browse-only and error outcomes identifiable. Do not infer search-to-purchase attribution from unrelated totals.
 3. Exercise both normal search entry points and the zero-result and error branches. Validate dimensions at both the API and storage boundaries.
+
+**Search demand** counts first result pages for a substantive rental or service search or filter. Generic browsing, sort-only changes and later result pages are outside the measure. The observations report matches, no matches or an unavailable response. No-match share uses successful result pages as its denominator. The selected public area describes the market searched. The report can combine area and category. It keeps aggregate counts for area, category and budget so dimensions can overlap without being added together. Known local area aliases are grouped under a town, and unsupported locations or categories land in an Other bucket. Unsupported budget limits use Custom range. Free text can qualify a search without entering any counter. EAT days and aggregate CSV rows cover the selected window.
 
 ## Phase 4 — Experience and collection quality
 

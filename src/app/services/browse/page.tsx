@@ -10,9 +10,12 @@ import homeStyles from "@/components/landing/HomePage.module.css";
 import { CompareBar, CompareProvidersProvider } from "@/components/services/CompareProviders";
 import { ProviderCard } from "@/components/services/ProviderCard";
 import { ServiceSearchAutocomplete } from "@/components/services/ServiceSearchAutocomplete";
+import { demandArea, demandBudget, demandCategory } from "@/lib/analytics/demand";
 import { SearchResultSignal } from "@/lib/analytics/use-analytics";
+import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { PROVIDERS_PER_PAGE, SERVICE_CATEGORIES } from "@/lib/constants";
 import { isProviderComparisonEnabled } from "@/lib/feature-flags/provider-comparison";
+import { sanitizeSearchQuery } from "@/lib/security/sanitize";
 import { getCategoriesWithSubs } from "@/lib/services/categories";
 import { getProviders } from "@/lib/services/providers";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -77,6 +80,15 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
   const scoped = locationParams(params);
   const filtered = params.toString() !== scoped.toString();
   const ComparisonBoundary = comparisonEnabled ? CompareProvidersProvider : Fragment;
+  const measuresDemand = page === 1 && Boolean(
+    sanitizeSearchQuery(filters.search) || filters.serviceId || areas.length || location ||
+    filters.category?.trim() || filters.subcategory || filters.priceMin !== null ||
+    filters.priceMax !== null || filters.ratingMin !== null || filters.verifiedOnly ||
+    filters.availableNow || filters.instantBooking,
+  );
+  const demandCategorySlug = filters.category ?? (filters.subcategory
+    ? categories.find(({ subcategories }) => subcategories.some(({ slug }) => slug === filters.subcategory))?.slug
+    : undefined);
 
   return (
     <ComparisonBoundary>
@@ -121,6 +133,15 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
             <BrowseControls categories={categories} />
             {!error && page === 1 && (filters.search || filters.serviceId) && (
               <SearchResultSignal surface="service_browse" found={pagination.total > 0} />
+            )}
+            {measuresDemand && (
+              <DemandResultSignal observation={{
+                market: "services",
+                area: demandArea(location?.slug, areas),
+                category: demandCategory("services", demandCategorySlug),
+                budget: demandBudget(filters.priceMin, filters.priceMax),
+                outcome: error ? "unavailable" : pagination.total > 0 ? "matches" : "no_matches",
+              }} />
             )}
 
             <section className={styles.results} id="provider-results" tabIndex={-1} aria-labelledby="provider-results-title">
