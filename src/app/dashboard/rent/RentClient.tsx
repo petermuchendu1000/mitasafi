@@ -1,8 +1,9 @@
 "use client";
 
 import { useState, useTransition } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Home, FileText, Wrench, CalendarClock } from "lucide-react";
+import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
 import type { Statement } from "@/lib/landlord/statement";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { submitRepairRequest } from "./actions";
@@ -265,6 +266,17 @@ function Shell({ children }: { children: React.ReactNode }) {
   return <div className="max-w-4xl space-y-6">{children}</div>;
 }
 
+function RentUpdatesLink() {
+  return (
+    <Link
+      href="/dashboard/rent/updates"
+      className="inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+    >
+      <Bell aria-hidden="true" size={16} /> Rent updates
+    </Link>
+  );
+}
+
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-4 py-2 border-b border-gray-100 last:border-0">
@@ -342,6 +354,7 @@ export function RentClient(
             Try again
           </button>
         </div>
+        <RentUpdatesLink />
       </Shell>
     );
   }
@@ -356,6 +369,7 @@ export function RentClient(
             phone number you signed up with.
           </p>
         </div>
+        <RentUpdatesLink />
       </Shell>
     );
   }
@@ -369,6 +383,7 @@ export function RentClient(
             No current lease. Your landlord keeps the older records.
           </p>
         </div>
+        <RentUpdatesLink />
       </Shell>
     );
   }
@@ -434,9 +449,12 @@ export function RentClient(
             {bathrooms ? ` · ${bathrooms} bath` : ""}
           </p>
         </div>
-        <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
-          {leaseStatus.replace(/_/g, " ")}
-        </span>
+        <div className="flex items-center gap-x-3 self-start flex-wrap">
+          <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
+            {leaseStatus.replace(/_/g, " ")}
+          </span>
+          <RentUpdatesLink />
+        </div>
       </div>
 
       {leaseOptions.length > 1 && (

@@ -8089,6 +8089,35 @@ export type Database = {
         Args: { p_actor_id: string; p_attempt_ids: string[] };
         Returns: Json;
       };
+      get_my_rent_notices: {
+        Args: { p_actor_id: string };
+        Returns: Json;
+      };
+      get_landlord_rent_notice_delivery: {
+        Args: { p_actor_id: string };
+        Returns: Json;
+      };
+      set_my_rent_notice_channel: {
+        Args: { p_actor_id: string; p_channel: string };
+        Returns: Json;
+      };
+      queue_rent_notices: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      claim_rent_notice_deliveries: {
+        Args: { p_limit: number; p_channels: string[] };
+        Returns: Json;
+      };
+      finish_rent_notice_delivery: {
+        Args: { p_delivery_id: string; p_claim_token: string; p_outcome: string; p_provider_id?: string };
+        Returns: Json;
+      };
+      apply_rent_notice_receipt: {
+        Args: { p_channel: string; p_provider_id: string; p_status: string; p_delivery_id?: string };
+        Returns: Json;
+      };
+      stop_rent_notice_whatsapp: { Args: { p_phone: string; p_received_at: string }; Returns: undefined };
       get_tenant_rent_reversal: {
         Args: { p_actor_id: string; p_attempt_id: string };
         Returns: Json;

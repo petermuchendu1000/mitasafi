@@ -72,6 +72,14 @@ const ok = (over: Partial<OkProps> = {}) => {
 describe("tenant record permissions", () => {
   beforeEach(() => submitRepairRequest.mockClear());
 
+  it("links to rent updates from My home before any bills exist", () => {
+    render(<RentClient state="no-lease" />);
+    expect(screen.getByRole("link", { name: "Rent updates" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent/updates",
+    );
+  });
+
   it("links only confirmed payments with a verified receipt in payment history", () => {
     const payment = {
       id: "verified-payment",
