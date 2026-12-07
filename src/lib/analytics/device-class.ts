@@ -1,4 +1,4 @@
-import type { MarketplaceEngagementDevice } from "@/lib/analytics/engagement";
+import type { MarketplaceEngagementDevice } from "./engagement";
 
 const outsideWebDeviceClasses =
   /bot\b|crawler|spider|slurp|headlesschrome|lighthouse|facebookexternalhit|\b(?:curl|wget)\/|\b(?:smart[ -]?tv|hbbtv|googletv|appletv|android tv|bravia|netcast|viera|roku|crkey|aft[a-z0-9]+|xbox|playstation|nintendo|watchos)\b/i;

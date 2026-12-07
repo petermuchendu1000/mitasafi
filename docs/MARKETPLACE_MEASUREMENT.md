@@ -53,30 +53,33 @@ The application stores records needed to provide the marketplace. These include 
 
 The former `analytics_events` and `search_queries` datasets can contain legacy data. Browser writes are disabled and there is no active application writer. Historical raw rows are excluded from these reports and remain subject to the existing privacy workflows.
 
-## Coverage gaps
+## Expanded admin reports
 
-| Gap                         | What the report cannot answer today                                                                                                                                                                                                                                           |
-| --------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Acquisition and geography   | How much demand came from each marketing channel, campaign, county, town, category, or price band. The tracker has no acquisition fields or demand segments beyond the page group.                                                                                            |
-| Journey and retention       | How many distinct people returned, how often they returned, or which individual visit led to a booking or purchase. Aggregate volumes cannot establish an attributed conversion funnel.                                                                                       |
-| Page and workflow coverage  | Most SEO landing, authentication, onboarding and private dashboard actions are outside the public tracker. Product records cover the outcome counts above. Initial steps, validation failures, abandonment, verification steps, and favorites are not counted in this report. |
-| Search quality              | Search results and zero results are counted. The report cannot rank which categories or areas most often lack matches, or distinguish slow and failed requests.                                                                                                               |
-| Device detail and apps      | Browser family, OS and viewport are not dimensions. Home-screen launches of the web app use the same web counters on measured routes. There is no installed-versus-browser split or native mobile telemetry in this repository.                                               |
-| Experience and data quality | There is no centralized real-user page speed, responsiveness, layout shift, error-rate report, or collector health dashboard.                                                                                                                                                 |
+| Report                  | What it adds                                                                                                                                                             |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Site journeys           | Public page groups, broad entry channels, adjacent movements, estimated active time, scroll milestones, outbound action categories and detected standalone web launches. |
+| Marketplace progression | Booking and application cohorts tied to actual records, documented milestones and current states, provider response and rental decision timing.                          |
+| Search demand           | Matches, no matches and unavailable responses by market, area, category, budget, and area plus category.                                                                 |
+| Site experience         | Web Vitals rating distributions and their 75th-percentile rating, browser error categories, and accepted measurements across collectors.                                 |
 
-The optional analytics preference, Global Privacy Control, and Do Not Track can suppress requests. Disabled scripts, tracking blockers, a lost connection, validation errors, throttling, and failed writes can also reduce counts. The tracker does not replay failed events. The platform cannot infer how many people are missing from these totals. The preference leaves operational marketplace records available for their service purpose.
+[Detailed definitions and milestones](ANALYTICS_MILESTONES.md)
 
-## Additional measurement priorities
+## Remaining coverage limits
 
-1. Add aggregate collector health (received, accepted, throttled, failed) and record coverage dates for each instrumentation release. Report counts separately from user activity and keep opt-out handling independent.
-2. Count onboarding and transaction milestones and categorized failures, including booking, inquiry, listing and verification starts and outcomes. Derive completion time from workflow timestamps where the records support it.
-3. Measure service and rental demand with approved category, area and price bands. Capture coarse acquisition and campaign categories where their values can be validated. Use route-level p75 Core Web Vitals and fixed error categories to identify slow and broken flows.
+| Area                       | Limits                                                                                                                                                                                                             |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Acquisition and browsing   | Entry channels can be inferred from a visible referrer or a recognized campaign medium. Campaign-by-campaign attribution, browser history, subsequent external browsing and other tabs are outside the report.     |
+| People and retention       | Reports count events, routes, observations, bookings and applications. They cannot count distinct or returning people or connect a specific visit to a completed order.                                            |
+| Page and workflow coverage | Public page groups include SEO landing, sign-in and sign-up pages. Authentication results, detailed onboarding, verification steps, favorites and private dashboard interactions are outside this browser tracker. |
+| Search quality             | Search demand analyzes approved filters and separates failed result loads from no matches. It cannot identify the most frequent raw search phrases or link individual search observations to purchases.            |
+| Device and apps            | The device buckets are estimates. Site journeys distinguishes detected standalone web launches. Browser version, device model, OS version, and native app telemetry are outside this repository’s measurements.    |
+| Collection and reliability | The report observes stored counts, field ratings and reported error categories. Blocked, disabled, lost or stopped requests do not expose a complete attempt denominator.                                          |
 
-Optional analytics excludes raw search and form text, private messages and uploads, exact location, persistent device identifiers, cross-device linking, fingerprinting, and session replay. Measure additional questions with purpose-built aggregate categories.
+Global Privacy Control, Do Not Track and the analytics preferences can suppress collection. Disabled scripts, blockers, lost connections, validation errors, throttling and failed writes can reduce counts. The tracker does not replay failed events. Older optional data may cover fewer dimensions. Raw search and form text, private messages and uploads, exact location, persistent device identifiers, cross-device linking, fingerprinting and session replay are excluded from the optional analytics streams. Operational outcomes use the separate records that support marketplace workflows.
 
 ## Release and verification
 
-Apply the marketplace signals migration and then the marketplace engagement migration before deploying the application. The engagement migration preserves the original daily interface during rollout. A deployed version and real incoming traffic are required for observed device shares or peak hours. The SQL tests check private privileges, inputs, Nairobi hours, device and hourly counts, filters, and the split between segmented and daily-only historical data.
+Apply the marketplace migrations in order from `20261208101500_marketplace_signals.sql` through `20261208102000_marketplace_experience.sql` before deploying the application that reads them. The engagement migration preserves the original daily interface during rollout. New optional dimensions start with accepted activity after release and have no raw-event backfill. The report window is a query limit. The aggregate counter tables currently have no automated expiry.
 
 ## Reporting references
 

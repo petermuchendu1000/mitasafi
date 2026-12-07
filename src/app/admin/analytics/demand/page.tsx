@@ -253,6 +253,9 @@ export default async function DemandPage({
         <a className={common.link} href="/admin/analytics/progression">
           Marketplace progression
         </a>
+        <a className={common.link} href="/admin/analytics/experience">
+          Site experience
+        </a>
       </nav>
       <header className={common.heading}>
         <h1 id="demand-title">Search demand</h1>

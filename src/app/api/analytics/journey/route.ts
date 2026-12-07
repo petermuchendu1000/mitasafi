@@ -11,6 +11,7 @@ import {
   allowsJourneyMeasurement,
   hasMeasurementQuota,
   isMeasurementJson,
+  logMeasurementFailure,
   readMeasurementPayload,
   sameMeasurementOrigin,
 } from "@/lib/analytics/signal-request";
@@ -40,7 +41,10 @@ export async function POST(request: Request) {
   if (!sameMeasurementOrigin(request)) return reply(403);
   if (!allowsJourneyMeasurement(request.headers)) return reply(204);
   if (!isMeasurementJson(request.headers)) return reply(415);
-  if (!hasMeasurementQuota(request.headers)) return reply(429);
+  if (!hasMeasurementQuota(request.headers)) {
+    logMeasurementFailure("journey", "throttled");
+    return reply(429);
+  }
 
   const observation = observationSchema.safeParse(
     await readMeasurementPayload(request.body),
@@ -57,8 +61,10 @@ export async function POST(request: Request) {
         p_value: value,
       })
       .abortSignal(AbortSignal.timeout(2_000));
-    return reply(error ? 503 : 204);
+    if (!error) return reply(204);
   } catch {
-    return reply(503);
+    // Only the fixed failure state is logged.
   }
+  logMeasurementFailure("journey", "write_failed");
+  return reply(503);
 }

@@ -8140,6 +8140,24 @@ export type Database = {
         };
         Returns: Json;
       };
+      record_marketplace_experience: {
+        Args: {
+          p_surface: string;
+          p_device: string;
+          p_metric: string;
+          p_bucket: string;
+        };
+        Returns: undefined;
+      };
+      get_admin_marketplace_experience: {
+        Args: {
+          p_admin_id: string;
+          p_start: string;
+          p_end: string;
+          p_device?: string | null;
+        };
+        Returns: Json;
+      };
       list_admin_audit_events: {
         Args: {
           p_admin_id: string;

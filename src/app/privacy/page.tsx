@@ -211,6 +211,12 @@ export default function PrivacyPage() {
           broad budget ranges. We do not record the words you search for, a
           location from your device or an exact budget in these counts.
         </p>
+        <p>
+          The same preference allows counts of how quickly public pages load and
+          respond, how stable they look as they load, and whether a browser
+          error occurred. We store broad performance ratings and error
+          categories, without recording error messages or precise measurements.
+        </p>
         <AnalyticsPreference />
       </LegalSection>
 

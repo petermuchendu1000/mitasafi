@@ -131,7 +131,7 @@ function outboundType(anchor: HTMLAnchorElement): Outbound | null {
   return "other";
 }
 
-function allowed() {
+export function journeyMeasurementAllowed() {
   try {
     const browser = navigator as Navigator & { globalPrivacyControl?: boolean };
     const cookie = document.cookie;
@@ -147,7 +147,7 @@ function allowed() {
 }
 
 function measure(observation: JourneyObservation) {
-  if (!allowed()) return;
+  if (!journeyMeasurementAllowed()) return;
   sendMeasurement(marketplaceJourneyEndpoint, observation, {
     [journeyPreferenceHeader]: journeyEnabledValue,
   });
@@ -160,6 +160,13 @@ function hasFocus() {
     document.hasFocus() ||
     window.matchMedia?.("(pointer: coarse)").matches === true
   );
+}
+
+export function trackJourneyOutbound(bucket: Outbound) {
+  const surface = journeySurface(window.location.pathname);
+  if (surface && document.visibilityState === "visible" && hasFocus()) {
+    measure({ surface, kind: "outbound", bucket, value: 1 });
+  }
 }
 
 function experience(): Experience {
@@ -193,7 +200,7 @@ export function createJourneyTracker() {
   }
 
   function permittedVisit() {
-    if (visit && !allowed()) visit = null;
+    if (visit && !journeyMeasurementAllowed()) visit = null;
     return visit;
   }
 
@@ -262,7 +269,7 @@ export function createJourneyTracker() {
     pause();
     path = nextPath;
     visit = null;
-    if (!surface || !allowed()) return;
+    if (!surface || !journeyMeasurementAllowed()) return;
 
     startVisit(surface);
     if (previous) {
@@ -286,7 +293,7 @@ export function createJourneyTracker() {
 
   function onPreferenceChanged() {
     const current = permittedVisit();
-    if (current || !path || !allowed()) return;
+    if (current || !path || !journeyMeasurementAllowed()) return;
     const surface = journeySurface(path);
     if (surface) startVisit(surface);
   }

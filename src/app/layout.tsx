@@ -1,6 +1,8 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { ToastProvider } from "@/components/ui/Toast";
 import { PageViewTracker } from "@/lib/analytics/use-analytics";
+import { ExperienceTracker } from "@/lib/analytics/use-experience";
 import { JourneyTracker } from "@/lib/analytics/use-journey";
 import "./globals.css";
 import { landingImage } from "@/lib/storage/landing-images";
@@ -86,6 +88,9 @@ export default function RootLayout({
         <ToastProvider>
           <PageViewTracker />
           <JourneyTracker />
+          <Suspense fallback={null}>
+            <ExperienceTracker />
+          </Suspense>
           {children}
         </ToastProvider>
       </body>

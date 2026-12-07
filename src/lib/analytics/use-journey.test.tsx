@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { act, fireEvent, render } from "@testing-library/react";
 import { usePathname } from "next/navigation";
 import { journeyPreferenceChangedEvent } from "./journey";
+import { trackJourneyOutbound } from "./journey-browser";
 import { JourneyTracker } from "./use-journey";
 
 jest.mock("next/navigation", () => ({ usePathname: jest.fn() }));
@@ -52,6 +53,20 @@ afterEach(() => {
   document.cookie = "mitasafi_analytics=; Max-Age=0; Path=/";
   jest.restoreAllMocks();
   jest.useRealTimers();
+});
+
+test("scripted sharing records only the outbound category on eligible pages", () => {
+  move("/properties");
+  trackJourneyOutbound("social");
+  expect(calls()).toEqual([]);
+
+  choose();
+  trackJourneyOutbound("social");
+  move("/dashboard/profile");
+  trackJourneyOutbound("social");
+  expect(calls()).toEqual([
+    { surface: "rentals", kind: "outbound", bucket: "social", value: 1 },
+  ]);
 });
 
 test("requires opt-in, honors baseline opt-out, and drops unsent time and movement", () => {

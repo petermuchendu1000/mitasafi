@@ -109,9 +109,9 @@ export function AnalyticsPreference() {
         <p className="text-sm" id="journey-analytics-description">
           Share anonymous counts about which public pages people move between,
           how long they actively use them, how far they scroll, how they arrive,
-          and the types of links they use. It also counts whether marketplace
-          searches find matches, grouped by general filters. This is off by
-          default.
+          and the types of links they use. It also counts whether searches find
+          matches, how public pages perform, and whether the browser reports an
+          error. This is off by default.
         </p>
       </div>
     </div>

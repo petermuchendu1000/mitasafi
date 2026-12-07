@@ -17,6 +17,25 @@ const machineLimit = createRateLimiter({
   windowMs: 60_000,
 });
 
+type MeasurementSource = "baseline" | "journey" | "demand" | "experience";
+type MeasurementFailure = "throttled" | "write_failed";
+const lastFailure = new Map<
+  `${MeasurementSource}:${MeasurementFailure}`,
+  number
+>();
+
+export function logMeasurementFailure(
+  source: MeasurementSource,
+  reason: MeasurementFailure,
+) {
+  const key = `${source}:${reason}` as const;
+  const now = Date.now();
+  const previous = lastFailure.get(key);
+  if (previous !== undefined && now - previous < 60_000) return;
+  lastFailure.set(key, now);
+  console.warn("[Marketplace measurement]", { source, reason });
+}
+
 export function skipMeasurement(headers: Headers) {
   return (
     headers.get("sec-gpc") === "1" ||

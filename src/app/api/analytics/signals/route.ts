@@ -9,12 +9,13 @@ import {
 import {
   hasMeasurementQuota,
   isMeasurementJson,
+  logMeasurementFailure,
   readMeasurementPayload,
   sameMeasurementOrigin,
   skipMeasurement,
 } from "@/lib/analytics/signal-request";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { measurementDevice } from "./device-class";
+import { measurementDevice } from "@/lib/analytics/device-class";
 
 const signalSchema = z
   .object({
@@ -35,7 +36,10 @@ export async function POST(request: Request) {
   if (!sameMeasurementOrigin(request)) return reply(403);
   if (skipMeasurement(request.headers)) return reply(204);
   if (!isMeasurementJson(request.headers)) return reply(415);
-  if (!hasMeasurementQuota(request.headers)) return reply(429);
+  if (!hasMeasurementQuota(request.headers)) {
+    logMeasurementFailure("baseline", "throttled");
+    return reply(429);
+  }
 
   const signal = signalSchema.safeParse(
     await readMeasurementPayload(request.body),
@@ -46,7 +50,7 @@ export async function POST(request: Request) {
     const admin = createAdminClient();
     const args = { p_surface: signal.data.surface, p_event: signal.data.event };
     const deadline = AbortSignal.timeout(2000);
-    const { error } = await admin
+    let { error } = await admin
       .rpc("record_marketplace_signal", {
         ...args,
         p_device: measurementDevice(request.headers),
@@ -58,10 +62,12 @@ export async function POST(request: Request) {
       const legacy = await admin
         .rpc("record_marketplace_signal", args)
         .abortSignal(deadline);
-      return reply(legacy.error ? 503 : 204);
+      error = legacy.error;
     }
-    return reply(error ? 503 : 204);
+    if (!error) return reply(204);
   } catch {
-    return reply(503);
+    // Only the fixed failure state is logged.
   }
+  logMeasurementFailure("baseline", "write_failed");
+  return reply(503);
 }

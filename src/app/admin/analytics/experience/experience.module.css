@@ -1,0 +1,211 @@
+.reportNav {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: clamp(12px, 3vw, 22px);
+}
+
+.filters {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px 10px;
+  align-items: end;
+  max-width: 22rem;
+}
+
+.filters label {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 5px;
+  color: var(--ink);
+  font-size: 0.82rem;
+  font-weight: 660;
+}
+
+.filters :is(select, button) {
+  min-width: 0;
+  min-height: 44px;
+  max-width: 100%;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  padding-inline: 10px;
+  color: var(--ink);
+  background-color: var(--paper);
+  font: inherit;
+  font-size: 1rem;
+}
+
+.filters button {
+  cursor: pointer;
+  color: var(--brand-link);
+  font-size: 0.87rem;
+  font-weight: 690;
+}
+
+.filters :is(select, button):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.vitalGrid,
+.coverageGrid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12rem), 1fr));
+  gap: 12px;
+}
+
+.vitalCard,
+.stream {
+  display: grid;
+  min-width: 0;
+  align-content: start;
+  gap: 7px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 12px;
+}
+
+.vitalCard h3,
+.stream h3 {
+  margin: 0;
+  color: var(--ink);
+  font-size: 0.86rem;
+  font-weight: 690;
+}
+
+.vitalCard h3 {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.vitalCard h3 svg {
+  flex: none;
+  color: var(--brand-link);
+}
+
+.vitalCard h3 span {
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 630;
+}
+
+.rating {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: 1.17rem;
+  line-height: 1.2;
+}
+
+.stream strong {
+  overflow-wrap: anywhere;
+  color: var(--ink);
+  font-size: clamp(1.4rem, 4vw, 1.85rem);
+  line-height: 1.12;
+  font-variant-numeric: tabular-nums;
+}
+
+.ratingBar {
+  display: flex;
+  height: 5px;
+  overflow: hidden;
+  border-radius: 6px;
+  margin: 3px 0;
+  background: var(--line);
+}
+
+.ratingBar [data-rating="good"] {
+  background: var(--brand-link);
+}
+
+.ratingBar [data-rating="needs_improvement"] {
+  background: #a64e24;
+}
+
+.ratingBar [data-rating="poor"] {
+  background: #a43c51;
+}
+
+.ratingList,
+.errorCounts {
+  display: grid;
+  gap: 7px;
+}
+
+.ratingList > div,
+.errorCounts > div {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 5px 9px;
+  color: var(--ink);
+  font-size: 0.84rem;
+}
+
+.ratingList dd,
+.errorCounts dd {
+  font-weight: 690;
+  font-variant-numeric: tabular-nums;
+}
+
+.surfaceDetails details {
+  border-top: 1px solid var(--line);
+}
+
+.surfaceDetails details .errorCounts {
+  padding: 12px 3px;
+}
+
+.surfaceDetails details summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  overflow-wrap: anywhere;
+}
+
+.surfaceDetails summary span {
+  color: var(--muted);
+  font-size: 0.76rem;
+  font-weight: 540;
+  text-align: end;
+}
+
+.spark {
+  display: grid;
+  grid-template-columns: repeat(var(--days), minmax(0, 1fr));
+  gap: 1px;
+  height: 33px;
+  border-bottom: 1px solid var(--control-line);
+}
+
+.spark > div {
+  display: flex;
+  align-items: end;
+}
+
+.spark i {
+  width: 100%;
+  background: var(--brand-link);
+}
+
+.coverageTable,
+.detailTable {
+  table-layout: fixed;
+}
+
+.coverageTable :is(td, th),
+.detailTable :is(td, th) {
+  padding-inline: 3px;
+  text-align: end;
+  overflow-wrap: anywhere;
+}
+
+.coverageTable :is(td, th):first-child,
+.detailTable :is(td, th):first-child {
+  text-align: start;
+}
+
+.coverageTable th[scope="col"],
+.detailTable th[scope="col"] {
+  font-size: 0.76rem;
+}
