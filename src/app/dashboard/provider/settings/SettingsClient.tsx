@@ -11,13 +11,14 @@ import {
   LockKeyhole,
   Mail,
   MessageSquare,
-  UserRoundX,
 } from "lucide-react";
-import { LEGAL_CONTACT_EMAIL } from "@/lib/site/legal";
+import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
   deactivateProviderAccount,
   reactivateProviderAccount,
+  requestProviderAccountDeletion,
   updateNotificationPreferences,
   type NotificationPreferences,
 } from "./actions";
@@ -67,6 +68,7 @@ const visibilityCopy = {
 } as const;
 
 interface SettingsClientProps {
+  closureRequest: AccountErasureRequest | null;
   initialPreferences: NotificationPreferences | null;
   signInPhone: string | null;
   signInEmail: string | null;
@@ -74,6 +76,7 @@ interface SettingsClientProps {
 }
 
 export function SettingsClient({
+  closureRequest,
   initialPreferences,
   signInPhone,
   signInEmail,
@@ -280,20 +283,17 @@ export function SettingsClient({
               <ArrowUpRight size={16} aria-hidden="true" />
             </a>
           </li>
-          <li>
-            <a
-              className={styles.row}
-              href={`mailto:${LEGAL_CONTACT_EMAIL}?subject=MitaSafi%20account%20deletion%20request`}
-            >
-              <UserRoundX size={20} strokeWidth={1.65} aria-hidden="true" />
-              <div className={styles.rowText}>
-                <strong>Request account deletion</strong>
-                <p>Open an email to our support team.</p>
-              </div>
-              <ArrowUpRight size={16} aria-hidden="true" />
-            </a>
-          </li>
         </ul>
+      </section>
+
+      <section className={styles.section} aria-labelledby="closure-heading">
+        <header className={styles.sectionHeading}>
+          <h2 id="closure-heading">Closing your account</h2>
+        </header>
+        <AccountClosureControl
+          request={closureRequest}
+          requestAction={requestProviderAccountDeletion}
+        />
       </section>
 
       <dialog

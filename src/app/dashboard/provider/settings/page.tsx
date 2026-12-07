@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
+import { getAccountErasureRequest } from "@/lib/erasure/request";
 import headerStyles from "../jobs/[id]/job-detail.module.css";
 import { getNotificationPreferences } from "./actions";
 import { SettingsClient } from "./SettingsClient";
@@ -20,10 +21,12 @@ export default async function SettingsPage() {
   const { user } = await getCachedUser();
   if (!user) redirect(`/login?redirectTo=${encodeURIComponent(settingsPath)}`);
 
-  const [{ data }, { error, ...preferences }] = await Promise.all([
-    getProviderWithProfile(user.id),
-    getNotificationPreferences(),
-  ]);
+  const [{ data }, { error, ...preferences }, closureRequest] =
+    await Promise.all([
+      getProviderWithProfile(user.id),
+      getNotificationPreferences(),
+      getAccountErasureRequest(user.id),
+    ]);
   if (!data?.hasProviderRole) return null;
 
   const { provider } = data;
@@ -52,6 +55,7 @@ export default async function SettingsPage() {
         <h1 id="settings-title">Settings</h1>
       </header>
       <SettingsClient
+        closureRequest={closureRequest}
         initialPreferences={error ? null : preferences}
         signInPhone={user.phone ? `+${user.phone.replace(/^\+/, "")}` : null}
         signInEmail={user.email ?? null}

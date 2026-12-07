@@ -9,14 +9,14 @@
  */
 
 import { useMemo, useState, useTransition } from "react";
-import { BadgeCheck, ShieldAlert, Mail } from "lucide-react";
+import { BadgeCheck, Mail } from "lucide-react";
+import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import {
   GENERAL_TOGGLES,
   LANDLORD_NOTIFICATIONS,
   TENANT_NOTIFICATIONS,
   NOTIFICATIONS_NOT_YET_SENT,
-  LATE_FEE_TYPES,
-  FEE_PAYERS,
 } from "@/lib/landlord/settings-schema";
 import {
   NOTIFICATION_KEYS,
@@ -45,7 +45,7 @@ export interface SettingsProfile {
   isVerified: boolean;
   verificationLevel: string | null;
   memberSince: string | null;
-  deletionRequestedAt: string | null;
+  closureRequest: AccountErasureRequest | null;
 }
 
 type Settings = Record<string, unknown>;
@@ -206,10 +206,6 @@ export function SettingsClient({
   const [prefs, setPrefs] = useState(channels);
   const [prefError, setPrefError] = useState<string | null>(null);
   const [, startPref] = useTransition();
-
-  const [deletionAt, setDeletionAt] = useState(profile.deletionRequestedAt);
-  const [deleteError, setDeleteError] = useState<string | null>(null);
-  const [deleting, startDelete] = useTransition();
 
   const input =
     "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
@@ -469,45 +465,11 @@ export function SettingsClient({
               )}
 
               <Card title="Closing your account">
-                {deletionAt ? (
-                  <p className="text-sm text-gray-700 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-                    You asked to close this account on{" "}
-                    {new Date(deletionAt).toLocaleDateString("en-GB")}. Someone
-                    will be in touch. Your listings, leases and payment records
-                    are untouched until then.
-                  </p>
-                ) : (
-                  <>
-                    <p className="text-sm text-gray-600">
-                      Your account is attached to buildings, leases, tenants and
-                      payment history that other people rely on, so nothing is
-                      deleted the moment you ask. This records the request and a
-                      person handles it.
-                    </p>
-                    {deleteError && (
-                      <p role="alert" className="mt-3 text-sm text-red-700">
-                        {deleteError}
-                      </p>
-                    )}
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setDeleteError(null);
-                        startDelete(async () => {
-                          const r = await requestLandlordAccountDeletion();
-                          if (r.success)
-                            setDeletionAt(new Date().toISOString());
-                          else setDeleteError(r.error ?? "Could not submit.");
-                        });
-                      }}
-                      disabled={deleting}
-                      className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg border border-red-300 text-red-700 text-sm font-medium hover:bg-red-50 disabled:opacity-60"
-                    >
-                      <ShieldAlert aria-hidden="true" className="w-4 h-4" />
-                      {deleting ? "Sending…" : "Ask to close my account"}
-                    </button>
-                  </>
-                )}
+                <AccountClosureControl
+                  request={profile.closureRequest}
+                  requestAction={requestLandlordAccountDeletion}
+                  buttonLabel="Ask to close my account"
+                />
               </Card>
             </>
           )}

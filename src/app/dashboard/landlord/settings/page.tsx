@@ -18,6 +18,7 @@
  */
 
 import type { Metadata } from "next";
+import { readAccountErasureRequest } from "@/lib/erasure/request-status";
 import { createClient } from "@/lib/supabase/server";
 import { SettingsClient } from "./SettingsClient";
 
@@ -46,7 +47,7 @@ export default async function LandlordSettingsPage() {
     supabase
       .from("profiles")
       .select(
-        "full_name, email, phone, primary_role, is_verified, verification_level, created_at, metadata",
+        "full_name, email, phone, primary_role, is_verified, verification_level, created_at, requested_at:metadata->deletion_requested_at",
       )
       .eq("id", userId)
       .maybeSingle(),
@@ -87,8 +88,6 @@ export default async function LandlordSettingsPage() {
 
   const settingsMissing = MISSING_TABLE.has(settingsError?.code ?? "");
 
-  const metadata = (profile?.metadata as Record<string, unknown>) ?? {};
-
   return (
     <SettingsClient
       settingsMissing={settingsMissing}
@@ -100,10 +99,9 @@ export default async function LandlordSettingsPage() {
         isVerified: profile?.is_verified ?? false,
         verificationLevel: profile?.verification_level ?? null,
         memberSince: profile?.created_at ?? null,
-        deletionRequestedAt:
-          typeof metadata.deletion_requested_at === "string"
-            ? metadata.deletion_requested_at
-            : null,
+        closureRequest: profile
+          ? readAccountErasureRequest(profile.requested_at)
+          : null,
       }}
       channels={{
         email_notifications: prefs?.email_notifications ?? true,

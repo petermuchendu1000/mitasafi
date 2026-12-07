@@ -37,7 +37,7 @@ const profile: SettingsProfile = {
   isVerified: false,
   verificationLevel: null,
   memberSince: "2026-11-23T00:00:00Z",
-  deletionRequestedAt: null,
+  closureRequest: { requested: false, requestedAt: null },
 };
 
 const preferences = {
@@ -114,7 +114,9 @@ it("does not offer to delete anything outright", () => {
 });
 
 it("reports an existing request instead of letting it be sent twice", () => {
-  open({ deletionRequestedAt: "2026-11-01T00:00:00Z" });
+  open({
+    closureRequest: { requested: true, requestedAt: "2026-11-01T00:00:00Z" },
+  });
   expect(
     screen.getByText(/You asked to close this account/i),
   ).toBeInTheDocument();

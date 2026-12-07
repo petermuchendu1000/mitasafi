@@ -55,13 +55,14 @@
 
 .navigation {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 3px;
+  grid-template-columns: repeat(20, minmax(0, 1fr));
+  row-gap: 3px;
   padding: 0 12px 8px;
 }
 
 .navigation a {
   display: flex;
+  grid-column: span 5;
   min-height: 44px;
   align-items: center;
   justify-content: center;
@@ -74,6 +75,10 @@
   line-height: 1.25;
   text-align: center;
   white-space: nowrap;
+}
+
+.navigation a:nth-child(n + 9) {
+  grid-column: span 4;
 }
 
 .navigation a svg {
@@ -149,10 +154,15 @@
 
 @media (min-width: 675px) and (max-width: 759px) {
   .navigation {
-    grid-template-columns: repeat(6, minmax(0, 1fr));
+    grid-template-columns: repeat(42, minmax(0, 1fr));
   }
-  .navigation a {
+  .navigation a:nth-child(n) {
+    grid-column: span 7;
     padding-inline: 3px;
+    white-space: normal;
+  }
+  .navigation a:nth-child(n + 7) {
+    grid-column: span 6;
   }
 }
 
@@ -202,7 +212,8 @@
     padding: 0 12px 16px;
   }
 
-  .navigation a {
+  .navigation a:nth-child(n) {
+    grid-column: 1;
     justify-content: flex-start;
     padding-inline: 12px;
     text-align: start;

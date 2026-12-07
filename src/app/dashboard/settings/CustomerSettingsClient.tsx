@@ -6,27 +6,24 @@
  * - useTransition() for non-blocking server action calls
  * - Optimistic toggle updates with error rollback
  * - useToast() for feedback messages
- * - useRouter().refresh() for server data re-fetch
  * - Confirmation modal for destructive actions
  */
 
 "use client";
 
 import { useState, useTransition, useCallback } from "react";
-import { useRouter } from "next/navigation";
 import Link from "next/link";
 import {
   Bell,
   Lock,
-  AlertTriangle,
   ChevronRight,
   Mail,
   MessageSquare,
   Smartphone,
-  Loader2,
-  Trash2,
 } from "lucide-react";
 import { useToast } from "@/components/ui";
+import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
+import type { AccountErasureRequest } from "@/lib/erasure/request-status";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 import {
   updateCustomerNotificationPreferences,
@@ -40,6 +37,7 @@ import {
 
 interface CustomerSettingsClientProps {
   initialPreferences: NotificationPreferences;
+  closureRequest: AccountErasureRequest | null;
 }
 
 // =============================================================================
@@ -48,15 +46,11 @@ interface CustomerSettingsClientProps {
 
 export function CustomerSettingsClient({
   initialPreferences,
+  closureRequest,
 }: CustomerSettingsClientProps) {
-  const router = useRouter();
   const { success: showSuccess, error: showError } = useToast();
   const [preferences, setPreferences] = useState(initialPreferences);
   const [isPending, startTransition] = useTransition();
-  const [showDeleteModal, setShowDeleteModal] = useState(false);
-  const [confirmText, setConfirmText] = useState("");
-  const [isDeleting, setIsDeleting] = useState(false);
-
   // ── Toggle a notification preference ──────────────────────────────────────
 
   const handleToggle = useCallback(
@@ -83,36 +77,6 @@ export function CustomerSettingsClient({
     },
     [preferences, showSuccess, showError],
   );
-
-  // ── Request Account Deletion ──────────────────────────────────────────────
-
-  const handleDeleteRequest = useCallback(async () => {
-    if (confirmText !== "DELETE") return;
-
-    setIsDeleting(true);
-    try {
-      const result = await requestAccountDeletion();
-
-      if (!result.success) {
-        showError("Request failed", result.error || "Please try again");
-      } else {
-        showSuccess(
-          "Deletion requested",
-          "Our team will process your request within 48 hours",
-        );
-        setShowDeleteModal(false);
-        setConfirmText("");
-        router.refresh();
-      }
-    } finally {
-      setIsDeleting(false);
-    }
-  }, [confirmText, router, showSuccess, showError]);
-
-  const closeDeleteModal = useCallback(() => {
-    setShowDeleteModal(false);
-    setConfirmText("");
-  }, []);
 
   // ── Render ────────────────────────────────────────────────────────────────
 
@@ -184,134 +148,29 @@ export function CustomerSettingsClient({
         </div>
       </section>
 
-      {/* ── Danger Zone ──────────────────────────────────────────────────── */}
-      <section>
-        <div className="flex items-center gap-2 mb-4">
-          <AlertTriangle className="w-5 h-5 text-red-500" />
-          <h2 className="text-lg font-semibold text-gray-900">Danger Zone</h2>
+      <section aria-labelledby="account-closure-heading">
+        <h2
+          id="account-closure-heading"
+          className="mb-4 text-lg font-semibold text-gray-900"
+        >
+          Closing your account
+        </h2>
+        <div className="rounded-xl border border-gray-200 bg-white p-4">
+          <AccountClosureControl
+            request={closureRequest}
+            requestAction={requestAccountDeletion}
+          />
         </div>
-        <div className="bg-white rounded-xl border border-red-200 p-4">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <p className="text-sm font-medium text-gray-900">
-                Delete account
-              </p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Request permanent deletion of your account and all associated
-                data. This action cannot be undone.
-              </p>
-            </div>
-            <button
-              type="button"
-              onClick={() => setShowDeleteModal(true)}
-              className="flex-shrink-0 inline-flex items-center gap-1.5 px-4 min-h-[44px] text-sm font-medium text-red-600 border border-red-200 rounded-lg hover:bg-red-50 transition-colors"
-            >
-              <Trash2 className="w-4 h-4" />
-              Delete
-            </button>
-          </div>
-        </div>
-        <p className="text-xs text-gray-400 mt-3 px-1">
-          Need help? Contact{" "}
+        <p className="mt-3 px-1 text-sm text-gray-600">
+          Questions about closure?{" "}
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            className="text-brand-600 hover:underline"
+            className="text-brand-700 hover:underline"
           >
-            {SUPPORT_EMAIL}
+            Email support
           </a>
         </p>
       </section>
-
-      {/* ── Deletion Confirmation Modal ──────────────────────────────────── */}
-      {showDeleteModal && (
-        <div
-          className="fixed inset-0 bg-black/50 z-50 flex items-center justify-center p-4"
-          onClick={(e) => {
-            if (e.target === e.currentTarget) closeDeleteModal();
-          }}
-          role="dialog"
-          aria-modal="true"
-          aria-labelledby="delete-title"
-        >
-          <div className="bg-white rounded-xl max-w-md w-full p-6 shadow-xl">
-            <div className="flex items-center gap-3 mb-4">
-              <div className="w-10 h-10 bg-red-100 rounded-full flex items-center justify-center flex-shrink-0">
-                <AlertTriangle className="w-5 h-5 text-red-600" />
-              </div>
-              <h3
-                id="delete-title"
-                className="text-lg font-semibold text-gray-900"
-              >
-                Delete your account?
-              </h3>
-            </div>
-
-            <div className="space-y-3 mb-6">
-              <p className="text-sm text-gray-600">
-                This will permanently remove:
-              </p>
-              <ul className="text-sm text-gray-600 space-y-1.5 ml-4">
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  Your profile and personal information
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  All booking history and messages
-                </li>
-                <li className="flex items-start gap-2">
-                  <span className="text-red-400 mt-0.5">•</span>
-                  Saved providers and preferences
-                </li>
-              </ul>
-              <p className="text-sm text-gray-600">
-                Our team will process the deletion within 48 hours. This cannot
-                be reversed.
-              </p>
-            </div>
-
-            <div className="mb-4">
-              <label
-                htmlFor="delete-confirm"
-                className="block text-sm font-medium text-gray-700 mb-1.5"
-              >
-                Type <span className="font-mono text-red-600">DELETE</span> to
-                confirm
-              </label>
-              <input
-                id="delete-confirm"
-                type="text"
-                value={confirmText}
-                onChange={(e) => setConfirmText(e.target.value)}
-                placeholder="DELETE"
-                className="w-full px-3 min-h-[44px] border border-gray-300 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-red-200 focus:border-red-400"
-                autoComplete="off"
-                spellCheck={false}
-              />
-            </div>
-
-            <div className="flex gap-3">
-              <button
-                type="button"
-                onClick={closeDeleteModal}
-                disabled={isDeleting}
-                className="flex-1 px-4 min-h-[44px] text-sm font-medium text-gray-700 border border-gray-300 rounded-lg hover:bg-gray-50 transition-colors disabled:opacity-50"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleDeleteRequest}
-                disabled={confirmText !== "DELETE" || isDeleting}
-                className="flex-1 px-4 min-h-[44px] text-sm font-medium text-white bg-red-600 rounded-lg hover:bg-red-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed flex items-center justify-center gap-2"
-              >
-                {isDeleting && <Loader2 className="w-4 h-4 animate-spin" />}
-                Request Deletion
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

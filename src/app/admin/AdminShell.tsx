@@ -13,6 +13,7 @@ import {
   Megaphone,
   MessagesSquare,
   ScrollText,
+  ShieldCheck,
   SlidersHorizontal,
   Users,
   Wallet,
@@ -42,8 +43,19 @@ const navItems = [
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
   { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
-  { href: "/admin/announcements", label: "Announcements", icon: Megaphone },
+  {
+    href: "/admin/announcements",
+    label: "Announcements",
+    short: "Notices",
+    icon: Megaphone,
+  },
   { href: "/admin/features", label: "Feature flags", icon: SlidersHorizontal },
+  {
+    href: "/admin/privacy",
+    label: "Privacy requests",
+    short: "Privacy",
+    icon: ShieldCheck,
+  },
 ];
 
 export function AdminShell({
@@ -82,7 +94,7 @@ export function AdminShell({
         </div>
 
         <nav className={styles.navigation} aria-label="Admin">
-          {navItems.map(({ href, label, icon: Icon }) => {
+          {navItems.map(({ href, label, short, icon: Icon }) => {
             const exact = pathname === href;
             const nested = href !== "/admin" && pathname.startsWith(`${href}/`);
             return (
@@ -92,10 +104,14 @@ export function AdminShell({
                 aria-current={exact ? "page" : nested ? "location" : undefined}
               >
                 <Icon size={17} aria-hidden="true" />
-                {href === "/admin/announcements" ? <>
-                  <span className={styles.fullLabel}>{label}</span>
-                  <span className={styles.shortLabel}>Notices</span>
-                </> : label}
+                {short ? (
+                  <>
+                    <span className={styles.fullLabel}>{label}</span>
+                    <span className={styles.shortLabel}>{short}</span>
+                  </>
+                ) : (
+                  label
+                )}
               </Link>
             );
           })}

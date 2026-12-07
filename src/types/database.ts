@@ -8024,6 +8024,38 @@ export type Database = {
         };
         Returns: string;
       };
+      request_my_account_erasure: {
+        Args: { p_subject_id: string };
+        Returns: string;
+      };
+      list_admin_privacy_requests: {
+        Args: {
+          p_admin_id: string;
+          p_status: string;
+          p_before_requested_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          requested_at: string | null;
+          erased_at: string | null;
+        }[];
+      };
+      admin_privacy_case: {
+        Args: { p_admin_id: string; p_subject_id: string };
+        Returns: Json;
+      };
+      complete_admin_privacy_request: {
+        Args: {
+          p_admin_id: string;
+          p_subject_id: string;
+          p_expected_request: string;
+          p_confirmation: string;
+          p_reference: string;
+        };
+        Returns: string;
+      };
       preview_admin_announcement: {
         Args: { p_admin_id: string; p_audience: string };
         Returns: number;

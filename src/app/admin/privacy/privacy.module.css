@@ -1,0 +1,407 @@
+.workspace {
+  display: grid;
+  min-width: 0;
+  gap: clamp(14px, 2.8vw, 24px);
+}
+
+.heading,
+.panel header {
+  display: grid;
+  gap: 5px;
+}
+
+.workspace :is(h1, h2, h3, p, dl, dd) {
+  margin: 0;
+}
+
+.heading h1 {
+  color: var(--ink);
+  font-size: clamp(1.75rem, 4.8vw, 2.45rem);
+  font-weight: 720;
+  letter-spacing: -0.04em;
+  line-height: 1.18;
+}
+
+.workspace p,
+.rowTime,
+.rowDeadline,
+.timing dt {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.workspace :is(a, button, input, summary):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+.workspace p.reference {
+  font-family: ui-monospace, monospace;
+  font-size: 0.8125rem;
+  overflow-wrap: anywhere;
+}
+
+.tools {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 12px;
+}
+
+.tabs {
+  display: flex;
+  gap: clamp(14px, 3vw, 22px);
+  border-bottom: 1px solid var(--line);
+}
+
+.tabs a,
+.link {
+  display: inline-flex;
+  align-items: center;
+  justify-self: start;
+  gap: 7px;
+  min-height: 44px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.tabs a {
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+
+.tabs a[aria-current] {
+  border-color: var(--brand-link);
+  color: var(--brand-link);
+}
+
+.link:hover,
+.tabs a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.lookup {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px;
+  gap: 6px;
+  width: min(100%, 19rem);
+}
+
+.lookup input,
+.lookup button,
+.confirmForm input {
+  width: 100%;
+  min-width: 0;
+  min-height: 44px;
+  border: 1px solid var(--control-line, var(--muted));
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.lookup input,
+.confirmForm input {
+  padding: 7px 10px;
+  font-size: 1rem;
+}
+
+.lookup button {
+  display: grid;
+  place-items: center;
+  color: var(--brand-link);
+}
+
+.lookup .error {
+  grid-column: 1 / -1;
+}
+
+.queue,
+.panel,
+.notice {
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+}
+
+.queue {
+  list-style: none;
+}
+
+.queue li + li {
+  border-top: 1px solid var(--line);
+}
+
+.queueRow {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 18px;
+  align-items: center;
+  gap: 5px 9px;
+  min-height: 66px;
+  padding: 13px clamp(10px, 3vw, 20px);
+  color: var(--ink);
+}
+
+.queue li:first-child .queueRow {
+  border-radius: 11px 11px 0 0;
+}
+.queue li:last-child .queueRow {
+  border-radius: 0 0 11px 11px;
+}
+.queue li:only-child .queueRow {
+  border-radius: 11px;
+}
+.queueRow:hover {
+  background: var(--soft);
+}
+.workspace .queueRow:focus-visible {
+  outline-offset: -3px;
+}
+
+.rowReference {
+  overflow-wrap: anywhere;
+  font-size: 0.875rem;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.rowTime,
+.rowDeadline {
+  grid-column: 1 / -2;
+  font-size: 0.8125rem;
+}
+
+.chevron {
+  grid-column: 3;
+  grid-row: 1;
+  color: var(--muted);
+}
+
+.status {
+  justify-self: start;
+  color: var(--muted);
+  font-size: 0.8125rem;
+  font-weight: 680;
+  text-align: end;
+}
+
+.status[data-tone="attention"],
+.workspace p.error {
+  color: #a42626;
+}
+
+.status[data-tone="soon"] {
+  color: #8b4b10;
+}
+.status[data-tone="done"] {
+  color: var(--brand-link);
+}
+
+.panel,
+.notice {
+  padding: clamp(14px, 3vw, 23px);
+}
+
+.panel {
+  display: grid;
+  gap: 15px;
+}
+
+.notice {
+  display: flex;
+  align-items: start;
+  gap: 10px;
+}
+
+.notice svg {
+  flex: none;
+  color: var(--brand-link);
+}
+.notice p {
+  margin-top: 4px;
+}
+
+.workspace :is(h2, h3) {
+  color: var(--ink);
+  font-size: 1.075rem;
+  font-weight: 700;
+  letter-spacing: -0.018em;
+  line-height: 1.3;
+}
+
+.workspace h3 {
+  font-size: 0.9375rem;
+}
+
+.panel .statusHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+}
+
+.timing,
+.countGrid {
+  display: grid;
+  gap: 13px;
+}
+
+.timing dd {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.countGroup {
+  display: grid;
+  align-content: start;
+  min-width: 0;
+  gap: 8px;
+  padding-top: 11px;
+  border-top: 1px solid var(--line);
+}
+
+.countGroup dl {
+  display: grid;
+  gap: 6px;
+}
+
+.countGroup dl > div {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  color: var(--muted);
+  font-size: 0.875rem;
+}
+
+.countGroup dd {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 16px;
+}
+
+.confirmation summary {
+  display: flex;
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: 7px;
+  cursor: pointer;
+  list-style: none;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 680;
+}
+
+.confirmation summary::-webkit-details-marker {
+  display: none;
+}
+.confirmation[open] summary .summaryChevron {
+  transform: rotate(180deg);
+}
+
+.confirmForm {
+  display: grid;
+  gap: 8px;
+  padding-top: 8px;
+}
+
+.confirmForm fieldset {
+  display: grid;
+  min-width: 0;
+  gap: 9px;
+  margin: 0;
+  border: 0;
+  padding: 0;
+  color: var(--ink);
+  font-size: 0.875rem;
+}
+
+.confirmForm input {
+  max-width: 15rem;
+}
+
+.danger {
+  justify-self: start;
+  min-height: 44px;
+  border: 1px solid #a42626;
+  border-radius: 8px;
+  padding: 6px 13px;
+  background: #a42626;
+  color: white;
+  font-weight: 680;
+}
+
+.danger:hover:enabled {
+  background: #892020;
+}
+.danger:disabled {
+  opacity: 0.65;
+}
+
+.srOnly {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+@media (min-width: 550px) {
+  .timing {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .queueRow {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1.45fr) auto 18px;
+  }
+  .rowReference {
+    grid-row: 1 / span 2;
+  }
+  .rowTime,
+  .rowDeadline {
+    grid-column: 2;
+  }
+  .rowTime {
+    grid-row: 1;
+  }
+  .rowDeadline {
+    grid-row: 2;
+  }
+  .queueRow .status {
+    grid-column: 3;
+    grid-row: 1 / span 2;
+  }
+  .chevron {
+    grid-column: 4;
+    grid-row: 1 / span 2;
+  }
+}
+
+@media (min-width: 1000px) {
+  .countGrid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 18px;
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .queueRow {
+    transition: background-color 150ms ease;
+  }
+  .summaryChevron {
+    transition: transform 150ms ease;
+  }
+}

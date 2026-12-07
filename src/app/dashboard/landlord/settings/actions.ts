@@ -18,12 +18,12 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { submitAccountErasureRequest } from "@/lib/erasure/request";
 import {
   validateProfileDraft,
   sanitisePreferences,
   sanitiseSettingsPatch,
   lateFeeProblem,
-  type ProfileFieldErrors,
   type NotificationPreferences,
 } from "@/lib/landlord/settings";
 import { normaliseKenyanPhone } from "@/lib/landlord/tenancy-form";
@@ -99,55 +99,10 @@ export async function updateLandlordNotifications(
   return { success: true };
 }
 
-/**
- * Flags the account for deletion. It does NOT delete anything.
- *
- * A landlord's account is attached to buildings, leases, tenants and payment
- * history that other people depend on, so erasure runs through
- * `erase_account`, which is service_role only. This records the request and
- * says plainly that a person handles it.
- */
-export async function requestLandlordAccountDeletion(): Promise<SaveResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: "You need to be signed in." };
-
-  const { data: profile, error: readError } = await supabase
-    .from("profiles")
-    .select("metadata")
-    .eq("id", user.id)
-    .single();
-
-  if (readError) {
-    console.error("[LandlordSettings] read metadata:", readError.message);
-    return { success: false, error: "Could not submit that request." };
-  }
-
-  const existing = (profile?.metadata as Record<string, unknown>) ?? {};
-  if (existing.deletion_requested_at) {
-    return { success: false, error: "You have already asked for this." };
-  }
-
-  const { error } = await supabase
-    .from("profiles")
-    .update({
-      // Merged, not replaced: metadata holds other things.
-      metadata: {
-        ...existing,
-        deletion_requested_at: new Date().toISOString(),
-      },
-    })
-    .eq("id", user.id);
-
-  if (error) {
-    console.error("[LandlordSettings] deletion request:", error.message);
-    return { success: false, error: "Could not submit that request." };
-  }
-
-  revalidatePath("/dashboard/landlord/settings");
-  return { success: true };
+export async function requestLandlordAccountDeletion(
+  confirmation: string,
+): Promise<SaveResult> {
+  return submitAccountErasureRequest(confirmation);
 }
 
 // ===========================================================================

@@ -174,7 +174,7 @@ It is **idempotent** — a second call returns `already_erased: true` and does n
 overwrite `erased_at`, because that timestamp is the evidence of when the
 obligation was discharged. It **requires a reason**, which is stored.
 
-Every call writes an `audit_log` row with `entity_id` = the erased profile, so
+Each completed erasure writes one `audit_log` row with `entity_id` = the erased profile, so
 the trail is searchable by subject. The audit row deliberately records **no
 personal data** — not the old email, not the old name. An audit trail that
 preserved what was erased would defeat the erasure. `E20` asserts this by
@@ -197,6 +197,18 @@ searching the row for the fixture's real name and email.
    building the watchdog and is a separate, live defect.
 
 ## 8. Running it — the operator path
+
+In **Admin → Privacy requests**, open a pending case to review its request date,
+target, and the records affected. Use its `PR-<profile UUID>` reference to find
+it again. Confirm the account holder’s request before entering `ERASE`. The
+dashboard records the admin and the completion summary in the erasure audit
+event. Duplicate saves show the existing result. A changed request must be
+reviewed again. Requests involving active admins or unreadable legacy dates
+need separate operator review.
+
+Customer, landlord, and provider settings create the same request marker using
+the verified session and the database clock. The dashboard, watchdog, and CLI
+all read that marker.
 
 `scripts/ops/erase-account.mjs`. It needs `NEXT_PUBLIC_SUPABASE_URL` and
 `SUPABASE_SERVICE_ROLE_KEY` in the environment or `.env.local`; the key is never
