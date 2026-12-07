@@ -120,6 +120,22 @@ BEGIN
     pass := pass + 1;
   END;
 
+  -- The upper bound, not just the blank case.
+  --
+  -- Found by mutation testing, not by review: moving the limit from 500 to 501
+  -- left this suite green on all 24 assertions, because the only reason ever
+  -- offered here was whitespace. The error message promises a range and only
+  -- one end of it was held to. The 500-character accept side is still
+  -- unasserted, since a successful call here would change the account state
+  -- the assertions that follow depend on.
+  BEGIN
+    PERFORM public.set_service_provider_account_status(provider_record, admin_user, 'suspended', repeat('x', 501), 'active');
+    RAISE EXCEPTION 'FAIL suspension accepted a 501-character reason';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Provide a reason between 1 and 500 characters.' THEN RAISE; END IF;
+    pass := pass + 1;
+  END;
+
   changed := public.set_service_provider_account_status(provider_record, admin_user, 'suspended', '  Policy follow-up  ', 'active');
   SELECT account_status_changed_at INTO suspended_stamp FROM public.service_providers WHERE id = provider_record;
   IF NOT changed OR suspended_stamp IS NULL

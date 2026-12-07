@@ -26,6 +26,8 @@
     "test:idempotency:self": "node scripts/ci/check-migration-idempotency.mjs --self-test",
     "test:mutation": "node scripts/ci/mutate-identity-guards.mjs",
     "test:mutation:self": "node scripts/ci/mutate-identity-guards.mjs --self-test",
+    "test:mutation:sql": "node scripts/ci/mutate-sql-guards.mjs",
+    "test:mutation:sql:self": "node scripts/ci/mutate-sql-guards.mjs --self-test",
     "db:local": "scripts/ci/local-pg.sh"
   },
   "dependencies": {
