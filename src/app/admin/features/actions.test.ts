@@ -86,9 +86,9 @@ test.each([
     form.set("reason", "Update Account data availability");
     jest.mocked(saveAdminFeatureFlag).mockResolvedValue("updated");
 
-    await expect(changeRollout(accountDataKey, 2, {}, form)).rejects.toThrow(
-      "redirect",
-    );
+    await expect(changeRollout(accountDataKey, 2, {}, form)).resolves.toEqual({
+      saved: true,
+    });
     expect(saveAdminFeatureFlag).toHaveBeenCalledWith({
       key: accountDataKey,
       revision: 2,
@@ -104,6 +104,6 @@ test.each([
       ["/dashboard/provider/settings"],
       ["/dashboard/landlord/settings"],
     ]);
-    expect(redirect).toHaveBeenCalledWith(accountDataDetail);
+    expect(redirect).not.toHaveBeenCalled();
   },
 );

@@ -1,6 +1,6 @@
 "use client";
 
-import { useActionState, useState } from "react";
+import { useActionState, useEffect, useState } from "react";
 import { Save } from "lucide-react";
 import type { FeatureFlagDefinition } from "@/lib/feature-flags/definitions";
 import type { AdminFlag } from "@/lib/services/admin-feature-flags";
@@ -30,6 +30,9 @@ export function RolloutEditor({
     changeRollout.bind(null, flag.key, flag.revision),
     {},
   );
+  useEffect(() => {
+    if (state.saved) window.location.reload();
+  }, [state.saved]);
   const value =
     /^\d{1,3}$/.test(percentage) && Number(percentage) <= 100
       ? Number(percentage)
@@ -50,8 +53,15 @@ export function RolloutEditor({
             : "Changes apply the next time visitors load the services browse page."}
         </p>
       </header>
-      <form action={action} className={styles.form} aria-busy={pending}>
-        <fieldset disabled={pending || state.stale} className={styles.fields}>
+      <form
+        action={action}
+        className={styles.form}
+        aria-busy={pending || state.saved}
+      >
+        <fieldset
+          disabled={pending || state.stale || state.saved}
+          className={styles.fields}
+        >
           <label className={styles.switchRow}>
             <span>{binary ? "Enable Account data" : "Feature enabled"}</span>
             <span className={styles.switchControl}>
@@ -152,7 +162,7 @@ export function RolloutEditor({
               disabled={!changed || pending}
             >
               <Save size={16} aria-hidden="true" />{" "}
-              {pending ? "Saving…" : "Save changes"}
+              {state.saved ? "Saved" : pending ? "Saving…" : "Save changes"}
             </button>
           )}
         </fieldset>

@@ -9,7 +9,7 @@ import {
 import { saveAdminFeatureFlag } from "@/lib/services/admin-feature-flags";
 import { featureHref, featuresPath } from "./feature-view";
 
-export type RolloutState = { error?: string; stale?: boolean };
+export type RolloutState = { error?: string; stale?: boolean; saved?: boolean };
 
 export async function changeRollout(
   key: FeatureFlagKey,
@@ -51,6 +51,7 @@ export async function changeRollout(
     revalidatePath(featuresPath);
     revalidatePath(featureHref(key));
     for (const path of definition.affectedPaths) revalidatePath(path);
+    if (definition.mode === "switch") return { saved: true };
     redirect(featureHref(key));
   }
   if (outcome === "stale" || outcome === "not_found") {
