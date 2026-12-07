@@ -16,12 +16,11 @@
  *   than left as a 404. The chevron to /dashboard/landlord/tenants/<id> was
  *   removed with it and is back: that route now exists.
  *
- *   "Record Payment" opened a modal that saved nothing. It writes now.
+ *   Payment activity comes from the rent ledger and the Palpluss tracker.
  */
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   ChevronRight,
@@ -34,7 +33,6 @@ import {
   Mail,
   Clock,
   CheckCircle,
-  Plus,
   Wrench,
   UserPlus,
   ShieldCheck,
@@ -61,7 +59,6 @@ import {
   MaintenanceRequestCard,
   formatShortDate,
 } from "@/components/dashboard/landlord/MaintenanceRequestCard";
-import { RecordPaymentModal } from "./RecordPaymentModal";
 import type { UnitDetailData } from "./types";
 
 const MONTH_SHORT = [
@@ -110,10 +107,8 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
 }
 
 export function UnitDetail({ data }: { data: UnitDetailData }) {
-  const router = useRouter();
   const { unit, tenant, lease, rent, payments, maintenance } = data;
   const [activeTab, setActiveTab] = useState<TabId>("overview");
-  const [showPaymentModal, setShowPaymentModal] = useState(false);
 
   const style = unitStatusStyle[unit.status] ?? STATUS_FALLBACK;
   const unitHref = `/dashboard/landlord/buildings/${data.buildingId}/units/${unit.id}`;
@@ -221,14 +216,14 @@ export function UnitDetail({ data }: { data: UnitDetailData }) {
               <span className="hidden sm:inline">Edit</span>
             </Link>
             {lease ? (
-              <button
-                type="button"
-                onClick={() => setShowPaymentModal(true)}
+              <Link
+                href="/dashboard/landlord/reconcile"
+                aria-label="Rent payments"
                 className="inline-flex items-center gap-2 px-3 py-2 action-primary text-sm font-medium rounded-lg transition-colors"
               >
-                <Plus className="w-4 h-4" />
-                <span className="hidden sm:inline">Record payment</span>
-              </button>
+                <Wallet className="w-4 h-4" aria-hidden="true" />
+                <span className="hidden sm:inline">Rent payments</span>
+              </Link>
             ) : (
               <Link
                 href={`${unitHref}/add-tenant`}
@@ -548,14 +543,13 @@ export function UnitDetail({ data }: { data: UnitDetailData }) {
                 </h2>
                 <div className="space-y-1">
                   {lease && (
-                    <button
-                      type="button"
-                      onClick={() => setShowPaymentModal(true)}
+                    <Link
+                      href="/dashboard/landlord/reconcile"
                       className="w-full flex items-center gap-3 px-3 py-2.5 text-left text-gray-700 hover:bg-gray-50 rounded-lg transition-colors"
                     >
                       <Wallet className="w-4 h-4 text-gray-400" />
-                      Record a payment
-                    </button>
+                      View rent payments
+                    </Link>
                   )}
                   {!lease && (
                     <Link
@@ -606,14 +600,12 @@ export function UnitDetail({ data }: { data: UnitDetailData }) {
             <div className="px-5 py-4 border-b border-gray-200 flex items-center justify-between gap-4">
               <h2 className="font-semibold text-gray-900">Payment history</h2>
               {lease && (
-                <button
-                  type="button"
-                  onClick={() => setShowPaymentModal(true)}
-                  className="inline-flex items-center gap-2 px-3 py-2 action-primary text-sm font-medium rounded-lg "
+                <Link
+                  href="/dashboard/landlord/reconcile"
+                  className="inline-flex min-h-[44px] items-center gap-2 px-3 py-2 text-sm font-medium text-brand-700"
                 >
-                  <Plus className="w-4 h-4" />
-                  Record payment
-                </button>
+                  Track rent payments
+                </Link>
               )}
             </div>
 
@@ -626,7 +618,7 @@ export function UnitDetail({ data }: { data: UnitDetailData }) {
                 <p className="text-sm text-gray-500">
                   {lease
                     ? "Record one and it appears here, and in the building's finances."
-                    : "There is no lease on this unit to record a payment against."}
+                    : "Payments appear after a tenant has a lease on this unit."}
                 </p>
               </div>
             ) : (
@@ -710,23 +702,6 @@ export function UnitDetail({ data }: { data: UnitDetailData }) {
         )}
       </div>
 
-      {showPaymentModal && lease && (
-        <RecordPaymentModal
-          leaseId={lease.id}
-          defaultAmount={
-            rent?.balance && rent.balance > 0
-              ? rent.balance
-              : lease.monthly_rent
-          }
-          defaultPeriod={data.currentPeriod}
-          todayIso={data.todayIso}
-          onClose={() => setShowPaymentModal(false)}
-          onSaved={() => {
-            setShowPaymentModal(false);
-            router.refresh();
-          }}
-        />
-      )}
     </div>
   );
 }

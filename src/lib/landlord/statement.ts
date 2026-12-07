@@ -53,6 +53,8 @@ export interface StatementLease {
   rent_due_day: number;
   grace_period_days: number;
   deposit_amount: number;
+  /** A terminated legacy lease has no reliable effective end date. */
+  billingEndUnknown?: boolean;
 }
 
 export interface StatementPayment {
@@ -86,6 +88,21 @@ export interface OtherPayment {
   label: string;
   amount: number;
   reference: string | null;
+  method: string | null;
+  receipt: string | null;
+  paymentReference: string | null;
+}
+
+export interface StatementRentPayment extends OtherPayment {
+  period: string | null;
+  periodKey: string | null;
+  reason:
+    | "unassigned"
+    | "outside_lease"
+    | "before_window"
+    | "future_period"
+    | "lease_end_unknown"
+    | null;
 }
 
 export interface Statement {
@@ -98,8 +115,12 @@ export interface Statement {
    * Confirmed RENT with no period recorded. Real money that cannot be
    * placed in a month; shown so the statement adds up for its reader.
    */
-  unallocated: OtherPayment[];
+  unallocated: StatementRentPayment[];
   unallocatedTotal: number;
+  /** Individual confirmations already included in the monthly paid totals. */
+  rentPayments: StatementRentPayment[];
+  /** Recorded allocations outside the rent totals, with their original month. */
+  outsidePeriodPayments: StatementRentPayment[];
   /** Confirmed non-rent, non-deposit payments. Never applied to rent. */
   other: OtherPayment[];
   otherTotal: number;
@@ -112,9 +133,10 @@ export interface Statement {
   /** The deposit payments actually recorded — the evidence for the figure. */
   depositPayments: OtherPayment[];
   depositPaid: number;
-  /** null when no rent has ever been recorded against this lease. */
+  /** Actual included period, or null when there are no monthly lines. */
   from: string | null;
   to: string;
+  billingEndUnknown: boolean;
   /** Payments that are not confirmed, counted but never added anywhere. */
   unconfirmedCount: number;
 }
@@ -146,8 +168,13 @@ const TYPE_LABELS: Record<string, string> = {
   electricity: "Electricity",
   late_fee: "Late fee",
   deposit_refund: "Deposit refund",
+  repair_deduction: "Repair deduction",
   other: "Other",
 };
+
+function minorUnits(amount: number): number {
+  return Number.isFinite(amount) ? Math.max(0, Math.round(amount * 100)) : 0;
+}
 
 function asOther(p: StatementPayment): OtherPayment {
   return {
@@ -155,24 +182,48 @@ function asOther(p: StatementPayment): OtherPayment {
     date: p.payment_date ?? "",
     type: p.payment_type,
     label: TYPE_LABELS[p.payment_type] ?? p.payment_type.replace(/_/g, " "),
-    amount: Math.max(0, p.amount),
+    amount: minorUnits(p.amount) / 100,
     reference: p.mpesa_receipt ?? p.reference_number ?? null,
+    method: p.payment_method,
+    receipt: p.mpesa_receipt ?? null,
+    paymentReference: p.reference_number,
   };
+}
+
+function recordedPeriod({ period_year, period_month }: StatementPayment) {
+  if (
+    typeof period_year !== "number" ||
+    !Number.isInteger(period_year) ||
+    period_year < 1000 ||
+    period_year > 9999 ||
+    typeof period_month !== "number" ||
+    !Number.isInteger(period_month) ||
+    period_month < 1 ||
+    period_month > 12
+  ) {
+    return null;
+  }
+  return { year: period_year, month: period_month };
 }
 
 export function buildStatement(
   lease: StatementLease,
   payments: StatementPayment[],
   today: CivilDate,
-  /** How far back to look for the ledger start. */
+  /** Number of months included in totals. Older confirmations remain visible. */
   maxMonths = 36,
 ): Statement {
   const confirmed = payments.filter((p) => p.status === "confirmed");
   const unconfirmedCount = payments.length - confirmed.length;
+  const current = { year: today.year, month: today.month };
+  const periods = recentPeriods(current, Math.max(1, maxMonths));
+  const windowStart = periods[0] ?? current;
 
-  // Confirmed rent, by period.
+  // Use integer minor units so fractional payments do not leave a false balance.
   const paidByPeriod = new Map<string, number>();
-  const unallocated: OtherPayment[] = [];
+  const rentPayments: StatementRentPayment[] = [];
+  const outsidePeriodPayments: StatementRentPayment[] = [];
+  const unallocated: StatementRentPayment[] = [];
   const other: OtherPayment[] = [];
   const depositPayments: OtherPayment[] = [];
 
@@ -187,16 +238,47 @@ export function buildStatement(
       other.push(asOther(p));
       continue;
     }
-    if (p.period_year === null || p.period_month === null) {
-      // Real money, no month. Not dropped — see the note at the top.
-      unallocated.push(asOther(p));
+    const period = recordedPeriod(p);
+    if (!period) {
+      unallocated.push({
+        ...asOther(p),
+        period: null,
+        periodKey: null,
+        reason: "unassigned",
+      });
       continue;
     }
-    const k = periodKey({ year: p.period_year, month: p.period_month });
-    paidByPeriod.set(k, (paidByPeriod.get(k) ?? 0) + Math.max(0, p.amount));
+
+    const key = periodKey(period);
+    const rentPayment = {
+      ...asOther(p),
+      period: monthLabel(period),
+      periodKey: key,
+    };
+    if (beforePeriod(current, period)) {
+      outsidePeriodPayments.push({ ...rentPayment, reason: "future_period" });
+      continue;
+    }
+    if (lease.billingEndUnknown) {
+      outsidePeriodPayments.push({
+        ...rentPayment,
+        reason: "lease_end_unknown",
+      });
+      continue;
+    }
+    if (!leaseCoversPeriod(lease, period)) {
+      outsidePeriodPayments.push({ ...rentPayment, reason: "outside_lease" });
+      continue;
+    }
+    const paid = minorUnits(p.amount);
+    paidByPeriod.set(key, (paidByPeriod.get(key) ?? 0) + paid);
+    if (beforePeriod(period, windowStart)) {
+      outsidePeriodPayments.push({ ...rentPayment, reason: "before_window" });
+    } else {
+      rentPayments.push({ ...rentPayment, reason: null });
+    }
   }
 
-  const current = { year: today.year, month: today.month };
   const ledgerStart = earliestRecordedPeriod(paidByPeriod);
 
   const lines: StatementLine[] = [];
@@ -205,7 +287,7 @@ export function buildStatement(
   let running = 0;
 
   if (ledgerStart) {
-    for (const p of recentPeriods(current, Math.max(1, maxMonths))) {
+    for (const p of periods) {
       if (beforePeriod(p, ledgerStart)) continue;
       if (!leaseCoversPeriod(lease, p)) continue;
 
@@ -218,39 +300,45 @@ export function buildStatement(
         monthlyRent: lease.monthly_rent,
         rentDueDay: lease.rent_due_day,
         gracePeriodDays: lease.grace_period_days,
-        amountPaid: paid,
+        amountPaid: paid / 100,
         period: p,
         today,
         leaseStart: civilFromISO(lease.start_date),
       });
 
-      totalCharged += s.due;
+      const charged = minorUnits(s.due);
+      totalCharged += charged;
       totalPaid += paid;
-      running += s.due - paid;
+      running += charged - paid;
       lines.push({
         period: monthLabel(p),
         key: periodKey(p),
-        charged: s.due,
-        paid,
-        balance: running,
+        charged: charged / 100,
+        paid: paid / 100,
+        balance: running / 100,
       });
     }
   }
 
   return {
     lines,
-    totalCharged,
-    totalPaid,
-    closingBalance: running,
+    totalCharged: totalCharged / 100,
+    totalPaid: totalPaid / 100,
+    closingBalance: running / 100,
     unallocated,
-    unallocatedTotal: unallocated.reduce((n, p) => n + p.amount, 0),
+    unallocatedTotal:
+      unallocated.reduce((n, p) => n + minorUnits(p.amount), 0) / 100,
+    rentPayments,
+    outsidePeriodPayments,
     other,
-    otherTotal: other.reduce((n, p) => n + p.amount, 0),
-    depositHeld: Math.max(0, lease.deposit_amount),
+    otherTotal: other.reduce((n, p) => n + minorUnits(p.amount), 0) / 100,
+    depositHeld: minorUnits(lease.deposit_amount) / 100,
     depositPayments,
-    depositPaid: depositPayments.reduce((n, p) => n + p.amount, 0),
+    depositPaid:
+      depositPayments.reduce((n, p) => n + minorUnits(p.amount), 0) / 100,
     from: lines.length > 0 ? lines[0].period : null,
-    to: monthLabel(current),
+    to: lines.at(-1)?.period ?? monthLabel(current),
+    billingEndUnknown: Boolean(lease.billingEndUnknown),
     unconfirmedCount,
   };
 }

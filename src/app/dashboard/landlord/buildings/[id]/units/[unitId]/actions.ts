@@ -1,13 +1,11 @@
 "use server";
 
 /**
- * Starting a tenancy, and recording rent against it.
+ * Starting a tenancy.
  *
  * WHAT THIS REPLACES
  *   add-tenant/page.tsx ended with a 1500ms setTimeout, a console.log and a
- *   redirect back to the unit — which still had no tenant. The unit detail
- *   page's "Record Payment" button opened a modal reading "Payment recording
- *   form coming soon..." with a Save button that closed it and did nothing.
+ *   redirect back to the unit — which still had no tenant.
  *
  * ONE WRITE, IN ONE TRANSACTION
  *   A tenancy is a tenants row, a leases row pointing at it and the unit, and
@@ -34,11 +32,6 @@ import {
   type TenancyFormValues,
   type TenancyErrors,
 } from "@/lib/landlord/tenancy-form";
-import {
-  buildPayment,
-  type PaymentFormValues,
-  type PaymentErrors,
-} from "@/lib/landlord/payment-form";
 import { nairobiToday } from "@/lib/landlord/rent-status";
 
 export interface TenancyActionResult {
@@ -128,81 +121,6 @@ export async function createTenancy(
   }
   revalidatePath("/dashboard/landlord/buildings");
   revalidatePath("/dashboard/landlord/tenants");
-  revalidatePath("/dashboard/landlord/rent");
-  revalidatePath("/dashboard/landlord");
-  return { ok: true };
-}
-
-export interface PaymentActionResult {
-  ok: boolean;
-  errors?: PaymentErrors;
-  message?: string;
-}
-
-/**
- * Record a payment against a lease.
- *
- * The lease is re-read with `landlord_id = auth.uid()` first: payments has no
- * landlord column of its own, so its RLS policy walks the lease, and without
- * this check the only thing standing between a caller and someone else's lease
- * would be that policy.
- */
-export async function recordPayment(
-  leaseId: string,
-  form: PaymentFormValues,
-): Promise<PaymentActionResult> {
-  const { errors, payment } = buildPayment(form, nairobiToday());
-  if (!payment) return { ok: false, errors };
-
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) {
-    return { ok: false, message: "Your session has expired. Sign in again." };
-  }
-
-  const { data: lease } = await supabase
-    .from("leases")
-    .select("id, unit_id, units ( building_id )")
-    .eq("id", leaseId)
-    .eq("landlord_id", user.id)
-    .maybeSingle();
-
-  if (!lease) {
-    return {
-      ok: false,
-      message: "That lease could not be found on your account.",
-    };
-  }
-
-  const { error } = await supabase
-    .from("payments")
-    .insert({ ...payment, lease_id: leaseId, confirmed_by: user.id });
-
-  if (error) {
-    console.error("[recordPayment] failed:", error.code, error.message);
-    if (error.code === "23514") {
-      return {
-        ok: false,
-        message:
-          "One of those values is not allowed for its field. Nothing was saved.",
-      };
-    }
-    return {
-      ok: false,
-      message: "Could not record the payment. Nothing was saved.",
-    };
-  }
-
-  const buildingId = (lease.units as { building_id: string | null } | null)
-    ?.building_id;
-  if (buildingId) {
-    revalidatePath(`/dashboard/landlord/buildings/${buildingId}`);
-    revalidatePath(
-      `/dashboard/landlord/buildings/${buildingId}/units/${lease.unit_id}`,
-    );
-  }
   revalidatePath("/dashboard/landlord/rent");
   revalidatePath("/dashboard/landlord");
   return { ok: true };

@@ -1,28 +1,56 @@
-/**
- * A tenant's rent statement, per lease.
- *
- * AUTHORIZATION
- *   Every query is anchored on landlord_id = the signed-in user. `payments`
- *   has no landlord_id, so it is fetched by the lease ids already proven to
- *   belong to this landlord; a payment on somebody else's lease cannot be
- *   reached because its id is never in the list.
- *
- * The arithmetic is in lib/landlord/statement.ts, which is pure and tested.
- * This page fetches rows and hands them over.
- */
-
+import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, FileText } from "lucide-react";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import { createClient } from "@/lib/supabase/server";
-import { nairobiToday } from "@/lib/landlord/rent-status";
-import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
+import { loadLeaseStatements } from "./statement-data";
 import { StatementView } from "./StatementView";
 
-function num(v: number | string | null | undefined): number {
-  if (v === null || v === undefined || v === "") return 0;
-  const n = Number(v);
-  return Number.isFinite(n) ? n : 0;
+export const metadata: Metadata = { title: "Rent statement | MitaSafi" };
+
+const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const tenantDirectory = "/dashboard/landlord/tenants";
+
+function StatementUnavailable({
+  backHref,
+  retryHref,
+  noLease = false,
+}: {
+  backHref: string;
+  retryHref?: string;
+  noLease?: boolean;
+}) {
+  return (
+    <div className="mx-auto max-w-5xl space-y-4">
+      <Link
+        href={backHref}
+        className="inline-flex min-h-11 items-center gap-2 text-sm font-medium text-gray-700 hover:text-gray-950"
+      >
+        <ArrowLeft aria-hidden="true" size={16} />
+        {backHref === tenantDirectory ? "Tenants" : "Tenant profile"}
+      </Link>
+      <section className="space-y-3 rounded-2xl border border-gray-200 bg-white p-5 sm:p-7">
+        <FileText aria-hidden="true" className="size-6 text-gray-600" />
+        <h1 className="text-xl font-semibold text-gray-950">
+          {noLease ? "No rent statement yet" : "Rent statement unavailable"}
+        </h1>
+        <p className="max-w-lg text-sm leading-6 text-gray-700">
+          {noLease
+            ? "Rent statements appear once this tenant has a lease."
+            : "We couldn’t load the full statement. Try again to see up-to-date figures."}
+        </p>
+        {retryHref && (
+          <a
+            href={retryHref}
+            className="inline-flex min-h-11 items-center rounded-lg border border-gray-300 px-4 text-sm font-semibold text-gray-950 hover:border-gray-500"
+          >
+            Try again
+          </a>
+        )}
+      </section>
+    </div>
+  );
 }
 
 export default async function TenantStatementPage({
@@ -31,128 +59,54 @@ export default async function TenantStatementPage({
   params: Promise<{ id: string }>;
 }) {
   const { id } = await params;
+  if (!uuid.test(id)) notFound();
+
+  const tenantHref = `${tenantDirectory}/${id}`;
+  const statementHref = `${tenantHref}/statement`;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login");
-  const landlordId = user.id;
+  if (!user) redirect(`/login?redirectTo=${encodeURIComponent(statementHref)}`);
 
-  const { data: tenant } = await supabase
-    .from("tenants")
-    .select("id, full_name, phone, email")
-    .eq("id", id)
-    .maybeSingle();
-
-  const { data: leaseRows } = await supabase
-    .from("leases")
-    // prettier-ignore
-    .select(
-      "id, unit_id, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, status",
-    )
-    .eq("tenant_id", id)
-    .eq("landlord_id", landlordId)
-    .order("start_date", { ascending: false });
-
-  const leases = leaseRows ?? [];
-  // No lease on this landlord's account means the tenant is not theirs to
-  // produce a statement for, whatever the id in the URL says.
-  if (!tenant || leases.length === 0) notFound();
-
-  const leaseIds = leases.map((l) => l.id);
-  const unitIds = [...new Set(leases.map((l) => l.unit_id).filter(Boolean))];
-
-  const [{ data: paymentRows }, { data: unitRows }] = await Promise.all([
+  const tenantResult = await Promise.resolve(
     supabase
-      .from("payments")
-      // prettier-ignore
-      .select(
-        "id, lease_id, amount, payment_type, status, period_year, period_month, payment_date, payment_method, reference_number, mpesa_receipt",
-      )
-      .in("lease_id", leaseIds)
-      .order("payment_date", { ascending: false })
-      .limit(2000),
-    unitIds.length
-      ? supabase
-          .from("units")
-          .select("id, unit_number, building_id")
-          .in("id", unitIds)
-          .eq("landlord_id", landlordId)
-      : Promise.resolve({ data: [] as never[] }),
-  ]);
+      .from("tenants")
+      .select("id, full_name")
+      .eq("id", id)
+      .eq("created_by", user.id)
+      .maybeSingle(),
+  ).catch(() => null);
+  if (!tenantResult || tenantResult.error)
+    return (
+      <StatementUnavailable
+        backHref={tenantDirectory}
+        retryHref={statementHref}
+      />
+    );
+  const tenant = tenantResult.data;
+  if (!tenant) notFound();
 
-  const unitById = new Map((unitRows ?? []).map((u) => [u.id, u]));
-  const buildingIds = [
-    ...new Set((unitRows ?? []).map((u) => u.building_id).filter(Boolean)),
-  ] as string[];
-  const { data: buildingRows } = buildingIds.length
-    ? await supabase
-        .from("buildings")
-        .select("id, name")
-        .in("id", buildingIds)
-        .eq("landlord_id", landlordId)
-    : { data: [] as never[] };
-  const buildingById = new Map((buildingRows ?? []).map((b) => [b.id, b]));
-
-  const payments = paymentRows ?? [];
   const today = nairobiToday();
-
-  const statements = leases.map((l) => {
-    const unit = unitById.get(l.unit_id);
-    const shaped: StatementLease = {
-      id: l.id,
-      unit_label: unit?.unit_number ?? "—",
-      building_label: unit?.building_id
-        ? (buildingById.get(unit.building_id)?.name ?? "")
-        : "",
-      start_date: l.start_date,
-      end_date: l.end_date,
-      monthly_rent: num(l.monthly_rent),
-      rent_due_day: num(l.rent_due_day) || 5,
-      grace_period_days: num(l.grace_period_days),
-      deposit_amount: num(l.deposit_amount),
-    };
-    return {
-      lease: shaped,
-      status: l.status ?? "draft",
-      statement: buildStatement(
-        shaped,
-        payments
-          .filter((p) => p.lease_id === l.id)
-          .map((p) => ({
-            id: p.id,
-            amount: num(p.amount),
-            payment_type: p.payment_type,
-            status: p.status,
-            period_year: p.period_year,
-            period_month: p.period_month,
-            payment_date: p.payment_date,
-            payment_method: p.payment_method,
-            reference_number: p.reference_number,
-            mpesa_receipt: p.mpesa_receipt,
-          })),
-        today,
-      ),
-    };
-  });
+  const statements = await loadLeaseStatements(
+    supabase,
+    tenant.id,
+    user.id,
+    today,
+  ).catch(() => null);
+  if (!statements)
+    return (
+      <StatementUnavailable backHref={tenantHref} retryHref={statementHref} />
+    );
+  if (statements.length === 0)
+    return <StatementUnavailable backHref={tenantHref} noLease />;
 
   return (
-    <div className="space-y-6">
-      <Link
-        href={`/dashboard/landlord/tenants/${id}`}
-        className="inline-flex items-center gap-2 text-sm text-gray-600 hover:text-gray-900 print:hidden"
-      >
-        <ArrowLeft aria-hidden="true" className="w-4 h-4" />
-        Back to {tenant.full_name}
-      </Link>
-
-      <StatementView
-        tenantName={tenant.full_name}
-        tenantPhone={tenant.phone}
-        tenantEmail={tenant.email}
-        generatedOn={`${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`}
-        statements={statements}
-      />
-    </div>
+    <StatementView
+      tenantHref={tenantHref}
+      tenantName={tenant.full_name}
+      generatedOn={formatCivil(today)}
+      statements={statements}
+    />
   );
 }

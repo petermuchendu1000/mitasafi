@@ -157,19 +157,22 @@ export function BankTab({
 
   return (
     <div className="space-y-6">
-      <Card title="Where your rent is collected">
+      <Card title="Saved destination details">
         <p className="text-sm text-gray-700">
-          MitaSafi tells your tenants where to pay and records what arrives. The
-          money goes from them straight to you — MitaSafi never receives it,
-          holds no float and owes you no payout. That is why there is no balance
-          on this page.
+          Online rent goes directly to your verified Palpluss destination. The
+          saved details below help with setup. Changes here do not switch the
+          account tenants pay.
         </p>
+        <a
+          href="/dashboard/landlord/reconcile"
+          className="inline-flex min-h-[44px] items-center font-medium text-brand-700"
+        >
+          View rent payment status
+        </a>
 
         {destinations.length === 0 ? (
           <p className="mt-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-            You have not said where rent should be sent, so MitaSafi cannot tell
-            anyone. Add a destination and every tenant gets the same unambiguous
-            instruction.
+            You have no destination details saved here.
           </p>
         ) : (
           <ul className="mt-4 divide-y divide-gray-100">

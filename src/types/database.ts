@@ -815,6 +815,7 @@ export type Database = {
           amount_mismatch: boolean;
           booking_id: string;
           claimed_amount: number | null;
+          collection_gateway: string;
           commission_config_id: string | null;
           commission_max_fee_cents: number | null;
           commission_min_fee_cents: number | null;
@@ -837,6 +838,10 @@ export type Database = {
           mpesa_result_code: number | null;
           mpesa_result_desc: string | null;
           needs_reconciliation: boolean;
+          palpluss_channel_id: string | null;
+          palpluss_last_checked_at: string | null;
+          palpluss_reference: string | null;
+          palpluss_transaction_id: string | null;
           payer_id: string;
           payment_method: Database["public"]["Enums"]["payment_method_type"];
           platform_fee: number;
@@ -854,6 +859,7 @@ export type Database = {
           amount_mismatch?: boolean;
           booking_id: string;
           claimed_amount?: number | null;
+          collection_gateway?: string;
           commission_config_id?: string | null;
           commission_max_fee_cents?: number | null;
           commission_min_fee_cents?: number | null;
@@ -876,6 +882,10 @@ export type Database = {
           mpesa_result_code?: number | null;
           mpesa_result_desc?: string | null;
           needs_reconciliation?: boolean;
+          palpluss_channel_id?: string | null;
+          palpluss_last_checked_at?: string | null;
+          palpluss_reference?: string | null;
+          palpluss_transaction_id?: string | null;
           payer_id: string;
           payment_method?: Database["public"]["Enums"]["payment_method_type"];
           platform_fee?: number;
@@ -893,6 +903,7 @@ export type Database = {
           amount_mismatch?: boolean;
           booking_id?: string;
           claimed_amount?: number | null;
+          collection_gateway?: string;
           commission_config_id?: string | null;
           commission_max_fee_cents?: number | null;
           commission_min_fee_cents?: number | null;
@@ -915,6 +926,10 @@ export type Database = {
           mpesa_result_code?: number | null;
           mpesa_result_desc?: string | null;
           needs_reconciliation?: boolean;
+          palpluss_channel_id?: string | null;
+          palpluss_last_checked_at?: string | null;
+          palpluss_reference?: string | null;
+          palpluss_transaction_id?: string | null;
           payer_id?: string;
           payment_method?: Database["public"]["Enums"]["payment_method_type"];
           platform_fee?: number;
@@ -3627,6 +3642,24 @@ export type Database = {
         };
         Relationships: [];
       };
+      palpluss_webhook_deliveries: {
+        Row: { id: string; evidence: Json | null; received_at: string; next_check_at: string; completed_at: string | null };
+        Insert: { id: string; evidence: Json; received_at?: string; next_check_at?: string };
+        Update: { evidence?: Json | null; completed_at?: string; next_check_at?: string };
+        Relationships: [];
+      };
+      landlord_palpluss_channels: {
+        Row: { landlord_id: string; channel_id: string; enabled: boolean; verified_at: string };
+        Insert: { landlord_id: string; channel_id: string; enabled?: boolean; verified_at: string };
+        Update: { channel_id?: string; enabled?: boolean; verified_at?: string };
+        Relationships: [];
+      };
+      tenant_rent_payment_attempts: {
+        Row: { id: string; lease_id: string | null; landlord_id: string | null; period_year: number; period_month: number; amount: number; currency: string; status: string; receipt: string | null; payment_id: string | null; created_at: string; updated_at: string };
+        Insert: never;
+        Update: never;
+        Relationships: [];
+      };
       mpesa_inbox: {
         Row: {
           id: string;
@@ -3638,6 +3671,7 @@ export type Database = {
           msisdn: string | null;
           payer_name: string | null;
           trans_time: string;
+          receipt_date: string | null;
           raw: Json | null;
           source: string;
           status: string;
@@ -3651,14 +3685,6 @@ export type Database = {
         };
         Insert: {
           id?: string;
-          /**
-           * NOT NULL in the schema, but a client must NEVER send it: it holds
-           * no INSERT privilege on this column, and naming it fails the whole
-           * statement with "permission denied for table mpesa_inbox". The
-           * BEFORE trigger fills it from auth.uid(). Marked optional here on
-           * purpose — a generator reading only nullability would write
-           * `landlord_id: string` and point callers straight at that error.
-           */
           landlord_id?: string;
           trans_id: string;
           trans_amount: number;
@@ -3667,6 +3693,7 @@ export type Database = {
           msisdn?: string | null;
           payer_name?: string | null;
           trans_time?: string;
+          receipt_date?: string | null;
           raw?: Json | null;
           source?: string;
           status?: string;
@@ -3688,6 +3715,7 @@ export type Database = {
           msisdn?: string | null;
           payer_name?: string | null;
           trans_time?: string;
+          receipt_date?: string | null;
           raw?: Json | null;
           source?: string;
           status?: string;
@@ -7960,6 +7988,69 @@ export type Database = {
       };
     };
     Functions: {
+      claim_palpluss_webhook_deliveries: { Args: { p_limit?: number }; Returns: { id: string; evidence: Json }[] };
+      get_tenant_rent_checkout: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      prepare_tenant_rent_payment: {
+        Args: { p_actor_id: string; p_lease_id: string; p_period_year: number; p_period_month: number; p_expected_amount: number; p_phone: string };
+        Returns: Json;
+      };
+      bind_tenant_rent_payment: {
+        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Returns: Json;
+      };
+      apply_tenant_rent_payment: {
+        Args: { p_provider_transaction_id: string; p_merchant_reference: string; p_status: string; p_amount: number; p_currency: string; p_receipt?: string | null; p_occurred_at?: string | null; p_channel_id?: string | null };
+        Returns: Json;
+      };
+      fail_tenant_rent_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
+      claim_tenant_rent_payment_poll: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      claim_due_tenant_rent_payment_polls: { Args: { p_limit?: number }; Returns: Json };
+      find_landlord_mpesa_rent_matches: {
+        Args: { p_actor_id: string; p_inbox_ids: string[] };
+        Returns: Json;
+      };
+      import_landlord_mpesa_rent: {
+        Args: {
+          p_actor_id: string;
+          p_receipt: string;
+          p_amount: number;
+          p_receipt_date?: string | null;
+          p_bill_ref?: string | null;
+          p_phone?: string | null;
+          p_payer_name?: string | null;
+        };
+        Returns: Json;
+      };
+      act_on_landlord_mpesa_rent: {
+        Args: {
+          p_actor_id: string;
+          p_inbox_id: string;
+          p_action: string;
+          p_lease_id?: string;
+          p_paid_on?: string;
+          p_period_year?: number;
+          p_period_month?: number;
+          p_verified?: boolean;
+          p_reason?: string;
+        };
+        Returns: Json;
+      };
+      record_landlord_rent_payment: {
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_amount: number;
+          p_payment_type: string;
+          p_payment_method: string;
+          p_payment_date: string;
+          p_period_year?: number | null;
+          p_period_month?: number | null;
+          p_reference?: string | null;
+          p_notes?: string | null;
+          p_receipt?: string | null;
+        };
+        Returns: Json;
+      };
       accept_service_booking_quote: {
         Args: {
           p_booking_id: string;
@@ -8483,6 +8574,27 @@ export type Database = {
           isSetofReturn: true;
         };
       };
+      apply_booking_palpluss_transaction: {
+        Args: {
+          p_amount: number;
+          p_channel_id: string | null;
+          p_currency: string;
+          p_phone: string | null;
+          p_receipt?: string;
+          p_reference: string;
+          p_status: string;
+          p_transaction_id: string;
+        };
+        Returns: Json;
+      };
+      claim_booking_palpluss_recovery: {
+        Args: Record<PropertyKey, never>;
+        Returns: {
+          palpluss_channel_id: string | null;
+          palpluss_reference: string | null;
+          palpluss_transaction_id: string | null;
+        }[];
+      };
       commission_fee_cents: {
         Args: {
           p_max_fee_cents: number;
@@ -8671,6 +8783,21 @@ export type Database = {
         Returns: Json;
       };
       set_config: { Args: { setting: string; value: string }; Returns: string };
+      reject_booking_palpluss_start: {
+        Args: { p_payment_id: string };
+        Returns: boolean;
+      };
+      reserve_booking_palpluss_payment: {
+        Args: {
+          p_booking_id: string;
+          p_channel_id: string;
+          p_customer_id: string;
+          p_idempotency_key: string;
+          p_phone: string;
+          p_reference: string;
+        };
+        Returns: Json;
+      };
       settle_booking_payment: {
         Args: {
           p_claimed_amount?: number;

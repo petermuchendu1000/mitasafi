@@ -8,7 +8,7 @@
  *
  * AUTHORIZATION
  *   Everything hangs off tenants.user_id = auth.uid(): tenant -> leases ->
- *   units -> buildings -> payments, plus the landlord's payout method, all
+ *   units -> buildings -> payments, all
  *   enforced by the RLS policies added in 20260359000000. This page adds no
  *   filtering the database is not already doing, and could not: the tenant's
  *   own key is the only thing it holds.
@@ -17,13 +17,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
-import { nairobiToday } from "@/lib/landlord/rent-status";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
 import { tenancySummary } from "@/lib/tenant/summary";
-import {
-  destinationFor,
-  type PayoutDestination,
-} from "@/lib/landlord/payment-instructions";
 import { getCustomerUnreadMessageCount } from "@/lib/services/dashboard";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { RentClient } from "./RentClient";
@@ -67,10 +63,18 @@ export default async function RentPage() {
   // 20260363000000, and the view is the named contract that keeps a future
   // column grant from reaching a tenant screen by accident. It filters on
   // user_id itself, so there is no .eq() here to get wrong.
-  const { data: tenant } = await supabase
+  const { data: tenant, error: tenantError } = await supabase
     .from("tenant_self")
-    .select("id, full_name, phone")
+    .select("id, phone")
     .maybeSingle();
+
+  if (tenantError) {
+    return (
+      <CustomerDashboardShell profile={shell}>
+        <RentClient state="unavailable" />
+      </CustomerDashboardShell>
+    );
+  }
 
   // Narrowed once, here. Every column on a view is nullable in the generated
   // types, because Postgres cannot promise otherwise through a view, even for
@@ -84,16 +88,33 @@ export default async function RentPage() {
       </CustomerDashboardShell>
     );
 
-  const { data: leases } = await supabase
+  const { data: leases, error: leaseError } = await supabase
     .from("leases")
     // prettier-ignore
     .select(
-      "id, unit_id, status, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, notice_period_months, lease_document_url, payment_method, inclusions, special_conditions",
+      "id, unit_id, status, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, notice_period_months, lease_document_url",
     )
     .eq("tenant_id", tenant.id)
     .order("start_date", { ascending: false });
 
-  const lease = (leases ?? []).find((l) => l.status !== "terminated") ?? null;
+  if (leaseError) {
+    return (
+      <CustomerDashboardShell profile={shell}>
+        <RentClient state="unavailable" />
+      </CustomerDashboardShell>
+    );
+  }
+
+  const today = nairobiToday();
+  const day = formatCivil(today);
+  const activeLease = (leases ?? []).find(
+    ({ status, start_date, end_date }) =>
+      status === "active" &&
+      start_date <= day &&
+      (!end_date || end_date >= day),
+  );
+  const lease =
+    activeLease ?? (leases ?? []).find(({ status }) => status !== "terminated");
   if (!lease)
     return (
       <CustomerDashboardShell profile={shell}>
@@ -103,8 +124,7 @@ export default async function RentPage() {
 
   const [
     { data: unit },
-    { data: payments },
-    { data: destinations },
+    { data: payments, error: paymentError },
     { data: maintenance },
   ] = await Promise.all([
     supabase
@@ -121,7 +141,6 @@ export default async function RentPage() {
       .eq("lease_id", lease.id)
       .order("payment_date", { ascending: false })
       .limit(500),
-    supabase.from("landlord_payout_methods").select("*"),
     supabase
       .from("maintenance_requests")
       .select("id, title, category, status, urgency, reported_at, completed_at")
@@ -130,6 +149,14 @@ export default async function RentPage() {
       .limit(20),
   ]);
 
+  if (paymentError) {
+    return (
+      <CustomerDashboardShell profile={shell}>
+        <RentClient state="unavailable" />
+      </CustomerDashboardShell>
+    );
+  }
+
   const { data: building } = unit?.building_id
     ? await supabase
         .from("buildings")
@@ -137,11 +164,6 @@ export default async function RentPage() {
         .eq("id", unit.building_id)
         .maybeSingle()
     : { data: null };
-
-  const destination = destinationFor(
-    (destinations ?? []) as unknown as PayoutDestination[],
-    unit?.building_id ?? null,
-  );
 
   const shaped: StatementLease = {
     id: lease.id,
@@ -168,13 +190,11 @@ export default async function RentPage() {
     mpesa_receipt: p.mpesa_receipt,
   }));
 
-  const today = nairobiToday();
-
   return (
     <CustomerDashboardShell profile={shell}>
       <RentClient
         state="ok"
-        tenantName={tenant.full_name ?? "You"}
+        leaseId={lease.id}
         tenantPhone={tenant.phone}
         unitNumber={unit?.unit_number ?? null}
         buildingName={building?.name ?? null}
@@ -191,7 +211,6 @@ export default async function RentPage() {
         noticePeriodMonths={lease.notice_period_months ?? null}
         leaseDocumentUrl={lease.lease_document_url ?? null}
         depositStatus={lease.deposit_status ?? null}
-        destination={destination}
         summary={tenancySummary(shaped, shapedPayments, today)}
         statement={buildStatement(shaped, shapedPayments, today)}
         payments={shapedPayments.map((p) => ({
@@ -200,7 +219,8 @@ export default async function RentPage() {
           type: p.payment_type ?? "rent",
           status: p.status ?? "pending",
           date: p.payment_date,
-          receipt: p.mpesa_receipt ?? p.reference_number,
+          receipt: p.mpesa_receipt,
+          reference: p.reference_number,
           method: p.payment_method,
           period:
             p.period_year && p.period_month
@@ -216,7 +236,7 @@ export default async function RentPage() {
           reportedAt: m.reported_at,
           completedAt: m.completed_at,
         }))}
-        today={`${today.year}-${String(today.month).padStart(2, "0")}-${String(today.day).padStart(2, "0")}`}
+        today={day}
       />
     </CustomerDashboardShell>
   );

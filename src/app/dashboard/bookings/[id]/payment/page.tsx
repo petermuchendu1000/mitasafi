@@ -63,7 +63,9 @@ export default async function BookingPaymentPage({ params }: PageProps) {
   const currency =
     receipt?.currency || pending?.currency || booking.currency || "KES";
   const amount = receipt?.amount ?? pending?.amount ?? agreedPrice;
-  const promptAmount = Math.round(amount);
+  const promptAmount = pending && pending.collection_gateway !== "palpluss"
+    ? Math.round(amount)
+    : amount;
   const showMpesa =
     !paid &&
     !refunded &&
@@ -73,7 +75,7 @@ export default async function BookingPaymentPage({ params }: PageProps) {
       : PAYABLE_BOOKING_STATUSES.includes(booking.status) &&
         Boolean(booking.provider_id) &&
         currency === "KES" &&
-        promptAmount > 0);
+        promptAmount >= 1);
   const failed = latest?.status === "failed" || latest?.status === "cancelled";
   const shouldRecheck = Boolean(
     pending || paymentError || booking.status === "payment_pending",

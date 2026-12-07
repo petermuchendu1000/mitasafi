@@ -1,0 +1,130 @@
+.page {
+  width: min(100%, 1080px);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 32px;
+  display: grid;
+  gap: 16px;
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+.heading {
+  display: flex;
+  align-items: start;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 24px;
+}
+.heading h1 {
+  font-size: clamp(1.8rem, 5vw, 2.6rem);
+  font-weight: 720;
+  letter-spacing: -0.035em;
+}
+.heading p,
+.panel p {
+  color: var(--muted);
+  font-size: 0.88rem;
+  line-height: 1.5;
+}
+.panel {
+  min-width: 0;
+  padding: clamp(14px, 3vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  scroll-margin-top: 72px;
+}
+.panel h2 {
+  margin-bottom: 5px;
+  font-size: 1.05rem;
+  font-weight: 680;
+}
+.link,
+.tabs a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  color: var(--brand-link);
+  font-size: 0.86rem;
+  font-weight: 660;
+}
+.link:hover,
+.tabs a:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.page a:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+.tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+  border-bottom: 1px solid var(--line);
+}
+.tabs a {
+  border-bottom: 2px solid transparent;
+  color: var(--muted);
+}
+.tabs a[aria-current] {
+  color: var(--brand-link);
+  border-color: var(--brand-link);
+}
+.rows li {
+  display: grid;
+  grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr);
+  gap: 8px 14px;
+  border-bottom: 1px solid var(--line);
+  padding-block: 14px;
+  overflow-wrap: anywhere;
+}
+.rows li > div {
+  display: grid;
+  align-content: start;
+  gap: 3px;
+}
+.rows li > div:last-child {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  grid-column: 1 / -1;
+}
+.rows strong {
+  font-size: 0.9rem;
+  font-weight: 670;
+  font-variant-numeric: tabular-nums;
+}
+.rows span,
+.pagination span {
+  color: var(--muted);
+  font-size: 0.8rem;
+}
+.receipt {
+  font-variant-numeric: tabular-nums;
+  font-family: ui-monospace, monospace;
+}
+.empty,
+.pagination {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-height: 56px;
+}
+.empty {
+  color: var(--muted);
+}
+.pagination {
+  justify-content: center;
+}
+@media (min-width: 740px) {
+  .rows li {
+    grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 0.75fr);
+  }
+  .rows li > div:last-child {
+    display: grid;
+    grid-column: auto;
+    text-align: right;
+  }
+}

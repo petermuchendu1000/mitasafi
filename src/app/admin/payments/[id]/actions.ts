@@ -5,6 +5,11 @@ import { z } from "zod";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { queryStkPushStatus } from "@/lib/payments/mpesa";
 import {
+  findPalplussTransaction,
+  getPalplussCollectionConfig,
+  getPalplussTransaction,
+} from "@/lib/payments/palpluss";
+import {
   parseStkResultCode,
   TERMINAL_STK_FAILURE_CODES,
 } from "@/lib/payments/result-codes";
@@ -197,11 +202,40 @@ export async function checkPaymentWithMpesa(
     if (authError || !userId) return denial;
     const { data: payment, error } = await createAdminClient()
       .from("booking_payments")
-      .select("payment_method, mpesa_checkout_request_id, updated_at")
+      .select("payment_method, mpesa_checkout_request_id, updated_at, collection_gateway, palpluss_reference, palpluss_channel_id, palpluss_transaction_id, amount, currency, mpesa_phone")
       .eq("id", id)
       .maybeSingle();
     if (error || !payment) return failure;
     if (payment.updated_at !== version) return stale;
+    if (payment.collection_gateway === "palpluss") {
+      const config = getPalplussCollectionConfig();
+      const reference = payment.palpluss_reference;
+      const channel = payment.palpluss_channel_id;
+      if (!config || !reference || !channel) return failure;
+      const transaction = payment.palpluss_transaction_id
+        ? await getPalplussTransaction(config, payment.palpluss_transaction_id)
+        : await findPalplussTransaction(config, reference, channel);
+      if (!transaction) return {
+        status: "observation",
+        message: "No matching transaction was found. Use the payment reference to check the PalPluss dashboard before retrying.",
+        checkedAt: new Date().toISOString(),
+      };
+      if (transaction.reference !== reference || transaction.channelId !== channel
+        || transaction.amount !== payment.amount || transaction.currency !== payment.currency
+        || transaction.phone !== payment.mpesa_phone) return {
+        status: "error", message: "PalPluss returned different payment details. Keep this payment open for review.",
+      };
+      const messages = {
+        SUCCESS: "PalPluss confirms payment. Match the receipt and amount against the business statement if the booking still needs review.",
+        FAILED: "PalPluss reports that this attempt failed.",
+        CANCELLED: "PalPluss reports that this attempt was cancelled.",
+        EXPIRED: "PalPluss reports that this attempt expired.",
+        REVERSED: "PalPluss reports a reversal. Review the original payment and provider credit.",
+        PENDING: "PalPluss is still waiting for a final result.",
+        PROCESSING: "PalPluss is processing the payment.",
+      };
+      return { status: "observation", message: messages[transaction.status], checkedAt: new Date().toISOString() };
+    }
     if (
       payment.payment_method !== "mpesa" ||
       !payment.mpesa_checkout_request_id

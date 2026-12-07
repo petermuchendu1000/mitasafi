@@ -9,7 +9,7 @@
 //   { bookingId: string, phoneNumber: string, paymentMethod?: string }
 //
 // Response:
-//   { success: true, paymentId, checkoutRequestId, customerMessage }
+//   { success: true, paymentId, customerMessage }
 //   { success: false, error }
 //
 // Authentication: Required (customer must be signed in)
@@ -26,7 +26,7 @@ const initiateSchema = z.object({
     .min(9, "Phone number is too short.")
     .max(15, "Phone number is too long.")
     .regex(/^[+\d\s-]+$/, "Invalid phone number format."),
-  paymentMethod: z.enum(["mpesa", "card", "cash", "bank_transfer"]).default("mpesa"),
+  paymentMethod: z.literal("mpesa").default("mpesa"),
 });
 
 export async function POST(request: Request) {

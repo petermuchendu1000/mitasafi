@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { queryStkPushStatus } from "@/lib/payments/mpesa";
+import { getPalplussCollectionConfig, getPalplussTransaction } from "@/lib/payments/palpluss";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   checkPaymentWithMpesa,
@@ -13,6 +14,10 @@ import {
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/identity/require-admin", () => ({ requireAdmin: jest.fn() }));
 jest.mock("@/lib/payments/mpesa", () => ({ queryStkPushStatus: jest.fn() }));
+jest.mock("@/lib/payments/palpluss", () => ({
+  getPalplussCollectionConfig: jest.fn(),
+  getPalplussTransaction: jest.fn(),
+}));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const adminId = "3a5563fc-51f3-4545-a9c6-a652dbcb0344";
@@ -135,6 +140,35 @@ test("checks the saved checkout reference using strict correlation with no settl
   });
   expect(rpc).not.toHaveBeenCalled();
   expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+test("checks a PalPluss checkout without routing to Daraja or writing the ledger", async () => {
+  const channel = "4980b679-4a1e-4c2d-9d69-2865f9ad22d6";
+  const transaction = "106b1e31-400b-4dbb-8e1b-f740a4fe25e5";
+  const reference = "B0123456789A";
+  const config = { apiKey: "test", webhookSecret: "test", callbackUrl: "https://example.test/webhook", bookingChannelId: channel };
+  const wire = {
+    id: transaction, type: "STK", tenantId: null, reference, channelId: channel,
+    currency: "KES", amount: 1600.25, phone: "254712345678", status: "SUCCESS",
+    receipt: null, updatedAt: null, providerCheckoutId: null,
+  } as const;
+  read.mockResolvedValue({ data: {
+    payment_method: "mpesa", collection_gateway: "palpluss", palpluss_reference: reference,
+    palpluss_transaction_id: transaction, palpluss_channel_id: channel,
+    updated_at: version, amount: 1600.25, currency: "KES", mpesa_phone: "254712345678",
+  } });
+  jest.mocked(getPalplussCollectionConfig).mockReturnValue(config);
+  jest.mocked(getPalplussTransaction).mockResolvedValueOnce(wire).mockResolvedValueOnce({ ...wire, amount: 1000 });
+
+  expect(await checkPaymentWithMpesa(paymentId, version, initial)).toMatchObject({
+    status: "observation", message: expect.stringContaining("PalPluss confirms payment"),
+  });
+  expect(getPalplussTransaction).toHaveBeenCalledWith(config, transaction);
+  expect(await checkPaymentWithMpesa(paymentId, version, initial)).toMatchObject({
+    status: "error", message: expect.stringContaining("different payment details"),
+  });
+  expect(queryStkPushStatus).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
 });
 
 test("flags a payment for follow-up without requiring statement attestation", async () => {

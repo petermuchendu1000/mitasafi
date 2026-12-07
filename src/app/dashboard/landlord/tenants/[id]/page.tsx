@@ -124,7 +124,7 @@ export default async function TenantDetailPage({
             .from("payments")
             // prettier-ignore
             .select(
-              "id, lease_id, amount, payment_type, status, period_year, period_month, payment_date, payment_method, reference_number",
+              "id, lease_id, amount, payment_type, status, period_year, period_month, payment_date, payment_method, reference_number, mpesa_receipt",
             )
             .in("lease_id", leaseIds)
             .order("payment_date", { ascending: false })
@@ -317,7 +317,7 @@ export default async function TenantDetailPage({
         status: p.status ?? "pending",
         date: p.payment_date,
         method: p.payment_method,
-        reference: p.reference_number,
+        reference: p.mpesa_receipt ?? p.reference_number,
         periodLabel:
           p.period_year && p.period_month
             ? `${MONTH_SHORT[p.period_month - 1]} ${p.period_year}`

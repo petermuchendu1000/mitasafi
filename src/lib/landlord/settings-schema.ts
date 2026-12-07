@@ -283,14 +283,6 @@ export const STAFF_PERMISSIONS = [
     notYet:
       "Recorded, but not yet granted: tenant records stay landlord-only until this is wired deliberately.",
   },
-  {
-    key: "can_record_payments",
-    label: "Record payments",
-    blurb: "Enter rent received on your behalf.",
-    inForce: false,
-    notYet:
-      "Recorded, but not yet granted: nobody but you can write to payments today.",
-  },
 ] as const;
 
 export const LATE_FEE_TYPES = [

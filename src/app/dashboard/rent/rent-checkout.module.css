@@ -1,0 +1,148 @@
+.panel {
+  display: grid;
+  gap: 14px;
+  justify-items: start;
+  min-width: 0;
+  padding: clamp(16px, 4vw, 26px);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--paper);
+  color: var(--ink);
+}
+
+.heading {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 1.125rem;
+  font-weight: 660;
+  line-height: 1.35;
+}
+
+.heading svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+  color: var(--brand-link);
+}
+
+.details,
+.form {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 10px;
+}
+
+.quote {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px clamp(14px, 5vw, 34px);
+  margin: 0;
+  padding-block: 3px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.quote dt,
+.form label,
+.copy,
+.alert {
+  font-size: 0.875rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.quote dt,
+.copy {
+  color: var(--muted);
+}
+
+.quote dd,
+.state,
+.form label {
+  font-weight: 620;
+}
+
+.quote dd {
+  font-variant-numeric: tabular-nums;
+  overflow-wrap: anywhere;
+}
+
+.state,
+.copy,
+.alert {
+  margin: 0;
+}
+
+.alert {
+  color: #a61b1b;
+}
+
+.form {
+  max-width: 440px;
+}
+
+.form input {
+  width: 100%;
+  min-height: 46px;
+  min-width: 0;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 9px 12px;
+  font-size: 1rem;
+}
+
+.form input[aria-invalid="true"] {
+  border-color: #a61b1b;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.primary,
+.secondary {
+  min-height: 44px;
+  max-width: 100%;
+  padding: 8px 13px;
+  justify-self: start;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  font-size: 0.875rem;
+  font-weight: 620;
+  line-height: 1.4;
+}
+
+.primary {
+  background: var(--action-bg);
+  color: var(--action-text);
+}
+
+.primary:hover:not(:disabled) {
+  background: var(--action-hover-bg);
+  color: var(--action-hover-text);
+}
+
+.secondary {
+  color: var(--brand-link);
+  border-color: var(--line);
+}
+
+.secondary:hover:not(:disabled) {
+  border-color: currentColor;
+}
+
+.primary:disabled,
+.secondary:disabled {
+  cursor: wait;
+  opacity: 0.65;
+}
+
+.panel :is(button, input):focus-visible {
+  outline: 2px solid var(--brand-link);
+  outline-offset: 2px;
+}

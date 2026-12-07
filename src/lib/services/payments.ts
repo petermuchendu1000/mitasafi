@@ -5,11 +5,8 @@
 // =============================================================================
 // Server-side payment operations for the booking payment flow.
 //
-// Flow:
-//   1. Customer calls initiatePayment → creates `payments` row + STK Push
-//   2. M-Pesa callback confirms → processPaymentCallback updates payment row
-//   3. On success → booking status → resolved, provider wallet credited
-//   4. On failure → booking status → payment_failed, customer can retry
+// PalPluss handles new M-Pesa attempts. Daraja status checks still support
+// payments initiated before the cutover. Both use the same booking ledger.
 //
 // All operations use createAdminClient() since:
 //   - Payments must be written across multiple users' data
@@ -26,16 +23,11 @@ import {
   parseStkResultCode,
 } from "@/lib/payments/result-codes";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
-import { initiateStkPush, queryStkPushStatus } from "@/lib/payments/mpesa";
+import { queryStkPushStatus } from "@/lib/payments/mpesa";
 import {
-  calculateCommission,
-  loadCommissionConfig,
-} from "@/lib/payments/commission";
-import {
-  notifyProviderPaymentReceived,
-  notifyCustomerPaymentConfirmed,
-  notifyCustomerPaymentFailed,
-} from "@/lib/notifications/triggers";
+  refreshPalplussBookingAttempt,
+  startBookingPalplussCollection,
+} from "@/lib/services/palpluss-booking-collections";
 import { revalidatePath } from "next/cache";
 import type {
   InitiatePaymentResult,
@@ -46,9 +38,6 @@ import type {
   EarningsTransaction,
   Payment,
 } from "@/types/payments";
-import type { BookingStatus } from "@/types/bookings";
-import { setAuditContext } from "@/lib/services/audit-context";
-import { PAYABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getVisitFields, parseVisitTime } from "@/lib/booking-time";
 import { formatPayoutAmount, payoutAmountError, payoutPhone } from "@/lib/payments/payout";
 
@@ -56,347 +45,24 @@ import { formatPayoutAmount, payoutAmountError, payoutPhone } from "@/lib/paymen
 // 1. INITIATE PAYMENT
 // =============================================================================
 
-/**
- * Initiate an M-Pesa STK Push payment for a booking.
- *
- * Prerequisites:
- *   - Booking must be in `customer_confirmed` or `payment_failed` status
- *   - Caller must be the booking customer
- *   - Booking must have an agreed_price > 0
- *
- * Flow:
- *   1. Verify customer ownership + booking state
- *   2. Calculate commission split
- *   3. Create idempotency key and check for existing pending payment
- *   4. Insert `payments` row with status = pending
- *   5. Transition booking to `payment_pending`
- *   6. Initiate STK Push via Daraja
- *   7. Store CheckoutRequestID on payment row
- */
+/** Initiate a PalPluss M-Pesa STK Push for an authenticated booking customer. */
 export async function initiatePayment(
   bookingId: string,
   phoneNumber: string,
   paymentMethod: PaymentMethodType = "mpesa",
 ): Promise<InitiatePaymentResult> {
   try {
-    // 1. Authenticate
     const { user, error: authError } = await getCachedUser();
     if (authError || !user) {
       return { success: false, error: "Please sign in to make a payment." };
     }
-
-    const admin = createAdminClient();
-
-    // 2. Fetch booking and verify ownership
-    const { data: booking, error: bookingError } = await admin
-      .from("bookings")
-      .select(
-        "id, customer_id, provider_id, status, agreed_price, currency, service_id",
-      )
-      .eq("id", bookingId)
-      .single();
-
-    if (bookingError || !booking) {
-      return { success: false, error: "Booking not found." };
+    if (paymentMethod !== "mpesa") {
+      return { success: false, error: "Choose M-Pesa to pay for this booking." };
     }
-
-    if (booking.customer_id !== user.id) {
-      return { success: false, error: "This booking does not belong to you." };
-    }
-
-    // 3. Validate booking state
-    if (!PAYABLE_BOOKING_STATUSES.includes(booking.status as BookingStatus)) {
-      return {
-        success: false,
-        error: `Payment cannot be initiated from status "${booking.status}". The job must be confirmed first.`,
-      };
-    }
-
-    if (!booking.agreed_price || booking.agreed_price <= 0) {
-      return {
-        success: false,
-        error: "No agreed price set for this booking.",
-      };
-    }
-
-    if (!booking.provider_id) {
-      return {
-        success: false,
-        error: "No provider assigned to this booking.",
-      };
-    }
-
-    // 4. Calculate commission
-    // Price from the database-backed, effective-dated commission config rather
-    // than a constant compiled into the deploy. Previously rate/floor/cap lived
-    // in commission.ts, so changing a fee meant a redeploy, and a redeploy
-    // mid-flight silently repriced bookings already agreed with the customer.
-    //
-    // loadCommissionConfig never throws: if the config table is unreachable it
-    // falls back to the compiled-in values, which are identical to the seeded
-    // row, so pricing cannot change and payments cannot be taken down by a
-    // lookup failure. A fallback is logged loudly because the resulting payment
-    // cannot be attributed to a config row.
-    const {
-      config: commissionConfig,
-      usedFallback: commissionUsedFallback,
-      reason: commissionFallbackReason,
-    } = await loadCommissionConfig(admin);
-
-    if (commissionUsedFallback) {
-      console.error(
-        "[Payments] commission_config unavailable; priced with the compiled-in fallback:",
-        commissionFallbackReason,
-      );
-    }
-
-    const commission = calculateCommission(
-      booking.agreed_price,
-      commissionConfig,
-    );
-
-    // 5. Duplicate prevention.
-    //
-    // WHAT WAS WRONG: the key was `pay_${bookingId}_${Date.now()}`, which is
-    // unique by construction, so the UNIQUE index on idempotency_key could
-    // never fire and the migration's claim that it "prevents duplicate
-    // payments" was false. The real guard was the read-then-insert below it:
-    // it discarded its own error, looked only for status='pending' (ignoring
-    // 'processing'), and took no lock, so two concurrent attempts could both
-    // see "nothing pending" and both create a chargeable row.
-    //
-    // NOW: a partial unique index on (booking_id) WHERE status IN
-    // ('pending','processing') makes a second open payment impossible at the
-    // storage layer, and we insert first and interpret 23505 rather than
-    // asking a question whose answer can change before we act on it.
-    //
-    // First, retire anything abandoned. STK prompts expire in about a minute,
-    // so a row still open well past that is dead — and because of the unique
-    // index, leaving it would make this booking unpayable forever.
-    const { error: expireError } = await admin.rpc(
-      "expire_stale_booking_payments",
-      {
-        p_older_than: "15 minutes",
-        p_booking_id: bookingId,
-      },
-    );
-    if (expireError) {
-      // Not fatal: the insert below will simply report an open payment if one
-      // genuinely remains. But it must be visible, not swallowed.
-      console.error("[Payments] Stale payment expiry failed:", expireError);
-    }
-
-    const idempotencyKey = crypto.randomUUID();
-
-    // 6. Insert payment row
-    const { data: payment, error: insertError } = await admin
-      .from("booking_payments")
-      .insert({
-        booking_id: bookingId,
-        payer_id: user.id,
-        provider_id: booking.provider_id,
-        amount: commission.totalAmount,
-        currency: booking.currency || "KES",
-        platform_fee: commission.platformFee,
-        provider_amount: commission.providerAmount,
-        payment_method: paymentMethod,
-        mpesa_phone: phoneNumber,
-        status: "pending",
-        idempotency_key: idempotencyKey,
-        metadata: {
-          commission_rate: commission.effectiveRate,
-          booking_agreed_price: booking.agreed_price,
-        },
-        // Record WHICH config priced this booking, so the fee is reproducible
-        // forensically instead of being recomputed against whatever config
-        // happens to be current. All five fields or none: the
-        // booking_payments_commission_snapshot_complete CHECK rejects a partial
-        // snapshot, so when the fallback priced it (configId null) they are all
-        // omitted and the commission_payment_audit view reports the row as
-        // snapshot_missing rather than silently appearing attributable.
-        ...(commission.configId
-          ? {
-              commission_config_id: commission.configId,
-              commission_rate_bps: commission.rateBps,
-              commission_min_fee_cents: commission.minimumFeeCents,
-              commission_max_fee_cents: commission.maximumFeeCents,
-              commission_min_job_amount_cents: commission.minJobAmountCents,
-            }
-          : {}),
-      })
-      .select("id")
-      .single();
-
-    if (insertError || !payment) {
-      // 23505 on booking_payments_one_open_per_booking means a payment for this
-      // booking is already open — either a concurrent attempt won the race, or
-      // the customer still has an unanswered STK prompt. Both cases should hand
-      // back the existing attempt rather than create a second chargeable row.
-      if (insertError?.code === "23505") {
-        const { data: open } = await admin
-          .from("booking_payments")
-          .select("id, mpesa_checkout_request_id")
-          .eq("booking_id", bookingId)
-          .in("status", ["pending", "processing"])
-          .maybeSingle();
-
-        if (open) {
-          return {
-            success: true,
-            paymentId: open.id,
-            checkoutRequestId: open.mpesa_checkout_request_id ?? undefined,
-            customerMessage:
-              "A payment is already pending. Please check your phone for the M-Pesa prompt.",
-          };
-        }
-        // The conflicting row was settled between the insert and this read, so
-        // the booking is already paid.
-        return {
-          success: false,
-          error: "This booking has already been paid.",
-        };
-      }
-
-      console.error("[Payments] Insert error:", insertError);
-      return { success: false, error: "Failed to create payment record." };
-    }
-
-    // 7. Transition booking to payment_pending
-    await setAuditContext(admin, user.id, "customer");
-    const { error: statusError } = await admin
-      .from("bookings")
-      .update({
-        status: "payment_pending",
-        payment_status: "processing",
-        payment_method: paymentMethod,
-      })
-      .eq("id", bookingId);
-
-    if (statusError) {
-      console.error("[Payments] Booking status update error:", statusError);
-      // Rollback payment row
-      await admin.from("booking_payments").delete().eq("id", payment.id);
-      return {
-        success: false,
-        error: "Failed to update booking status. Payment not initiated.",
-      };
-    }
-
-    // 8. Initiate STK Push (M-Pesa only)
-    if (paymentMethod === "mpesa") {
-      const stkResult = await initiateStkPush({
-        amount: commission.totalAmount,
-        phoneNumber,
-        accountReference: `MS-${bookingId.slice(0, 8).toUpperCase()}`,
-        transactionDesc: "MitaSafi Pay",
-      });
-
-      // "We don't know" is NOT "it failed".
-      //
-      // initiateStkPush sets `indeterminate` when the request reached Safaricom
-      // but no verdict came back: an abort at the 6s timeout, a dropped
-      // connection, a 5xx, a malformed body after a 200. In every one of those
-      // cases the prompt may already be on the customer's handset and the money
-      // may already be gone.
-      //
-      // Calling fail_booking_payment here was a double-charge path. It sets the
-      // payment `failed` and the booking `payment_failed`, which is in
-      // `allowedStatuses` above, so the UI invites a retry; and `failed` does
-      // not hold booking_payments_one_open_per_booking, so the retry is allowed
-      // to charge again. The first charge could never be reconciled, because
-      // mpesa_checkout_request_id is only written after a successful push.
-      //
-      // Leaving the row `pending` is what makes this safe: that unique index
-      // then BLOCKS a second charge for this booking, and
-      // expire_stale_booking_payments sets
-      //   needs_reconciliation = (mpesa_checkout_request_id IS NULL)
-      // (verified in the live function body), so the row surfaces to an
-      // operator as an orphan rather than silently becoming a second charge.
-      if (!stkResult.success && stkResult.indeterminate) {
-        console.error(
-          "[Payments] STK push outcome UNKNOWN; leaving payment pending for reconciliation",
-          { paymentId: payment.id, bookingId, reason: stkResult.error },
-        );
-
-        return {
-          success: false,
-          paymentId: payment.id,
-          error:
-            "We could not confirm the request with M-Pesa. If a payment prompt " +
-            "reaches your phone, complete it — do not pay twice. If no prompt " +
-            "arrives, this attempt is cancelled automatically and you can try again.",
-        };
-      }
-
-      if (!stkResult.success) {
-        // A definite refusal: Safaricom understood the request and declined it
-        // (ResponseCode != 0 or a 4xx), or we never sent it at all (bad amount,
-        // config or OAuth failure). Nothing was charged, so recording the
-        // failure is safe.
-        //
-        // Record it through the same guarded path the callback uses, so the
-        // payment row and the booking move together in one transaction and a
-        // late success callback cannot be overwritten by this.
-        //
-        // WHAT WAS WRONG: this was two fire-and-forget updates whose errors
-        // were both discarded, and it reverted the booking unconditionally.
-        // Combined with the lock-free duplicate check, a second attempt whose
-        // push was rejected would revert the booking out from under the first
-        // attempt's in-flight payment.
-        const { error: failError } = await admin.rpc("fail_booking_payment", {
-          p_payment_id: payment.id,
-          p_result_code: -1,
-          p_result_desc: stkResult.error ?? "STK push rejected",
-        });
-
-        if (failError) {
-          // The row is left open deliberately: expire_stale_booking_payments
-          // will retire it, and inventing a status here could contradict a
-          // settlement that is already in flight.
-          console.error("[Payments] Failed to record STK failure:", failError);
-        }
-
-        return {
-          success: false,
-          paymentId: payment.id,
-          error: stkResult.error,
-        };
-      }
-
-      // Store M-Pesa references on payment row
-      await admin
-        .from("booking_payments")
-        .update({
-          mpesa_checkout_request_id: stkResult.checkoutRequestId,
-          mpesa_merchant_request_id: stkResult.merchantRequestId,
-        })
-        .eq("id", payment.id);
-
-      revalidatePath("/dashboard/bookings");
-      revalidatePath("/dashboard/provider/jobs");
-      revalidatePath("/dashboard/provider/earnings");
-
-      return {
-        success: true,
-        paymentId: payment.id,
-        checkoutRequestId: stkResult.checkoutRequestId,
-        customerMessage: stkResult.customerMessage,
-      };
-    }
-
-    // Non-M-Pesa methods (cash / future card)
-    revalidatePath("/dashboard/bookings");
-    return {
-      success: true,
-      paymentId: payment.id,
-      customerMessage: "Payment record created. Awaiting confirmation.",
-    };
-  } catch (err) {
-    console.error("[Payments] initiatePayment error:", err);
-    return {
-      success: false,
-      error: err instanceof Error ? err.message : "Payment initiation failed.",
-    };
+    return await startBookingPalplussCollection(bookingId, user.id, phoneNumber);
+  } catch {
+    console.error("[Payments] Booking payment initiation failed");
+    return { success: false, error: "We couldn’t confirm the payment request. Check the booking’s payment status." };
   }
 }
 
@@ -415,8 +81,7 @@ export async function initiatePayment(
 /**
  * Get the current status of a payment.
  *
- * Optionally queries Daraja for the latest status if the payment
- * is still pending and has a CheckoutRequestID.
+ * Reads the last recorded state without making an external gateway request.
  */
 export async function getPaymentStatus(
   paymentId: string,
@@ -492,15 +157,21 @@ export async function pollPaymentStatus(
       return { success: false, error: "Access denied." };
     }
 
-    // Only poll an open payment that has something to poll with.
-    if (
-      (payment.status !== "pending" && payment.status !== "processing") ||
-      !payment.mpesa_checkout_request_id
-    ) {
+    if (payment.status !== "pending" && payment.status !== "processing") {
       return { success: true, payment: payment as unknown as Payment };
     }
 
-    // Query Daraja. This is the SAME authoritative source the callback path
+    if (payment.collection_gateway === "palpluss") {
+      await refreshPalplussBookingAttempt(payment);
+      const { data: latest } = await admin.from("booking_payments").select("*").eq("id", paymentId).single();
+      return { success: true, payment: (latest || payment) as unknown as Payment };
+    }
+
+    if (!payment.mpesa_checkout_request_id) {
+      return { success: true, payment: payment as unknown as Payment };
+    }
+
+    // Query Daraja for an attempt created before the PalPluss cutover. This is the SAME authoritative source the callback path
     // now requires, so settling here is not a second mechanism — it is the
     // same one, reached without waiting for an inbound request. That matters
     // because the callback is forgeable and may also simply never arrive:
@@ -943,7 +614,7 @@ export async function requestPayout(
  * Get payment details for a specific booking (customer view).
  */
 export async function getBookingPayments(bookingId: string): Promise<{
-  payments: Pick<Payment, "id" | "status" | "amount" | "currency" | "payment_method" | "mpesa_receipt_number" | "mpesa_phone" | "failure_reason" | "created_at" | "confirmed_at">[];
+  payments: Pick<Payment, "id" | "status" | "amount" | "currency" | "payment_method" | "collection_gateway" | "mpesa_receipt_number" | "mpesa_phone" | "failure_reason" | "created_at" | "confirmed_at">[];
   error: string | null;
 }> {
   try {
@@ -983,7 +654,7 @@ export async function getBookingPayments(bookingId: string): Promise<{
 
     const { data: payments, error } = await admin
       .from("booking_payments")
-      .select("id, status, amount, currency, payment_method, mpesa_receipt_number, mpesa_phone, failure_reason, created_at, confirmed_at")
+      .select("id, status, amount, currency, payment_method, collection_gateway, mpesa_receipt_number, mpesa_phone, failure_reason, created_at, confirmed_at")
       .eq("booking_id", bookingId)
       .order("created_at", { ascending: false });
 

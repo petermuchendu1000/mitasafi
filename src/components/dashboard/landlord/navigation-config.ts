@@ -155,7 +155,7 @@ export const landlordNavSections: NavSection[] = [
       },
       {
         id: "reconcile",
-        label: "Reconcile",
+        label: "Rent payments",
         href: "/dashboard/landlord/reconcile",
         icon: ArrowLeftRight,
         description: "Match money that has arrived to the right lease",

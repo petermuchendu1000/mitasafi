@@ -165,11 +165,14 @@ it("hides caretaker management until staff access is switched on", () => {
 it("says plainly that MitaSafi does not hold the rent", () => {
   open();
   fireEvent.click(screen.getByRole("button", { name: "Bank" }));
-  // The Bank tab is now a real form, so the claim moved: MitaSafi routes the
-  // rent and never receives it. The absence of a BALANCE is what says it does
-  // not hold money, not the absence of a form.
-  expect(screen.getByText(/MitaSafi never receives it/i)).toBeInTheDocument();
-  expect(screen.getByText(/owes you no payout/i)).toBeInTheDocument();
+  expect(
+    screen.getByText(
+      /rent goes directly to your verified Palpluss destination/i,
+    ),
+  ).toBeInTheDocument();
+  expect(
+    screen.getByText(/changes here do not switch the account tenants pay/i),
+  ).toBeInTheDocument();
   const names = screen.getAllByRole("button").map((b) => b.textContent ?? "");
   expect(names.some((n) => /withdraw|payout|balance/i.test(n))).toBe(false);
 });
