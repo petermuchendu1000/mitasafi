@@ -100,14 +100,13 @@ function DailyTrend({
       </header>
       <nav className={styles.tabs} aria-label="Daily activity metric">
         {Object.entries(trends).map(([key, text]) => (
-          <Link
+          <a
             key={key}
             href={reportHref(period, key as Trend)}
             aria-current={trend === key ? "page" : undefined}
-            prefetch={false}
           >
             {text}
-          </Link>
+          </a>
         ))}
       </nav>
       <div
@@ -386,14 +385,13 @@ export default async function AnalyticsCollectionPage({
       <div className={styles.controls}>
         <nav className={styles.tabs} aria-label="Reporting period">
           {marketplaceSignalsPeriods.map(({ value, label }) => (
-            <Link
+            <a
               key={value}
               href={reportHref(value, trend)}
               aria-current={period === value ? "page" : undefined}
-              prefetch={false}
             >
               Last {label}
-            </Link>
+            </a>
           ))}
         </nav>
         {report.data && (
