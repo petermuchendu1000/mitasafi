@@ -75,7 +75,7 @@ BEGIN
   -- lifecycle. Constraints and foreign keys remain active and fixtures roll back.
   ALTER TABLE public.bookings DISABLE TRIGGER USER;
   FOR fixture IN SELECT * FROM (VALUES
-    (1, 'completed', first_at, first_at + interval '10 seconds', first_at + interval '600 seconds', first_at + interval '3 days', first_at + interval '4 days'),
+    (1, 'completed', first_at, first_at + interval '10 seconds', NULL, first_at + interval '3 days', first_at + interval '4 days'),
     (2, 'submitted', first_at + interval '1 hour', NULL, first_at - interval '2 hours', 'infinity'::timestamptz, future_at),
     (3, 'cancelled_provider', second_at + interval '3 hours', first_at, second_at + interval '3 hours 300 seconds', NULL, NULL),
     (4, 'requires_followup', second_at + interval '12 hours', NULL, NULL, first_at + interval '4 days', first_at),
@@ -97,11 +97,13 @@ BEGIN
   END LOOP;
   ALTER TABLE public.bookings ENABLE TRIGGER USER;
 
-  INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status, sent_at, responded_at, description)
-  VALUES (booking_ids[1], provider_id, 1000, 'accepted', first_at + interval '60 seconds', first_at + interval '90 seconds', 'Private progression quote'),
-    (booking_ids[2], provider_id, 1000, 'accepted', 'infinity', 'infinity', NULL),
-    (booking_ids[4], provider_id, 1000, 'sent', second_at + interval '12 hours 90 seconds', NULL, NULL),
-    (booking_ids[5], provider_id, 1000, 'accepted', second_at + interval '11 hours 45 seconds', second_at + interval '11 hours 44 seconds', NULL);
+  INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status, sent_at, viewed_at, responded_at, description)
+  VALUES (booking_ids[1], provider_id, 1000, 'accepted', first_at + interval '60 seconds', NULL, first_at + interval '90 seconds', 'Private progression quote'),
+    (booking_ids[2], provider_id, 1000, 'accepted', 'infinity', NULL, 'infinity', NULL),
+    (booking_ids[4], provider_id, 1000, 'sent', second_at + interval '12 hours 90 seconds', NULL, NULL, NULL),
+    (booking_ids[5], provider_id, 1000, 'sent', second_at + interval '11 hours 45 seconds', NULL, NULL, NULL),
+    (booking_ids[7], provider_id, 1000, 'viewed', second_at + interval '9 hours 30 seconds', second_at + interval '9 hours 50 seconds', NULL, NULL),
+    (booking_ids[8], provider_id, 1000, 'accepted', second_at + interval '8 hours 45 seconds', second_at + interval '8 hours 44 seconds', second_at + interval '8 hours 44 seconds', NULL);
   INSERT INTO public.booking_status_history (booking_id, changed_by, changed_by_role, from_status, to_status, created_at)
   VALUES (booking_ids[3], provider_user_id, 'provider', 'submitted', 'cancelled_provider', second_at + interval '3 hours 180 seconds'),
     (booking_ids[4], customer_id, 'customer', 'quote_sent', 'quote_accepted', second_at + interval '12 hours 150 seconds'),
@@ -166,9 +168,9 @@ BEGIN
   SET LOCAL TIME ZONE 'Pacific/Honolulu';
   report := public.get_admin_marketplace_progression(admin_id, first_day, first_day + 1);
   IF report->'services' IS DISTINCT FROM '{
-    "requested":9,"opened":1,"responded":5,"quoted":3,"quote_accepted":2,"started":2,"completed":1,"settled":2,
+    "requested":9,"opened":1,"responded":5,"quoted":5,"quote_accepted":2,"started":2,"completed":1,"settled":2,
     "current_open":6,"current_completed":1,"current_cancelled":1,"current_attention":1,
-    "response_samples":5,"response_p50_seconds":90,"response_p90_seconds":240
+    "response_samples":3,"response_p50_seconds":180,"response_p90_seconds":240
   }'::jsonb THEN
     RAISE EXCEPTION 'Service milestones, dispositions, settlement, or percentile is incorrect: %', report->'services';
   END IF;
@@ -186,6 +188,14 @@ BEGIN
     ) OR report::text ~ 'Private progression|@test.invalid|PROGRESSION' OR report::text LIKE '%' || booking_ids[1]::text || '%'
       OR report::text LIKE '%' || admin_id::text || '%' OR report::text LIKE '%' || provider_id::text || '%' THEN
     RAISE EXCEPTION 'Nairobi cohort days or data projection are incorrect: %', report;
+  END IF;
+  report := public.get_admin_marketplace_progression(admin_id, first_day, first_day);
+  IF report->'services'->'responded' IS DISTINCT FROM '1'::jsonb
+    OR report->'services'->'quote_accepted' IS DISTINCT FROM '1'::jsonb
+    OR report->'services'->'response_samples' IS DISTINCT FROM '0'::jsonb
+    OR report->'services'->'response_p50_seconds' IS DISTINCT FROM 'null'::jsonb
+    OR report->'services'->'response_p90_seconds' IS DISTINCT FROM 'null'::jsonb THEN
+    RAISE EXCEPTION 'A customer action must prove a reply without claiming a provider timestamp: %', report;
   END IF;
   report := public.get_admin_marketplace_progression(admin_id, today, today);
   IF report->'daily' IS DISTINCT FROM '[]'::jsonb THEN

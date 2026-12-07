@@ -33,6 +33,8 @@ Visits are public route loads. Scroll counts reflect browser scrolling, which ca
 
 **Marketplace progression** groups requests and applications by their original submission date. Outcomes shown for those cohorts can arrive after the selected period. More recent requests have had less time to progress. Service milestones are evidenced independently by timestamps and history. Quotes and settled M-Pesa payments apply to specific workflows. Booking status groups are current, and a booking can have a recorded completion even if it is subsequently reopened. Rental application statuses are current. Decision-time percentiles use current approvals or rejections with recorded decision dates. Response-time percentiles use the first evidenced reply. Both show their sample size. Rental applications have no verified link to a signed lease in this report.
 
+The `quoted` metric counts bookings with a recorded quote and can include quotes saved before sending failed. The `responded` metric requires a recorded provider response, a booking history transition that establishes a reply, or evidence the customer viewed or responded to a quote. Response-time percentiles only use a recorded reply time. A customer’s later interaction confirms a reply existed and does not supply its timing.
+
 ## Phase 3 — Demand and search availability
 
 1. Measure successful first result pages and search failures by approved catalogue categories, location group and price band where the search UI supports those fields. A free-text field may trigger an observation without contributing its text.

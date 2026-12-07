@@ -45,7 +45,7 @@ test("exports milestone and status counts separately and always includes the ful
         services: {
           requested: 5,
           opened: 2,
-          responded: 1,
+          responded: 2,
           quoted: 1,
           quote_accepted: 1,
           started: 3,
@@ -102,7 +102,9 @@ test("exports milestone and status counts separately and always includes the ful
   expect(rows).toEqual(
     expect.arrayContaining([
       `${range},,services,milestone,completed,2,records`,
+      `${range},,services,milestone,responded,2,records`,
       `${range},,services,current_state,current_completed,1,records`,
+      `${range},,services,timing,response_samples,1,records`,
       `${range},,services,timing,response_p50_seconds,0,seconds`,
       `${range},,rentals,timing,decision_p50_seconds,,seconds`,
       `${range},2026-12-01,services,daily,requested,0,records`,

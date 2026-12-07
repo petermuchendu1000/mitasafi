@@ -79,7 +79,7 @@ Global Privacy Control, Do Not Track and the analytics preferences can suppress 
 
 ## Release and verification
 
-Apply the marketplace migrations in order from `20261208101500_marketplace_signals.sql` through `20261208102000_marketplace_experience.sql` before deploying the application that reads them. The engagement migration preserves the original daily interface during rollout. New optional dimensions start with accepted activity after release and have no raw-event backfill. The report window is a query limit. The aggregate counter tables currently have no automated expiry.
+Apply the marketplace migrations in order from `20261208101500_marketplace_signals.sql` through `20261208102100_marketplace_progression_response_evidence.sql` before deploying the application that reads them. The engagement migration preserves the original daily interface during rollout. New optional dimensions start with accepted activity after release and have no raw-event backfill. The report window is a query limit. The aggregate counter tables currently have no automated expiry.
 
 ## Reporting references
 

@@ -30,7 +30,7 @@ const basePath = "/admin/analytics/progression";
 const milestones = {
   opened: "Opened by provider",
   responded: "Provider response recorded",
-  quoted: "Quote sent",
+  quoted: "Quote recorded",
   quote_accepted: "Quote accepted",
   started: "Work started",
   completed: "Work completed",
@@ -39,7 +39,7 @@ const milestones = {
 const bookingStates = {
   current_open: "Open",
   current_completed: "Completed",
-  current_cancelled: "Cancelled or closed",
+  current_cancelled: "Cancelled, abandoned or declined",
   current_attention: "Needs attention",
 };
 const applicationStates = {
@@ -483,9 +483,13 @@ export default async function ProgressionPage({
             original submission dates.
           </li>
           <li>
-            Response times use first recorded provider responses. Decision times
-            use recorded decisions on applications that are currently approved
-            or rejected.
+            A saved quote counts as a quote record. Provider response counts
+            require evidence that a reply was sent or seen. Response times use
+            the first recorded provider reply time when available.
+          </li>
+          <li>
+            Decision times use recorded decisions on applications that are
+            currently approved or rejected.
           </li>
           <li>
             At least half of the timed responses or decisions occurred by the
