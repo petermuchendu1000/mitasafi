@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, TriangleAlert } from "lucide-react";
+import { auditHref } from "../../audit/audit-view";
 import {
   getAdminPayoutDetail,
   parseAdminPayoutPage,
@@ -164,6 +165,9 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
                     {entry.evidenceReference && <p className={styles.hint}>Reference {entry.evidenceReference}</p>}
                   </li>)}
                 </ol>}
+            <Link className={styles.inlineLink} href={auditHref({ reference: payout.id })} prefetch={false}>
+              Audit log <ArrowRight size={16} aria-hidden="true" />
+            </Link>
           </section>
         </div>
       </div>

@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowUpRight, ChevronRight } from "lucide-react";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getAdminPaymentDetail } from "@/lib/services/admin-payment-detail";
 import type { Json } from "@/types/database";
+import { auditHref } from "../../audit/audit-view";
 import {
   paymentQueueHref,
   readPaymentQueueView,
@@ -491,8 +492,11 @@ export default async function AdminPaymentDetailPage({
         >
           <header className={styles.line}>
             <h2 id="payment-history-heading">Review history</h2>
-            {history?.length === 30 && <span>Latest 30 updates</span>}
+            <Link className={styles.textLink} href={auditHref({ reference: id })} prefetch={false}>
+              Audit log <ChevronRight size={16} aria-hidden="true" />
+            </Link>
           </header>
+          {history?.length === 30 && <p>Latest 30 updates</p>}
           {history === null ? (
             <p role="status">Review history is unavailable.</p>
           ) : history.length === 0 ? (

@@ -6,6 +6,7 @@ import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { DISPUTE_REASONS, DISPUTE_RESOLUTIONS } from "@/lib/constants/disputes";
 import { getAdminDisputeDetail } from "@/lib/services/admin-dispute-detail";
 import type { DesiredResolution, DisputeType } from "@/types/bookings";
+import { auditHref } from "../../audit/audit-view";
 import {
   disputeQueueHref,
   readDisputeQueueView,
@@ -431,6 +432,9 @@ export default async function AdminDisputeCasePage({
               ))}
             </ol>
           )}
+          <Link className={styles.back} href={auditHref({ reference: report.id })} prefetch={false}>
+            Dispute audit log <ArrowRight size={16} aria-hidden="true" />
+          </Link>
         </section>
       </div>
     </div>

@@ -7982,6 +7982,34 @@ export type Database = {
         };
         Returns: boolean;
       };
+      list_admin_audit_events: {
+        Args: {
+          p_admin_id: string;
+          p_family?: string;
+          p_action?: string;
+          p_reference_id?: string;
+          p_actor_id?: string;
+          p_from?: string;
+          p_until?: string;
+          p_before_at?: string;
+          p_before_id?: string;
+          p_limit?: number;
+        };
+        Returns: {
+          id: string;
+          occurred_at: string;
+          family: string;
+          action: string;
+          subject_type: string;
+          subject_id: string | null;
+          actor_role: string | null;
+          actor_id: string | null;
+          previous_status: string | null;
+          new_status: string | null;
+          amount: number | null;
+          currency: string | null;
+        }[];
+      };
       review_provider_payout: {
         Args: {
           p_payout_id: string;

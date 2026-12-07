@@ -10,6 +10,7 @@ import {
   LayoutDashboard,
   LogOut,
   MessagesSquare,
+  ScrollText,
   Users,
   Wallet,
 } from "lucide-react";
@@ -36,6 +37,7 @@ const navItems = [
   { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
+  { href: "/admin/audit", label: "Audit log", icon: ScrollText },
 ];
 
 export function AdminShell({
