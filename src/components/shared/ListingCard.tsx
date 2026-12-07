@@ -245,7 +245,7 @@ export function ListingCard({
     href ||
     (variant === "landlord"
       ? `/dashboard/landlord/listings/${listing.id}`
-      : `/properties/${listing.id}`);
+      : `/listings/${listing.id}`);
 
   // Status badge
   const statusBadge =

@@ -357,7 +357,7 @@ export default async function LandlordListingDetailPage({ params }: PageProps) {
         <div className="flex items-center gap-2">
           {listing.status !== "draft" && (
             <Link
-              href={`/properties/${listing.id}`}
+              href={`/listings/${listing.id}`}
               target="_blank"
               className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
             >
