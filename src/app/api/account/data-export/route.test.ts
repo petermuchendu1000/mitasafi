@@ -76,6 +76,33 @@ test("denies cross-origin and signed-out requests before reaching the export dat
 });
 
 test.each([
+  { caller: "http://127.0.0.1:4000", host: "127.0.0.1:4000" },
+  {
+    caller: "https://preview.example.invalid",
+    host: "preview.example.invalid",
+    fetchSite: "same-origin",
+  },
+])(
+  "accepts the browser origin $caller when Next uses an internal URL",
+  async ({ caller, host, fetchSite }) => {
+    const request = send(payload, caller);
+    request.headers.set("host", host);
+    if (fetchSite) request.headers.set("sec-fetch-site", fetchSite);
+    expect((await POST(request)).status).toBe(200);
+  },
+);
+
+test.each(["cross-site", "same-site"])(
+  "denies a %s browser before checking its session",
+  async (fetchSite) => {
+    const request = send();
+    request.headers.set("sec-fetch-site", fetchSite);
+    expect((await POST(request)).status).toBe(403);
+    expect(getCachedUser).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
   { ...payload, userId: "another-account" },
   { sections: ["customer", "customer"] },
   { sections: ["tenant-notes"] },

@@ -25,6 +25,33 @@ function problem(code: string, status: number, extraHeaders?: HeadersInit) {
   return Response.json({ code }, { status, headers });
 }
 
+function isSameOrigin(request: Request) {
+  const origin = request.headers.get("origin");
+  const fetchSite = request.headers.get("sec-fetch-site");
+  if (!origin || (fetchSite && fetchSite !== "same-origin")) return false;
+
+  try {
+    const browser = new URL(origin);
+    const server = new URL(request.url);
+    if (
+      browser.origin !== origin ||
+      !["https:", "http:"].includes(browser.protocol)
+    )
+      return false;
+    if (origin === server.origin || origin === SITE_URL) return true;
+
+    // Next may use an internal hostname for Request.url. Browsers set Host and
+    // Sec-Fetch-Site themselves. Require the matching host and either matching
+    // protocols or the browser's same-origin signal behind TLS termination.
+    return (
+      browser.host === request.headers.get("host")?.toLowerCase() &&
+      (browser.protocol === server.protocol || fetchSite === "same-origin")
+    );
+  } catch {
+    return false;
+  }
+}
+
 async function readSelection(body: ReadableStream<Uint8Array> | null) {
   if (!body) return null;
   const reader = body.getReader();
@@ -50,14 +77,7 @@ async function readSelection(body: ReadableStream<Uint8Array> | null) {
 }
 
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  if (
-    !origin ||
-    (origin !== new URL(request.url).origin && origin !== SITE_URL) ||
-    request.headers.get("sec-fetch-site") === "cross-site"
-  ) {
-    return problem("forbidden", 403);
-  }
+  if (!isSameOrigin(request)) return problem("forbidden", 403);
   if (
     request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
     "application/json"
