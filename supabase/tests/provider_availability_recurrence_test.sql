@@ -56,8 +56,8 @@ SELECT provider_id,
        NULL, true, true
 FROM recurrence_fixtures WHERE fixture IN ('weekly-plus-block', 'block-only');
 
-\ir ../migrations/20261207000000_availability_honours_recurrence.sql
-\ir ../migrations/20261207000000_availability_honours_recurrence.sql
+\ir ../migrations/20261206070000_availability_honours_recurrence.sql
+\ir ../migrations/20261206070000_availability_honours_recurrence.sql
 
 DO $$
 DECLARE
