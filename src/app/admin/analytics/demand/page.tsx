@@ -145,7 +145,7 @@ function DailyTrend({ report }: { report: MarketplaceDemand }) {
               <th scope="col">Date (EAT)</th>
               <th scope="col">With matches</th>
               <th scope="col">Without matches</th>
-              <th scope="col">Unavailable</th>
+              <th scope="col">Load failed</th>
             </tr>
           </thead>
           <tbody>
@@ -205,7 +205,7 @@ function Breakdown({
             <th scope="col">{axisLabels[report.axis]}</th>
             <th scope="col">With matches</th>
             <th scope="col">Without matches</th>
-            <th scope="col">Unavailable</th>
+            <th scope="col">Load failed</th>
             <th scope="col">Without matches share</th>
           </tr>
         </thead>
@@ -239,7 +239,10 @@ export default async function DemandPage({
   const href = (days: number) => `${basePath}?days=${days}&${filter}`;
   const report = await getAdminMarketplaceDemand(period, market, axis);
   return (
-    <section className={common.page} aria-labelledby="demand-title">
+    <section
+      className={`${common.page} ${styles.reportPage}`}
+      aria-labelledby="demand-title"
+    >
       <nav className={styles.reportNav} aria-label="Analytics reports">
         <a className={common.link} href="/admin/analytics">
           Platform analytics

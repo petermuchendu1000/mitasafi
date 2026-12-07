@@ -1,3 +1,7 @@
+.reportPage {
+  container-type: inline-size;
+}
+
 .reportNav {
   display: flex;
   flex-wrap: wrap;
@@ -119,12 +123,11 @@
   font-size: 0.76rem;
 }
 
-@media (min-width: 620px) {
+@container (min-width: 560px) {
   .filters {
-    grid-template-columns: minmax(90px, 1fr) minmax(125px, 1.25fr) minmax(
-        210px,
-        1.6fr
-      ) auto;
+    grid-template-columns:
+      minmax(90px, 1fr) minmax(125px, 1.25fr) minmax(210px, 1.6fr)
+      auto;
   }
 
   .filters button {
