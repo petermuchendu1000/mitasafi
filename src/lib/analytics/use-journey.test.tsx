@@ -247,7 +247,7 @@ test("records outbound link categories and uses standalone web mode when availab
         </a>
         <a href="https://wa.me/contact-id?text=private">Social</a>
         <a href="mailto:personal@example.test">Email</a>
-        <a href="tel:+254700000000">Call</a>
+        <a href="tel:+12025550123">Call</a>
         <a href="https://example.test/secret">Other</a>
         <a href={`${location.origin}/properties/private-id`}>Internal</a>
         <a
