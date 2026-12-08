@@ -126,7 +126,7 @@ test("redirects a customer before reading owner refund data", async () => {
   jest
     .mocked(getCachedRoles)
     .mockResolvedValue({
-      roles: [{ role: "customer", isVerified: true }],
+      roles: [{ role: "tenant", isVerified: true }],
       error: null,
     });
   await expect(open()).rejects.toThrow("/dashboard");

@@ -87,7 +87,7 @@ test("cancellation requires the signed-in owner and the saved authorization ID",
   jest
     .mocked(getCachedRoles)
     .mockResolvedValueOnce({
-      roles: [{ role: "customer", isVerified: true }],
+      roles: [{ role: "tenant", isVerified: true }],
       error: null,
     });
   expect(await cancelDepositRefund(authorization, {})).toHaveProperty("error");
