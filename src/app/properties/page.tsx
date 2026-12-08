@@ -6,7 +6,11 @@ import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { ListingsGrid, SearchFilters } from "@/components/browse";
-import { demandArea, demandBudget, demandCategory } from "@/lib/analytics/demand";
+import {
+  demandArea,
+  demandBudget,
+  demandCategory,
+} from "@/lib/analytics/demand";
 import { SearchResultSignal } from "@/lib/analytics/use-analytics";
 import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { searchListings, type SearchParams } from "@/lib/listings/search";
@@ -20,14 +24,20 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const title = "Apartments, Bedsitters & Houses for Rent in Kenya | MitaSafi";
-const description = "Browse rental homes across Kenya by town, neighbourhood, rent and bedroom count. Save listings and contact landlords about availability and viewings.";
+const description =
+  "Browse rental homes across Kenya by town, neighbourhood, rent and bedroom count. Save listings and contact landlords about availability and viewings.";
 
 export const metadata: Metadata = {
   title,
   description,
   keywords: null,
   alternates: { canonical: siteUrl("/properties") },
-  openGraph: { title, description, type: "website", url: siteUrl("/properties") },
+  openGraph: {
+    title,
+    description,
+    type: "website",
+    url: siteUrl("/properties"),
+  },
 };
 
 interface PageProps {
@@ -40,12 +50,19 @@ function numeric(value: string | string[] | undefined) {
   return Number.isSafeInteger(number) ? number : undefined;
 }
 
-export default async function BrowsePropertiesPage({ searchParams }: PageProps) {
+export default async function BrowsePropertiesPage({
+  searchParams,
+}: PageProps) {
   const params = await searchParams;
-  const location = findPlace(typeof params.location === "string" ? params.location : undefined);
+  const location = findPlace(
+    typeof params.location === "string" ? params.location : undefined,
+  );
   const exactBedrooms = numeric(params.bedrooms);
   const minimumBedrooms = numeric(params.beds);
-  const priceRange = typeof params.price === "string" ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price) : null;
+  const priceRange =
+    typeof params.price === "string"
+      ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price)
+      : null;
   const criteria: SearchParams = {
     area: typeof params.area === "string" ? params.area : undefined,
     locationAreas: location?.areas,
@@ -58,66 +75,123 @@ export default async function BrowsePropertiesPage({ searchParams }: PageProps) 
     maxPrice: numeric(params.maxPrice) ?? numeric(priceRange?.[2]),
     verified: params.verified === "true",
     availableNow: params.available === "true",
-    query: typeof params.q === "string" ? params.q.trim() || undefined : undefined,
-    sortBy: params.sort === "price_low" || params.sort === "price_high" || params.sort === "popular"
-      ? params.sort : "newest",
+    hasTour: params.tour === "true",
+    query:
+      typeof params.q === "string" ? params.q.trim() || undefined : undefined,
+    sortBy:
+      params.sort === "price_low" ||
+      params.sort === "price_high" ||
+      params.sort === "popular"
+        ? params.sort
+        : "newest",
     page: Math.max(numeric(params.page) ?? 1, 1),
     limit: 12,
   };
 
   const supabase = await createClient();
-  const [{ data: { user } }, result] = await Promise.all([
+  const [
+    {
+      data: { user },
+    },
+    result,
+  ] = await Promise.all([
     supabase.auth.getUser(),
     searchListings(criteria, supabase),
   ]);
-  const profile = user ? await supabase.from("profiles").select("phone").eq("id", user.id).single() : null;
+  const profile = user
+    ? await supabase.from("profiles").select("phone").eq("id", user.id).single()
+    : null;
   const userAuth = {
     isAuthenticated: Boolean(user),
     userId: user?.id,
     userEmail: user?.email,
-    userPhone: (profile?.data as { phone: string | null } | null | undefined)?.phone ?? undefined,
+    userPhone:
+      (profile?.data as { phone: string | null } | null | undefined)?.phone ??
+      undefined,
   };
 
   const serviceArea = findMarketplaceArea(criteria.area);
-  const locationName = location?.name ?? (serviceArea ? areaLabel(serviceArea) : criteria.area);
+  const locationName =
+    location?.name ?? (serviceArea ? areaLabel(serviceArea) : criteria.area);
   const serviceHref = {
     pathname: "/services/browse",
-    query: location ? { location: location.slug } : serviceArea ? { area: serviceArea } : {},
+    query: location
+      ? { location: location.slug }
+      : serviceArea
+        ? { area: serviceArea }
+        : {},
   };
-  const measuresDemand = criteria.page === 1 && Boolean(
-    criteria.query || criteria.area?.trim() || location || criteria.propertyType?.trim() ||
-    criteria.minBedrooms !== undefined || criteria.maxBedrooms !== undefined ||
-    criteria.minPrice !== undefined || criteria.maxPrice !== undefined ||
-    criteria.verified || criteria.availableNow,
-  );
+  const measuresDemand =
+    criteria.page === 1 &&
+    Boolean(
+      criteria.query ||
+      criteria.area?.trim() ||
+      location ||
+      criteria.propertyType?.trim() ||
+      criteria.minBedrooms !== undefined ||
+      criteria.maxBedrooms !== undefined ||
+      criteria.minPrice !== undefined ||
+      criteria.maxPrice !== undefined ||
+      criteria.verified ||
+      criteria.availableNow ||
+      criteria.hasTour,
+    );
 
   return (
     <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
-      <a href="#rental-results" className={homeStyles.skipLink}>Skip to rental results</a>
+      <a href="#rental-results" className={homeStyles.skipLink}>
+        Skip to rental results
+      </a>
       <HomeNavbar activePage="rentals" />
       <main>
         <section className={styles.intro} aria-labelledby="rentals-title">
           <div className={styles.wrap}>
             <nav className={styles.breadcrumb} aria-label="Breadcrumb">
-              <Link href="/">Home</Link><span aria-hidden="true">/</span>
+              <Link href="/">Home</Link>
+              <span aria-hidden="true">/</span>
               <span aria-current="page">Rentals</span>
             </nav>
             <div className={styles.introLayout}>
               <div className={styles.introText}>
-                <h1 id="rentals-title">{locationName ? `Rentals in ${locationName}` : "Find your next home in Kenya"}</h1>
+                <h1 id="rentals-title">
+                  {locationName
+                    ? `Rentals in ${locationName}`
+                    : "Find your next home in Kenya"}
+                </h1>
                 <p>Browse apartments, bedsitters and houses for rent.</p>
               </div>
-              <form action="/properties" method="GET" className={styles.search} role="search" aria-label="Search rentals">
-                {Object.entries(params).map(([key, value]) => (
-                  key !== "q" && key !== "page" && typeof value === "string" && value
-                    ? <input key={key} type="hidden" name={key} value={value} />
-                    : null
-                ))}
+              <form
+                action="/properties"
+                method="GET"
+                className={styles.search}
+                role="search"
+                aria-label="Search rentals"
+              >
+                {Object.entries(params).map(([key, value]) =>
+                  key !== "q" &&
+                  key !== "page" &&
+                  typeof value === "string" &&
+                  value ? (
+                    <input key={key} type="hidden" name={key} value={value} />
+                  ) : null,
+                )}
                 <HomeIcon name="search" size={21} />
-                <label className={styles.srOnly} htmlFor="rental-keyword">Neighbourhood or keyword</label>
-                <input key={criteria.query} id="rental-keyword" name="q" type="search" defaultValue={criteria.query}
-                  placeholder="Neighbourhood or keyword" enterKeyHint="search" maxLength={160} />
-                <button type="submit" className={styles.primary}>Search</button>
+                <label className={styles.srOnly} htmlFor="rental-keyword">
+                  Neighbourhood or keyword
+                </label>
+                <input
+                  key={criteria.query}
+                  id="rental-keyword"
+                  name="q"
+                  type="search"
+                  defaultValue={criteria.query}
+                  placeholder="Neighbourhood or keyword"
+                  enterKeyHint="search"
+                  maxLength={160}
+                />
+                <button type="submit" className={styles.primary}>
+                  Search
+                </button>
               </form>
             </div>
           </div>
@@ -129,30 +203,57 @@ export default async function BrowsePropertiesPage({ searchParams }: PageProps) 
             <SearchResultSignal surface="rentals" found={result.total > 0} />
           )}
           {measuresDemand && (
-            <DemandResultSignal observation={{
-              market: "rentals",
-              area: demandArea(location?.slug, criteria.area ? [criteria.area] : undefined),
-              category: demandCategory("rentals", criteria.propertyType),
-              budget: demandBudget(criteria.minPrice, criteria.maxPrice),
-              outcome: result.error ? "unavailable" : result.total > 0 ? "matches" : "no_matches",
-            }} />
+            <DemandResultSignal
+              observation={{
+                market: "rentals",
+                area: demandArea(
+                  location?.slug,
+                  criteria.area ? [criteria.area] : undefined,
+                ),
+                category: demandCategory("rentals", criteria.propertyType),
+                budget: demandBudget(criteria.minPrice, criteria.maxPrice),
+                outcome: result.error
+                  ? "unavailable"
+                  : result.total > 0
+                    ? "matches"
+                    : "no_matches",
+              }}
+            />
           )}
           <ListingsGrid {...result} criteria={criteria} userAuth={userAuth} />
-          <section className={styles.resources} aria-labelledby="rental-resources">
-            <h2 id="rental-resources" className={styles.srOnly}>Rental resources</h2>
+          <section
+            className={styles.resources}
+            aria-labelledby="rental-resources"
+          >
+            <h2 id="rental-resources" className={styles.srOnly}>
+              Rental resources
+            </h2>
             <Link href="/find">
               <HomeIcon name="pin" size={23} />
-              <span><strong>Explore places</strong><small>Find rentals by town or neighbourhood.</small></span>
+              <span>
+                <strong>Explore places</strong>
+                <small>Find rentals by town or neighbourhood.</small>
+              </span>
               <HomeIcon name="arrow" size={17} />
             </Link>
             <Link href="/guides/tenants">
               <HomeIcon name="key" size={23} />
-              <span><strong>Tenant guide</strong><small>What to ask before you rent.</small></span>
+              <span>
+                <strong>Tenant guide</strong>
+                <small>What to ask before you rent.</small>
+              </span>
               <HomeIcon name="arrow" size={17} />
             </Link>
             <Link href={serviceHref}>
               <HomeIcon name="tools" size={23} />
-              <span><strong>{locationName ? `Home services in ${locationName}` : "Find home services"}</strong><small>Find movers, cleaners and repair pros.</small></span>
+              <span>
+                <strong>
+                  {locationName
+                    ? `Home services in ${locationName}`
+                    : "Find home services"}
+                </strong>
+                <small>Find movers, cleaners and repair pros.</small>
+              </span>
               <HomeIcon name="arrow" size={17} />
             </Link>
           </section>

@@ -46,7 +46,10 @@ const locations = places
   .map(({ name, slug }) => ({ label: name, value: slug }))
   .sort((a, b) => a.label.localeCompare(b.label, "en-KE"));
 
-interface FieldOption { value: string; label: string }
+interface FieldOption {
+  value: string;
+  label: string;
+}
 
 function FilterSelect({
   label,
@@ -70,7 +73,11 @@ function FilterSelect({
           ? { value, onChange: (event) => onChange(event.target.value) }
           : { defaultValue: value })}
       >
-        {options.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
+        {options.map((option) => (
+          <option key={option.value} value={option.value}>
+            {option.label}
+          </option>
+        ))}
       </select>
       <ChevronDown size={16} aria-hidden="true" />
     </label>
@@ -90,13 +97,22 @@ export function SearchFilters() {
   const locationValue = location?.slug ?? (area ? "legacy" : "");
   const type = search.get("type") ?? "";
   const exactBeds = search.get("bedrooms");
-  const beds = exactBeds ? "exact" : search.get("beds") ?? "";
+  const beds = exactBeds ? "exact" : (search.get("beds") ?? "");
   const minPrice = search.get("minPrice");
   const maxPrice = search.get("maxPrice");
-  const price = search.get("price") ?? (maxPrice === "5000" && !minPrice ? "0-5000" : (minPrice || maxPrice) ? "custom" : "");
-  const sort = sortOptions.find((option) => option.value === search.get("sort"))?.value ?? "newest";
+  const price =
+    search.get("price") ??
+    (maxPrice === "5000" && !minPrice
+      ? "0-5000"
+      : minPrice || maxPrice
+        ? "custom"
+        : "");
+  const sort =
+    sortOptions.find((option) => option.value === search.get("sort"))?.value ??
+    "newest";
   const verified = search.get("verified") === "true";
   const available = search.get("available") === "true";
+  const tour = search.get("tour") === "true";
   const keyword = search.get("q");
   const locationOptions = [
     { value: "", label: "Anywhere in Kenya" },
@@ -107,27 +123,37 @@ export function SearchFilters() {
     { value: "", label: "Any home type" },
     ...propertyTypes,
     ...(type && !propertyTypes.some((item) => item.value === type)
-      ? [{ value: type, label: type.replace(/_/g, " ") }] : []),
+      ? [{ value: type, label: type.replace(/_/g, " ") }]
+      : []),
   ];
   const budgetOptions = [
     { value: "", label: "Any rent" },
     ...priceOptions,
     ...(price && !priceOptions.some((option) => option.value === price)
-      ? [{ value: price, label: "Custom rent range" }] : []),
+      ? [{ value: price, label: "Custom rent range" }]
+      : []),
   ];
   const bedsOptions = [
     { value: "", label: "Any bedrooms" },
     ...(exactBeds ? [{ value: "exact", label: `Exactly ${exactBeds}` }] : []),
     ...bedroomOptions,
-    ...(beds && beds !== "exact" && !bedroomOptions.some((item) => item.value === beds)
-      ? [{ value: beds, label: `${beds}+ bedrooms` }] : []),
+    ...(beds &&
+    beds !== "exact" &&
+    !bedroomOptions.some((item) => item.value === beds)
+      ? [{ value: beds, label: `${beds}+ bedrooms` }]
+      : []),
   ];
 
   function navigate(next: URLSearchParams) {
     next.delete("page");
     const query = next.toString();
-    if (query !== search.toString()) trackMarketplaceSignal("rentals", "filter_use");
-    startTransition(() => router.push(query ? `/properties?${query}` : "/properties", { scroll: false }));
+    if (query !== search.toString())
+      trackMarketplaceSignal("rentals", "filter_use");
+    startTransition(() =>
+      router.push(query ? `/properties?${query}` : "/properties", {
+        scroll: false,
+      }),
+    );
   }
 
   function update(values: Record<string, string | null>) {
@@ -140,7 +166,12 @@ export function SearchFilters() {
   }
 
   function priceUpdate(value: string) {
-    return { price: value, minPrice: null, maxPrice: null, currency: value === "0-5000" ? "KES" : null };
+    return {
+      price: value,
+      minPrice: null,
+      maxPrice: null,
+      currency: value === "0-5000" ? "KES" : null,
+    };
   }
 
   function clear() {
@@ -157,23 +188,58 @@ export function SearchFilters() {
     const nextPrice = String(data.get("price"));
     const nextBeds = String(data.get("beds"));
     update({
-      ...(nextLocation !== locationValue && { location: nextLocation, area: null }),
+      ...(nextLocation !== locationValue && {
+        location: nextLocation,
+        area: null,
+      }),
       type: String(data.get("type")),
       ...(nextPrice !== price && priceUpdate(nextPrice)),
       ...(nextBeds !== beds && { beds: nextBeds, bedrooms: null }),
       verified: data.has("verified") ? "true" : null,
       available: data.has("available") ? "true" : null,
+      tour: data.has("tour") ? "true" : null,
     });
     dialog.current?.close();
   }
 
   const active: { label: string; reset: Record<string, string | null> }[] = [
-    ...(locationLabel ? [{ label: locationLabel, reset: { location: null, area: null } }] : []),
-    ...(type ? [{ label: typeOptions.find((item) => item.value === type)?.label ?? type, reset: { type: null } }] : []),
-    ...(price ? [{ label: budgetOptions.find((item) => item.value === price)?.label ?? "Rent range", reset: priceUpdate("") }] : []),
-    ...(beds ? [{ label: bedsOptions.find((item) => item.value === beds)?.label ?? "Bedrooms", reset: { beds: null, bedrooms: null } }] : []),
+    ...(locationLabel
+      ? [{ label: locationLabel, reset: { location: null, area: null } }]
+      : []),
+    ...(type
+      ? [
+          {
+            label:
+              typeOptions.find((item) => item.value === type)?.label ?? type,
+            reset: { type: null },
+          },
+        ]
+      : []),
+    ...(price
+      ? [
+          {
+            label:
+              budgetOptions.find((item) => item.value === price)?.label ??
+              "Rent range",
+            reset: priceUpdate(""),
+          },
+        ]
+      : []),
+    ...(beds
+      ? [
+          {
+            label:
+              bedsOptions.find((item) => item.value === beds)?.label ??
+              "Bedrooms",
+            reset: { beds: null, bedrooms: null },
+          },
+        ]
+      : []),
     ...(verified ? [{ label: "Verified", reset: { verified: null } }] : []),
-    ...(available ? [{ label: "Available now", reset: { available: null } }] : []),
+    ...(available
+      ? [{ label: "Available now", reset: { available: null } }]
+      : []),
+    ...(tour ? [{ label: "Video tour", reset: { tour: null } }] : []),
     ...(keyword ? [{ label: keyword, reset: { q: null } }] : []),
   ];
 
@@ -181,60 +247,152 @@ export function SearchFilters() {
     <div className={styles.filters} aria-busy={pending}>
       <div className={styles.filterRow}>
         <div className={styles.quickFilters}>
-          <FilterSelect name="location" label="Location" value={locationValue} options={locationOptions}
-            onChange={(value) => update({ location: value, area: null })} />
-          <FilterSelect name="type" label="Home type" value={type} options={typeOptions}
-            onChange={(value) => update({ type: value })} />
-          <FilterSelect name="price" label="Monthly rent" value={price} options={budgetOptions}
-            onChange={(value) => update(priceUpdate(value))} />
+          <FilterSelect
+            name="location"
+            label="Location"
+            value={locationValue}
+            options={locationOptions}
+            onChange={(value) => update({ location: value, area: null })}
+          />
+          <FilterSelect
+            name="type"
+            label="Home type"
+            value={type}
+            options={typeOptions}
+            onChange={(value) => update({ type: value })}
+          />
+          <FilterSelect
+            name="price"
+            label="Monthly rent"
+            value={price}
+            options={budgetOptions}
+            onChange={(value) => update(priceUpdate(value))}
+          />
         </div>
-        <button ref={trigger} type="button" className={styles.filterButton} aria-haspopup="dialog"
+        <button
+          ref={trigger}
+          type="button"
+          className={styles.filterButton}
+          aria-haspopup="dialog"
           onClick={() => {
             dialog.current?.querySelector("form")?.reset();
             dialog.current?.showModal();
-          }}>
-          <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters{active.length > 0 ? ` (${active.length})` : ""}</span>
+          }}
+        >
+          <SlidersHorizontal size={17} aria-hidden="true" />{" "}
+          <span>Filters{active.length > 0 ? ` (${active.length})` : ""}</span>
         </button>
-        <FilterSelect name="sort" label="Sort by" value={sort} options={sortOptions}
-          onChange={(value) => update({ sort: value === "newest" ? null : value })} />
+        <FilterSelect
+          name="sort"
+          label="Sort by"
+          value={sort}
+          options={sortOptions}
+          onChange={(value) =>
+            update({ sort: value === "newest" ? null : value })
+          }
+        />
       </div>
       {active.length > 0 && (
         <ul className={styles.chips} aria-label="Active filters">
           {active.map(({ label, reset }, index) => (
             <li key={`${label}-${index}`}>
-              <button type="button" onClick={() => update(reset)} aria-label={`Remove filter ${label}`}>
-                <span>{label}</span><X size={14} aria-hidden="true" />
+              <button
+                type="button"
+                onClick={() => update(reset)}
+                aria-label={`Remove filter ${label}`}
+              >
+                <span>{label}</span>
+                <X size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
-          <li><button type="button" className={styles.clear} onClick={clear}>Clear all</button></li>
+          <li>
+            <button type="button" className={styles.clear} onClick={clear}>
+              Clear all
+            </button>
+          </li>
         </ul>
       )}
 
-      <dialog ref={dialog} className={styles.filterDialog} aria-labelledby="rental-filter-title"
-        onClose={() => trigger.current?.focus()}>
+      <dialog
+        ref={dialog}
+        className={styles.filterDialog}
+        aria-labelledby="rental-filter-title"
+        onClose={() => trigger.current?.focus()}
+      >
         <form key={search.toString()} onSubmit={apply}>
           <div className={styles.dialogHeader}>
             <h2 id="rental-filter-title">Filter rentals</h2>
-            <button type="button" className={styles.dialogClose} aria-label="Close filters" onClick={() => dialog.current?.close()}>
+            <button
+              type="button"
+              className={styles.dialogClose}
+              aria-label="Close filters"
+              onClick={() => dialog.current?.close()}
+            >
               <X size={21} aria-hidden="true" />
             </button>
           </div>
           <div className={styles.dialogBody}>
-            <FilterSelect name="location" label="Location" value={locationValue} options={locationOptions} />
-            <FilterSelect name="type" label="Home type" value={type} options={typeOptions} />
-            <FilterSelect name="price" label="Monthly rent" value={price} options={budgetOptions} />
-            <FilterSelect name="beds" label="Bedrooms" value={beds} options={bedsOptions} />
-            <label className={styles.checkbox}><input type="checkbox" name="verified" defaultChecked={verified} /> Verified listings only</label>
-            <label className={styles.checkbox}><input type="checkbox" name="available" defaultChecked={available} /> Available now</label>
+            <FilterSelect
+              name="location"
+              label="Location"
+              value={locationValue}
+              options={locationOptions}
+            />
+            <FilterSelect
+              name="type"
+              label="Home type"
+              value={type}
+              options={typeOptions}
+            />
+            <FilterSelect
+              name="price"
+              label="Monthly rent"
+              value={price}
+              options={budgetOptions}
+            />
+            <FilterSelect
+              name="beds"
+              label="Bedrooms"
+              value={beds}
+              options={bedsOptions}
+            />
+            <label className={styles.checkbox}>
+              <input
+                type="checkbox"
+                name="verified"
+                defaultChecked={verified}
+              />{" "}
+              Verified listings only
+            </label>
+            <label className={styles.checkbox}>
+              <input
+                type="checkbox"
+                name="available"
+                defaultChecked={available}
+              />{" "}
+              Available now
+            </label>
+            <label className={styles.checkbox}>
+              <input type="checkbox" name="tour" defaultChecked={tour} /> Has a
+              video tour
+            </label>
           </div>
           <div className={styles.dialogFooter}>
-            <button type="button" className={styles.textButton} onClick={clear}>Clear all</button>
-            <button type="submit" className={styles.primary}>Apply filters</button>
+            <button type="button" className={styles.textButton} onClick={clear}>
+              Clear all
+            </button>
+            <button type="submit" className={styles.primary}>
+              Apply filters
+            </button>
           </div>
         </form>
       </dialog>
-      {pending && <span className={styles.srOnly} role="status">Updating rental results</span>}
+      {pending && (
+        <span className={styles.srOnly} role="status">
+          Updating rental results
+        </span>
+      )}
     </div>
   );
 }
