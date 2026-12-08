@@ -1,0 +1,105 @@
+.statement {
+  width: 100%;
+  display: grid;
+  gap: 0.85rem;
+  overflow-wrap: anywhere;
+}
+
+.numbers,
+.items {
+  width: 100%;
+  display: grid;
+  margin: 0;
+}
+
+.items {
+  padding: 0;
+  list-style: none;
+}
+
+.numbers > div,
+.items > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0.7rem;
+  align-items: start;
+  padding-block: 0.65rem;
+  border-bottom: 1px solid #e1e7e8;
+}
+
+.numbers dd,
+.items strong {
+  font-weight: 650;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.emphasis {
+  color: var(--brand-strong);
+  font-weight: 700;
+}
+
+.statement h3,
+.history summary {
+  font-weight: 680;
+}
+
+.text {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.controls,
+.form {
+  width: 100%;
+  display: grid;
+  gap: 0.45rem;
+}
+
+.form label {
+  display: grid;
+  gap: 0.35rem;
+  font-weight: 625;
+}
+
+.form textarea {
+  width: 100%;
+  padding: 0.65rem;
+  border: 1px solid #c6d1d4;
+  border-radius: 0.5rem;
+  line-height: 1.45;
+  font-weight: 400;
+  resize: vertical;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 1rem;
+}
+
+.history {
+  width: 100%;
+  border-top: 1px solid #e1e7e8;
+}
+
+.history summary {
+  min-height: 2.75rem;
+  align-content: center;
+  cursor: pointer;
+  color: var(--brand-link);
+}
+
+.history summary:focus-visible,
+.form textarea:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 370px) {
+  .numbers > div,
+  .items > li {
+    gap: 0.5rem;
+  }
+}

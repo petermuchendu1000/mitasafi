@@ -56,7 +56,7 @@ export default async function LeasesPage() {
       .limit(2000),
     supabase
       .from("units")
-      .select("id, unit_number, building_id")
+      .select("id, unit_number, building_id, currency")
       .eq("landlord_id", landlordId),
     supabase.from("buildings").select("id, name").eq("landlord_id", landlordId),
   ]);
@@ -104,6 +104,7 @@ export default async function LeasesPage() {
       id: u.id,
       unit_number: u.unit_number,
       building_id: u.building_id,
+      currency: u.currency,
     })),
     buildings: (buildingRows ?? []).map((b) => ({ id: b.id, name: b.name })),
     today,

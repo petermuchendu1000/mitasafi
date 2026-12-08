@@ -70,3 +70,19 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 ### Phase 9 utility invoices and monthly billing
 
 **Rent overview → Utility invoices** lets a landlord bill the linked renter for water, electricity, waste collection or internet. **My home → Utility bills** gives tenants a separate bill, M-Pesa checkout and receipt. Fixed charges can issue automatically each month. See [utility billing, collection and rollout](RENT_UTILITIES.md).
+
+### Phase 10 security deposit collection
+
+**Rent overview → Security deposits** shows deposits due and deposits recorded as held by currency. The linked tenant opens **My home → Security deposit** to pay a pending KES deposit or view verified payment evidence. See [deposit collection, historical records and rollout](RENT_DEPOSITS.md).
+
+### Phase 11 move-out statements
+
+**Security deposits → Move-out statements** gives landlords and tenants an itemized review of the held deposit, deductions and proposed refund. The tenant can accept the latest version or request changes. Both parties can open or save the statement and earlier versions. See [move-out review, notifications and rollout](LEASE_MOVE_OUT.md).
+
+### Phase 12 deposit refund setup
+
+After agreement, **Refund setup** shows whether the payout account is verified and whether the tenant has confirmed a destination. The landlord can save or cancel approval of the exact agreed refund. See [funding account review and refund authorization](LEASE_DEPOSIT_REFUNDS.md).
+
+### Phase 13 deposit refund reconciliation
+
+MitaSafi can reconcile an existing Palpluss payout against its wallet debit and the saved refund authorization. Both parties can see the verified outcome and save a private receipt. Flagged evidence goes to the admin review inbox. See [the connector contract and rollout checks](LEASE_DEPOSIT_REFUND_RECONCILIATION.md).

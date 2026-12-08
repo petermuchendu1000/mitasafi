@@ -70,6 +70,7 @@ test("signs the exact raw bytes and enforces a timestamp window", () => {
 test.each([
   [reference, "Rent payment"],
   ["UB23456789AB", "Utility bill"],
+  ["DB23456789AB", "Deposit"],
 ])(
   "uses Basic auth and sends the immutable %s charge once",
   async (reference, description) => {

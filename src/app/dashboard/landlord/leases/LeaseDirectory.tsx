@@ -19,6 +19,11 @@ import { DataTable } from "@/components/dashboard/landlord/DataTable";
 import { FilterPills } from "@/components/dashboard/landlord/FilterPills";
 import { formatKes } from "@/lib/landlord/labels";
 import {
+  formatLeaseDepositAmount,
+  landlordDepositsPath,
+  leaseDepositStatusLabel,
+} from "@/lib/landlord/lease-deposits";
+import {
   leaseMatches,
   EXPIRING_WINDOW_DAYS,
   type DirectoryLease,
@@ -34,6 +39,18 @@ const FILTERS: { id: Filter; label: string }[] = [
   { id: "ended", label: "Ended" },
   { id: "undocumented", label: "No document" },
 ];
+
+function depositLabel(status: string | null) {
+  switch (status) {
+    case "pending":
+    case "held":
+    case "partially_refunded":
+    case "refunded":
+      return leaseDepositStatusLabel[status];
+    default:
+      return "View record";
+  }
+}
 
 function Tile({
   label,
@@ -129,7 +146,17 @@ export function LeaseDirectory({
           tone={stats.expiring > 0 ? "warn" : undefined}
         />
         <Tile label="Rent roll" value={formatKes(stats.monthlyRentRoll)} />
-        <Tile label="Deposits" value={formatKes(stats.depositsHeld)} />
+        <Link
+          href={landlordDepositsPath}
+          className="flex min-h-11 flex-col justify-center gap-1 rounded-xl border border-gray-200 bg-white p-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        >
+          <span className="text-xs uppercase tracking-wide text-gray-500">
+            Security deposits
+          </span>
+          <span className="font-semibold text-brand-700 hover:underline">
+            View deposits
+          </span>
+        </Link>
       </div>
 
       {stats.withoutDocument > 0 && (
@@ -236,16 +263,27 @@ export function LeaseDirectory({
                     None
                   </span>
                 ) : (
-                  <span key="d">
-                    {formatKes(l.depositAmount)}
-                    <span
-                      className={`block text-xs ${
-                        l.depositHeld ? "text-gray-500" : "text-amber-700"
-                      }`}
-                    >
-                      {l.depositHeld ? "Held" : "Not held"}
+                  <Link
+                    key="d"
+                    href={`${landlordDepositsPath}?${new URLSearchParams({ lease: l.id })}`}
+                    className="inline-flex min-h-11 flex-col justify-center text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                  >
+                    {formatLeaseDepositAmount(
+                      l.depositAmount,
+                      l.depositCurrency,
+                    )}
+                    <span className="block text-xs text-gray-600">
+                      {depositLabel(l.depositStatus)}
                     </span>
-                  </span>
+                    {!l.depositCurrency && (
+                      <span className="block text-xs text-gray-600">
+                        Currency unavailable
+                      </span>
+                    )}
+                    <span className="sr-only">
+                      Security deposit for {l.tenantName}, unit {l.unitNumber}
+                    </span>
+                  </Link>
                 ),
                 <span key="s" className="block">
                   <StateBadge lease={l} />

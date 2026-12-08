@@ -3,7 +3,15 @@
 import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
+import {
+  Bell,
+  Home,
+  FileText,
+  Wrench,
+  CalendarClock,
+  KeyRound,
+} from "lucide-react";
+import { tenantDepositsPath } from "@/lib/landlord/lease-deposits";
 import type { Statement } from "@/lib/landlord/statement";
 import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
@@ -325,7 +333,7 @@ export interface RentOkProps {
   leaseStatus: string;
   noticePeriodMonths: number | null;
   leaseDocumentUrl: string | null;
-  depositStatus: string | null;
+  depositAmount: number;
   summary: TenancySummary;
   statement: Statement;
   payments: RentPayment[];
@@ -419,7 +427,7 @@ export function RentClient(
     leaseStatus,
     noticePeriodMonths,
     leaseDocumentUrl,
-    depositStatus,
+    depositAmount,
     summary,
     statement,
     payments,
@@ -440,6 +448,7 @@ export function RentClient(
   const hasRentCharge = Math.round(summary.due * 100) > 0;
   const hasRentBalance = Math.round(summary.balance * 100) > 0;
   const formatAmount = (value: number) => formatRentAmount(value, currency);
+  const leaseDepositHref = `${tenantDepositsPath}?${new URLSearchParams({ lease: leaseId })}`;
   const owingTone = !hasRentBalance
     ? "text-teal-700"
     : summary.daysLate > 0
@@ -578,6 +587,14 @@ export function RentClient(
             className="mb-2 mr-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           >
             <FileText aria-hidden="true" size={16} /> Utility bills
+          </Link>
+        )}
+        {tab === "pay" && (
+          <Link
+            href={depositAmount > 0 ? leaseDepositHref : tenantDepositsPath}
+            className="mb-2 mr-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            <KeyRound aria-hidden="true" size={16} /> Security deposit
           </Link>
         )}
         {tab === "pay" && (issuedBilling || hasPlanProposal) && (
@@ -944,8 +961,19 @@ export function RentClient(
                 }
               />
               <Row
-                k="Deposit"
-                v={`${formatAmount(summary.depositHeld)}${depositStatus ? ` · ${depositStatus}` : ""}`}
+                k="Agreed deposit"
+                v={
+                  depositAmount > 0 ? (
+                    <Link
+                      href={leaseDepositHref}
+                      className="font-semibold text-brand-700 underline underline-offset-4"
+                    >
+                      {formatAmount(depositAmount)}
+                    </Link>
+                  ) : (
+                    "None"
+                  )
+                }
               />
               <Row
                 k="Paid to date"

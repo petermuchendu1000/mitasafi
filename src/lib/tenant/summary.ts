@@ -46,7 +46,10 @@ function daysBetween(from: CivilDate, to: CivilDate): number {
 }
 
 export function tenancySummary(
-  lease: StatementLease,
+  lease: StatementLease & {
+    deposit_status: string | null;
+    deposit_refunded: number;
+  },
   payments: StatementPayment[],
   today: CivilDate,
 ): TenancySummary {
@@ -85,7 +88,15 @@ export function tenancySummary(
     graceEndsOn: s.graceEndsOn,
     daysUntilDue: daysBetween(today, s.dueDate),
     daysUntilEnd: end ? daysBetween(today, end) : null,
-    depositHeld: Math.max(0, lease.deposit_amount),
+    depositHeld:
+      lease.deposit_status === "held" ||
+      lease.deposit_status === "partially_refunded"
+        ? Math.max(
+            0,
+            Math.round(lease.deposit_amount * 100) -
+              Math.round(lease.deposit_refunded * 100),
+          ) / 100
+        : 0,
     // Lifetime includes rent with no period recorded: the tenant paid it,
     // so it counts toward what they have paid even though no month can
     // claim it. The statement shows those separately.

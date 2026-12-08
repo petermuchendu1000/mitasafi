@@ -116,3 +116,14 @@ test("durably queues a valid utility reference through the common signed webhook
   expect((await POST(request(utility, false))).status).toBe(400);
   expect(savePalplussDelivery).toHaveBeenCalledTimes(1);
 });
+
+test("accepts security deposit references only through the signed webhook", async () => {
+  const deposit = body.replace("RA1234567890", "DA1234567890");
+  expect((await POST(request(deposit))).status).toBe(204);
+  expect((await POST(request(deposit, false))).status).toBe(400);
+  expect(savePalplussDelivery).toHaveBeenCalledTimes(1);
+  expect(savePalplussDelivery).toHaveBeenCalledWith(
+    "msg_fixture",
+    expect.objectContaining({ reference: "DA1234567890" }),
+  );
+});

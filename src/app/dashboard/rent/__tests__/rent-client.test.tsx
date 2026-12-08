@@ -16,11 +16,11 @@ jest.mock("../RentCheckout", () => ({
 }));
 import { RentClient } from "../RentClient";
 import { tenancySummary } from "@/lib/tenant/summary";
-import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
+import { buildStatement } from "@/lib/landlord/statement";
 
 const TODAY = { year: 2026, month: 11, day: 20 };
 
-const LEASE: StatementLease = {
+const LEASE: Parameters<typeof tenancySummary>[0] = {
   id: "l1",
   unit_label: "A1",
   building_label: "Kilimani Heights",
@@ -30,6 +30,8 @@ const LEASE: StatementLease = {
   rent_due_day: 5,
   grace_period_days: 5,
   deposit_amount: 60000,
+  deposit_status: "held",
+  deposit_refunded: 0,
 };
 
 type OkProps = Extract<
@@ -58,7 +60,7 @@ const ok = (over: Partial<OkProps> = {}) => {
     leaseStatus: "active",
     noticePeriodMonths: 2,
     leaseDocumentUrl: null,
-    depositStatus: "held",
+    depositAmount: LEASE.deposit_amount,
     summary: tenancySummary(LEASE, [], TODAY),
     statement: buildStatement(LEASE, [], TODAY),
     payments: [],
@@ -77,6 +79,19 @@ describe("tenant record permissions", () => {
     expect(screen.getByRole("link", { name: "Rent updates" })).toHaveAttribute(
       "href",
       "/dashboard/rent/updates",
+    );
+  });
+
+  it("opens security deposits for the selected lease from the pay and lease tabs", () => {
+    ok();
+    const href = `/dashboard/rent/deposits?lease=${LEASE.id}`;
+    expect(
+      screen.getByRole("link", { name: "Security deposit" }),
+    ).toHaveAttribute("href", href);
+    fireEvent.click(screen.getByRole("tab", { name: "Lease" }));
+    expect(screen.getByRole("link", { name: /60,000/ })).toHaveAttribute(
+      "href",
+      href,
     );
   });
 
@@ -427,7 +442,7 @@ describe("the lease tab", () => {
       "Due day",
       "Grace",
       "Notice",
-      "Deposit",
+      "Agreed deposit",
       "Agreement",
     ]) {
       expect(within(panel).getByText(label)).toBeInTheDocument();

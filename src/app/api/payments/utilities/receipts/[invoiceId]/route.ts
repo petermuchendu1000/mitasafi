@@ -1,5 +1,9 @@
 import { z } from "zod";
 import {
+  collectionReceiptDocument,
+  collectionReceiptHeaders,
+} from "@/lib/payments/collection-receipt";
+import {
   utilityPaymentAmount,
   utilityReceiptCode,
 } from "@/lib/payments/palpluss-utilities";
@@ -31,90 +35,37 @@ const receipt = z.object({
   receipt: utilityReceiptCode,
 });
 
-const privacy = {
-  "Cache-Control": "private, no-store, max-age=0",
-  "Content-Security-Policy":
-    "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
-  "Referrer-Policy": "no-referrer",
-  "X-Content-Type-Options": "nosniff",
-  "X-Robots-Tag": "noindex, nofollow, noarchive",
-};
-const amountFormat = new Intl.NumberFormat("en-KE", {
-  minimumFractionDigits: 2,
-  maximumFractionDigits: 2,
-});
-const dateFormat = new Intl.DateTimeFormat("en-KE", {
-  dateStyle: "long",
-  timeZone: "UTC",
-});
 const monthFormat = new Intl.DateTimeFormat("en-KE", {
   month: "long",
   year: "numeric",
   timeZone: "UTC",
 });
 
-function escapeHtml(value: string) {
-  return value
-    .replace(/&/g, "&amp;")
-    .replace(/</g, "&lt;")
-    .replace(/>/g, "&gt;")
-    .replace(/"/g, "&quot;")
-    .replace(/'/g, "&#39;");
-}
-
 function html(value: z.infer<typeof receipt>, download: boolean) {
   const period = monthFormat.format(new Date(`${value.period}-01T00:00:00Z`));
-  const date = dateFormat.format(new Date(`${value.paid_on}T00:00:00Z`));
-  const amount = `${value.currency} ${amountFormat.format(value.amount)}`;
-  return `<!doctype html>
-<html lang="en-KE">
-<head>
-  <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Utility payment receipt | MitaSafi</title>
-  <style>
-    * { box-sizing: border-box; }
-    body { margin: 0; padding: 24px; color: #172322; background: #fff; font: 16px/1.5 system-ui, sans-serif; }
-    main { max-width: 520px; margin: clamp(16px, 7vw, 72px) auto; }
-    header { padding-bottom: 20px; border-bottom: 1px solid #d9e1df; }
-    h1 { margin: 6px 0 2px; font-size: clamp(1.55rem, 6vw, 2rem); line-height: 1.22; letter-spacing: -0.025em; }
-    p { margin: 0; }
-    .wordmark { color: #0f766e; font-weight: 700; }
-    .amount { margin-top: 12px; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
-    dl { margin: 0; }
-    dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 13px; border-bottom: 1px solid #d9e1df; }
-    dt { color: #455653; }
-    dd { margin: 0; font-weight: 600; text-align: right; overflow-wrap: anywhere; }
-    a { display: inline-flex; align-items: center; min-height: 44px; margin-top: 12px; color: #0f766e; font-weight: 650; text-underline-offset: 3px; }
-    a:focus-visible { outline: 2px solid #0f766e; outline-offset: 3px; }
-    @media print { body { padding: 0; } main { margin: 0 auto; } a { display: none; } }
-  </style>
-</head>
-<body>
-  <main>
-    <header>
-      <p class="wordmark">MitaSafi</p>
-      <h1>Utility payment receipt</h1>
-      <p class="amount">${amount}</p>
-    </header>
-    <dl>
-      <div><dt>Utility</dt><dd>${utility[value.category]}</dd></div>
-      <div><dt>Billing month</dt><dd>${period}</dd></div>
-      ${value.unit_label ? `<div><dt>Unit</dt><dd>${escapeHtml(value.unit_label)}</dd></div>` : ""}
-      <div><dt>Paid on</dt><dd><time datetime="${value.paid_on}">${date}</time></dd></div>
-      <div><dt>Payment method</dt><dd>M-Pesa via Palpluss</dd></div>
-      <div><dt>M-Pesa receipt</dt><dd>${value.receipt}</dd></div>
-    </dl>
-    ${download ? "" : '<a href="?download=1" download>Download receipt</a>'}
-  </main>
-</body>
-</html>`;
+  return collectionReceiptDocument({
+    title: "Utility payment receipt",
+    amount: value.amount,
+    paidOn: value.paid_on,
+    receipt: value.receipt,
+    details: [
+      ["Utility", utility[value.category]],
+      ["Billing month", period],
+      ...(value.unit_label
+        ? [["Unit", value.unit_label] as [string, string]]
+        : []),
+    ],
+    download,
+  });
 }
 
 function error(message: string, status: number) {
   return new Response(message, {
     status,
-    headers: { ...privacy, "Content-Type": "text/plain; charset=utf-8" },
+    headers: {
+      ...collectionReceiptHeaders,
+      "Content-Type": "text/plain; charset=utf-8",
+    },
   });
 }
 
@@ -148,7 +99,7 @@ export async function GET(
     const download = new URL(request.url).searchParams.get("download") === "1";
     return new Response(html(saved.data, download), {
       headers: {
-        ...privacy,
+        ...collectionReceiptHeaders,
         "Content-Type": "text/html; charset=utf-8",
         ...(download && {
           "Content-Disposition": `attachment; filename="mitasafi-utility-receipt-${invoice.data.slice(0, 8)}.html"`,

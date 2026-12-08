@@ -1,0 +1,276 @@
+.page {
+  display: grid;
+  width: min(100%, 52rem);
+  gap: 1rem;
+  margin-inline: auto;
+  padding-bottom: 1.75rem;
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+
+.heading h1 {
+  font-size: clamp(1.7rem, 6vw, 2.5rem);
+  font-weight: 720;
+  line-height: 1.18;
+  letter-spacing: -0.04em;
+}
+
+.heading p {
+  margin-top: 0.35rem;
+}
+
+.panel {
+  display: grid;
+  min-width: 0;
+  gap: 0.65rem;
+  padding: clamp(0.95rem, 4vw, 1.45rem);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--paper);
+  overflow-wrap: anywhere;
+  scroll-margin-top: 5rem;
+}
+
+.panel h2,
+.record h3 {
+  font-size: 1.05rem;
+  font-weight: 690;
+  line-height: 1.3;
+}
+
+.muted,
+.totals dt,
+.error,
+.status {
+  color: var(--muted);
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
+.longText,
+.item {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.status[data-status="agreed"] {
+  color: var(--brand-strong);
+  font-weight: 660;
+}
+
+.status[data-status="changes_requested"],
+.status[data-status="refund_review"],
+.error {
+  color: #933c19;
+}
+
+.records,
+.items {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record,
+.item,
+.reply {
+  display: grid;
+  gap: 0.3rem;
+  padding-block: 0.75rem;
+  border-top: 1px solid var(--line);
+}
+
+.record:last-child,
+.item:last-child {
+  padding-bottom: 0;
+}
+
+.recordHeader,
+.itemHeader,
+.totals div {
+  display: grid;
+  grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 0.75rem;
+}
+
+.figure,
+.recordHeader > strong:last-child,
+.itemHeader > strong:last-child,
+.totals dd {
+  display: grid;
+  justify-items: end;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.editor,
+.statement {
+  display: grid;
+  gap: 0.8rem;
+}
+
+.deduction {
+  min-width: 0;
+  padding: 0.8rem;
+  border: 1px solid var(--line);
+  border-radius: 0.65rem;
+}
+
+.deduction legend {
+  padding-inline: 0.3rem;
+  font-size: 0.9rem;
+  font-weight: 690;
+}
+
+.fields {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.fields label,
+.note {
+  display: grid;
+  min-width: 0;
+  gap: 0.25rem;
+  align-content: start;
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.fields :is(input, select, textarea),
+.note textarea {
+  width: 100%;
+  min-height: 2.75rem;
+  padding: 0.55rem 0.65rem;
+  border: 1px solid var(--control-line);
+  border-radius: 0.45rem;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  font-weight: 450;
+}
+
+.fields textarea,
+.note textarea {
+  resize: vertical;
+}
+
+.controls,
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.45rem 0.85rem;
+}
+
+.controls > :is(p, [role="status"]) {
+  width: 100%;
+}
+
+.deduction .controls {
+  justify-content: end;
+}
+
+.primary,
+.link {
+  display: inline-flex;
+  width: fit-content;
+  min-height: 2.75rem;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 0.4rem;
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.editor > .primary {
+  justify-self: start;
+}
+
+.primary {
+  padding-inline: 0.8rem;
+  background: var(--brand-strong);
+  color: white;
+}
+
+.link {
+  color: var(--brand-link);
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.link svg {
+  flex-shrink: 0;
+}
+
+.primary:disabled,
+.link:disabled {
+  cursor: default;
+  opacity: 0.65;
+}
+
+.page
+  :is(
+    a,
+    button,
+    summary,
+    textarea,
+    select,
+    input,
+    [tabindex="-1"]
+  ):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.totals {
+  display: grid;
+  gap: 0.3rem;
+  margin-block: 0.3rem;
+}
+
+.totals dd {
+  font-weight: 640;
+}
+
+.net {
+  margin-top: 0.2rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
+}
+
+.net :is(dt, dd) {
+  color: var(--ink);
+  font-weight: 700;
+}
+
+.pages {
+  justify-content: center;
+  border-top: 1px solid var(--line);
+}
+
+.history details {
+  border-top: 1px solid var(--line);
+}
+
+.history summary {
+  min-height: 2.75rem;
+  padding-block: 0.6rem;
+  cursor: pointer;
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+@media (min-width: 33rem) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .full {
+    grid-column: 1 / -1;
+  }
+}
