@@ -46,6 +46,39 @@ rows. If real rows have been written since the apply, use a Supabase
 point-in-time restore instead, and treat the script as documentation of
 exactly what the batch changed.
 
+## 20261208_utility_deposit_refund_15_migrations.sql
+
+Undoes `20261208104800` through `20261208106200`, the utility billing,
+lease deposit, move-out and deposit refund batch:
+
+- 13 tables and the 74 functions they came with
+- 18 triggers added to `payments`, `leases`, `booking_payments`,
+  `provider_payouts` and `tenant_rent_payment_attempts`
+- 1 index built on the pre-existing `payments` table
+- the 15 ledger rows
+
+There is no restore section, and that is a measurement rather than an
+omission. The in-transaction diff for "present before the apply, absent
+after" came back empty: this batch drops nothing, revokes nothing,
+replaces no pre-existing function body and changes no grant or policy.
+
+A local from-scratch build was tried as the generator first and rejected.
+It disagrees with production on things this batch has nothing to do with,
+4 extensions and `anon`/`authenticated` grants on the `tenant_self` and
+`tenant_private_notes` views, so a script generated from it would have
+revoked grants the batch never created. The diff that produced this script
+was taken inside a single production transaction instead: capture the
+catalog, apply all 15, capture it again, diff, roll back.
+
+Proved by round trip before the batch was applied: apply all 15, run this
+script, then diff the full catalog against the pre-apply capture across
+tables, functions, triggers, indexes, columns, table grants, column
+grants, policies and extensions. All 21,497 rows came back identical, with
+the ledger at 200 and the `payments` and `leases` row counts unchanged.
+The gate was then shown to fail: deleting just the `DROP INDEX` line made
+it report `leftover: INDEX|payments|lease_deposit_legacy_ledger`, which is
+the same gap class that went undetected in the batch below.
+
 ## 20261208_rent_etims_23_migrations.sql
 
 Undoes `20261208102500` through `20261208104700`:
