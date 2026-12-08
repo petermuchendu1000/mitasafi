@@ -1,0 +1,185 @@
+import type { ReactNode } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
+import type { DepositRefundReadiness } from "@/lib/landlord/lease-deposit-refunds";
+import { createClient } from "@/lib/supabase/server";
+import { confirmRefundRecipient } from "./actions";
+import TenantDepositRefund from "./page";
+
+jest.mock("next/navigation", () => ({
+  redirect: (url: string) => {
+    throw new Error(url);
+  },
+}));
+jest.mock("@/components/dashboard/services", () => ({
+  CustomerDashboardShell: ({ children }: { children: ReactNode }) => (
+    <main>{children}</main>
+  ),
+}));
+jest.mock("@/components/landing/home-font", () => ({
+  homeFont: { variable: "font" },
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-report", () => ({
+  readDepositRefundReadiness: jest.fn(),
+}));
+jest.mock("@/lib/services/dashboard", () => ({
+  getCustomerUnreadMessageCount: async () => 0,
+}));
+jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
+jest.mock("./actions", () => ({ confirmRefundRecipient: jest.fn() }));
+
+const actor = "642bead1-58f8-4a06-90b2-1d349b2a04fc";
+const lease = "8e7bdca4-aa54-408c-8ba5-0104060068be";
+const statement = "76f8c1d2-ed10-4790-a53e-73d5d2d7250e";
+const authorization = "ba4cf45b-9966-42a6-b413-a2ddd195ff06";
+const token = "7".repeat(64);
+const base: DepositRefundReadiness = {
+  statement_id: statement,
+  lease_id: lease,
+  unit_label: "Birch Court · A3",
+  amount: 15675.05,
+  currency: "KES",
+  status: "waiting_for_setup",
+  recipient: "not_confirmed",
+  source: "missing",
+  masked_phone: "•••• 0199",
+  authorization_id: null,
+  authorized_at: null,
+  can_confirm: true,
+  can_authorize: false,
+  can_cancel: false,
+  recipient_token: token,
+  authorization_token: null,
+};
+const page = (id: string | string[] = statement) =>
+  TenantDepositRefund({ searchParams: Promise.resolve({ statement: id }) });
+const refund = (overrides: Partial<DepositRefundReadiness> = {}) =>
+  jest
+    .mocked(readDepositRefundReadiness)
+    .mockResolvedValue({ state: "ready", data: { ...base, ...overrides } });
+
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.mocked(createClient).mockResolvedValue({
+    auth: {
+      getUser: async () => ({ data: { user: { id: actor } }, error: null }),
+    },
+    from: () => ({
+      select: () => ({
+        eq: () => ({ maybeSingle: async () => ({ data: null }) }),
+      }),
+    }),
+  } as unknown as Awaited<ReturnType<typeof createClient>>);
+});
+
+test("uses only the current masked number with an explicit scoped confirmation", async () => {
+  refund();
+  jest
+    .mocked(confirmRefundRecipient)
+    .mockResolvedValue({ message: "Your refund number is confirmed." });
+  render(await page(statement.toUpperCase()));
+  expect(readDepositRefundReadiness).toHaveBeenCalledWith({
+    actor,
+    side: "tenant",
+    statementId: statement,
+  });
+  expect(screen.getByText("KES 15,675.05")).toBeVisible();
+  expect(screen.getByText("•••• 0199")).toBeVisible();
+  expect(
+    screen.getByText("Your landlord still needs to set up the refund."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Move-out statement" }),
+  ).toHaveAttribute("href", `/dashboard/rent/deposits/move-out?lease=${lease}`);
+  expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+  expect(confirmRefundRecipient).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this number" }));
+  expect(await screen.findByRole("status")).toHaveTextContent(
+    "Your refund number is confirmed.",
+  );
+  expect(confirmRefundRecipient).toHaveBeenCalledWith(
+    statement,
+    token,
+    {},
+    expect.any(FormData),
+  );
+});
+
+test("blocks repeated confirmation of stale details and offers explicit refresh", async () => {
+  refund();
+  jest
+    .mocked(confirmRefundRecipient)
+    .mockResolvedValue({ error: "The details changed.", refresh: true });
+  render(await page());
+  fireEvent.click(screen.getByRole("button", { name: "Confirm this number" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "The details changed.",
+  );
+  expect(screen.getByRole("link", { name: "Refresh details" })).toHaveAttribute(
+    "href",
+    `/dashboard/rent/deposits/refunds?statement=${statement}`,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Confirm this number" }),
+  ).not.toBeInTheDocument();
+});
+
+test("explains unverified phones and cancelled-authorization recovery without asking for a new account number", async () => {
+  refund({
+    recipient: "unverified",
+    can_confirm: false,
+    masked_phone: null,
+    recipient_token: null,
+  });
+  const view = render(await page());
+  expect(screen.getByText(/no verified Kenyan mobile number/)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Get help with your account" }),
+  ).toHaveAttribute("href", "/contact");
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  refund({
+    status: "review",
+    recipient: "changed",
+    can_confirm: false,
+    authorization_id: authorization,
+    masked_phone: "•••• 2699",
+    recipient_token: null,
+  });
+  view.rerender(await page());
+  expect(screen.getByText(/cancel the earlier authorization/)).toBeVisible();
+  expect(screen.getByText("•••• 2699")).toBeVisible();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  refund({
+    status: "waiting_for_setup",
+    recipient: "changed",
+    masked_phone: "•••• 2699",
+  });
+  view.rerender(await page());
+  expect(
+    screen.getByRole("button", { name: "Confirm this number" }),
+  ).toBeVisible();
+});
+
+test("reports authorization without claiming payment and hides scoped information from unrelated viewers", async () => {
+  refund({
+    status: "authorized",
+    source: "verified",
+    recipient: "confirmed",
+    can_confirm: false,
+    authorization_id: authorization,
+    authorized_at: "2026-12-08T10:00:00+03:00",
+    recipient_token: null,
+  });
+  const view = render(await page());
+  expect(screen.getByText("Refund authorized")).toBeVisible();
+  expect(screen.getByText(/no refund payment recorded here yet/)).toBeVisible();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+  jest
+    .mocked(readDepositRefundReadiness)
+    .mockResolvedValue({ state: "statement" });
+  view.rerender(await page());
+  expect(screen.getByText(/Open your agreed move-out statement/)).toBeVisible();
+  expect(screen.queryByText("•••• 0199")).not.toBeInTheDocument();
+  view.rerender(await page([statement, authorization]));
+  expect(readDepositRefundReadiness).toHaveBeenCalledTimes(2);
+});

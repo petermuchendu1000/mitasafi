@@ -8258,6 +8258,30 @@ export type Database = {
         Args: { p_actor_id: string; p_statement_id: string; p_action: string; p_reason?: string };
         Returns: Json;
       };
+      get_lease_deposit_refund_sources: {
+        Args: { p_actor_id: string; p_landlord_id?: string; p_offset?: number };
+        Returns: Json;
+      };
+      review_lease_deposit_refund_source: {
+        Args: { p_actor_id: string; p_landlord_id: string; p_merchant_id: string; p_action: string; p_expected_source_id?: string; p_verification_reference?: string };
+        Returns: Json;
+      };
+      get_lease_deposit_refund_readiness: {
+        Args: { p_actor_id: string; p_side: string; p_statement_id: string };
+        Returns: Json;
+      };
+      confirm_lease_deposit_refund_recipient: {
+        Args: { p_actor_id: string; p_statement_id: string; p_recipient_token: string };
+        Returns: Json;
+      };
+      authorize_lease_deposit_refund: {
+        Args: { p_actor_id: string; p_statement_id: string; p_authorization_token: string };
+        Returns: Json;
+      };
+      cancel_lease_deposit_refund_authorization: {
+        Args: { p_actor_id: string; p_authorization_id: string };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

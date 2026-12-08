@@ -8,6 +8,10 @@ import {
   formatLeaseDepositAmount,
   tenantDepositsPath,
 } from "@/lib/landlord/lease-deposits";
+import {
+  depositRefundHref,
+  tenantDepositRefundPath,
+} from "@/lib/landlord/lease-deposit-refunds";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
 import {
   moveOutCategoryLabel,
@@ -181,6 +185,16 @@ function Record({
           {statement.status === "proposed" && (
             <MoveOutResponseForm id={statement.id} key={statement.id} />
           )}
+          {statement.status === "agreed" &&
+            statement.return_amount > 0 &&
+            !refundNeedsReview && (
+              <Link
+                href={depositRefundHref(tenantDepositRefundPath, statement.id)}
+                className={controls.link}
+              >
+                Refund details <ArrowRight aria-hidden="true" size={16} />
+              </Link>
+            )}
           {history
             .filter((entry) => entry.id !== statement.id)
             .map((entry) => (

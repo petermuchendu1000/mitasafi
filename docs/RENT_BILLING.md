@@ -78,3 +78,7 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 ### Phase 11 move-out statements
 
 **Security deposits → Move-out statements** gives landlords and tenants an itemized review of the held deposit, deductions and proposed refund. The tenant can accept the latest version or request changes. Both parties can open or save the statement and earlier versions. See [move-out review, notifications and rollout](LEASE_MOVE_OUT.md).
+
+### Phase 12 deposit refund setup
+
+After agreement, **Refund setup** shows whether the payout account is verified and whether the tenant has confirmed a destination. The landlord can save or cancel approval of the exact agreed refund. See [funding account review and refund authorization](LEASE_DEPOSIT_REFUNDS.md).

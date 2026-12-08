@@ -156,8 +156,8 @@ export function moveOutHref(base: string, leaseId?: string | null, page = 1) {
   const query = new URLSearchParams({
     ...(leaseId && { lease: leaseId }),
     ...(page > 1 && { page: String(page) }),
-  });
-  return query.size ? `${base}?${query}` : base;
+  }).toString();
+  return query ? `${base}?${query}` : base;
 }
 
 export function moveOutRequestedPage(raw: unknown) {

@@ -11,6 +11,10 @@ import {
 } from "@/lib/landlord/lease-deposits";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
 import {
+  depositRefundHref,
+  landlordDepositRefundPath,
+} from "@/lib/landlord/lease-deposit-refunds";
+import {
   landlordMoveOutPath,
   moveOutCategoryLabel,
   moveOutHref,
@@ -195,6 +199,16 @@ function StatementDetails({
         <FileText size={16} aria-hidden="true" /> Open statement copy
         <span className="sr-only"> version {statement.version}</span>
       </a>
+      {active &&
+        statement.status === "agreed" &&
+        statement.return_amount > 0 && (
+          <Link
+            className={styles.link}
+            href={depositRefundHref(landlordDepositRefundPath, statement.id)}
+          >
+            Refund setup <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        )}
     </div>
   );
 }

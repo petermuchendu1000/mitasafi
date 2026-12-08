@@ -13,7 +13,7 @@ The portal supports up to 20 itemized lines and 25 versions per lease. Store evi
 
 ## Payments after agreement
 
-An online refund needs a verified landlord payout account with authorized funds and a verified tenant recipient. Palpluss collects deposits through STK and sends B2C payouts through its own payout flow. Its service wallet pays provider fees. A collection channel or the phone that approved the deposit cannot establish payout authority or beneficiary identity. [Palpluss B2C reference](https://docs.palpluss.com/api-reference/b2c/payout) · [Palpluss terms](https://www.palpluss.com/terms)
+Open **Refund setup** on an agreed statement to review the landlord’s funding account, confirm the tenant’s destination and authorize the agreed amount. See the [refund setup workflow](LEASE_DEPOSIT_REFUNDS.md).
 
 ## Rollout checks
 

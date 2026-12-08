@@ -1,0 +1,43 @@
+.fields {
+  display: grid;
+  width: 100%;
+  margin: 0;
+  font-size: 0.875rem;
+}
+
+.fields > div {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: start;
+  gap: 0.4rem 1rem;
+  border-bottom: 1px solid #e1e7e8;
+  padding-block: 0.65rem;
+}
+
+.fields dd {
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+}
+
+.figure {
+  font-size: clamp(1.25rem, 4vw, 1.65rem);
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.form {
+  display: grid;
+  width: 100%;
+  gap: 0.3rem;
+  padding-top: 0.6rem;
+  border-top: 1px solid #e1e7e8;
+  font-size: 0.875rem;
+}
+
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.3rem 1rem;
+}

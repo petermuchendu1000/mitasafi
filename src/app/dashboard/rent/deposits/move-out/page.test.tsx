@@ -144,6 +144,10 @@ test("an accepted statement shows refund due and cannot be accepted again from t
   render(await TenantMoveOut({ searchParams: Promise.resolve({ lease }) }));
   expect(screen.getByText("Refund due")).toBeVisible();
   expect(screen.getByText("No refund payment is recorded here.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Refund details" })).toHaveAttribute(
+    "href",
+    `/dashboard/rent/deposits/refunds?statement=${statementId}`,
+  );
   expect(
     screen.queryByRole("button", { name: "Accept statement" }),
   ).not.toBeInTheDocument();
@@ -187,5 +191,8 @@ test("keeps the agreed amount visible as historical when the current deposit req
   expect(screen.getByText("Refund needs review")).toBeVisible();
   expect(screen.getByText("Agreed refund")).toBeVisible();
   expect(screen.queryByText("Refund due")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Refund details" }),
+  ).not.toBeInTheDocument();
   expect(screen.getByText("KES 15,675")).toBeVisible();
 });
