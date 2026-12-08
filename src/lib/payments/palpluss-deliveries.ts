@@ -11,6 +11,14 @@ import {
 } from "./palpluss";
 import { applyRentPalplussTransaction } from "./palpluss-rent";
 import { applyUtilityPalplussTransaction } from "./palpluss-utilities";
+import { applyDepositPalplussTransaction } from "./palpluss-deposits";
+
+const recordCollection = {
+  R: applyRentPalplussTransaction,
+  U: applyUtilityPalplussTransaction,
+  B: applyBookingPalplussTransaction,
+  D: applyDepositPalplussTransaction,
+};
 
 export async function savePalplussDelivery(
   id: string,
@@ -69,23 +77,21 @@ export async function processPalplussDelivery(
     return false;
   if (recorded.status === "SUCCESS" && !recorded.receipt && !signedReceipt)
     return false;
-  const prefix = recorded.reference?.[0];
+  const prefix = recorded.reference?.[0] as
+    | keyof typeof recordCollection
+    | undefined;
   const transaction = {
     ...recorded,
     updatedAt:
       recorded.updatedAt ??
-      (prefix === "U" && recorded.status !== signed.status
+      ((prefix === "U" || prefix === "D") && recorded.status !== signed.status
         ? null
         : signed.updatedAt),
   };
-  const outcome =
-    prefix === "R"
-      ? await applyRentPalplussTransaction(transaction, signedReceipt)
-      : prefix === "U"
-        ? await applyUtilityPalplussTransaction(transaction, signedReceipt)
-        : prefix === "B"
-          ? await applyBookingPalplussTransaction(transaction, signedReceipt)
-          : "unmatched";
+  const process = prefix && recordCollection[prefix];
+  const outcome = process
+    ? await process(transaction, signedReceipt)
+    : "unmatched";
   if (
     ![
       "posted",

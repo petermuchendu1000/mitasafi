@@ -12,6 +12,7 @@ import {
 import { useState } from "react";
 import type { ReactNode } from "react";
 import type { RentOverview, RentRow } from "./rent-overview";
+import { landlordDepositsPath } from "@/lib/landlord/lease-deposits";
 import { rentBillAmounts } from "@/lib/landlord/rent-billing";
 import {
   leaseTiming,
@@ -507,6 +508,9 @@ export function RentCollection({
         </Link>
         <Link className={styles.textLink} href={utilitiesHref}>
           Utility invoices <ArrowRight aria-hidden="true" size={15} />
+        </Link>
+        <Link className={styles.textLink} href={landlordDepositsPath}>
+          Security deposits <ArrowRight aria-hidden="true" size={15} />
         </Link>
         <Link className={styles.textLink} href={taxInvoicesHref}>
           Tax invoices <ArrowRight aria-hidden="true" size={15} />

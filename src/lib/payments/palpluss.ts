@@ -6,7 +6,7 @@ import { siteUrl } from "@/lib/site/urls";
 
 const apiOrigin = "https://api.palpluss.com/v1";
 const uuid = z.string().uuid();
-const referencePattern = /^[RBU][0-9A-F]{11}$/;
+const referencePattern = /^[RBUD][0-9A-F]{11}$/;
 export const isPalplussCollectionReference = (value: string) =>
   referencePattern.test(value);
 const statuses = z.enum([

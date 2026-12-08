@@ -1,12 +1,11 @@
 import { tenancySummary, duePhrase } from "../summary";
-import type {
-  StatementLease,
-  StatementPayment,
-} from "@/lib/landlord/statement";
+import type { StatementPayment } from "@/lib/landlord/statement";
 
 const TODAY = { year: 2026, month: 11, day: 20 };
 
-function lease(over: Partial<StatementLease> = {}): StatementLease {
+type SummaryLease = Parameters<typeof tenancySummary>[0];
+
+function lease(over: Partial<SummaryLease> = {}): SummaryLease {
   return {
     id: "l1",
     unit_label: "A1",
@@ -17,6 +16,8 @@ function lease(over: Partial<StatementLease> = {}): StatementLease {
     rent_due_day: 5,
     grace_period_days: 5,
     deposit_amount: 60000,
+    deposit_status: "held",
+    deposit_refunded: 0,
     ...over,
   };
 }
@@ -107,6 +108,27 @@ describe("this month's position", () => {
     );
     expect(s.paid).toBe(0);
     expect(s.depositHeld).toBe(60000);
+  });
+
+  it("counts only the recorded part of a security deposit still held", () => {
+    expect(
+      tenancySummary(lease({ deposit_status: "pending" }), [], TODAY)
+        .depositHeld,
+    ).toBe(0);
+    expect(
+      tenancySummary(
+        lease({
+          deposit_status: "partially_refunded",
+          deposit_refunded: 5000.25,
+        }),
+        [],
+        TODAY,
+      ).depositHeld,
+    ).toBe(54999.75);
+    expect(
+      tenancySummary(lease({ deposit_status: "refunded" }), [], TODAY)
+        .depositHeld,
+    ).toBe(0);
   });
 });
 

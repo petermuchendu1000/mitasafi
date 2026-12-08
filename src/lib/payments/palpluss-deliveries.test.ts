@@ -7,6 +7,7 @@ import {
   type PalplussStkTransaction,
 } from "./palpluss";
 import { applyRentPalplussTransaction } from "./palpluss-rent";
+import { applyDepositPalplussTransaction } from "./palpluss-deposits";
 import { applyUtilityPalplussTransaction } from "./palpluss-utilities";
 import { processPalplussDelivery } from "./palpluss-deliveries";
 
@@ -17,6 +18,9 @@ jest.mock("./palpluss", () => ({
 }));
 jest.mock("./palpluss-rent", () => ({
   applyRentPalplussTransaction: jest.fn(),
+}));
+jest.mock("./palpluss-deposits", () => ({
+  applyDepositPalplussTransaction: jest.fn(),
 }));
 jest.mock("./palpluss-utilities", () => ({
   applyUtilityPalplussTransaction: jest.fn(),
@@ -66,6 +70,7 @@ beforeEach(() => {
   jest.mocked(applyRentPalplussTransaction).mockResolvedValue("posted");
   jest.mocked(applyBookingPalplussTransaction).mockResolvedValue("settled");
   jest.mocked(applyUtilityPalplussTransaction).mockResolvedValue("posted");
+  jest.mocked(applyDepositPalplussTransaction).mockResolvedValue("posted");
   abortSignal.mockResolvedValue({ error: null });
 });
 
@@ -128,6 +133,23 @@ test("booking references are dispatched to booking settlement", async () => {
 });
 
 const utilityEvent = { ...event, reference: "UA1234567890" };
+
+test("a deposit success reaches only the deposit ledger after authoritative verification", async () => {
+  const deposit = { ...event, reference: "DA1234567890" };
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValueOnce({ ...deposit, receipt: null });
+  expect(await processPalplussDelivery(config, "msg_deposit", deposit)).toBe(
+    true,
+  );
+  expect(applyDepositPalplussTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ reference: deposit.reference }),
+    deposit.receipt,
+  );
+  expect(applyRentPalplussTransaction).not.toHaveBeenCalled();
+  expect(applyBookingPalplussTransaction).not.toHaveBeenCalled();
+  expect(applyUtilityPalplussTransaction).not.toHaveBeenCalled();
+});
 
 test("a utility success reaches only the utility verifier after provider confirmation", async () => {
   jest

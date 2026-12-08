@@ -1,5 +1,6 @@
 import { recoverPalplussDeliveries } from "@/lib/payments/palpluss-deliveries";
 import { getPalplussCollectionConfig } from "@/lib/payments/palpluss";
+import { recoverPalplussDeposits } from "@/lib/payments/palpluss-deposits";
 import { recoverPalplussRent } from "@/lib/payments/palpluss-rent";
 import { recoverPalplussUtilities } from "@/lib/payments/palpluss-utilities";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
@@ -18,14 +19,17 @@ export async function GET(request: Request) {
     );
   try {
     const deliveries = await recoverPalplussDeliveries(config);
-    const [rent, bookings, utilities] = await Promise.all([
+    const [rent, bookings, utilities, deposits] = await Promise.all([
       recoverPalplussRent(config),
       recoverBookingPalplussCollections(config),
       recoverPalplussUtilities(config),
+      recoverPalplussDeposits(config),
     ]);
-    const success = Boolean(deliveries && rent && bookings && utilities);
+    const success = Boolean(
+      deliveries && rent && bookings && utilities && deposits,
+    );
     return Response.json(
-      { success, deliveries, rent, bookings, utilities },
+      { success, deliveries, rent, bookings, utilities, deposits },
       { status: success ? 200 : 503 },
     );
   } catch {

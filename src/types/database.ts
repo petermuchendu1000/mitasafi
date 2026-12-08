@@ -8242,6 +8242,10 @@ export type Database = {
         Returns: Json;
       };
       issue_due_utility_invoices: { Args: { p_limit?: number }; Returns: Json };
+      get_lease_deposits: {
+        Args: { p_actor_id: string; p_side: string; p_lease_id?: string; p_offset?: number };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;
@@ -8326,6 +8330,23 @@ export type Database = {
       claim_utility_payment_poll: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
       claim_due_utility_payment_polls: { Args: { p_limit?: number }; Returns: Json };
       get_utility_receipt: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
+      get_lease_deposit_checkout: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      prepare_lease_deposit_payment: {
+        Args: { p_actor_id: string; p_lease_id: string; p_expected_amount: number; p_phone: string };
+        Returns: Json;
+      };
+      bind_lease_deposit_payment: {
+        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Returns: Json;
+      };
+      fail_lease_deposit_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
+      apply_lease_deposit_payment: {
+        Args: { p_merchant_reference: string; p_provider_transaction_id: string; p_channel_id: string; p_amount: number; p_currency: string; p_status: string; p_receipt?: string; p_occurred_at?: string };
+        Returns: Json;
+      };
+      claim_lease_deposit_payment_poll: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      claim_due_lease_deposit_payment_polls: { Args: { p_limit?: number }; Returns: Json };
+      get_lease_deposit_receipt: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
       find_landlord_mpesa_rent_matches: {
         Args: { p_actor_id: string; p_inbox_ids: string[] };
         Returns: Json;

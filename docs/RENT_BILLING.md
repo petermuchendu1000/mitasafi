@@ -70,3 +70,7 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 ### Phase 9 utility invoices and monthly billing
 
 **Rent overview → Utility invoices** lets a landlord bill the linked renter for water, electricity, waste collection or internet. **My home → Utility bills** gives tenants a separate bill, M-Pesa checkout and receipt. Fixed charges can issue automatically each month. See [utility billing, collection and rollout](RENT_UTILITIES.md).
+
+### Phase 10 security deposit collection
+
+**Rent overview → Security deposits** shows deposits due and deposits recorded as held by currency. The linked tenant opens **My home → Security deposit** to pay a pending KES deposit or view verified payment evidence. See [deposit collection, historical records and rollout](RENT_DEPOSITS.md).

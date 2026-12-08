@@ -1,0 +1,183 @@
+.page {
+  display: grid;
+  width: min(100%, 53rem);
+  gap: clamp(1rem, 3vw, 1.5rem);
+  margin-inline: auto;
+  padding-bottom: 1.75rem;
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+
+.heading h1 {
+  font-size: clamp(1.75rem, 6vw, 2.5rem);
+  font-weight: 720;
+  line-height: 1.17;
+  letter-spacing: -0.04em;
+}
+
+.heading p {
+  margin-top: 0.35rem;
+}
+
+.muted,
+.details dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.totals,
+.panel {
+  min-width: 0;
+  padding: clamp(0.95rem, 4vw, 1.5rem);
+  border: 1px solid var(--line);
+  border-radius: 0.85rem;
+  background: var(--paper);
+}
+
+.totals {
+  display: grid;
+  gap: 0.4rem;
+}
+
+.totals h2,
+.panel h2 {
+  font-size: 1.025rem;
+  font-weight: 690;
+  line-height: 1.3;
+}
+
+.totals ul {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem 1.4rem;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  font-size: clamp(1.45rem, 6vw, 2rem);
+  font-weight: 710;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: -0.025em;
+  overflow-wrap: anywhere;
+}
+
+.panel {
+  scroll-margin-top: 5rem;
+}
+
+.panel > p {
+  margin-top: 0.55rem;
+}
+
+.records {
+  margin: 0.55rem 0 0;
+  padding: 0;
+  list-style: none;
+}
+
+.record {
+  display: grid;
+  gap: 0.45rem;
+  padding-block: 0.9rem;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.record:last-child {
+  padding-bottom: 0;
+}
+
+.recordHeader {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 0.85rem;
+  align-items: start;
+}
+
+.home h3,
+.amount strong {
+  font-size: 1rem;
+  font-weight: 700;
+  line-height: 1.35;
+}
+
+.status {
+  margin-top: 0.18rem;
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.5;
+}
+
+.status[data-status="held"] {
+  color: var(--brand-strong);
+  font-weight: 660;
+}
+
+.status[data-status="review"],
+.review strong {
+  color: #8a4c08;
+  font-weight: 660;
+}
+
+.amount {
+  display: grid;
+  justify-items: end;
+  gap: 0.15rem;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.details {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 1.25rem;
+  font-size: 0.875rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.review {
+  padding-top: 0.45rem;
+  border-top: 1px solid var(--line);
+}
+
+.review strong {
+  display: block;
+  margin-bottom: 0.2rem;
+  font-size: 0.85rem;
+}
+
+.link {
+  display: inline-flex;
+  min-height: 2.75rem;
+  width: fit-content;
+  align-items: center;
+  gap: 0.45rem;
+  border-radius: 0.15rem;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 0.2em;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.link svg {
+  flex: none;
+}
+
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  align-items: center;
+  gap: 0.75rem;
+  margin-top: 0.7rem;
+  border-top: 1px solid var(--line);
+}

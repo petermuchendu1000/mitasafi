@@ -117,7 +117,7 @@ export default async function RentPage({
     const query = supabase
       .from("leases")
       .select(
-        "id, tenant_id, unit_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, notice_period_months, lease_document_url",
+        "id, tenant_id, unit_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, notice_period_months, lease_document_url",
       )
       .in("tenant_id", [...tenants.keys()])
       .order("id")
@@ -248,7 +248,7 @@ export default async function RentPage({
     lease.status ?? "",
   );
 
-  const shaped: StatementLease = {
+  const shaped = {
     id: lease.id,
     unit_label: unit?.unit_number ?? "—",
     building_label: building?.name ?? "",
@@ -259,6 +259,11 @@ export default async function RentPage({
     rent_due_day: lease.rent_due_day ?? 5,
     grace_period_days: lease.grace_period_days ?? 0,
     deposit_amount: Number(lease.deposit_amount ?? 0),
+    deposit_status: lease.deposit_status,
+    deposit_refunded: Number(lease.deposit_refunded ?? 0),
+  } satisfies StatementLease & {
+    deposit_status: string | null;
+    deposit_refunded: number;
   };
   const shapedPayments = payments
     .sort(
@@ -343,7 +348,7 @@ export default async function RentPage({
         leaseStatus={lease.status ?? "draft"}
         noticePeriodMonths={lease.notice_period_months ?? null}
         leaseDocumentUrl={lease.lease_document_url ?? null}
-        depositStatus={lease.deposit_status ?? null}
+        depositAmount={shaped.deposit_amount}
         summary={summary}
         statement={statement}
         payments={shapedPayments.map((p) => {

@@ -55,6 +55,7 @@ export interface LeaseUnitInput {
   id: string;
   unit_number: string;
   building_id: string | null;
+  currency?: string | null;
 }
 
 export interface LeaseBuildingInput {
@@ -81,6 +82,7 @@ export interface DirectoryLease {
   endDate: string | null;
   monthlyRent: number;
   depositAmount: number;
+  depositCurrency: string | null;
   depositStatus: string | null;
   /** True only when the money is actually held. */
   depositHeld: boolean;
@@ -140,6 +142,7 @@ export function buildLeaseDirectory(
     const buildingId = unit?.building_id ?? null;
 
     const depositAmount = Math.max(0, l.deposit_amount ?? 0);
+    const unitCurrency = unit?.currency?.trim().toUpperCase();
 
     return {
       id: l.id,
@@ -161,6 +164,7 @@ export function buildLeaseDirectory(
       endDate: l.end_date,
       monthlyRent: Math.max(0, l.monthly_rent),
       depositAmount,
+      depositCurrency: unitCurrency && /^[A-Z]{3}$/.test(unitCurrency) ? unitCurrency : null,
       depositStatus: l.deposit_status,
       depositHeld: l.deposit_status === "held",
       documentCount:
