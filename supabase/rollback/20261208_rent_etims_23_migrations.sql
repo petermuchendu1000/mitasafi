@@ -1,5 +1,9 @@
--- MITASAFI: undo the 21 rent / settlement / eTIMS migrations.
--- Generated from a live dry run against production, not written by hand.
+-- MITASAFI: undo the 23 rent / settlement / eTIMS / eRITS migrations,
+-- versions 20261208102500 through 20261208104700 inclusive.
+-- Generated from a live dry run against production, then corrected by a
+-- rehearsal of this script itself (BEGIN ... measure residue ... ROLLBACK).
+-- That rehearsal found four things the first generation missed; see
+-- supabase/rollback/README.md for what and why.
 -- Run inside your own BEGIN ... COMMIT. It does not open a transaction itself,
 -- so you can rehearse it with ROLLBACK first.
 --
@@ -8,7 +12,7 @@
 -- written, use a Supabase point-in-time restore instead of this script.
 
 -- 1. ledger
-DELETE FROM supabase_migrations.schema_migrations WHERE version IN ('20261208102500','20261208102600','20261208102700','20261208102800','20261208102900','20261208103000','20261208103100','20261208103200','20261208103300','20261208103400','20261208103500','20261208103600','20261208103700','20261208103800','20261208103900','20261208104000','20261208104100','20261208104200','20261208104300','20261208104400','20261208104500');
+DELETE FROM supabase_migrations.schema_migrations WHERE version IN ('20261208102500','20261208102600','20261208102700','20261208102800','20261208102900','20261208103000','20261208103100','20261208103200','20261208103300','20261208103400','20261208103500','20261208103600','20261208103700','20261208103800','20261208103900','20261208104000','20261208104100','20261208104200','20261208104300','20261208104400','20261208104500','20261208104600','20261208104700');
 
 -- 1b. the pg_cron job and extension that 20261208103000 creates.
 -- Production had pg_cron AVAILABLE and preloaded but NOT installed before the
@@ -30,7 +34,24 @@ $uncron$;
 DROP TRIGGER IF EXISTS leases_preserve_issued_rent_bills ON public.leases;
 DROP TRIGGER IF EXISTS units_preserve_rent_bills_currency ON public.units;
 
--- 3. the 28 tables they created, with their policies, triggers and FKs
+-- 2b. indexes these migrations built on pre-existing tables.
+-- Dropping a table cascades to its own indexes, but payments and leases are
+-- pre-existing and are never dropped, so these five survive unless named.
+-- Measured: a rehearsal of this script without this section left all five
+-- standing on the live payments and leases tables.
+-- Three further indexes on booking_payments (palpluss_reference_unique,
+-- palpluss_transaction_unique, palpluss_recovery_queue) are deliberately
+-- absent: every column they use is dropped in section 5, so they fall with
+-- it. landlord_erits_confirmed_mpesa_receipt is likewise absent because its
+-- expression calls landlord_rent_receipt, which section 4 drops CASCADE.
+DROP INDEX IF EXISTS public.rent_normalized_mpesa_receipt;
+DROP INDEX IF EXISTS public.rent_legacy_mpesa_reference;
+DROP INDEX IF EXISTS public.rent_bill_confirmed_allocations;
+DROP INDEX IF EXISTS public.rent_bill_active_leases;
+DROP INDEX IF EXISTS public.landlord_erits_rent_cash_month;
+
+-- 3. the 29 tables they created, with their policies, triggers and FKs
+DROP TABLE IF EXISTS public.landlord_erits_reviews CASCADE;
 DROP TABLE IF EXISTS public.landlord_palpluss_channels CASCADE;
 DROP TABLE IF EXISTS public.landlord_rent_billing CASCADE;
 DROP TABLE IF EXISTS public.palpluss_webhook_deliveries CASCADE;
@@ -60,7 +81,23 @@ DROP TABLE IF EXISTS public.tenant_rent_receipts CASCADE;
 DROP TABLE IF EXISTS public.tenant_rent_reversal_events CASCADE;
 DROP TABLE IF EXISTS public.tenant_rent_reversal_requests CASCADE;
 
--- 4. the 132 functions they created
+-- 4. the 143 functions they created.
+-- The eleven landlord_erits_* functions below come from 20261208104600 and
+-- 20261208104700, the two versions the first generation of this script left
+-- out entirely. Signatures read from the live catalog with
+-- pg_get_function_identity_arguments, not transcribed from the migrations.
+DROP FUNCTION IF EXISTS public.export_landlord_erits_collections(p_actor_id uuid, p_month date, p_scope text) CASCADE;
+DROP FUNCTION IF EXISTS public.export_landlord_erits_review(p_actor_id uuid, p_review_id uuid) CASCADE;
+DROP FUNCTION IF EXISTS public.get_landlord_erits_collections(p_actor_id uuid, p_month date, p_limit integer, p_offset integer, p_scope text) CASCADE;
+DROP FUNCTION IF EXISTS public.get_landlord_erits_review(p_actor_id uuid, p_month date, p_scope text) CASCADE;
+DROP FUNCTION IF EXISTS public.guard_landlord_erits_review() CASCADE;
+DROP FUNCTION IF EXISTS public.landlord_erits_collection_report(p_actor_id uuid, p_month date, p_limit integer, p_offset integer, p_scope text, p_export boolean) CASCADE;
+DROP FUNCTION IF EXISTS public.landlord_erits_collection_rows(p_actor_id uuid, p_month date, p_scope text) CASCADE;
+DROP FUNCTION IF EXISTS public.landlord_erits_properties(p_actor_id uuid) CASCADE;
+DROP FUNCTION IF EXISTS public.landlord_erits_review_digest(p_report jsonb) CASCADE;
+DROP FUNCTION IF EXISTS public.landlord_erits_review_report(p_actor_id uuid, p_month date, p_scope text) CASCADE;
+DROP FUNCTION IF EXISTS public.save_landlord_erits_review(p_actor_id uuid, p_month date, p_scope text, p_revision text) CASCADE;
+
 DROP FUNCTION IF EXISTS public.act_on_landlord_mpesa_rent(p_actor_id uuid, p_inbox_id uuid, p_action text, p_lease_id uuid, p_paid_on date, p_period_year integer, p_period_month integer, p_verified boolean, p_reason text) CASCADE;
 DROP FUNCTION IF EXISTS public.activate_landlord_rent_billing(p_actor_id uuid, p_first_period date) CASCADE;
 DROP FUNCTION IF EXISTS public.apply_booking_palpluss_transaction(p_reference text, p_transaction_id uuid, p_channel_id uuid, p_phone text, p_amount numeric, p_currency text, p_status text, p_receipt text) CASCADE;
@@ -218,6 +255,34 @@ CREATE POLICY mpesa_inbox_staff_read ON public.mpesa_inbox AS PERMISSIVE FOR SEL
 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.payments TO anon, authenticated, service_role;
 GRANT SELECT, DELETE ON public.mpesa_inbox TO authenticated;
 GRANT SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER ON public.mpesa_inbox TO service_role;
+
+-- 7b. the COLUMN-level grants on mpesa_inbox.
+-- 20261208102500 revokes INSERT and UPDATE per column through a dynamic DO
+-- block, so the revoke never appears as literal GRANT/REVOKE text and the
+-- capture above, read from information_schema.role_table_grants, missed it.
+-- Column privileges live in pg_attribute.attacl, a separate catalog from
+-- pg_class.relacl, so the table-level GRANT on the line above restores
+-- nothing for them. Without this block the restored mpesa_inbox_landlord_all
+-- policy is dead weight: RLS filters rows for a privilege the role holds, it
+-- never confers one, so every client write failed with 42501 and the landlord
+-- paste intake had no working path at all.
+-- Mirrors 20260360000000_mpesa_inbox.sql lines 137-147 exactly, including the
+-- four excluded columns: granting UPDATE on landlord_id would break that
+-- migration's has_column_privilege assertion. Runs after section 5 has
+-- dropped receipt_date, so the added column is not granted back.
+-- Measured against production inside a rollback transaction: restores
+-- authenticated INSERT 0 -> 15 and UPDATE 0 -> 15 and widens nothing else.
+DO $colgrants$
+DECLARE cols text;
+BEGIN
+  SELECT string_agg(quote_ident(column_name), ', ') INTO cols
+    FROM information_schema.columns
+   WHERE table_schema = 'public' AND table_name = 'mpesa_inbox'
+     AND column_name NOT IN ('id', 'landlord_id', 'created_at', 'updated_at');
+  EXECUTE format('GRANT INSERT (%s) ON public.mpesa_inbox TO authenticated', cols);
+  EXECUTE format('GRANT UPDATE (%s) ON public.mpesa_inbox TO authenticated', cols);
+END
+$colgrants$;
 
 -- 8. the one pre-existing function they redefined, restored to its original body
 CREATE OR REPLACE FUNCTION public.expire_stale_booking_payments(p_older_than interval DEFAULT '00:15:00'::interval, p_booking_id uuid DEFAULT NULL::uuid)
