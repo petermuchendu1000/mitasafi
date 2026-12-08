@@ -63,4 +63,8 @@ Landlords enable automatic monthly rent bills in **Rent overview**. They can sta
 
 Open **Credit notes** from an issued rent tax invoice to request a correction. The approved connector uses the original issuer and invoice and returns its own official credit note document. Authorized tenants can download confirmed notes alongside the original tax invoice. See the [credit-note rollout and recovery guide](RENT_ETIMS_CREDIT_NOTES.md).
 
-Utility invoices, fees and eRITS filing remain separate work.
+### Phase 8 rental income preparation
+
+**Reports → Rental income** shows confirmed KES rent by the Nairobi month it was received. Select a property to review the records, save the exact closed-month worksheet, or download it for filing preparation. See the [eRITS worksheet guide](RENT_ERITS.md).
+
+Utility invoices, fees and direct KRA filing remain separate work.
