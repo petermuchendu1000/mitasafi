@@ -47,4 +47,8 @@ Landlords enable automatic monthly rent bills in **Rent overview**. They can sta
 4. For WhatsApp, verify the business phone and register `/api/notifications/rent/whatsapp` for message statuses and inbound messages. Configure the signed callback, exact approved utility template names and locale, and the current Graph API version using the settings in `.env.example`. Templates use a static link to the signed-in rent portal. Use `RENT_NOTICES_WHATSAPP_ENABLED=true` only after confirming template approval. Test an upcoming bill and receipt. Reply **STOP** and check delivery switches to in-app. Case-insensitive **ACHA** and **SITISHA** also work. Overdue rent collections stay out of WhatsApp. [WhatsApp business messaging policy](https://whatsappbusiness.com/policy/)
 5. Exercise channel switching, a changed verified address, a paid or credited bill waiting in the queue, a pending payment, quiet hours, and two concurrent worker calls. Confirm ahead-of-time reminders stop when the balance is covered. Replayed signed callbacks should leave the same delivery state.
 
-Utility invoices, fees, payment plans, and additional settlement feeds remain separate work.
+### Phase 4 rent settlement
+
+**Rent payments → Settlements** shows confirmed tenant rent, matching bank and Paybill postings, and entries that need attention. An approved statement feed submits postings automatically. The system preserves a monthly snapshot of eligible collections after the bank evidence matches. See the [feed contract, rollout and reporting rules](RENT_SETTLEMENTS.md).
+
+Utility invoices, fees, payment plans and tax invoicing remain separate work.

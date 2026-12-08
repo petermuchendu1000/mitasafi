@@ -8089,6 +8089,20 @@ export type Database = {
         Args: { p_actor_id: string; p_attempt_ids: string[] };
         Returns: Json;
       };
+      ingest_rent_settlement_entry: {
+        Args: { p_source_id: string; p_external_id: string; p_posted_on: string; p_amount: number; p_currency: string; p_receipt?: string };
+        Returns: Json;
+      };
+      reconcile_rent_settlement_entries: { Args: { p_limit?: number }; Returns: Json };
+      get_landlord_rent_settlements: {
+        Args: { p_actor_id: string; p_month: string; p_limit?: number; p_offset?: number };
+        Returns: Json;
+      };
+      export_landlord_rent_settlements: {
+        Args: { p_actor_id: string; p_month: string };
+        Returns: Json;
+      };
+      close_rent_settlement_months: { Args: { p_limit?: number }; Returns: Json };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

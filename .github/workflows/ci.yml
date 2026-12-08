@@ -43,6 +43,9 @@ jobs:
       - name: Tests
         run: npx jest --ci --runInBand
 
+      - name: Rent settlement feed sender tests
+        run: node --test scripts/rent-settlement-feed.test.mjs
+
       # The two CI scripts' own self-tests, checked before either is trusted to
       # report on anything. The suite runner ends in a deliberate RAISE, so a
       # careless harness reads every suite as either always-failing or

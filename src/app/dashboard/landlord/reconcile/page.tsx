@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { homeFont } from "@/components/landing/home-font";
 import { hasRole } from "@/lib/identity/roles";
+import { rentSettlementPath } from "@/lib/landlord/rent-settlements";
 import { getPalplussCollectionConfig } from "@/lib/payments/palpluss";
 import { rentIssuesOwnerPath } from "@/lib/payments/rent-reversals";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -197,6 +198,9 @@ export default async function LandlordRentPayments({
           <p>Follow online rent payments from request to receipt.</p>
         </div>
         <div className={styles.actions}>
+          <a className={styles.link} href={rentSettlementPath}>
+            Rent settlements
+          </a>
           <a className={styles.link} href={rentIssuesOwnerPath}>
             Payment issues
           </a>
