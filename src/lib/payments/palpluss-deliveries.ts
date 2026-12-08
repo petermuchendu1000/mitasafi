@@ -4,11 +4,13 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { applyBookingPalplussTransaction } from "@/lib/services/palpluss-booking-collections";
 import {
   getPalplussTransaction,
+  isPalplussTestReceipt,
   parsePalplussTransaction,
   type PalplussCollectionConfig,
   type PalplussStkTransaction,
 } from "./palpluss";
 import { applyRentPalplussTransaction } from "./palpluss-rent";
+import { applyUtilityPalplussTransaction } from "./palpluss-utilities";
 
 export async function savePalplussDelivery(
   id: string,
@@ -62,20 +64,28 @@ export async function processPalplussDelivery(
     return false;
   if (
     config.mode === "live" &&
-    [signedReceipt, recorded.receipt].some((receipt) =>
-      receipt?.startsWith("TEST"),
-    )
+    [signedReceipt, recorded.receipt].some(isPalplussTestReceipt)
   )
     return false;
   if (recorded.status === "SUCCESS" && !recorded.receipt && !signedReceipt)
     return false;
+  const prefix = recorded.reference?.[0];
   const transaction = {
     ...recorded,
-    updatedAt: recorded.updatedAt ?? signed.updatedAt,
+    updatedAt:
+      recorded.updatedAt ??
+      (prefix === "U" && recorded.status !== signed.status
+        ? null
+        : signed.updatedAt),
   };
-  const outcome = recorded.reference?.startsWith("R")
-    ? await applyRentPalplussTransaction(transaction, signedReceipt)
-    : await applyBookingPalplussTransaction(transaction, signedReceipt);
+  const outcome =
+    prefix === "R"
+      ? await applyRentPalplussTransaction(transaction, signedReceipt)
+      : prefix === "U"
+        ? await applyUtilityPalplussTransaction(transaction, signedReceipt)
+        : prefix === "B"
+          ? await applyBookingPalplussTransaction(transaction, signedReceipt)
+          : "unmatched";
   if (
     ![
       "posted",

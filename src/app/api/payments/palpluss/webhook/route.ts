@@ -1,6 +1,7 @@
 import { z } from "zod";
 import {
   getPalplussCollectionConfig,
+  isPalplussCollectionReference,
   parsePalplussTransaction,
   readPalplussWireBody,
   verifyPalplussWebhook,
@@ -55,7 +56,7 @@ export async function POST(request: Request) {
     )
       return new Response(null, { status: 204 });
     const signed = parsePalplussTransaction(payload.data.transaction);
-    if (!signed?.reference || !/^[RB][0-9A-F]{11}$/.test(signed.reference))
+    if (!signed?.reference || !isPalplussCollectionReference(signed.reference))
       return new Response(null, { status: 204 });
 
     const id = request.headers.get("webhook-id")!;

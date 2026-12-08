@@ -7,12 +7,19 @@ import {
   type PalplussStkTransaction,
 } from "./palpluss";
 import { applyRentPalplussTransaction } from "./palpluss-rent";
+import { applyUtilityPalplussTransaction } from "./palpluss-utilities";
 import { processPalplussDelivery } from "./palpluss-deliveries";
 
 jest.mock("server-only", () => ({}), { virtual: true });
-jest.mock("./palpluss", () => ({ getPalplussTransaction: jest.fn() }));
+jest.mock("./palpluss", () => ({
+  ...jest.requireActual("./palpluss"),
+  getPalplussTransaction: jest.fn(),
+}));
 jest.mock("./palpluss-rent", () => ({
   applyRentPalplussTransaction: jest.fn(),
+}));
+jest.mock("./palpluss-utilities", () => ({
+  applyUtilityPalplussTransaction: jest.fn(),
 }));
 jest.mock("@/lib/services/palpluss-booking-collections", () => ({
   applyBookingPalplussTransaction: jest.fn(),
@@ -58,6 +65,7 @@ beforeEach(() => {
     .mockResolvedValue({ ...event, receipt: null });
   jest.mocked(applyRentPalplussTransaction).mockResolvedValue("posted");
   jest.mocked(applyBookingPalplussTransaction).mockResolvedValue("settled");
+  jest.mocked(applyUtilityPalplussTransaction).mockResolvedValue("posted");
   abortSignal.mockResolvedValue({ error: null });
 });
 
@@ -117,4 +125,55 @@ test("booking references are dispatched to booking settlement", async () => {
     expect.objectContaining({ reference: booking.reference }),
     booking.receipt,
   );
+});
+
+const utilityEvent = { ...event, reference: "UA1234567890" };
+
+test("a utility success reaches only the utility verifier after provider confirmation", async () => {
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValue({ ...utilityEvent, receipt: null });
+  expect(
+    await processPalplussDelivery(config, "msg_utility", utilityEvent),
+  ).toBe(true);
+  expect(applyUtilityPalplussTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ reference: utilityEvent.reference }),
+    utilityEvent.receipt,
+  );
+  expect(applyRentPalplussTransaction).not.toHaveBeenCalled();
+  expect(applyBookingPalplussTransaction).not.toHaveBeenCalled();
+});
+
+test("a mismatched signed event cannot supply the authoritative utility payment time", async () => {
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValue({ ...utilityEvent, updatedAt: null });
+  jest
+    .mocked(applyUtilityPalplussTransaction)
+    .mockResolvedValue("missing_evidence");
+  expect(
+    await processPalplussDelivery(config, "msg_utility", {
+      ...utilityEvent,
+      status: "FAILED",
+    }),
+  ).toBe(false);
+  expect(applyUtilityPalplussTransaction).toHaveBeenCalledWith(
+    expect.objectContaining({ updatedAt: null }),
+    null,
+  );
+  expect(update).not.toHaveBeenCalled();
+});
+
+test("mixed-case simulation receipts are rejected before a live utility ledger write", async () => {
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValueOnce({ ...utilityEvent, receipt: null });
+  expect(
+    await processPalplussDelivery(config, "msg_utility", {
+      ...utilityEvent,
+      receipt: " TeSt12ABCD ",
+    }),
+  ).toBe(false);
+  expect(applyUtilityPalplussTransaction).not.toHaveBeenCalled();
+  expect(update).not.toHaveBeenCalled();
 });

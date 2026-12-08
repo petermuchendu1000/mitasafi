@@ -247,7 +247,18 @@ export function LeaseDirectory({
                     </span>
                   </span>
                 ),
-                <StateBadge key="s" lease={l} />,
+                <span key="s" className="block">
+                  <StateBadge lease={l} />
+                  {l.state !== "ended" && l.tenantId && l.unitId && (
+                    <Link
+                      href={`/dashboard/landlord/rent/utilities?${new URLSearchParams({ lease: l.id })}`}
+                      className="flex min-h-11 w-fit items-center text-sm font-semibold text-brand-700 hover:underline"
+                      aria-label={`Utilities for ${l.tenantName}, unit ${l.unitNumber}`}
+                    >
+                      Utilities
+                    </Link>
+                  )}
+                </span>,
                 l.documentCount > 0 ? (
                   <span
                     key="doc"

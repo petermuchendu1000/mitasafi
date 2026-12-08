@@ -26,6 +26,7 @@ import styles from "./rent-overview.module.css";
 const paymentsHref = "/dashboard/landlord/reconcile";
 const deliveryHref = "/dashboard/landlord/rent/updates";
 const plansHref = "/dashboard/landlord/rent/payment-plans";
+const utilitiesHref = "/dashboard/landlord/rent/utilities";
 const taxInvoicesHref = "/dashboard/landlord/rent/tax-invoices";
 const propertiesHref = "/dashboard/landlord/buildings";
 const reportsHref = "/dashboard/landlord/reports";
@@ -503,6 +504,9 @@ export function RentCollection({
         </Link>
         <Link className={styles.textLink} href={plansHref}>
           Payment plans <ArrowRight aria-hidden="true" size={15} />
+        </Link>
+        <Link className={styles.textLink} href={utilitiesHref}>
+          Utility invoices <ArrowRight aria-hidden="true" size={15} />
         </Link>
         <Link className={styles.textLink} href={taxInvoicesHref}>
           Tax invoices <ArrowRight aria-hidden="true" size={15} />

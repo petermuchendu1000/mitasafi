@@ -8217,6 +8217,31 @@ export type Database = {
         Args: { p_actor_id: string; p_review_id: string };
         Returns: Json;
       };
+      get_utility_invoices: {
+        Args: { p_actor_id: string; p_side: string; p_limit?: number; p_offset?: number; p_lease_id?: string };
+        Returns: Json;
+      };
+      issue_utility_invoice: {
+        Args: { p_actor_id: string; p_lease_id: string; p_category: string; p_period: string; p_due_on: string; p_terms: Json };
+        Returns: Json;
+      };
+      void_utility_invoice: {
+        Args: { p_actor_id: string; p_invoice_id: string };
+        Returns: Json;
+      };
+      get_utility_fixed_schedules: {
+        Args: { p_actor_id: string; p_lease_id?: string; p_offset?: number };
+        Returns: Json;
+      };
+      save_utility_fixed_schedule: {
+        Args: { p_actor_id: string; p_lease_id: string; p_category: string; p_amount: number; p_due_day: number };
+        Returns: Json;
+      };
+      stop_utility_fixed_schedule: {
+        Args: { p_actor_id: string; p_schedule_id: string };
+        Returns: Json;
+      };
+      issue_due_utility_invoices: { Args: { p_limit?: number }; Returns: Json };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;
@@ -8284,6 +8309,23 @@ export type Database = {
       fail_tenant_rent_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
       claim_tenant_rent_payment_poll: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
       claim_due_tenant_rent_payment_polls: { Args: { p_limit?: number }; Returns: Json };
+      get_utility_checkout: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
+      prepare_utility_payment: {
+        Args: { p_actor_id: string; p_invoice_id: string; p_expected_amount: number; p_phone: string };
+        Returns: Json;
+      };
+      bind_utility_payment: {
+        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Returns: Json;
+      };
+      fail_utility_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
+      apply_utility_payment: {
+        Args: { p_merchant_reference: string; p_provider_transaction_id: string; p_channel_id: string; p_amount: number; p_currency: string; p_status: string; p_receipt?: string; p_occurred_at?: string };
+        Returns: Json;
+      };
+      claim_utility_payment_poll: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
+      claim_due_utility_payment_polls: { Args: { p_limit?: number }; Returns: Json };
+      get_utility_receipt: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
       find_landlord_mpesa_rent_matches: {
         Args: { p_actor_id: string; p_inbox_ids: string[] };
         Returns: Json;

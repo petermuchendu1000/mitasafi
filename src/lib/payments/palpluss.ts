@@ -6,7 +6,9 @@ import { siteUrl } from "@/lib/site/urls";
 
 const apiOrigin = "https://api.palpluss.com/v1";
 const uuid = z.string().uuid();
-const referencePattern = /^[RB][0-9A-F]{11}$/;
+const referencePattern = /^[RBU][0-9A-F]{11}$/;
+export const isPalplussCollectionReference = (value: string) =>
+  referencePattern.test(value);
 const statuses = z.enum([
   "PENDING",
   "PROCESSING",
@@ -94,6 +96,10 @@ export function normalizePalplussPhone(input: string) {
   const value = input.trim().replace(/[ ()-]/g, "");
   const local = /^(?:\+?254|0)?([17]\d{8})$/.exec(value)?.[1];
   return local ? `254${local}` : null;
+}
+
+export function isPalplussTestReceipt(receipt?: string | null) {
+  return /^TEST/i.test(receipt?.trim() ?? "");
 }
 
 export function verifyPalplussWebhook(
@@ -348,7 +354,7 @@ export async function getPalplussTransaction(
   if (
     !result ||
     result.id !== id ||
-    (config.mode === "live" && result.receipt?.startsWith("TEST"))
+    (config.mode === "live" && isPalplussTestReceipt(result.receipt))
   )
     throw new PalplussApiError();
   return result;

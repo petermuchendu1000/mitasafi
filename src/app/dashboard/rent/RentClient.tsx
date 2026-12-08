@@ -7,6 +7,7 @@ import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
 import type { Statement } from "@/lib/landlord/statement";
 import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
+import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { submitRepairRequest } from "./actions";
 import {
@@ -571,6 +572,14 @@ export function RentClient(
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {/* ---------------- pay ---------------- */}
+        {tab === "pay" && (
+          <Link
+            href={tenantUtilitiesPath}
+            className="mb-2 mr-4 inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            <FileText aria-hidden="true" size={16} /> Utility bills
+          </Link>
+        )}
         {tab === "pay" && (issuedBilling || hasPlanProposal) && (
           <Link
             href={tenantRentPaymentPlansPath}

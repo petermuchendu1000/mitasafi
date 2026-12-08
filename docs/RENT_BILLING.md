@@ -67,4 +67,6 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 
 **Reports → Rental income** shows confirmed KES rent by the Nairobi month it was received. Select a property to review the records, save the exact closed-month worksheet, or download it for filing preparation. See the [eRITS worksheet guide](RENT_ERITS.md).
 
-Utility invoices, fees and direct KRA filing remain separate work.
+### Phase 9 utility invoices and monthly billing
+
+**Rent overview → Utility invoices** lets a landlord bill the linked renter for water, electricity, waste collection or internet. **My home → Utility bills** gives tenants a separate bill, M-Pesa checkout and receipt. Fixed charges can issue automatically each month. See [utility billing, collection and rollout](RENT_UTILITIES.md).

@@ -105,3 +105,14 @@ test("a signed live callback cannot enter the test reconciliation queue", async 
   expect((await POST(request(live))).status).toBe(204);
   expect(savePalplussDelivery).not.toHaveBeenCalled();
 });
+
+test("durably queues a valid utility reference through the common signed webhook", async () => {
+  const utility = body.replace("RA1234567890", "UA1234567890");
+  expect((await POST(request(utility))).status).toBe(204);
+  expect(savePalplussDelivery).toHaveBeenCalledWith(
+    "msg_fixture",
+    expect.objectContaining({ reference: "UA1234567890" }),
+  );
+  expect((await POST(request(utility, false))).status).toBe(400);
+  expect(savePalplussDelivery).toHaveBeenCalledTimes(1);
+});

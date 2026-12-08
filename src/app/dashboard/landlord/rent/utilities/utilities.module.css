@@ -1,0 +1,277 @@
+.page {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 900px);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 34px;
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+
+.heading h1 {
+  font-size: clamp(1.75rem, 5vw, 2.6rem);
+  font-weight: 720;
+  line-height: 1.2;
+  letter-spacing: -0.04em;
+}
+
+.heading p {
+  margin-top: 5px;
+}
+
+.page :is(a, input, select, button, summary):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.muted,
+.details dt {
+  color: var(--muted);
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(14px, 3.5vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  scroll-margin-top: 82px;
+}
+
+.panel h2,
+.composer summary {
+  font-size: 1.07rem;
+  font-weight: 690;
+}
+
+.link,
+.secondary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.link svg {
+  flex: none;
+}
+
+.link:hover,
+.secondary:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.composer summary {
+  min-height: 44px;
+  padding-block: 9px;
+  cursor: pointer;
+}
+
+.composer[open] > summary {
+  border-bottom: 1px solid var(--line);
+}
+
+.form {
+  display: grid;
+  justify-items: start;
+  gap: 13px;
+  margin-top: 14px;
+}
+
+.form h3,
+.invoice h3 {
+  font-size: 0.97rem;
+  font-weight: 680;
+}
+
+.fields {
+  display: grid;
+  gap: 10px 14px;
+  width: min(100%, 655px);
+  min-width: 0;
+}
+
+.field {
+  display: grid;
+  gap: 5px;
+  width: min(100%, 360px);
+  min-width: 0;
+}
+
+.field label,
+.choiceGroup legend {
+  color: var(--ink);
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.field input,
+.field select {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  padding: 7px 10px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 1rem;
+}
+
+.fullWidth {
+  grid-column: 1 / -1;
+}
+
+.choiceGroup {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  min-width: 0;
+}
+
+.choice {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 44px;
+  cursor: pointer;
+  font-size: 0.875rem;
+}
+
+.choice input {
+  width: 16px;
+  height: 16px;
+  accent-color: var(--brand-strong);
+}
+
+.primary {
+  min-height: 44px;
+  width: fit-content;
+  padding: 7px 13px;
+  border-radius: 8px;
+  background: var(--brand-strong);
+  color: white;
+  font-size: 0.875rem;
+  font-weight: 670;
+}
+
+.primary:disabled,
+.secondary:disabled {
+  cursor: wait;
+  opacity: 0.55;
+}
+
+.error {
+  color: #9b3028;
+  font-size: 0.875rem;
+}
+
+.actions,
+.pages {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 15px;
+}
+
+.details {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  width: min(100%, 540px);
+  gap: 7px 14px;
+}
+
+.details dd {
+  font-size: 0.85rem;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+
+.charge {
+  font-size: clamp(1.35rem, 4vw, 1.8rem);
+  font-weight: 720;
+  font-variant-numeric: tabular-nums;
+}
+
+.invoices {
+  margin-top: 8px;
+}
+
+.invoice {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 6px 12px;
+  padding-block: 12px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.invoice:last-child {
+  padding-bottom: 0;
+}
+
+.invoiceDetails,
+.invoice > a,
+.invoice > button,
+.cancel {
+  grid-column: 1 / -1;
+}
+
+.statusAmount {
+  text-align: right;
+  font-size: 0.94rem;
+  font-variant-numeric: tabular-nums;
+}
+
+.status {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 650;
+}
+
+.status[data-status="paid"] {
+  color: var(--brand-strong);
+}
+
+.status[data-status="review"] {
+  color: #8a4c08;
+}
+
+.receipt {
+  font-weight: 540;
+  font-variant-numeric: tabular-nums;
+}
+
+.pages {
+  justify-content: center;
+  margin-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+@media (min-width: 520px) {
+  .fields {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (min-width: 720px) {
+  .invoice {
+    grid-template-columns: minmax(0, 1fr) minmax(120px, 0.7fr) minmax(0, 1.45fr);
+  }
+
+  .statusAmount {
+    text-align: left;
+  }
+
+  .invoiceDetails {
+    grid-column: 3;
+  }
+}

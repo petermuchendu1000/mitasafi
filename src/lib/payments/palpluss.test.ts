@@ -67,45 +67,52 @@ test("signs the exact raw bytes and enforces a timestamp window", () => {
   ).toBe(false);
 });
 
-test("uses Basic auth and the immutable charge and destination, once", async () => {
-  const fetcher = jest.fn().mockResolvedValue(
-    Response.json({
-      success: true,
-      data: {
-        transactionId,
-        channelId,
-        accountReference: reference,
-        amount: request.amount,
-        currency: "KES",
-        type: "STK",
-        status: "PENDING",
-        phone,
-      },
-    }),
-  );
-  global.fetch = fetcher;
-  expect(await initiatePalplussStk(config, request)).toMatchObject({
-    id: transactionId,
-    channelId,
-    reference,
-    amount: request.amount,
-  });
-  expect(fetcher).toHaveBeenCalledTimes(1);
-  const [url, options] = fetcher.mock.calls[0];
-  expect(url).toBe("https://api.palpluss.com/v1/payments/stk");
-  expect(options.headers).toMatchObject({
-    Authorization: `Basic ${Buffer.from("pp_test_fixture:").toString("base64")}`,
-    "Idempotency-Key": transactionId,
-  });
-  expect(JSON.parse(options.body)).toEqual({
-    phone,
-    amount: request.amount,
-    accountReference: reference,
-    transactionDesc: "Rent payment",
-    channelId,
-    callbackUrl: config.callbackUrl,
-  });
-});
+test.each([
+  [reference, "Rent payment"],
+  ["UB23456789AB", "Utility bill"],
+])(
+  "uses Basic auth and sends the immutable %s charge once",
+  async (reference, description) => {
+    const charge = { ...request, reference, description };
+    const fetcher = jest.fn().mockResolvedValue(
+      Response.json({
+        success: true,
+        data: {
+          transactionId,
+          channelId,
+          accountReference: reference,
+          amount: request.amount,
+          currency: "KES",
+          type: "STK",
+          status: "PENDING",
+          phone,
+        },
+      }),
+    );
+    global.fetch = fetcher;
+    expect(await initiatePalplussStk(config, charge)).toMatchObject({
+      id: transactionId,
+      channelId,
+      reference,
+      amount: request.amount,
+    });
+    expect(fetcher).toHaveBeenCalledTimes(1);
+    const [url, options] = fetcher.mock.calls[0];
+    expect(url).toBe("https://api.palpluss.com/v1/payments/stk");
+    expect(options.headers).toMatchObject({
+      Authorization: `Basic ${Buffer.from("pp_test_fixture:").toString("base64")}`,
+      "Idempotency-Key": transactionId,
+    });
+    expect(JSON.parse(options.body)).toEqual({
+      phone,
+      amount: request.amount,
+      accountReference: reference,
+      transactionDesc: description,
+      channelId,
+      callbackUrl: config.callbackUrl,
+    });
+  },
+);
 
 test("leaves network failures indeterminate and prevents a second STK request", async () => {
   const fetcher = jest.fn().mockRejectedValue(new Error("timeout"));

@@ -1,0 +1,46 @@
+.title {
+  font-size: 1rem;
+  font-weight: 700;
+}
+
+.form,
+.inputs {
+  display: grid;
+  width: 100%;
+  gap: 0.75rem;
+  justify-items: start;
+}
+
+.inputs {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.inputs label {
+  display: grid;
+  width: 100%;
+  min-width: 0;
+  gap: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 620;
+}
+
+.inputs input,
+.inputs select {
+  width: 100%;
+  min-height: 2.75rem;
+  padding-inline: 0.6rem;
+  border: 1px solid #c6d1d4;
+  border-radius: 0.5rem;
+  background: white;
+}
+
+.inputs :is(input, select):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+
+@media (max-width: 439px) {
+  .inputs {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
