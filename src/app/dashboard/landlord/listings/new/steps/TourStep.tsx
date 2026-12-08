@@ -108,43 +108,49 @@ export function TourStep() {
         </p>
       </div>
 
-      {/* The frame doubles as live viewfinder, saved-tour preview and empty
-          state, so the layout does not jump between them. */}
-      <div className="relative mx-auto w-full max-w-[260px] aspect-[9/16] overflow-hidden rounded-xl bg-gray-900">
-        {isRecording ? (
-          <>
-            <video
-              ref={previewRef}
-              playsInline
-              muted
-              className="h-full w-full object-cover"
-            />
-            <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/60 px-2.5 py-1">
-              <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
-              <span className="text-xs font-medium tabular-nums text-white">
-                {elapsedSeconds}s
-              </span>
-            </div>
-            {!longEnough && (
-              <div className="absolute bottom-3 left-3 right-3 rounded-lg bg-black/60 px-3 py-2 text-center text-xs text-white">
-                Keep going to {TOUR_MIN_SECONDS}s
+      {/* 9:16 for the viewfinder and the saved tour, because both show a phone
+          video and anything else would letterbox it. The empty state does not:
+          measured on a 390x844 phone, a 9:16 placeholder was 462px of the
+          viewport for the words "No tour yet", and it pushed "Record now" past
+          the fold. The frame changing height between empty and recording costs
+          nothing, since opening the camera redraws the screen anyway. */}
+      {isRecording || hasTour ? (
+        <div className="relative mx-auto w-full max-w-[260px] aspect-[9/16] overflow-hidden rounded-xl bg-gray-900">
+          {isRecording ? (
+            <>
+              <video
+                ref={previewRef}
+                playsInline
+                muted
+                className="h-full w-full object-cover"
+              />
+              <div className="absolute left-3 top-3 flex items-center gap-2 rounded-full bg-black/60 px-2.5 py-1">
+                <span className="h-2 w-2 animate-pulse rounded-full bg-red-500" />
+                <span className="text-xs font-medium tabular-nums text-white">
+                  {elapsedSeconds}s
+                </span>
               </div>
-            )}
-          </>
-        ) : hasTour ? (
-          <video
-            src={localPreview ?? tourPublicUrl(formData.tourPath)}
-            controls
-            playsInline
-            preload="metadata"
-            className="h-full w-full object-contain"
-          />
-        ) : (
-          <div className="flex h-full items-center justify-center px-6 text-center text-sm text-gray-400">
-            No tour yet
-          </div>
-        )}
-      </div>
+              {!longEnough && (
+                <div className="absolute bottom-3 left-3 right-3 rounded-lg bg-black/60 px-3 py-2 text-center text-xs text-white">
+                  Keep going to {TOUR_MIN_SECONDS}s
+                </div>
+              )}
+            </>
+          ) : (
+            <video
+              src={localPreview ?? tourPublicUrl(formData.tourPath)}
+              controls
+              playsInline
+              preload="metadata"
+              className="h-full w-full object-contain"
+            />
+          )}
+        </div>
+      ) : (
+        <div className="mx-auto flex w-full max-w-[260px] items-center justify-center rounded-xl border border-dashed border-gray-300 bg-gray-50 py-7 text-sm text-gray-500">
+          No tour yet
+        </div>
+      )}
 
       {error && (
         <p role="alert" className="text-sm text-red-600">
