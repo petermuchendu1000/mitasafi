@@ -80,6 +80,18 @@ describe("tenant record permissions", () => {
     );
   });
 
+  it("offers the tax invoice history from the statement when records exist", () => {
+    ok({ hasTaxInvoices: true });
+    expect(
+      screen.queryByRole("link", { name: "Tax invoices" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Statement" }));
+    expect(screen.getByRole("link", { name: "Tax invoices" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent/tax-invoices",
+    );
+  });
+
   it("links only confirmed payments with a verified receipt in payment history", () => {
     const payment = {
       id: "verified-payment",

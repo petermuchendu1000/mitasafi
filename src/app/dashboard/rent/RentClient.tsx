@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
 import type { Statement } from "@/lib/landlord/statement";
+import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { submitRepairRequest } from "./actions";
@@ -305,6 +306,7 @@ export interface RentOkProps {
   primaryLease?: boolean;
   issuedBilling?: boolean;
   hasPlanProposal?: boolean;
+  hasTaxInvoices?: boolean;
   hasCurrentBill?: boolean;
   currency?: string;
   tenantPhone: string | null;
@@ -399,6 +401,7 @@ export function RentClient(
     primaryLease = true,
     issuedBilling = false,
     hasPlanProposal = false,
+    hasTaxInvoices = false,
     hasCurrentBill = false,
     currency,
     unitNumber,
@@ -612,6 +615,14 @@ export function RentClient(
           ))}
 
         {/* ---------------- statement ---------------- */}
+        {tab === "statement" && hasTaxInvoices && (
+          <Link
+            href={tenantRentEtimsPath}
+            className="mb-2 inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            <FileText aria-hidden="true" size={16} /> Tax invoices
+          </Link>
+        )}
         {tab === "statement" && issuedBilling && (
           <IssuedRentStatement
             statement={statement}

@@ -1,0 +1,38 @@
+name: Rent tax invoice processing
+
+on:
+  schedule:
+    - cron: "5,20,35,50 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rent-etims
+  cancel-in-progress: false
+
+jobs:
+  process:
+    if: vars.RENT_ETIMS_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Queue, issue and check eligible rent tax invoices
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$SITE_URL"
+          test -n "$CRON_SECRET"
+          for batch in {1..5}; do
+            result=$(curl --silent --show-error --max-time 35 \
+              --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
+              "${SITE_URL%/}/api/cron/rent-etims")
+            jq '{queued, checked, issued, processing, review, unrecorded}' <<< "$result"
+            jq -e '.success == true' <<< "$result" > /dev/null
+            if ! jq -e '.anotherBatchMayBeAvailable == true' <<< "$result" > /dev/null; then
+              break
+            fi
+          done

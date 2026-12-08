@@ -8129,6 +8129,35 @@ export type Database = {
         Returns: Json;
       };
       close_rent_settlement_months: { Args: { p_limit?: number }; Returns: Json };
+      queue_rent_etims_invoices: { Args: { p_limit?: number }; Returns: Json };
+      claim_rent_etims_invoices: { Args: { p_limit?: number }; Returns: Json };
+      finish_rent_etims_invoice: {
+        Args: {
+          p_id: string;
+          p_token: string;
+          p_status: string;
+          p_invoice_number?: string;
+          p_issued_on?: string;
+          p_verification_code?: string;
+        };
+        Returns: Json;
+      };
+      get_landlord_rent_etims: {
+        Args: { p_actor_id: string; p_limit?: number; p_offset?: number };
+        Returns: Json;
+      };
+      get_tenant_rent_etims: {
+        Args: { p_actor_id: string; p_bill_id: string };
+        Returns: Json;
+      };
+      get_tenant_rent_etims_list: {
+        Args: { p_actor_id: string; p_limit?: number; p_offset?: number };
+        Returns: Json;
+      };
+      get_rent_etims_document: {
+        Args: { p_actor_id: string; p_bill_id: string };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

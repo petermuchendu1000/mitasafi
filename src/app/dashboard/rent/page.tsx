@@ -15,6 +15,7 @@ import { getCustomerUnreadMessageCount } from "@/lib/services/dashboard";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { RentClient } from "./RentClient";
 import { readTenantPaymentPlans } from "./payment-plans/read";
+import { readTenantTaxInvoices } from "./tax-invoices/read";
 
 export const metadata: Metadata = { title: "My home | MitaSafi" };
 
@@ -151,40 +152,45 @@ export default async function RentPage({
     currentLease ??
     leases[0];
 
-  const [unitRows, payments, { data: maintenance }, checkout, paymentPlans] =
-    await Promise.all([
-      readOwnedRows((after) => {
-        const query = supabase
-          .from("units")
-          .select("id, unit_number, building_id, bedrooms, bathrooms, currency")
-          .in("id", [...new Set(leases.map(({ unit_id }) => unit_id))])
-          .order("id")
-          .limit(rowsPerRead);
-        return after ? query.gt("id", after) : query;
-      }),
-      readOwnedRows((after) => {
-        const query = supabase
-          .from("payments")
-          .select(
-            "id, amount, payment_type, status, payment_date, payment_method, reference_number, mpesa_receipt, period_year, period_month",
-          )
-          .eq("lease_id", lease.id)
-          .order("id")
-          .limit(rowsPerRead);
-        return after ? query.gt("id", after) : query;
-      }),
-      supabase
-        .from("maintenance_requests")
+  const [
+    unitRows,
+    payments,
+    { data: maintenance },
+    checkout,
+    paymentPlans,
+    taxInvoices,
+  ] = await Promise.all([
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("units")
+        .select("id, unit_number, building_id, bedrooms, bathrooms, currency")
+        .in("id", [...new Set(leases.map(({ unit_id }) => unit_id))])
+        .order("id")
+        .limit(rowsPerRead);
+      return after ? query.gt("id", after) : query;
+    }),
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("payments")
         .select(
-          "id, title, category, status, urgency, reported_at, completed_at",
+          "id, amount, payment_type, status, payment_date, payment_method, reference_number, mpesa_receipt, period_year, period_month",
         )
-        .eq("tenant_id", lease.tenant_id)
-        .eq("unit_id", lease.unit_id)
-        .order("reported_at", { ascending: false })
-        .limit(20),
-      readTenantRentBilling(user.id, lease.id).catch(() => null),
-      readTenantPaymentPlans(user.id, undefined, 800),
-    ]);
+        .eq("lease_id", lease.id)
+        .order("id")
+        .limit(rowsPerRead);
+      return after ? query.gt("id", after) : query;
+    }),
+    supabase
+      .from("maintenance_requests")
+      .select("id, title, category, status, urgency, reported_at, completed_at")
+      .eq("tenant_id", lease.tenant_id)
+      .eq("unit_id", lease.unit_id)
+      .order("reported_at", { ascending: false })
+      .limit(20),
+    readTenantRentBilling(user.id, lease.id).catch(() => null),
+    readTenantPaymentPlans(user.id, undefined, 800),
+    readTenantTaxInvoices(user.id, 1, 0, 800),
+  ]);
   if (!unitRows || !payments || !checkout) return statusPage("unavailable");
 
   const units = new Map(unitRows.map((unit) => [unit.id, unit]));
@@ -321,6 +327,7 @@ export default async function RentPage({
         hasPlanProposal={paymentPlans?.plans.some(
           ({ status }) => status === "proposed",
         )}
+        hasTaxInvoices={Boolean(taxInvoices?.count)}
         hasCurrentBill={Boolean(currentBill)}
         unitNumber={unit?.unit_number ?? null}
         buildingName={building?.name ?? null}

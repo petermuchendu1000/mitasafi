@@ -55,4 +55,8 @@ Landlords enable automatic monthly rent bills in **Rent overview**. They can sta
 
 **Rent overview → Payment plans** lets a landlord propose two to six installments on an issued KES bill. **My home → Payment plans** lets the linked tenant review the exact amounts and dates, then accept or decline. On acceptance, the tenant can pay the next installment through the existing M-Pesa checkout. See the [workflow and staging checks](RENT_PAYMENT_PLANS.md).
 
-Utility invoices, fees and tax invoicing remain separate work.
+### Phase 6 eTIMS rent tax invoices
+
+**Rent overview → Tax invoices** tracks original rent bills submitted through a KRA-certified connector for reviewed leases. Tenants can open confirmed tax invoices from the **Statement** tab in **My home**. The existing rent bills, receipts and payment plans continue to account for what was billed and paid. See the [eTIMS connector contract, activation and recovery guide](RENT_ETIMS.md).
+
+Utility invoices, fees, tax credit note automation and eRITS filing remain separate work.
