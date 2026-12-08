@@ -1,20 +1,35 @@
 /**
  * Listing Types
- * 
+ *
  * Type definitions for listing data used in the public-facing pages.
  */
 
 import type { Json } from "@/types/database";
 
 // Property type options
-export type PropertyType = "apartment" | "bedsitter" | "studio" | "house" | "townhouse" | "villa" | "maisonette";
+export type PropertyType =
+  | "apartment"
+  | "bedsitter"
+  | "studio"
+  | "house"
+  | "townhouse"
+  | "villa"
+  | "maisonette";
 
 // Photo structure stored in JSONB
 export interface ListingPhoto {
   id: string;
   url: string;
   path: string;
-  category: "cover" | "living" | "bedroom" | "kitchen" | "bathroom" | "exterior" | "amenity" | "extra";
+  category:
+    | "cover"
+    | "living"
+    | "bedroom"
+    | "kitchen"
+    | "bathroom"
+    | "exterior"
+    | "amenity"
+    | "extra";
   sort_order: number;
 }
 
@@ -48,12 +63,12 @@ export interface Listing {
   landlord_id: string;
   building_id: string | null;
   unit_id: string | null;
-  
+
   // Basic Info
   title: string;
   description: string;
   property_type: PropertyType;
-  
+
   // Location
   building_name: string | null;
   address: string | null;
@@ -63,7 +78,7 @@ export interface Listing {
   latitude: number | null;
   longitude: number | null;
   hide_exact_address: boolean;
-  
+
   // Property Details
   bedrooms: number;
   bathrooms: number;
@@ -74,30 +89,37 @@ export interface Listing {
   year_built: number | null;
   condition: "excellent" | "good" | "fair" | "needs_work" | null;
   furnishing: "unfurnished" | "semi_furnished" | "fully_furnished";
-  
+
   // Amenities
   amenities: string[] | null;
-  
+
   // Parking
   parking: "none" | "covered" | "open" | "garage";
   parking_spaces: number;
-  
+
   // Policies
   pet_policy: "not_allowed" | "small_only" | "all_allowed" | "case_by_case";
   smoking_policy: "not_allowed" | "balcony_only" | "allowed";
   pets_allowed: boolean;
   smoking_allowed: boolean;
   children_allowed: boolean;
-  
+
   // Security & Utilities
   security_features: SecurityFeatures;
   utilities: Utilities;
-  
+
   // Photos
   photos: ListingPhoto[];
   cover_photo: string | null;
   video_url: string | null;
-  
+  /** storage.objects.name in the listing-tours bucket, or null. */
+  tour_path: string | null;
+  tour_duration_seconds: number | null;
+  /** Measured by storage, not declared by the uploader. */
+  tour_size_bytes: number | null;
+  /** Generated from tour_path, so it cannot be self-awarded. */
+  has_tour: boolean | null;
+
   // Pricing
   rent_amount: number;
   currency: string;
@@ -105,34 +127,34 @@ export interface Listing {
   deposit_months: number | null;
   deposit_amount: number | null;
   service_charge: number | null;
-  
+
   // Lease Terms
   lease_term: "monthly" | "fixed" | "flexible";
   min_lease_months: number;
-  
+
   // Availability
   available_from: string | null;
   available_now: boolean;
-  
+
   // Payment
   payment_methods: string[];
   rent_includes: string[] | null;
-  
+
   // Status
   status: string;
-  
+
   // Analytics
   views_count: number;
   inquiries_count: number;
-  
+
   // Verification
   is_verified: boolean;
-  
+
   // Timestamps
   published_at: string | null;
   created_at: string;
   updated_at: string;
-  
+
   // Landlord info (from join)
   landlord?: LandlordInfo;
 }
@@ -180,6 +202,9 @@ export interface ListingCard {
   cover_photo: string | null;
   is_verified: boolean;
   available_now: boolean;
+  /** Generated in the database from tour_path, so it cannot be self-awarded. */
+  has_tour?: boolean;
+  tour_duration_seconds?: number | null;
   published_at: string | null;
   // Status (active, paused, rented, deleted)
   status?: "active" | "paused" | "rented" | "deleted";
@@ -206,16 +231,16 @@ export interface ListingCard {
 }
 
 // Commercial property type
-export type CommercialType = 
-  | "office" 
-  | "retail" 
-  | "food_beverage" 
-  | "warehouse" 
-  | "automotive" 
-  | "commercial_land" 
-  | "hospitality" 
-  | "healthcare" 
-  | "educational" 
+export type CommercialType =
+  | "office"
+  | "retail"
+  | "food_beverage"
+  | "warehouse"
+  | "automotive"
+  | "commercial_land"
+  | "hospitality"
+  | "healthcare"
+  | "educational"
   | "specialized";
 
 // Price breakdown for display
@@ -234,17 +259,19 @@ export interface PriceBreakdown {
 // Helper function to parse listing photos from JSON
 export function parseListingPhotos(photos: unknown): ListingPhoto[] {
   if (!photos || !Array.isArray(photos)) return [];
-  
-  return (photos as unknown[]).map((p, index) => {
-    const photo = p as Record<string, unknown>;
-    return {
-      id: String(photo.id || index),
-      url: String(photo.url || ""),
-      path: String(photo.path || ""),
-      category: (photo.category as ListingPhoto["category"]) || "extra",
-      sort_order: Number(photo.sort_order || index),
-    };
-  }).filter(p => p.url);
+
+  return (photos as unknown[])
+    .map((p, index) => {
+      const photo = p as Record<string, unknown>;
+      return {
+        id: String(photo.id || index),
+        url: String(photo.url || ""),
+        path: String(photo.path || ""),
+        category: (photo.category as ListingPhoto["category"]) || "extra",
+        sort_order: Number(photo.sort_order || index),
+      };
+    })
+    .filter((p) => p.url);
 }
 
 // Helper function to parse security features
@@ -302,11 +329,19 @@ export function calculatePriceBreakdown(listing: {
 }
 
 // Generate SEO-friendly slug from listing
-export function generateListingSlug(listing: { id: string; bedrooms: number; property_type: string; area: string }): string {
+export function generateListingSlug(listing: {
+  id: string;
+  bedrooms: number;
+  property_type: string;
+  area: string;
+}): string {
   const beds = listing.bedrooms > 0 ? `${listing.bedrooms}br` : "";
   const type = listing.property_type.replace(/_/g, "-");
-  const area = listing.area.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  const area = listing.area
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-|-$/g, "");
   const idShort = listing.id.slice(0, 8);
-  
+
   return [beds, type, area, idShort].filter(Boolean).join("-");
 }

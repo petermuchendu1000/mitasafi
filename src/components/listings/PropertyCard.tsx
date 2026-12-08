@@ -415,6 +415,22 @@ export function PropertyCard({
                 AVAILABLE NOW
               </span>
             )}
+            {/* has_tour is a generated column, so a landlord cannot write it:
+                the listing has to really carry an object in the bucket. The
+                label says only that a tour exists, because nothing about the
+                video's honesty is checkable. */}
+            {listing.has_tour && (
+              <span className="inline-flex items-center gap-1 px-2.5 py-1 bg-gray-900/80 text-white text-xs font-medium rounded-full shadow-sm">
+                <svg
+                  viewBox="0 0 24 24"
+                  aria-hidden="true"
+                  className="w-3 h-3 fill-current"
+                >
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+                Video tour
+              </span>
+            )}
           </div>
 
           {/* Action buttons */}

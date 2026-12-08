@@ -423,7 +423,9 @@ export type Database = {
       booking_disputes: {
         Row: {
           booking_id: string;
-          booking_status_before_dispute: Database["public"]["Enums"]["booking_status"] | null;
+          booking_status_before_dispute:
+            | Database["public"]["Enums"]["booking_status"]
+            | null;
           created_at: string | null;
           description: string;
           desired_resolution: string | null;
@@ -445,7 +447,9 @@ export type Database = {
         };
         Insert: {
           booking_id: string;
-          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
+          booking_status_before_dispute?:
+            | Database["public"]["Enums"]["booking_status"]
+            | null;
           created_at?: string | null;
           description: string;
           desired_resolution?: string | null;
@@ -467,7 +471,9 @@ export type Database = {
         };
         Update: {
           booking_id?: string;
-          booking_status_before_dispute?: Database["public"]["Enums"]["booking_status"] | null;
+          booking_status_before_dispute?:
+            | Database["public"]["Enums"]["booking_status"]
+            | null;
           created_at?: string | null;
           description?: string;
           desired_resolution?: string | null;
@@ -3122,6 +3128,11 @@ export type Database = {
           verified_at: string | null;
           verified_by: string | null;
           video_url: string | null;
+          has_tour: boolean | null;
+          tour_duration_seconds: number | null;
+          tour_path: string | null;
+          tour_size_bytes: number | null;
+          tour_uploaded_at: string | null;
           views_count: number | null;
           work_bays: number | null;
           workstation_capacity: number | null;
@@ -3224,6 +3235,9 @@ export type Database = {
           verified_at?: string | null;
           verified_by?: string | null;
           video_url?: string | null;
+          tour_duration_seconds?: number | null;
+          tour_path?: string | null;
+          tour_uploaded_at?: string | null;
           views_count?: number | null;
           work_bays?: number | null;
           workstation_capacity?: number | null;
@@ -3326,6 +3340,9 @@ export type Database = {
           verified_at?: string | null;
           verified_by?: string | null;
           video_url?: string | null;
+          tour_duration_seconds?: number | null;
+          tour_path?: string | null;
+          tour_uploaded_at?: string | null;
           views_count?: number | null;
           work_bays?: number | null;
           workstation_capacity?: number | null;
@@ -3646,15 +3663,44 @@ export type Database = {
         Relationships: [];
       };
       palpluss_webhook_deliveries: {
-        Row: { id: string; evidence: Json | null; received_at: string; next_check_at: string; completed_at: string | null };
-        Insert: { id: string; evidence: Json; received_at?: string; next_check_at?: string };
-        Update: { evidence?: Json | null; completed_at?: string; next_check_at?: string };
+        Row: {
+          id: string;
+          evidence: Json | null;
+          received_at: string;
+          next_check_at: string;
+          completed_at: string | null;
+        };
+        Insert: {
+          id: string;
+          evidence: Json;
+          received_at?: string;
+          next_check_at?: string;
+        };
+        Update: {
+          evidence?: Json | null;
+          completed_at?: string;
+          next_check_at?: string;
+        };
         Relationships: [];
       };
       landlord_palpluss_channels: {
-        Row: { landlord_id: string; channel_id: string; enabled: boolean; verified_at: string };
-        Insert: { landlord_id: string; channel_id: string; enabled?: boolean; verified_at: string };
-        Update: { channel_id?: string; enabled?: boolean; verified_at?: string };
+        Row: {
+          landlord_id: string;
+          channel_id: string;
+          enabled: boolean;
+          verified_at: string;
+        };
+        Insert: {
+          landlord_id: string;
+          channel_id: string;
+          enabled?: boolean;
+          verified_at: string;
+        };
+        Update: {
+          channel_id?: string;
+          enabled?: boolean;
+          verified_at?: string;
+        };
         Relationships: [];
       };
       landlord_rent_billing: {
@@ -3707,7 +3753,23 @@ export type Database = {
         Relationships: [];
       };
       tenant_rent_payment_attempts: {
-        Row: { id: string; actor_id: string | null; bill_id: string | null; lease_id: string | null; landlord_id: string | null; period_year: number; period_month: number; amount: number; currency: string; status: string; receipt: string | null; payment_id: string | null; review_reason: string | null; created_at: string; updated_at: string };
+        Row: {
+          id: string;
+          actor_id: string | null;
+          bill_id: string | null;
+          lease_id: string | null;
+          landlord_id: string | null;
+          period_year: number;
+          period_month: number;
+          amount: number;
+          currency: string;
+          status: string;
+          receipt: string | null;
+          payment_id: string | null;
+          review_reason: string | null;
+          created_at: string;
+          updated_at: string;
+        };
         Insert: never;
         Update: never;
         Relationships: [];
@@ -6749,7 +6811,9 @@ export type Database = {
           archived_at?: string | null;
           recipient_count?: number | null;
         };
-        Update: Partial<Database["public"]["Tables"]["admin_system_announcements"]["Insert"]>;
+        Update: Partial<
+          Database["public"]["Tables"]["admin_system_announcements"]["Insert"]
+        >;
         Relationships: [];
       };
       system_announcements: {
@@ -7270,7 +7334,9 @@ export type Database = {
           booking_id: string | null;
           amount: number | null;
           currency: string | null;
-          payment_status: Database["public"]["Enums"]["payment_transaction_status"] | null;
+          payment_status:
+            | Database["public"]["Enums"]["payment_transaction_status"]
+            | null;
           created_at: string | null;
           booking_status: Database["public"]["Enums"]["booking_status"] | null;
           receipt_number: string | null;
@@ -7846,6 +7912,11 @@ export type Database = {
           verified_at: string | null;
           verified_by: string | null;
           video_url: string | null;
+          has_tour: boolean | null;
+          tour_duration_seconds: number | null;
+          tour_path: string | null;
+          tour_size_bytes: number | null;
+          tour_uploaded_at: string | null;
           views_count: number | null;
           work_bays: number | null;
           workstation_capacity: number | null;
@@ -8065,9 +8136,15 @@ export type Database = {
       };
     };
     Functions: {
-      activate_landlord_rent_billing: { Args: { p_actor_id: string; p_first_period: string }; Returns: Json };
+      activate_landlord_rent_billing: {
+        Args: { p_actor_id: string; p_first_period: string };
+        Returns: Json;
+      };
       issue_due_rent_bills: { Args: { p_limit?: number }; Returns: Json };
-      issue_my_rent_bills: { Args: { p_actor_id: string; p_limit?: number }; Returns: Json };
+      issue_my_rent_bills: {
+        Args: { p_actor_id: string; p_limit?: number };
+        Returns: Json;
+      };
       prepare_tenant_rent_bill_payment: {
         Args: {
           p_actor_id: string;
@@ -8116,19 +8193,37 @@ export type Database = {
         Returns: Json;
       };
       ingest_rent_settlement_entry: {
-        Args: { p_source_id: string; p_external_id: string; p_posted_on: string; p_amount: number; p_currency: string; p_receipt?: string };
+        Args: {
+          p_source_id: string;
+          p_external_id: string;
+          p_posted_on: string;
+          p_amount: number;
+          p_currency: string;
+          p_receipt?: string;
+        };
         Returns: Json;
       };
-      reconcile_rent_settlement_entries: { Args: { p_limit?: number }; Returns: Json };
+      reconcile_rent_settlement_entries: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
       get_landlord_rent_settlements: {
-        Args: { p_actor_id: string; p_month: string; p_limit?: number; p_offset?: number };
+        Args: {
+          p_actor_id: string;
+          p_month: string;
+          p_limit?: number;
+          p_offset?: number;
+        };
         Returns: Json;
       };
       export_landlord_rent_settlements: {
         Args: { p_actor_id: string; p_month: string };
         Returns: Json;
       };
-      close_rent_settlement_months: { Args: { p_limit?: number }; Returns: Json };
+      close_rent_settlement_months: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
       queue_rent_etims_invoices: { Args: { p_limit?: number }; Returns: Json };
       claim_rent_etims_invoices: { Args: { p_limit?: number }; Returns: Json };
       finish_rent_etims_invoice: {
@@ -8173,7 +8268,10 @@ export type Database = {
         Args: { p_actor_id: string; p_note_id: string };
         Returns: Json;
       };
-      claim_rent_etims_credit_notes: { Args: { p_limit?: number }; Returns: Json };
+      claim_rent_etims_credit_notes: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
       finish_rent_etims_credit_note: {
         Args: {
           p_id: string;
@@ -8198,7 +8296,13 @@ export type Database = {
         Returns: Json;
       };
       get_landlord_erits_collections: {
-        Args: { p_actor_id: string; p_month: string; p_limit?: number; p_offset?: number; p_scope?: string };
+        Args: {
+          p_actor_id: string;
+          p_month: string;
+          p_limit?: number;
+          p_offset?: number;
+          p_scope?: string;
+        };
         Returns: Json;
       };
       export_landlord_erits_collections: {
@@ -8210,7 +8314,12 @@ export type Database = {
         Returns: Json;
       };
       save_landlord_erits_review: {
-        Args: { p_actor_id: string; p_month: string; p_scope: string; p_revision: string };
+        Args: {
+          p_actor_id: string;
+          p_month: string;
+          p_scope: string;
+          p_revision: string;
+        };
         Returns: Json;
       };
       export_landlord_erits_review: {
@@ -8218,11 +8327,24 @@ export type Database = {
         Returns: Json;
       };
       get_utility_invoices: {
-        Args: { p_actor_id: string; p_side: string; p_limit?: number; p_offset?: number; p_lease_id?: string };
+        Args: {
+          p_actor_id: string;
+          p_side: string;
+          p_limit?: number;
+          p_offset?: number;
+          p_lease_id?: string;
+        };
         Returns: Json;
       };
       issue_utility_invoice: {
-        Args: { p_actor_id: string; p_lease_id: string; p_category: string; p_period: string; p_due_on: string; p_terms: Json };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_category: string;
+          p_period: string;
+          p_due_on: string;
+          p_terms: Json;
+        };
         Returns: Json;
       };
       void_utility_invoice: {
@@ -8234,7 +8356,13 @@ export type Database = {
         Returns: Json;
       };
       save_utility_fixed_schedule: {
-        Args: { p_actor_id: string; p_lease_id: string; p_category: string; p_amount: number; p_due_day: number };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_category: string;
+          p_amount: number;
+          p_due_day: number;
+        };
         Returns: Json;
       };
       stop_utility_fixed_schedule: {
@@ -8243,19 +8371,42 @@ export type Database = {
       };
       issue_due_utility_invoices: { Args: { p_limit?: number }; Returns: Json };
       get_lease_deposits: {
-        Args: { p_actor_id: string; p_side: string; p_lease_id?: string; p_offset?: number };
+        Args: {
+          p_actor_id: string;
+          p_side: string;
+          p_lease_id?: string;
+          p_offset?: number;
+        };
         Returns: Json;
       };
       get_lease_move_out_settlements: {
-        Args: { p_actor_id: string; p_side: string; p_lease_id?: string; p_offset?: number };
+        Args: {
+          p_actor_id: string;
+          p_side: string;
+          p_lease_id?: string;
+          p_offset?: number;
+        };
         Returns: Json;
       };
       publish_lease_move_out_settlement: {
-        Args: { p_actor_id: string; p_lease_id: string; p_expected_held: number; p_items: Json; p_draft_scope: string; p_note?: string; p_previous_id?: string };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_expected_held: number;
+          p_items: Json;
+          p_draft_scope: string;
+          p_note?: string;
+          p_previous_id?: string;
+        };
         Returns: Json;
       };
       decide_lease_move_out_settlement: {
-        Args: { p_actor_id: string; p_statement_id: string; p_action: string; p_reason?: string };
+        Args: {
+          p_actor_id: string;
+          p_statement_id: string;
+          p_action: string;
+          p_reason?: string;
+        };
         Returns: Json;
       };
       get_lease_deposit_refund_sources: {
@@ -8263,7 +8414,14 @@ export type Database = {
         Returns: Json;
       };
       review_lease_deposit_refund_source: {
-        Args: { p_actor_id: string; p_landlord_id: string; p_merchant_id: string; p_action: string; p_expected_source_id?: string; p_verification_reference?: string };
+        Args: {
+          p_actor_id: string;
+          p_landlord_id: string;
+          p_merchant_id: string;
+          p_action: string;
+          p_expected_source_id?: string;
+          p_verification_reference?: string;
+        };
         Returns: Json;
       };
       get_lease_deposit_refund_readiness: {
@@ -8275,15 +8433,27 @@ export type Database = {
         Returns: Json;
       };
       get_admin_lease_deposit_refund_evidence: {
-        Args: { p_actor_id: string; p_statement_id?: string; p_offset?: number };
+        Args: {
+          p_actor_id: string;
+          p_statement_id?: string;
+          p_offset?: number;
+        };
         Returns: Json;
       };
       confirm_lease_deposit_refund_recipient: {
-        Args: { p_actor_id: string; p_statement_id: string; p_recipient_token: string };
+        Args: {
+          p_actor_id: string;
+          p_statement_id: string;
+          p_recipient_token: string;
+        };
         Returns: Json;
       };
       authorize_lease_deposit_refund: {
-        Args: { p_actor_id: string; p_statement_id: string; p_authorization_token: string };
+        Args: {
+          p_actor_id: string;
+          p_statement_id: string;
+          p_authorization_token: string;
+        };
         Returns: Json;
       };
       cancel_lease_deposit_refund_authorization: {
@@ -8291,7 +8461,20 @@ export type Database = {
         Returns: Json;
       };
       apply_lease_deposit_refund_evidence: {
-        Args: { p_authorization_id: string; p_event_id: string; p_merchant_id: string; p_transaction_id: string; p_reference: string; p_amount: number; p_currency: string; p_phone: string; p_status: string; p_receipt: string; p_occurred_at: string; p_wallet_entry_id?: string };
+        Args: {
+          p_authorization_id: string;
+          p_event_id: string;
+          p_merchant_id: string;
+          p_transaction_id: string;
+          p_reference: string;
+          p_amount: number;
+          p_currency: string;
+          p_phone: string;
+          p_status: string;
+          p_receipt: string;
+          p_occurred_at: string;
+          p_wallet_entry_id?: string;
+        };
         Returns: Json;
       };
       get_my_rent_notices: {
@@ -8315,14 +8498,27 @@ export type Database = {
         Returns: Json;
       };
       finish_rent_notice_delivery: {
-        Args: { p_delivery_id: string; p_claim_token: string; p_outcome: string; p_provider_id?: string };
+        Args: {
+          p_delivery_id: string;
+          p_claim_token: string;
+          p_outcome: string;
+          p_provider_id?: string;
+        };
         Returns: Json;
       };
       apply_rent_notice_receipt: {
-        Args: { p_channel: string; p_provider_id: string; p_status: string; p_delivery_id?: string };
+        Args: {
+          p_channel: string;
+          p_provider_id: string;
+          p_status: string;
+          p_delivery_id?: string;
+        };
         Returns: Json;
       };
-      stop_rent_notice_whatsapp: { Args: { p_phone: string; p_received_at: string }; Returns: undefined };
+      stop_rent_notice_whatsapp: {
+        Args: { p_phone: string; p_received_at: string };
+        Returns: undefined;
+      };
       get_tenant_rent_reversal: {
         Args: { p_actor_id: string; p_attempt_id: string };
         Returns: Json;
@@ -8332,69 +8528,197 @@ export type Database = {
         Returns: Json;
       };
       update_tenant_rent_reversal: {
-        Args: { p_actor_id: string; p_attempt_id: string; p_action: string; p_case_reference?: string };
+        Args: {
+          p_actor_id: string;
+          p_attempt_id: string;
+          p_action: string;
+          p_case_reference?: string;
+        };
         Returns: Json;
       };
       list_landlord_rent_reversals: {
-        Args: { p_actor_id: string; p_limit?: number; p_offset?: number; p_status?: string };
+        Args: {
+          p_actor_id: string;
+          p_limit?: number;
+          p_offset?: number;
+          p_status?: string;
+        };
         Returns: Json;
       };
-      ensure_tenant_rent_bill: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      ensure_tenant_rent_bill: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
       get_tenant_rent_bill_checkout: {
-        Args: { p_actor_id: string; p_lease_id: string; p_period_year?: number | null; p_period_month?: number | null };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_period_year?: number | null;
+          p_period_month?: number | null;
+        };
         Returns: Json;
       };
-      claim_palpluss_webhook_deliveries: { Args: { p_limit?: number }; Returns: { id: string; evidence: Json }[] };
-      get_tenant_rent_checkout: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      claim_palpluss_webhook_deliveries: {
+        Args: { p_limit?: number };
+        Returns: { id: string; evidence: Json }[];
+      };
+      get_tenant_rent_checkout: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
       prepare_tenant_rent_payment: {
-        Args: { p_actor_id: string; p_lease_id: string; p_period_year: number; p_period_month: number; p_expected_amount: number; p_phone: string };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_period_year: number;
+          p_period_month: number;
+          p_expected_amount: number;
+          p_phone: string;
+        };
         Returns: Json;
       };
       bind_tenant_rent_payment: {
-        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Args: {
+          p_attempt_id: string;
+          p_provider_transaction_id: string;
+          p_merchant_reference: string;
+          p_channel_id: string;
+          p_amount: number;
+          p_currency: string;
+        };
         Returns: Json;
       };
       apply_tenant_rent_payment: {
-        Args: { p_provider_transaction_id: string; p_merchant_reference: string; p_status: string; p_amount: number; p_currency: string; p_receipt?: string | null; p_occurred_at?: string | null; p_channel_id?: string | null };
+        Args: {
+          p_provider_transaction_id: string;
+          p_merchant_reference: string;
+          p_status: string;
+          p_amount: number;
+          p_currency: string;
+          p_receipt?: string | null;
+          p_occurred_at?: string | null;
+          p_channel_id?: string | null;
+        };
         Returns: Json;
       };
-      fail_tenant_rent_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
-      claim_tenant_rent_payment_poll: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
-      claim_due_tenant_rent_payment_polls: { Args: { p_limit?: number }; Returns: Json };
-      get_utility_checkout: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
+      fail_tenant_rent_payment_start: {
+        Args: { p_attempt_id: string };
+        Returns: Json;
+      };
+      claim_tenant_rent_payment_poll: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
+      claim_due_tenant_rent_payment_polls: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      get_utility_checkout: {
+        Args: { p_actor_id: string; p_invoice_id: string };
+        Returns: Json;
+      };
       prepare_utility_payment: {
-        Args: { p_actor_id: string; p_invoice_id: string; p_expected_amount: number; p_phone: string };
+        Args: {
+          p_actor_id: string;
+          p_invoice_id: string;
+          p_expected_amount: number;
+          p_phone: string;
+        };
         Returns: Json;
       };
       bind_utility_payment: {
-        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Args: {
+          p_attempt_id: string;
+          p_provider_transaction_id: string;
+          p_merchant_reference: string;
+          p_channel_id: string;
+          p_amount: number;
+          p_currency: string;
+        };
         Returns: Json;
       };
-      fail_utility_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
+      fail_utility_payment_start: {
+        Args: { p_attempt_id: string };
+        Returns: Json;
+      };
       apply_utility_payment: {
-        Args: { p_merchant_reference: string; p_provider_transaction_id: string; p_channel_id: string; p_amount: number; p_currency: string; p_status: string; p_receipt?: string; p_occurred_at?: string };
+        Args: {
+          p_merchant_reference: string;
+          p_provider_transaction_id: string;
+          p_channel_id: string;
+          p_amount: number;
+          p_currency: string;
+          p_status: string;
+          p_receipt?: string;
+          p_occurred_at?: string;
+        };
         Returns: Json;
       };
-      claim_utility_payment_poll: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
-      claim_due_utility_payment_polls: { Args: { p_limit?: number }; Returns: Json };
-      get_utility_receipt: { Args: { p_actor_id: string; p_invoice_id: string }; Returns: Json };
-      get_lease_deposit_checkout: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      claim_utility_payment_poll: {
+        Args: { p_actor_id: string; p_invoice_id: string };
+        Returns: Json;
+      };
+      claim_due_utility_payment_polls: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      get_utility_receipt: {
+        Args: { p_actor_id: string; p_invoice_id: string };
+        Returns: Json;
+      };
+      get_lease_deposit_checkout: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
       prepare_lease_deposit_payment: {
-        Args: { p_actor_id: string; p_lease_id: string; p_expected_amount: number; p_phone: string };
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_expected_amount: number;
+          p_phone: string;
+        };
         Returns: Json;
       };
       bind_lease_deposit_payment: {
-        Args: { p_attempt_id: string; p_provider_transaction_id: string; p_merchant_reference: string; p_channel_id: string; p_amount: number; p_currency: string };
+        Args: {
+          p_attempt_id: string;
+          p_provider_transaction_id: string;
+          p_merchant_reference: string;
+          p_channel_id: string;
+          p_amount: number;
+          p_currency: string;
+        };
         Returns: Json;
       };
-      fail_lease_deposit_payment_start: { Args: { p_attempt_id: string }; Returns: Json };
+      fail_lease_deposit_payment_start: {
+        Args: { p_attempt_id: string };
+        Returns: Json;
+      };
       apply_lease_deposit_payment: {
-        Args: { p_merchant_reference: string; p_provider_transaction_id: string; p_channel_id: string; p_amount: number; p_currency: string; p_status: string; p_receipt?: string; p_occurred_at?: string };
+        Args: {
+          p_merchant_reference: string;
+          p_provider_transaction_id: string;
+          p_channel_id: string;
+          p_amount: number;
+          p_currency: string;
+          p_status: string;
+          p_receipt?: string;
+          p_occurred_at?: string;
+        };
         Returns: Json;
       };
-      claim_lease_deposit_payment_poll: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
-      claim_due_lease_deposit_payment_polls: { Args: { p_limit?: number }; Returns: Json };
-      get_lease_deposit_receipt: { Args: { p_actor_id: string; p_lease_id: string }; Returns: Json };
+      claim_lease_deposit_payment_poll: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
+      claim_due_lease_deposit_payment_polls: {
+        Args: { p_limit?: number };
+        Returns: Json;
+      };
+      get_lease_deposit_receipt: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: Json;
+      };
       find_landlord_mpesa_rent_matches: {
         Args: { p_actor_id: string; p_inbox_ids: string[] };
         Returns: Json;
@@ -8476,7 +8800,13 @@ export type Database = {
           p_payment_id: string;
           p_admin_id: string;
           p_expected_updated_at: string;
-          p_action: "record_settlement" | "attach_receipt" | "sync_booking" | "dismiss_no_charge" | "flag_for_review" | "add_note";
+          p_action:
+            | "record_settlement"
+            | "attach_receipt"
+            | "sync_booking"
+            | "dismiss_no_charge"
+            | "flag_for_review"
+            | "add_note";
           p_reason: string;
           p_receipt_number?: string | null;
           p_amount?: number | null;
@@ -8514,7 +8844,12 @@ export type Database = {
         Returns: string[] | null;
       };
       build_account_data_export: {
-        Args: { p_user_id: string; p_sections: string[]; p_from?: string; p_to?: string };
+        Args: {
+          p_user_id: string;
+          p_sections: string[];
+          p_from?: string;
+          p_to?: string;
+        };
         Returns: Json;
       };
       list_admin_privacy_requests: {
@@ -8656,7 +8991,12 @@ export type Database = {
         Returns: boolean;
       };
       get_landlord_marketplace_analytics: {
-        Args: { p_actor_id: string; p_start: string; p_end: string; p_page?: number };
+        Args: {
+          p_actor_id: string;
+          p_start: string;
+          p_end: string;
+          p_page?: number;
+        };
         Returns: Json;
       };
       record_rental_marketplace_touch: {
@@ -8696,7 +9036,12 @@ export type Database = {
           p_payout_id: string;
           p_admin_id: string;
           p_expected_updated_at: string;
-          p_action: "add_note" | "flag_for_review" | "clear_flag" | "record_paid" | "record_no_transfer";
+          p_action:
+            | "add_note"
+            | "flag_for_review"
+            | "clear_flag"
+            | "record_paid"
+            | "record_no_transfer";
           p_reason: string;
           p_evidence_reference?: string | null;
           p_amount?: number | null;

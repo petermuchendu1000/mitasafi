@@ -53,7 +53,8 @@ export interface ListingInsertData {
     sort_order: number;
   }>;
   cover_photo: string | null;
-  video_url: string | null;
+  tour_path: string | null;
+  tour_duration_seconds: number | null;
   rent_amount: number;
   currency: string;
   rent_negotiable: boolean;
@@ -163,7 +164,12 @@ function transformFormDataToInsert(
     },
     photos,
     cover_photo: coverPhoto,
-    video_url: formData.videoUrl || null,
+    // tour_size_bytes is deliberately absent: a client role has no INSERT or
+    // UPDATE privilege on it, and the trigger fills it from storage metadata.
+    tour_path: formData.tourPath || null,
+    tour_duration_seconds: formData.tourPath
+      ? formData.tourDurationSeconds
+      : null,
     rent_amount: formData.rentAmount || 0,
     currency: formData.currency,
     rent_negotiable: formData.rentNegotiable,

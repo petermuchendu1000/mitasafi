@@ -1,6 +1,6 @@
 /**
  * Property Wizard Types
- * 
+ *
  * Comprehensive type definitions for the property creation flow.
  * These types ensure type safety across all wizard steps.
  * Supports both Residential and Commercial listings.
@@ -22,38 +22,94 @@ import {
 
 // Listing Category
 export const LISTING_CATEGORIES = [
-  { id: "residential", label: "Residential", icon: "home", description: "Homes & apartments" },
-  { id: "commercial", label: "Commercial", icon: "building-2", description: "Business spaces" },
+  {
+    id: "residential",
+    label: "Residential",
+    icon: "home",
+    description: "Homes & apartments",
+  },
+  {
+    id: "commercial",
+    label: "Commercial",
+    icon: "building-2",
+    description: "Business spaces",
+  },
 ] as const;
 
 export const PROPERTY_TYPES = [
-  { id: "bedsitter", label: "Bedsitter", icon: "bed", description: "Room + kitchenette" },
-  { id: "studio", label: "Studio", icon: "square", description: "Open-plan unit" },
-  { id: "apartment", label: "Apartment", icon: "building", description: "1+ bedroom unit" },
+  {
+    id: "bedsitter",
+    label: "Bedsitter",
+    icon: "bed",
+    description: "Room + kitchenette",
+  },
+  {
+    id: "studio",
+    label: "Studio",
+    icon: "square",
+    description: "Open-plan unit",
+  },
+  {
+    id: "apartment",
+    label: "Apartment",
+    icon: "building",
+    description: "1+ bedroom unit",
+  },
   { id: "house", label: "House", icon: "home", description: "Standalone home" },
-  { id: "townhouse", label: "Townhouse", icon: "warehouse", description: "Multi-story, shared walls" },
-  { id: "maisonette", label: "Maisonette", icon: "castle", description: "2-story unit in building" },
-  { id: "villa", label: "Villa", icon: "castle", description: "Premium standalone" },
+  {
+    id: "townhouse",
+    label: "Townhouse",
+    icon: "warehouse",
+    description: "Multi-story, shared walls",
+  },
+  {
+    id: "maisonette",
+    label: "Maisonette",
+    icon: "castle",
+    description: "2-story unit in building",
+  },
+  {
+    id: "villa",
+    label: "Villa",
+    icon: "castle",
+    description: "Premium standalone",
+  },
 ] as const;
 
-export type PropertyType = typeof PROPERTY_TYPES[number]["id"];
+export type PropertyType = (typeof PROPERTY_TYPES)[number]["id"];
 
 export const CONDITIONS = [
-  { id: "excellent", label: "Excellent", description: "Like new, pristine condition" },
+  {
+    id: "excellent",
+    label: "Excellent",
+    description: "Like new, pristine condition",
+  },
   { id: "good", label: "Good", description: "Well maintained, minor wear" },
   { id: "fair", label: "Fair", description: "Functional, some visible wear" },
   { id: "needs_work", label: "Needs Work", description: "Requires repairs" },
 ] as const;
 
-export type PropertyCondition = typeof CONDITIONS[number]["id"];
+export type PropertyCondition = (typeof CONDITIONS)[number]["id"];
 
 export const FURNISHING_OPTIONS = [
-  { id: "unfurnished", label: "Unfurnished", description: "Empty, no furniture" },
-  { id: "semi_furnished", label: "Semi-Furnished", description: "Basic furniture included" },
-  { id: "fully_furnished", label: "Fully Furnished", description: "Move-in ready" },
+  {
+    id: "unfurnished",
+    label: "Unfurnished",
+    description: "Empty, no furniture",
+  },
+  {
+    id: "semi_furnished",
+    label: "Semi-Furnished",
+    description: "Basic furniture included",
+  },
+  {
+    id: "fully_furnished",
+    label: "Fully Furnished",
+    description: "Move-in ready",
+  },
 ] as const;
 
-export type FurnishingType = typeof FURNISHING_OPTIONS[number]["id"];
+export type FurnishingType = (typeof FURNISHING_OPTIONS)[number]["id"];
 
 export const KITCHEN_TYPES = [
   { id: "none", label: "No Kitchen" },
@@ -61,7 +117,7 @@ export const KITCHEN_TYPES = [
   { id: "full", label: "Full Kitchen" },
 ] as const;
 
-export type KitchenType = typeof KITCHEN_TYPES[number]["id"];
+export type KitchenType = (typeof KITCHEN_TYPES)[number]["id"];
 
 export const POLICY_OPTIONS = [
   { id: "not_allowed", label: "Not Allowed" },
@@ -69,26 +125,46 @@ export const POLICY_OPTIONS = [
   { id: "allowed", label: "Allowed" },
 ] as const;
 
-export type PolicyType = typeof POLICY_OPTIONS[number]["id"];
+export type PolicyType = (typeof POLICY_OPTIONS)[number]["id"];
 
 // Enhanced Pet Policy Options
 export const PET_POLICY_OPTIONS = [
   { id: "not_allowed", label: "Not Allowed", description: "No pets permitted" },
-  { id: "small_only", label: "Small Pets Only", description: "Cats, small dogs under 10kg" },
-  { id: "all_allowed", label: "All Pets Allowed", description: "Dogs, cats, other pets welcome" },
-  { id: "case_by_case", label: "Case by Case", description: "Discuss with landlord" },
+  {
+    id: "small_only",
+    label: "Small Pets Only",
+    description: "Cats, small dogs under 10kg",
+  },
+  {
+    id: "all_allowed",
+    label: "All Pets Allowed",
+    description: "Dogs, cats, other pets welcome",
+  },
+  {
+    id: "case_by_case",
+    label: "Case by Case",
+    description: "Discuss with landlord",
+  },
 ] as const;
 
-export type PetPolicyType = typeof PET_POLICY_OPTIONS[number]["id"];
+export type PetPolicyType = (typeof PET_POLICY_OPTIONS)[number]["id"];
 
 // Enhanced Smoking Policy Options
 export const SMOKING_POLICY_OPTIONS = [
-  { id: "not_allowed", label: "Not Allowed", description: "No smoking on premises" },
-  { id: "balcony_only", label: "Balcony/Outdoor Only", description: "Smoking outdoors only" },
+  {
+    id: "not_allowed",
+    label: "Not Allowed",
+    description: "No smoking on premises",
+  },
+  {
+    id: "balcony_only",
+    label: "Balcony/Outdoor Only",
+    description: "Smoking outdoors only",
+  },
   { id: "allowed", label: "Allowed", description: "Smoking permitted" },
 ] as const;
 
-export type SmokingPolicyType = typeof SMOKING_POLICY_OPTIONS[number]["id"];
+export type SmokingPolicyType = (typeof SMOKING_POLICY_OPTIONS)[number]["id"];
 
 // Security Guard Options
 export const SECURITY_GUARD_OPTIONS = [
@@ -97,44 +173,73 @@ export const SECURITY_GUARD_OPTIONS = [
   { id: "24_hour", label: "24-Hour Security", description: "Round the clock" },
 ] as const;
 
-export type SecurityGuardType = typeof SECURITY_GUARD_OPTIONS[number]["id"];
+export type SecurityGuardType = (typeof SECURITY_GUARD_OPTIONS)[number]["id"];
 
 // CCTV Options
 export const CCTV_OPTIONS = [
   { id: "none", label: "None", description: "" },
-  { id: "entry_only", label: "Entry Points Only", description: "Gate, main entrance" },
-  { id: "full", label: "Full Coverage", description: "Corridors, parking, common areas" },
+  {
+    id: "entry_only",
+    label: "Entry Points Only",
+    description: "Gate, main entrance",
+  },
+  {
+    id: "full",
+    label: "Full Coverage",
+    description: "Corridors, parking, common areas",
+  },
 ] as const;
 
-export type CCTVType = typeof CCTV_OPTIONS[number]["id"];
+export type CCTVType = (typeof CCTV_OPTIONS)[number]["id"];
 
 // Access Control Options
 export const ACCESS_CONTROL_OPTIONS = [
   { id: "none", label: "None", description: "" },
   { id: "key_only", label: "Key Only", description: "" },
   { id: "card", label: "Access Card", description: "RFID or swipe card" },
-  { id: "biometric", label: "Biometric", description: "Fingerprint or facial recognition" },
+  {
+    id: "biometric",
+    label: "Biometric",
+    description: "Fingerprint or facial recognition",
+  },
 ] as const;
 
-export type AccessControlType = typeof ACCESS_CONTROL_OPTIONS[number]["id"];
+export type AccessControlType = (typeof ACCESS_CONTROL_OPTIONS)[number]["id"];
 
 // Water Reliability Options
 export const WATER_RELIABILITY_OPTIONS = [
   { id: "24_7", label: "24/7 Supply", description: "Constant water supply" },
-  { id: "rationed", label: "Rationed Schedule", description: "Water available on schedule" },
-  { id: "tank_backup", label: "Tank Backup", description: "Reliable with storage backup" },
+  {
+    id: "rationed",
+    label: "Rationed Schedule",
+    description: "Water available on schedule",
+  },
+  {
+    id: "tank_backup",
+    label: "Tank Backup",
+    description: "Reliable with storage backup",
+  },
 ] as const;
 
-export type WaterReliabilityType = typeof WATER_RELIABILITY_OPTIONS[number]["id"];
+export type WaterReliabilityType =
+  (typeof WATER_RELIABILITY_OPTIONS)[number]["id"];
 
 // Backup Power Options
 export const BACKUP_POWER_OPTIONS = [
   { id: "none", label: "None", description: "" },
-  { id: "common_areas", label: "Common Areas Only", description: "Lights, security, lifts" },
-  { id: "full", label: "Full Backup", description: "Individual unit power backup" },
+  {
+    id: "common_areas",
+    label: "Common Areas Only",
+    description: "Lights, security, lifts",
+  },
+  {
+    id: "full",
+    label: "Full Backup",
+    description: "Individual unit power backup",
+  },
 ] as const;
 
-export type BackupPowerType = typeof BACKUP_POWER_OPTIONS[number]["id"];
+export type BackupPowerType = (typeof BACKUP_POWER_OPTIONS)[number]["id"];
 
 // Kenya ISP Options
 export const ISP_OPTIONS = [
@@ -148,7 +253,7 @@ export const ISP_OPTIONS = [
   { id: "other", label: "Other Provider" },
 ] as const;
 
-export type ISPType = typeof ISP_OPTIONS[number]["id"];
+export type ISPType = (typeof ISP_OPTIONS)[number]["id"];
 
 export const LEASE_TERMS = [
   { id: "monthly", label: "Monthly", description: "Month-to-month" },
@@ -156,7 +261,7 @@ export const LEASE_TERMS = [
   { id: "flexible", label: "Flexible", description: "Negotiable" },
 ] as const;
 
-export type LeaseTermType = typeof LEASE_TERMS[number]["id"];
+export type LeaseTermType = (typeof LEASE_TERMS)[number]["id"];
 
 export const PARKING_OPTIONS = [
   { id: "none", label: "None" },
@@ -165,7 +270,7 @@ export const PARKING_OPTIONS = [
   { id: "garage", label: "Garage" },
 ] as const;
 
-export type ParkingType = typeof PARKING_OPTIONS[number]["id"];
+export type ParkingType = (typeof PARKING_OPTIONS)[number]["id"];
 
 export const PAYMENT_METHODS = [
   { id: "mpesa", label: "M-Pesa" },
@@ -181,12 +286,12 @@ export const PAYMENT_FREQUENCIES = [
   { id: "annually", label: "Annually" },
 ] as const;
 
-export type PaymentFrequency = typeof PAYMENT_FREQUENCIES[number]["id"];
+export type PaymentFrequency = (typeof PAYMENT_FREQUENCIES)[number]["id"];
 
 export const FLOOR_LEVELS = [
   "Ground Floor",
   "1st Floor",
-  "2nd Floor", 
+  "2nd Floor",
   "3rd Floor",
   "4th Floor",
   "5th Floor",
@@ -307,7 +412,7 @@ export const NAIROBI_AREAS = {
       { id: "loresho", name: "Loresho" },
     ],
   },
-  "middle": {
+  middle: {
     label: "Middle",
     areas: [
       { id: "south-b", name: "South B" },
@@ -320,7 +425,7 @@ export const NAIROBI_AREAS = {
       { id: "nyayo-estate", name: "Nyayo Estate" },
     ],
   },
-  "affordable": {
+  affordable: {
     label: "Affordable",
     areas: [
       { id: "eastleigh", name: "Eastleigh" },
@@ -333,7 +438,7 @@ export const NAIROBI_AREAS = {
       { id: "ruiru", name: "Ruiru" },
     ],
   },
-  "budget": {
+  budget: {
     label: "Budget",
     areas: [
       { id: "pipeline", name: "Pipeline" },
@@ -378,10 +483,10 @@ export interface CustomFee {
 export interface PropertyFormData {
   // Listing Category (Residential or Commercial)
   listingCategory: ListingCategory;
-  
+
   // Step 1: Property Type (Residential)
   propertyType: PropertyType | null;
-  
+
   // Step 2: Location
   buildingName: string;
   address: string;
@@ -394,7 +499,7 @@ export interface PropertyFormData {
   hideExactAddress: boolean;
   landmarks: string; // NEW: Nearby landmarks for easier identification
   plotNumber: string; // NEW: LR/Plot number for legal reference
-  
+
   // Step 3: Details
   bedrooms: number;
   bathrooms: number;
@@ -406,7 +511,7 @@ export interface PropertyFormData {
   condition: PropertyCondition | null;
   lastRenovated: number | null;
   furnishing: FurnishingType;
-  
+
   // Step 4: Amenities
   amenities: string[];
   parking: ParkingType;
@@ -414,36 +519,52 @@ export interface PropertyFormData {
   parkingType: string[];
   visitorParking: boolean;
   kitchenType: KitchenType;
-  
+
   // Enhanced Policies (replacing simple booleans)
   petPolicy: PetPolicyType;
   smokingPolicy: SmokingPolicyType;
   airbnbAllowed: boolean;
   partyFriendly: boolean;
-  
+
   // Enhanced Security Features
   securityGuard: SecurityGuardType;
   cctv: CCTVType;
   accessControl: AccessControlType;
-  
+
   // Enhanced Water & Power
   waterReliability: WaterReliabilityType;
   hasWaterStorage: boolean;
   backupPower: BackupPowerType;
-  
+
   // Internet/ISP Availability
   internetReady: boolean;
   availableIsps: string[];
-  
+
   // Legacy fields (kept for backward compatibility)
   petsAllowed: boolean;
   smokingAllowed: boolean;
   petsPolicy: PolicyType;
-  
-  // Step 5: Photos
+
+  // Step 5: Photos and the video tour
   photos: PropertyPhoto[];
-  videoUrl: string;
-  
+  /**
+   * storage.objects.name in the listing-tours bucket, always
+   * tours/<landlord id>/<file>. Empty string means no tour.
+   *
+   * This replaces the old `videoUrl` free-text field, which was written to
+   * listings.video_url and read back here but was never collected by any input
+   * or rendered by any component: all 26 live listings had it NULL. A pasted
+   * link also could not be checked for length, size or even existence, where an
+   * uploaded object can be (20261209010000).
+   */
+  tourPath: string;
+  /**
+   * Seconds, measured by the recorder's own clock rather than read from the
+   * file. Browser-produced recordings do not carry reliable duration metadata,
+   * so the file cannot be asked. The database bounds this to 20-90.
+   */
+  tourDurationSeconds: number | null;
+
   // Step 6: Pricing
   rentAmount: number | null;
   currency: string;
@@ -467,12 +588,12 @@ export interface PropertyFormData {
   acceptsMpesa: boolean;
   acceptsBank: boolean;
   acceptsCash: boolean;
-  
+
   // Step 7: Description
   title: string;
   description: string;
   termsAccepted: boolean;
-  
+
   // Commercial-specific fields (merged from CommercialFormData)
   commercialType: CommercialType | null;
   commercialSubtype: CommercialSubtype | null;
@@ -509,10 +630,10 @@ export interface WizardState {
 export const DEFAULT_FORM_DATA: PropertyFormData = {
   // Listing Category
   listingCategory: "residential",
-  
+
   // Step 1
   propertyType: null,
-  
+
   // Step 2
   buildingName: "",
   address: "",
@@ -525,7 +646,7 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
   hideExactAddress: false,
   landmarks: "",
   plotNumber: "",
-  
+
   // Step 3
   bedrooms: 3, // Default for townhouse
   bathrooms: 2,
@@ -537,7 +658,7 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
   condition: null,
   lastRenovated: null,
   furnishing: "unfurnished",
-  
+
   // Step 4
   amenities: [],
   parking: "none",
@@ -545,36 +666,37 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
   parkingType: [],
   visitorParking: false,
   kitchenType: "full",
-  
+
   // Enhanced Policies
   petPolicy: "not_allowed",
   smokingPolicy: "not_allowed",
   airbnbAllowed: false,
   partyFriendly: false,
-  
+
   // Enhanced Security
   securityGuard: "none",
   cctv: "none",
   accessControl: "none",
-  
+
   // Enhanced Water & Power
   waterReliability: "24_7",
   hasWaterStorage: false,
   backupPower: "none",
-  
+
   // Internet
   internetReady: false,
   availableIsps: [],
-  
+
   // Legacy (backward compatibility)
   petsAllowed: false,
   smokingAllowed: false,
   petsPolicy: "not_allowed",
-  
+
   // Step 5
   photos: [],
-  videoUrl: "",
-  
+  tourPath: "",
+  tourDurationSeconds: null,
+
   // Step 6
   rentAmount: null,
   currency: "KES",
@@ -598,12 +720,12 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
   acceptsMpesa: true,
   acceptsBank: true,
   acceptsCash: false,
-  
+
   // Step 7
   title: "",
   description: "",
   termsAccepted: false,
-  
+
   // Commercial fields
   commercialType: null,
   commercialSubtype: null,
@@ -615,13 +737,43 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
 // =============================================================================
 
 export const WIZARD_STEPS = [
-  { id: 1, title: "What are you listing?", shortTitle: "Type", nextLabel: "Continue" },
-  { id: 2, title: "Where is it located?", shortTitle: "Location", nextLabel: "Continue" },
-  { id: 3, title: "Tell us about the unit", shortTitle: "Details", nextLabel: "Continue" },
-  { id: 4, title: "What's included?", shortTitle: "Amenities", nextLabel: "Continue" },
+  {
+    id: 1,
+    title: "What are you listing?",
+    shortTitle: "Type",
+    nextLabel: "Continue",
+  },
+  {
+    id: 2,
+    title: "Where is it located?",
+    shortTitle: "Location",
+    nextLabel: "Continue",
+  },
+  {
+    id: 3,
+    title: "Tell us about the unit",
+    shortTitle: "Details",
+    nextLabel: "Continue",
+  },
+  {
+    id: 4,
+    title: "What's included?",
+    shortTitle: "Amenities",
+    nextLabel: "Continue",
+  },
   { id: 5, title: "Add photos", shortTitle: "Photos", nextLabel: "Continue" },
-  { id: 6, title: "Set your price", shortTitle: "Pricing", nextLabel: "Continue" },
-  { id: 7, title: "Review & publish", shortTitle: "Review", nextLabel: "Publish Listing" },
+  {
+    id: 6,
+    title: "Set your price",
+    shortTitle: "Pricing",
+    nextLabel: "Continue",
+  },
+  {
+    id: 7,
+    title: "Review & publish",
+    shortTitle: "Review",
+    nextLabel: "Publish Listing",
+  },
 ] as const;
 
 export const TOTAL_STEPS = WIZARD_STEPS.length;

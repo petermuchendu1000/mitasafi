@@ -1,6 +1,6 @@
 /**
  * Listings Search Service
- * 
+ *
  * Server-side functions for searching and filtering listings.
  * Supports pagination, area filtering, price range, and property types.
  */
@@ -15,29 +15,31 @@ export interface SearchParams {
   area?: string;
   city?: string;
   locationAreas?: readonly string[];
-  
+
   // Property
   propertyType?: string;
   residentialOnly?: boolean;
   minBedrooms?: number;
   maxBedrooms?: number;
-  
+
   // Price
   minPrice?: number;
   maxPrice?: number;
   currency?: "KES";
-  
+
   // Features
   verified?: boolean;
   availableNow?: boolean;
-  
+  /** Only listings that carry a video walkthrough. */
+  hasTour?: boolean;
+
   // Pagination
   page?: number;
   limit?: number;
-  
+
   // Sorting
   sortBy?: "newest" | "price_low" | "price_high" | "popular";
-  
+
   // Search query
   query?: string;
 }
@@ -64,6 +66,8 @@ interface RawSearchListing {
   cover_photo: string | null;
   photos: unknown;
   is_verified: boolean;
+  has_tour: boolean | null;
+  tour_duration_seconds: number | null;
   available_now: boolean;
   published_at: string | null;
   views_count: number;
@@ -94,8 +98,8 @@ export async function searchListings(
   params: SearchParams,
   client?: Awaited<ReturnType<typeof createClient>>,
 ): Promise<SearchResult> {
-  const supabase = client ?? await createClient();
-  
+  const supabase = client ?? (await createClient());
+
   const {
     area,
     city,
@@ -109,6 +113,7 @@ export async function searchListings(
     currency,
     verified,
     availableNow,
+    hasTour,
     page = 1,
     limit = 12,
     sortBy = "newest",
@@ -120,7 +125,8 @@ export async function searchListings(
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let queryBuilder = (supabase as any)
       .from("listings")
-      .select(`
+      .select(
+        `
         id,
         title,
         property_type,
@@ -132,6 +138,8 @@ export async function searchListings(
         currency,
         cover_photo,
         photos,
+        has_tour,
+        tour_duration_seconds,
         is_verified,
         available_now,
         published_at,
@@ -153,7 +161,9 @@ export async function searchListings(
         parking_spaces_count,
         room_count,
         plot_size_acres
-      `, { count: "exact" })
+      `,
+        { count: "exact" },
+      )
       .eq("status", "active");
 
     // Apply filters
@@ -168,13 +178,23 @@ export async function searchListings(
     if (locationAreas?.length) {
       // Location aliases come from the marketplace directory. Older listings
       // can have the town in area, while newer ones store it in city.
-      const values = new Set(locationAreas.flatMap((name) => [name, name.toLowerCase().replace(/ /g, "-")]));
-      const terms = Array.from(values, (name) => `city.ilike.${name},area.ilike.${name}`);
+      const values = new Set(
+        locationAreas.flatMap((name) => [
+          name,
+          name.toLowerCase().replace(/ /g, "-"),
+        ]),
+      );
+      const terms = Array.from(
+        values,
+        (name) => `city.ilike.${name},area.ilike.${name}`,
+      );
       queryBuilder = queryBuilder.or(terms.join(","));
     }
 
     if (residentialOnly) {
-      queryBuilder = queryBuilder.or("listing_category.eq.residential,listing_category.is.null");
+      queryBuilder = queryBuilder.or(
+        "listing_category.eq.residential,listing_category.is.null",
+      );
     }
 
     if (propertyType) {
@@ -209,12 +229,32 @@ export async function searchListings(
       queryBuilder = queryBuilder.eq("available_now", true);
     }
 
+    if (hasTour === true) {
+      queryBuilder = queryBuilder.eq("has_tour", true);
+    }
+
     // Text search in title and description
     if (query) {
-      queryBuilder = queryBuilder.or(`title.ilike.%${query}%,description.ilike.%${query}%,area.ilike.%${query}%`);
+      queryBuilder = queryBuilder.or(
+        `title.ilike.%${query}%,description.ilike.%${query}%,area.ilike.%${query}%`,
+      );
     }
 
     // Apply sorting
+    //
+    // A tour earns a lift in the DEFAULT order only. That is where nearly all
+    // browsing happens, so it is a real incentive, and it leaves the explicit
+    // sorts honest: somebody who asked for cheapest-first wants cheapest
+    // first, not cheapest-with-a-video first. has_tour is a generated column
+    // (20261209010000) so this cannot be gamed by writing a flag -- the
+    // listing has to actually carry an object in the bucket.
+    if (sortBy === "newest" || sortBy === undefined) {
+      queryBuilder = queryBuilder.order("has_tour", {
+        ascending: false,
+        nullsFirst: false,
+      });
+    }
+
     switch (sortBy) {
       case "price_low":
         queryBuilder = queryBuilder.order("rent_amount", { ascending: true });
@@ -227,7 +267,10 @@ export async function searchListings(
         break;
       case "newest":
       default:
-        queryBuilder = queryBuilder.order("published_at", { ascending: false, nullsFirst: false });
+        queryBuilder = queryBuilder.order("published_at", {
+          ascending: false,
+          nullsFirst: false,
+        });
         break;
     }
 
@@ -267,6 +310,8 @@ export async function searchListings(
         currency: listing.currency || "KES",
         cover_photo: coverPhoto,
         is_verified: listing.is_verified,
+        has_tour: listing.has_tour ?? false,
+        tour_duration_seconds: listing.tour_duration_seconds ?? null,
         available_now: listing.available_now,
         published_at: listing.published_at,
         // Residential details
@@ -277,7 +322,8 @@ export async function searchListings(
         parking_spaces: listing.parking_spaces,
         // Commercial fields
         listing_category: listing.listing_category,
-        commercial_type: listing.commercial_type as ListingCard["commercial_type"],
+        commercial_type:
+          listing.commercial_type as ListingCard["commercial_type"],
         size_sqm: listing.size_sqm,
         workstation_capacity: listing.workstation_capacity,
         building_grade: listing.building_grade,
@@ -305,7 +351,8 @@ export async function searchListings(
       total: 0,
       page: 1,
       totalPages: 0,
-      error: error instanceof Error ? error.message : "Failed to search listings",
+      error:
+        error instanceof Error ? error.message : "Failed to search listings",
     };
   }
 }
@@ -329,7 +376,11 @@ export async function getFilterOptions(): Promise<{
       .eq("status", "active")
       .order("area");
 
-    const areas = [...new Set((areaData as { area: string }[] | null)?.map(d => d.area) || [])];
+    const areas = [
+      ...new Set(
+        (areaData as { area: string }[] | null)?.map((d) => d.area) || [],
+      ),
+    ];
 
     // Get unique property types
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -338,7 +389,13 @@ export async function getFilterOptions(): Promise<{
       .select("property_type")
       .eq("status", "active");
 
-    const propertyTypes = [...new Set((typeData as { property_type: string }[] | null)?.map(d => d.property_type) || [])];
+    const propertyTypes = [
+      ...new Set(
+        (typeData as { property_type: string }[] | null)?.map(
+          (d) => d.property_type,
+        ) || [],
+      ),
+    ];
 
     // Get price range
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -348,7 +405,10 @@ export async function getFilterOptions(): Promise<{
       .eq("status", "active")
       .order("rent_amount");
 
-    const prices = (priceData as { rent_amount: number }[] | null)?.map(d => d.rent_amount) || [];
+    const prices =
+      (priceData as { rent_amount: number }[] | null)?.map(
+        (d) => d.rent_amount,
+      ) || [];
     const priceRanges = {
       min: prices.length > 0 ? Math.min(...prices) : 0,
       max: prices.length > 0 ? Math.max(...prices) : 200000,
@@ -368,7 +428,9 @@ export async function getFilterOptions(): Promise<{
 /**
  * Get listing counts by area for homepage/browse
  */
-export async function getListingCountsByArea(): Promise<{ area: string; count: number }[]> {
+export async function getListingCountsByArea(): Promise<
+  { area: string; count: number }[]
+> {
   const supabase = await createClient();
 
   try {

@@ -318,11 +318,34 @@ BEGIN
     RAISE EXCEPTION 'listings_public must run with owner rights (security_invoker off)';
   END IF;
 
-  -- (b) The view must project EXACTLY the table's columns, in the same order.
+  -- (b) The view must project the table's columns, in the same order, with no
+  -- gap or reordering anywhere in the range it covers.
   -- This is what makes select("*") on the view a drop-in for the table, what
-  -- keeps duplicateListing's `...listingData` spread (actions.ts:317-326) from
-  -- inserting a short row, and what makes a future column addition fail here
-  -- instead of silently vanishing from the landlord's edit form.
+  -- keeps duplicateListing's `...listingData` spread (actions.ts:367-377) from
+  -- inserting a short row, and what makes a column that goes missing from the
+  -- middle fail here instead of silently vanishing from the landlord's edit
+  -- form.
+  --
+  -- WHY THIS NO LONGER DEMANDS AN EXACT MATCH ON THE TRAILING COLUMNS.
+  -- It used to, and that made the migration un-replayable the moment any later
+  -- migration added a column to listings. On replay this file runs at its own
+  -- position in the order and rebuilds the view as it was THEN, while the table
+  -- already carries every column added since -- so the check compared a 101
+  -- column view against a 105 column table and failed, in a database that was
+  -- perfectly correct. 20261209010000_listing_video_tours.sql hit exactly that.
+  --
+  -- The exact-match invariant is not lost, it moved somewhere it can be checked
+  -- honestly: assertion L20 of supabase/tests/location_privacy_test.sql
+  -- (:252-265) makes the same FULL JOIN comparison against the FINAL state of
+  -- the database, on every build. That is strictly better coverage, because it
+  -- holds for every future column whichever migration adds it, rather than only
+  -- for columns that exist by the time this one runs.
+  --
+  -- So this guard keeps the part it can still prove: within the first N columns
+  -- the view does project, nothing may be renamed, reordered or dropped; and the
+  -- view may never be WIDER than the table.
+  SELECT count(*) INTO n FROM information_schema.columns
+   WHERE table_schema='public' AND table_name='listings_public';
   SELECT string_agg(diff, '; ') INTO bad FROM (
     SELECT coalesce(t.column_name, '-') || ' (table#' || coalesce(t.ordinal_position::text, '-')
            || ') vs ' || coalesce(v.column_name, '-') || ' (view#'
@@ -333,9 +356,16 @@ BEGIN
            WHERE table_schema='public' AND table_name='listings_public') v
       ON v.ordinal_position = t.ordinal_position
     WHERE t.column_name IS DISTINCT FROM v.column_name
+      -- Ignore table columns beyond the view's width; a later migration owns
+      -- those, and L20 checks the end state.
+      AND coalesce(t.ordinal_position, v.ordinal_position) <= n
   ) d;
   IF bad IS NOT NULL THEN
     RAISE EXCEPTION 'listings_public does not mirror listings column-for-column: %', bad;
+  END IF;
+  IF n > (SELECT count(*) FROM information_schema.columns
+           WHERE table_schema='public' AND table_name='listings') THEN
+    RAISE EXCEPTION 'listings_public projects % columns, more than listings has', n;
   END IF;
 
   -- (c) Table-level SELECT must be GONE for both client roles, or every column

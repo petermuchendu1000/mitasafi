@@ -74,6 +74,10 @@ interface RawListingData {
   photos: unknown;
   cover_photo: string | null;
   video_url: string | null;
+  tour_path: string | null;
+  tour_duration_seconds: number | null;
+  tour_size_bytes: number | null;
+  has_tour: boolean | null;
 
   // Pricing
   rent_amount: number;

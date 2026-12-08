@@ -365,14 +365,36 @@ export async function duplicateListing(
     }
 
     // Create a copy with modified fields - exclude auto-generated fields
+    //
+    // The second group is not cosmetic. A client role has no INSERT privilege on
+    // is_verified, verified_at, verified_by, featured_until or tour_size_bytes
+    // (20261209010000), and has_tour is a generated column, so leaving any of
+    // them in the spread makes this insert fail outright with "permission denied
+    // for column". They were in it until that migration, which is why a
+    // duplicate used to arrive already wearing the original's verification badge
+    // and featured placement.
+    //
+    // The tour itself is dropped on purpose rather than for privilege reasons. A
+    // walkthrough shows one specific unit, and a duplicate is a different unit,
+    // so carrying the video over would show a tenant the wrong rooms. The
+    // landlord records a new one, or publishes without.
     const {
-      id,
-      created_at,
-      updated_at,
-      published_at,
-      views_count,
-      inquiries_count,
-      applications_count,
+      id: _id,
+      created_at: _created_at,
+      updated_at: _updated_at,
+      published_at: _published_at,
+      views_count: _views_count,
+      inquiries_count: _inquiries_count,
+      applications_count: _applications_count,
+      is_verified: _is_verified,
+      verified_at: _verified_at,
+      verified_by: _verified_by,
+      featured_until: _featured_until,
+      has_tour: _has_tour,
+      tour_path: _tour_path,
+      tour_duration_seconds: _tour_duration_seconds,
+      tour_size_bytes: _tour_size_bytes,
+      tour_uploaded_at: _tour_uploaded_at,
       ...listingData
     } = listing;
 
