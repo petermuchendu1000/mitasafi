@@ -25,6 +25,7 @@ export const rentNotices = z.object({
         currency: z.string().regex(/^[A-Z]{3}$/),
         due_on: z.string().date().nullish(),
         attempt_id: z.string().uuid().nullish(),
+        payment_plan: z.boolean().optional(),
         unit_label: z.string().max(200).nullish(),
         created_at: z.string().datetime({ offset: true }),
       }),

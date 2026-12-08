@@ -50,13 +50,14 @@ function ready() {
   return response({ success: true, quote, attempt: null });
 }
 
-function show() {
+function show(initialPeriod?: string) {
   const viewHistory = jest.fn();
   const component = render(
     <RentCheckout
       leaseId={quote.leaseId}
       defaultPhone="+254712345678"
       onViewPayments={viewHistory}
+      initialPeriod={initialPeriod}
     />,
   );
   return { ...component, viewHistory };
@@ -81,6 +82,89 @@ beforeEach(() => {
   mockRefresh.mockReset();
   fetchMock.mockReset();
   global.fetch = fetchMock;
+});
+
+const planBillId = "3f92bd4a-46e3-42d0-8646-3f31ac45ef98";
+const planId = "c84abcc4-51c5-449c-bba3-6498386f43fb";
+const plan = { id: planId, amount: 8_000.25, dueOn: "2026-12-05" };
+
+function queuePlan({ balance = quote.amount, installment = plan.amount } = {}) {
+  fetchMock
+    .mockResolvedValueOnce(
+      response({
+        success: true,
+        quote: {
+          ...quote,
+          amount: balance,
+          billId: planBillId,
+          plan: { ...plan, amount: installment },
+        },
+        attempt: null,
+      }),
+    )
+    .mockResolvedValueOnce(
+      response({ success: true, quote: null, attempt: null }),
+    );
+}
+
+it("starts at the selected plan month and sends the exact installment only after explicit confirmation", async () => {
+  queuePlan();
+  show(quote.period);
+  expect(
+    await screen.findByText("Next installment KES 8,000.25"),
+  ).toBeVisible();
+  expect(fetchMock.mock.calls[0][0]).toBe(
+    "/api/payments/rent?leaseId=lease-1&period=2026-11",
+  );
+  expect(
+    screen.getByRole("link", { name: "View payment plan" }),
+  ).toHaveAttribute("href", `/dashboard/rent/payment-plans?bill=${planBillId}`);
+  expect(posts()).toHaveLength(0);
+  await showForm();
+  expect(
+    screen.getByRole("radio", { name: /Installment KES 8,000.25/ }),
+  ).toBeChecked();
+  expect(posts()).toHaveLength(0);
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toMatchObject({
+    billId: planBillId,
+    planId,
+    expectedBalance: quote.amount,
+    amount: plan.amount,
+  });
+  await act(async () => {});
+});
+
+it("lets the tenant pay the full plan balance as an ordinary bill payment", async () => {
+  queuePlan();
+  show();
+  await showForm();
+  fireEvent.click(
+    screen.getByRole("radio", { name: /Pay in full KES 30,250.25/ }),
+  );
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toMatchObject({
+    billId: planBillId,
+    amount: quote.amount,
+  });
+  expect(JSON.parse(posts()[0][1].body)).not.toHaveProperty("planId");
+  await act(async () => {});
+});
+
+it("offers only the installment when the full plan balance exceeds the M-Pesa limit", async () => {
+  queuePlan({ balance: 10_000_000.25 });
+  show();
+  await showForm();
+  expect(
+    screen.queryByRole("radio", { name: /Pay in full/ }),
+  ).not.toBeInTheDocument();
+  send();
+  expect(JSON.parse(posts()[0][1].body)).toMatchObject({
+    planId,
+    expectedBalance: 10_000_000.25,
+    amount: plan.amount,
+  });
+  await act(async () => {});
 });
 
 afterEach(() => {

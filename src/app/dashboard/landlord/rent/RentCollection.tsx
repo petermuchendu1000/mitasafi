@@ -25,6 +25,7 @@ import styles from "./rent-overview.module.css";
 
 const paymentsHref = "/dashboard/landlord/reconcile";
 const deliveryHref = "/dashboard/landlord/rent/updates";
+const plansHref = "/dashboard/landlord/rent/payment-plans";
 const propertiesHref = "/dashboard/landlord/buildings";
 const reportsHref = "/dashboard/landlord/reports";
 const pageSize = 20;
@@ -497,6 +498,9 @@ export function RentCollection({
         )}
         <Link className={styles.textLink} href={deliveryHref}>
           Notice delivery <ArrowRight aria-hidden="true" size={15} />
+        </Link>
+        <Link className={styles.textLink} href={plansHref}>
+          Payment plans <ArrowRight aria-hidden="true" size={15} />
         </Link>
         <Link className={styles.textLink} href={reportsHref}>
           View reports <ArrowRight aria-hidden="true" size={15} />

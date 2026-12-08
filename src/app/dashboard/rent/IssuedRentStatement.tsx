@@ -1,4 +1,6 @@
 import type { Statement } from "@/lib/landlord/statement";
+import Link from "next/link";
+import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { formatRentAmount, formatRentDate } from "./rent-display";
 import styles from "./rent-checkout.module.css";
 
@@ -89,13 +91,24 @@ export function IssuedRentStatement({
                   </p>
                 )}
               </div>
-              <button
-                className={styles.secondary}
-                type="button"
-                onClick={() => onViewBill(line.key.replace(/-(\d)$/, "-0$1"))}
-              >
-                View bill<span className="sr-only"> for {line.period}</span>
-              </button>
+              <div className={styles.actions}>
+                <button
+                  className={styles.secondary}
+                  type="button"
+                  onClick={() => onViewBill(line.key.replace(/-(\d)$/, "-0$1"))}
+                >
+                  View bill<span className="sr-only"> for {line.period}</span>
+                </button>
+                {line.balance > 0 && line.billId && (
+                  <Link
+                    className={styles.secondary}
+                    href={`${tenantRentPaymentPlansPath}?${new URLSearchParams({ bill: line.billId })}`}
+                  >
+                    Payment plans
+                    <span className="sr-only"> for {line.period}</span>
+                  </Link>
+                )}
+              </div>
             </li>
           ))}
         </ul>

@@ -8081,6 +8081,32 @@ export type Database = {
         };
         Returns: Json;
       };
+      prepare_tenant_rent_plan_payment: {
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_period_year: number;
+          p_period_month: number;
+          p_bill_id: string;
+          p_expected_balance: number;
+          p_amount: number;
+          p_phone: string;
+          p_plan_id: string;
+        };
+        Returns: Json;
+      };
+      get_rent_payment_plans: {
+        Args: { p_actor_id: string; p_side: string; p_bill_id?: string };
+        Returns: Json;
+      };
+      propose_rent_payment_plan: {
+        Args: { p_actor_id: string; p_bill_id: string; p_installments: Json };
+        Returns: Json;
+      };
+      decide_rent_payment_plan: {
+        Args: { p_actor_id: string; p_plan_id: string; p_action: string };
+        Returns: Json;
+      };
       get_tenant_rent_payment_receipt: {
         Args: { p_actor_id: string; p_attempt_id: string };
         Returns: Json;

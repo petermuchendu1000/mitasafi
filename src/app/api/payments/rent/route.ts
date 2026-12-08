@@ -22,6 +22,7 @@ const input = z
     period: rentPeriod,
     amount: z.number().finite().min(1).max(10_000_000).refine(validCents),
     billId: uuid.optional(),
+    planId: uuid.optional(),
     expectedBalance: z
       .number()
       .finite()
@@ -33,8 +34,9 @@ const input = z
   })
   .strict()
   .refine(
-    ({ billId, expectedBalance }) =>
-      Boolean(billId) === (expectedBalance !== undefined),
+    ({ billId, expectedBalance, planId }) =>
+      Boolean(billId) === (expectedBalance !== undefined) &&
+      (!planId || Boolean(billId)),
   );
 
 function json(value: unknown, status = 200) {
@@ -101,7 +103,8 @@ export async function POST(request: Request) {
     const config = getPalplussCollectionConfig();
     if (!config)
       return fail("Online rent payments are temporarily unavailable.", 503);
-    const { leaseId, amount, period, billId, expectedBalance } = parsed.data;
+    const { leaseId, amount, period, billId, expectedBalance, planId } =
+      parsed.data;
     const [year, month] = period.split("-").map(Number);
     const result = await startRentCheckout(
       userId,
@@ -112,7 +115,7 @@ export async function POST(request: Request) {
       phone,
       config,
       billId && expectedBalance !== undefined
-        ? { billId, expectedBalance }
+        ? { billId, expectedBalance, ...(planId && { planId }) }
         : undefined,
     );
     if (!result)
@@ -125,6 +128,8 @@ export async function POST(request: Request) {
         "Your rent balance changed. Refresh the amount before paying.",
         409,
       );
+    if (result === "plan_changed")
+      return fail("Your payment plan changed. Refresh before paying.", 409);
     if (result === "partial_not_allowed")
       return fail(
         "This bill must be paid in full. Refresh the amount before paying.",

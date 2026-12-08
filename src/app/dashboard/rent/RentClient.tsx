@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { Bell, Home, FileText, Wrench, CalendarClock } from "lucide-react";
 import type { Statement } from "@/lib/landlord/statement";
+import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { submitRepairRequest } from "./actions";
 import {
@@ -299,9 +300,11 @@ const rentTabs: { id: TabId; label: string }[] = [
 export interface RentOkProps {
   state: "ok";
   leaseId: string;
+  initialPeriod?: string;
   leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
   primaryLease?: boolean;
   issuedBilling?: boolean;
+  hasPlanProposal?: boolean;
   hasCurrentBill?: boolean;
   currency?: string;
   tenantPhone: string | null;
@@ -335,7 +338,9 @@ export function RentClient(
     | RentOkProps,
 ) {
   const [tab, setTab] = useState<TabId>("pay");
-  const [billPeriod, setBillPeriod] = useState<string>();
+  const [billPeriod, setBillPeriod] = useState(
+    props.state === "ok" ? props.initialPeriod : undefined,
+  );
   const router = useRouter();
 
   if (props.state === "unavailable") {
@@ -393,6 +398,7 @@ export function RentClient(
     leaseOptions = [],
     primaryLease = true,
     issuedBilling = false,
+    hasPlanProposal = false,
     hasCurrentBill = false,
     currency,
     unitNumber,
@@ -562,6 +568,15 @@ export function RentClient(
 
       <div role="tabpanel" id={`panel-${tab}`} aria-labelledby={`tab-${tab}`}>
         {/* ---------------- pay ---------------- */}
+        {tab === "pay" && (issuedBilling || hasPlanProposal) && (
+          <Link
+            href={tenantRentPaymentPlansPath}
+            className="mb-2 inline-flex min-h-11 w-fit items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+          >
+            <CalendarClock aria-hidden="true" size={16} />
+            {hasPlanProposal ? "Review payment plan" : "Payment plans"}
+          </Link>
+        )}
         {tab === "pay" &&
           (issuedBilling || (liveLease && hasRentCharge) ? (
             <RentCheckout

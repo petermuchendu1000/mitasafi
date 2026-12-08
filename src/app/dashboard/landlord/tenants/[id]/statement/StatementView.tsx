@@ -10,8 +10,10 @@ import {
 } from "lucide-react";
 import { useState } from "react";
 import { leaseStatusLabels } from "@/lib/landlord/labels";
+import { landlordRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import type {
   OtherPayment,
+  StatementLine,
   StatementRentPayment,
 } from "@/lib/landlord/statement";
 import {
@@ -28,6 +30,20 @@ import {
 import styles from "./statement.module.css";
 
 const visiblePaymentCount = 8;
+
+function BillPlanLink({ line }: { line: StatementLine }) {
+  if (!line.billId || line.currency !== "KES" || line.balance <= 0) return null;
+  return (
+    <div>
+      <Link
+        className={styles.jump}
+        href={`${landlordRentPaymentPlansPath}?bill=${encodeURIComponent(line.billId)}`}
+      >
+        Payment plan <span className="sr-only">for {line.period} rent</span>
+      </Link>
+    </div>
+  );
+}
 
 function MonthlyRent({
   entry,
@@ -101,6 +117,7 @@ function MonthlyRent({
                     {amountLabel(line.credit, line.currency)}
                   </div>
                 )}
+                <BillPlanLink line={line} />
               </td>
             </tr>
           ))}
@@ -143,6 +160,7 @@ function MonthlyRent({
                 Overpayment recorded {amountLabel(line.credit, line.currency)}
               </p>
             )}
+            <BillPlanLink line={line} />
           </li>
         ))}
       </ol>

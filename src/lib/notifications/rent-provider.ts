@@ -18,6 +18,7 @@ export interface RentNoticeDelivery {
   currency: string;
   dueOn: string | null;
   attemptId: string | null;
+  paymentPlan?: boolean;
 }
 
 export type RentNoticeResult =
@@ -65,6 +66,28 @@ const copy: Record<RentNoticeKind, { subject: string; message: string }> = {
     message: "Your rent receipt is ready in MitaSafi.",
   },
 };
+
+const installmentCopy = {
+  due_soon: {
+    subject: "Rent installment due soon",
+    message: "An installment is due soon. View your payment plan in MitaSafi.",
+  },
+  due_today: {
+    subject: "Rent installment due today",
+    message: "An installment is due today. View your payment plan in MitaSafi.",
+  },
+  overdue: {
+    subject: "Check your rent payment plan",
+    message:
+      "An installment still needs your attention. View your payment plan in MitaSafi.",
+  },
+};
+
+function noticeCopy(notice: RentNoticeDelivery) {
+  return notice.paymentPlan && notice.kind !== "receipt"
+    ? installmentCopy[notice.kind]
+    : copy[notice.kind];
+}
 
 function env(name: string) {
   return process.env[name]?.trim() ?? "";
@@ -202,7 +225,7 @@ async function sendEmail(
   const config = emailConfig();
   const recipient = email.safeParse(notice.contact);
   if (!config || !recipient.success) return { status: "failed" };
-  const { subject, message } = copy[notice.kind];
+  const { subject, message } = noticeCopy(notice);
   const result = await post(
     "https://api.resend.com/emails",
     {
@@ -256,7 +279,7 @@ async function sendSms(notice: RentNoticeDelivery): Promise<RentNoticeResult> {
       username: config.username,
       from: config.sender,
       to: `+${recipient}`,
-      message: `${copy[notice.kind].message} ${config.portal}`,
+      message: `${noticeCopy(notice).message} ${config.portal}`,
       bulkSMSMode: "1",
     }),
   );
