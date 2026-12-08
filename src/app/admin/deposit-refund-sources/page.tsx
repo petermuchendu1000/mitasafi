@@ -129,6 +129,7 @@ export default async function AdminDepositRefundSourcesPage({
           Record Palpluss funding approval for landlord security deposit
           refunds.
         </p>
+        <Link href="/admin/deposit-refund-evidence" className={styles.link}>Refund payment review</Link>
       </header>
 
       <form

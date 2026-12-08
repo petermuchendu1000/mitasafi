@@ -20,6 +20,11 @@
   font-variant-numeric: tabular-nums;
 }
 
+.reference {
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+
 .figure {
   font-size: clamp(1.25rem, 4vw, 1.65rem);
   font-weight: 700;

@@ -1,9 +1,14 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
 import { type DepositRefundReadiness } from "@/lib/landlord/lease-deposit-refunds";
 import { authorizeDepositRefund, cancelDepositRefund } from "./actions";
 import LandlordDepositRefund from "./page";
+
+jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
+  readDepositRefundPayment: jest.fn(),
+}));
 
 jest.mock("next/navigation", () => ({
   redirect: (location: string) => {
@@ -52,17 +57,62 @@ const open = () =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest
     .mocked(getCachedUser)
     .mockResolvedValue({ user: { id: landlord }, error: null } as Awaited<
       ReturnType<typeof getCachedUser>
     >);
+  jest.mocked(getCachedRoles).mockResolvedValue({
+    roles: [{ role: "landlord", isVerified: true }],
+    error: null,
+  });
+});
+
+test("shows a verified receipt and removes authorization controls after a confirmed payment", async () => {
   jest
-    .mocked(getCachedRoles)
-    .mockResolvedValue({
-      roles: [{ role: "landlord", isVerified: true }],
-      error: null,
-    });
+    .mocked(readDepositRefundReadiness)
+    .mockResolvedValue({ state: "ready", data: { ...ready, status: "paid" } });
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({
+    state: "ready",
+    data: {
+      status: "confirmed",
+      statement_id: statement,
+      lease_id: lease,
+      authorization_id: authorization,
+      unit_label: ready.unit_label,
+      amount: ready.amount,
+      currency: "KES",
+      receipt: "RFDRECEIP1",
+      paid_on: "2026-12-08",
+      reference: `DF-${authorization}`,
+    },
+  });
+  render(await open());
+  expect(screen.getByText("Refund sent")).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "View refund receipt" }),
+  ).toHaveAttribute(
+    "href",
+    `/api/payments/deposits/refunds/receipts/${statement}`,
+  );
+  expect(
+    screen.queryByRole("button", { name: /authorization/ }),
+  ).not.toBeInTheDocument();
+});
+
+test("does not expose approval when the payment feed is unavailable", async () => {
+  jest
+    .mocked(readDepositRefundReadiness)
+    .mockResolvedValue({ state: "ready", data: ready });
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "unavailable" });
+  render(await open());
+  expect(screen.getByRole("link", { name: "Try again" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: /authorization/ }),
+  ).not.toBeInTheDocument();
 });
 
 test("reviews the exact agreed amount and confirmed masked number before saving one authorization", async () => {
@@ -123,12 +173,10 @@ test("withholds authorization when sender is suspended and lets owner cancel the
 });
 
 test("redirects a customer before reading owner refund data", async () => {
-  jest
-    .mocked(getCachedRoles)
-    .mockResolvedValue({
-      roles: [{ role: "tenant", isVerified: true }],
-      error: null,
-    });
+  jest.mocked(getCachedRoles).mockResolvedValue({
+    roles: [{ role: "tenant", isVerified: true }],
+    error: null,
+  });
   await expect(open()).rejects.toThrow("/dashboard");
   expect(readDepositRefundReadiness).not.toHaveBeenCalled();
 });

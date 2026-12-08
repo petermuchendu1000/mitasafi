@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, within } from "@testing-library/react";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
+import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import type {
   MoveOutRecord,
   MoveOutStatement,
@@ -22,6 +23,9 @@ jest.mock("@/lib/cache/queries", () => ({
 }));
 jest.mock("@/lib/landlord/lease-move-out-report", () => ({
   readMoveOutSettlements: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
+  readDepositRefundPayment: jest.fn(),
 }));
 jest.mock("./actions", () => ({ publishMoveOutStatement: jest.fn() }));
 
@@ -85,6 +89,7 @@ const page = (query: { lease?: string; page?: string } = { lease }) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest
     .mocked(getCachedUser)
     .mockResolvedValue({ user: { id: actor }, error: null } as Awaited<

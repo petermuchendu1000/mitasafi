@@ -33,6 +33,7 @@ export function collectionReceiptDocument({
   receipt,
   details,
   download,
+  notice,
 }: {
   title: string;
   amount: number;
@@ -40,6 +41,7 @@ export function collectionReceiptDocument({
   receipt: string;
   details: Array<[label: string, value: string]>;
   download: boolean;
+  notice?: string;
 }) {
   const paid = formatDate.format(new Date(`${paidOn}T00:00:00Z`));
   return `<!doctype html>
@@ -57,6 +59,7 @@ export function collectionReceiptDocument({
     p { margin: 0; }
     .wordmark { color: #0f766e; font-weight: 700; }
     .amount { margin-top: 12px; font-size: 1.5rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .notice { margin-top: 12px; color: #704321; }
     dl { margin: 0; }
     dl div { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; padding-block: 13px; border-bottom: 1px solid #d9e1df; }
     dt { color: #455653; }
@@ -72,6 +75,7 @@ export function collectionReceiptDocument({
       <p class="wordmark">MitaSafi</p>
       <h1>${escapeHtml(title)}</h1>
       <p class="amount">KES ${formatAmount.format(amount)}</p>
+      ${notice ? `<p class="notice">${escapeHtml(notice)}</p>` : ""}
     </header>
     <dl>
       ${details.map(([label, value]) => `<div><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("\n")}

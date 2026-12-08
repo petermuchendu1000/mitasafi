@@ -27,6 +27,11 @@
   line-height: 1.45;
 }
 
+.status[data-sent="true"] {
+  color: var(--brand-strong);
+  font-weight: 670;
+}
+
 .money {
   display: grid;
   justify-items: end;

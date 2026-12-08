@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
 import { createClient } from "@/lib/supabase/server";
 import { respondToMoveOut } from "./actions";
@@ -20,6 +21,9 @@ jest.mock("@/components/landing/home-font", () => ({
 }));
 jest.mock("@/lib/landlord/lease-move-out-report", () => ({
   readMoveOutSettlements: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
+  readDepositRefundPayment: jest.fn(),
 }));
 jest.mock("@/lib/services/dashboard", () => ({
   getCustomerUnreadMessageCount: async () => 0,
@@ -72,6 +76,7 @@ const record = {
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest.mocked(createClient).mockResolvedValue({
     auth: {
       getUser: async () => ({ data: { user: { id: actor } }, error: null }),
@@ -82,6 +87,76 @@ beforeEach(() => {
       }),
     }),
   } as unknown as Awaited<ReturnType<typeof createClient>>);
+});
+
+test("checks scoped agreed payment evidence before claiming a refund is due", async () => {
+  const agreed = {
+    ...published,
+    status: "agreed" as const,
+    decided_at: "2026-12-08T11:00:00+03:00",
+  };
+  jest
+    .mocked(readMoveOutSettlements)
+    .mockResolvedValue({
+      state: "ready",
+      data: {
+        count: 1,
+        rows: [{ ...record, latest: agreed }],
+        history: [agreed],
+      },
+    });
+  const data = {
+    statement_id: statementId,
+    lease_id: lease,
+    unit_label: record.unit_label,
+    authorization_id: firstId,
+    status: "confirmed" as const,
+    amount: agreed.return_amount,
+    currency: "KES" as const,
+    receipt: "REF123456A",
+    paid_on: "2026-12-08",
+    reference: "DREFUNDTESTTEST",
+  };
+
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "ready", data });
+  const view = render(
+    await TenantMoveOut({ searchParams: Promise.resolve({ lease }) }),
+  );
+  expect(readDepositRefundPayment).toHaveBeenCalledWith({
+    actor,
+    side: "tenant",
+    statementId,
+  });
+  expect(screen.getByText("Refund sent")).toBeVisible();
+  expect(screen.queryByText("Refund due")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Refund details" })).toHaveAttribute(
+    "href",
+    `/dashboard/rent/deposits/refunds?statement=${statementId}`,
+  );
+
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "ready", data: { ...data, status: "review" } });
+  view.rerender(
+    await TenantMoveOut({ searchParams: Promise.resolve({ lease }) }),
+  );
+  expect(screen.getByText("Refund needs review")).toBeVisible();
+  expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Refund details" })).toBeVisible();
+
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "unavailable" });
+  view.rerender(
+    await TenantMoveOut({ searchParams: Promise.resolve({ lease }) }),
+  );
+  expect(screen.getByText("Couldn’t check your refund status.")).toBeVisible();
+  expect(screen.queryByText("Refund due")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "Refund details" }),
+  ).not.toBeInTheDocument();
 });
 
 test("shows itemized deductions and protected history and sends the change reason for the displayed version", async () => {

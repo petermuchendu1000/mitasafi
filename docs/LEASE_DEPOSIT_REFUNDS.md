@@ -1,6 +1,6 @@
 # Deposit refund setup
 
-An agreed move-out statement provides the exact refund amount. The payout account, recipient, and landlord authorization each have their own record. **Refund authorized** means approval was saved. The statement remains due until payment is verified in a future integrated payout flow.
+An agreed move-out statement provides the exact refund amount. The payout account, recipient, and landlord authorization each have their own record. **Refund authorized** means approval was saved. The refund remains due until [payout reconciliation](LEASE_DEPOSIT_REFUND_RECONCILIATION.md) verifies the transfer.
 
 ## Verify the funding account
 

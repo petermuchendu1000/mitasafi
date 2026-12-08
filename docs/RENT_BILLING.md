@@ -82,3 +82,7 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 ### Phase 12 deposit refund setup
 
 After agreement, **Refund setup** shows whether the payout account is verified and whether the tenant has confirmed a destination. The landlord can save or cancel approval of the exact agreed refund. See [funding account review and refund authorization](LEASE_DEPOSIT_REFUNDS.md).
+
+### Phase 13 deposit refund reconciliation
+
+MitaSafi can reconcile an existing Palpluss payout against its wallet debit and the saved refund authorization. Both parties can see the verified outcome and save a private receipt. Flagged evidence goes to the admin review inbox. See [the connector contract and rollout checks](LEASE_DEPOSIT_REFUND_RECONCILIATION.md).

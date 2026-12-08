@@ -8270,6 +8270,14 @@ export type Database = {
         Args: { p_actor_id: string; p_side: string; p_statement_id: string };
         Returns: Json;
       };
+      get_lease_deposit_refund_evidence: {
+        Args: { p_actor_id: string; p_side: string; p_statement_id: string };
+        Returns: Json;
+      };
+      get_admin_lease_deposit_refund_evidence: {
+        Args: { p_actor_id: string; p_statement_id?: string; p_offset?: number };
+        Returns: Json;
+      };
       confirm_lease_deposit_refund_recipient: {
         Args: { p_actor_id: string; p_statement_id: string; p_recipient_token: string };
         Returns: Json;
@@ -8280,6 +8288,10 @@ export type Database = {
       };
       cancel_lease_deposit_refund_authorization: {
         Args: { p_actor_id: string; p_authorization_id: string };
+        Returns: Json;
+      };
+      apply_lease_deposit_refund_evidence: {
+        Args: { p_authorization_id: string; p_event_id: string; p_merchant_id: string; p_transaction_id: string; p_reference: string; p_amount: number; p_currency: string; p_phone: string; p_status: string; p_receipt: string; p_occurred_at: string; p_wallet_entry_id?: string };
         Returns: Json;
       };
       get_my_rent_notices: {

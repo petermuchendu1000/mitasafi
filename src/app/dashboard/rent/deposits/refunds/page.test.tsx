@@ -1,5 +1,9 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import {
+  readDepositRefundPayment,
+  type DepositRefundPayment,
+} from "@/lib/landlord/lease-deposit-refund-payment";
 import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
 import type { DepositRefundReadiness } from "@/lib/landlord/lease-deposit-refunds";
 import { createClient } from "@/lib/supabase/server";
@@ -21,6 +25,9 @@ jest.mock("@/components/landing/home-font", () => ({
 }));
 jest.mock("@/lib/landlord/lease-deposit-refund-report", () => ({
   readDepositRefundReadiness: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
+  readDepositRefundPayment: jest.fn(),
 }));
 jest.mock("@/lib/services/dashboard", () => ({
   getCustomerUnreadMessageCount: async () => 0,
@@ -51,6 +58,18 @@ const base: DepositRefundReadiness = {
   recipient_token: token,
   authorization_token: null,
 };
+const paid: DepositRefundPayment = {
+  statement_id: statement,
+  lease_id: lease,
+  unit_label: base.unit_label,
+  amount: base.amount,
+  currency: "KES",
+  authorization_id: authorization,
+  status: "confirmed",
+  receipt: "REF123456A",
+  paid_on: "2026-12-08",
+  reference: "DREFUNDTESTTEST",
+};
 const page = (id: string | string[] = statement) =>
   TenantDepositRefund({ searchParams: Promise.resolve({ statement: id }) });
 const refund = (overrides: Partial<DepositRefundReadiness> = {}) =>
@@ -60,6 +79,7 @@ const refund = (overrides: Partial<DepositRefundReadiness> = {}) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest.mocked(createClient).mockResolvedValue({
     auth: {
       getUser: async () => ({ data: { user: { id: actor } }, error: null }),
@@ -70,6 +90,102 @@ beforeEach(() => {
       }),
     }),
   } as unknown as Awaited<ReturnType<typeof createClient>>);
+});
+
+test("uses verified payment instead of the previous authorization and keeps the receipt scoped", async () => {
+  refund({
+    status: "paid",
+    recipient: "confirmed",
+    source: "verified",
+    authorization_id: authorization,
+    can_confirm: false,
+  });
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "ready", data: paid });
+  render(await page());
+  expect(readDepositRefundPayment).toHaveBeenCalledWith({
+    actor,
+    side: "tenant",
+    statementId: statement,
+  });
+  expect(screen.getByText("Refund sent")).toBeVisible();
+  expect(screen.getByText("KES 15,675.05")).toBeVisible();
+  expect(screen.getByText(/Sent by M-Pesa on/)).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "View refund receipt" }),
+  ).toHaveAttribute(
+    "href",
+    `/api/payments/deposits/refunds/receipts/${statement}`,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Confirm this number" }),
+  ).not.toBeInTheDocument();
+  expect(screen.queryByText("•••• 0199")).not.toBeInTheDocument();
+});
+
+test("preserves a historical receipt on review and removes all actions that could start another payment", async () => {
+  refund();
+  const review = { ...paid, status: "review" as const };
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "ready", data: review });
+  const view = render(await page());
+  expect(screen.getByText("Refund needs review")).toBeVisible();
+  expect(screen.getByText("The payment record needs review.")).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "View original refund receipt" }),
+  ).toHaveAttribute(
+    "href",
+    `/api/payments/deposits/refunds/receipts/${statement}`,
+  );
+  expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({
+      state: "ready",
+      data: { ...review, receipt: null, paid_on: null },
+    });
+  view.rerender(await page());
+  expect(
+    screen.queryByRole("link", { name: /refund receipt/ }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Get refund help" })).toHaveAttribute(
+    "href",
+    "/contact",
+  );
+});
+
+test("pauses actions on an evidence outage, a conflicting amount, or a paid record without proof", async () => {
+  refund();
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "unavailable" });
+  const view = render(await page());
+  expect(screen.getByText("Couldn’t load the refund details.")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Try again" })).toHaveAttribute(
+    "href",
+    `/dashboard/rent/deposits/refunds?statement=${statement}`,
+  );
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({
+      state: "ready",
+      data: { ...paid, amount: paid.amount + 1 },
+    });
+  view.rerender(await page());
+  expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
+  expect(screen.queryByRole("button")).not.toBeInTheDocument();
+
+  refund({ status: "paid", can_confirm: false });
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
+  view.rerender(await page());
+  expect(screen.getByText("Couldn’t load the refund details.")).toBeVisible();
+  expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
 });
 
 test("uses only the current masked number with an explicit scoped confirmation", async () => {

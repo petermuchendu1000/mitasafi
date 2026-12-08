@@ -6,11 +6,16 @@ export const landlordDepositRefundPath =
 export const tenantDepositRefundPath = "/dashboard/rent/deposits/refunds";
 export const depositRefundId = moveOutId;
 export const depositRefundToken = z.string().regex(/^[a-f0-9]{64}$/);
+export const depositRefundReceiptPath = (statementId: string) =>
+  `/api/payments/deposits/refunds/receipts/${statementId}`;
+export const depositRefundReference = (authorizationId: string) =>
+  `DF-${authorizationId}`;
 
 const status = z.enum([
   "waiting_for_setup",
   "ready",
   "authorized",
+  "paid",
   "review",
   "unsupported",
   "no_refund",
@@ -27,6 +32,7 @@ export const depositRefundStatusLabels = {
   waiting_for_setup: "Waiting for setup",
   ready: "Ready for landlord review",
   authorized: "Refund authorized",
+  paid: "Refund sent",
   review: "Needs review",
   unsupported: "Online refund unavailable",
   no_refund: "No refund due",

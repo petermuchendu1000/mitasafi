@@ -1,14 +1,19 @@
 import type { Metadata } from "next";
 import Link from "next/link";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
 import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
+import {
+  readDepositRefundPayment,
+  type DepositRefundPayment,
+} from "@/lib/landlord/lease-deposit-refund-payment";
 import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
 import {
   depositRefundHref,
   depositRefundId,
+  depositRefundReceiptPath,
   depositRefundStatusLabels,
   tenantDepositRefundPath,
   type DepositRefundReadiness,
@@ -33,6 +38,59 @@ const recipientCopy = {
   confirmed: "You confirmed this number for this refund.",
   changed: "Your verified number changed after your earlier confirmation.",
 } satisfies Record<DepositRefundReadiness["recipient"], string>;
+
+function PaymentDetails({ payment }: { payment: DepositRefundPayment }) {
+  const confirmed = payment.status === "confirmed";
+  return (
+    <section
+      className={`${controls.card} ${styles.summary}`}
+      aria-labelledby="refund-payment-heading"
+    >
+      <div className={styles.top}>
+        <div>
+          <h2 id="refund-payment-heading">{payment.unit_label}</h2>
+          <p className={styles.status} data-sent={confirmed}>
+            {confirmed ? "Refund sent" : "Refund needs review"}
+          </p>
+        </div>
+        <div className={styles.money}>
+          <span className={controls.muted}>
+            {confirmed ? "Amount sent" : "Agreed refund"}
+          </span>
+          <strong>
+            {formatLeaseDepositAmount(payment.amount, payment.currency)}
+          </strong>
+        </div>
+      </div>
+      {confirmed && payment.paid_on && (
+        <p className={controls.muted}>
+          Sent by M-Pesa on{" "}
+          <time dateTime={payment.paid_on}>
+            {formatRentDate(payment.paid_on)}
+          </time>
+          .
+        </p>
+      )}
+      {payment.receipt && payment.paid_on && (
+        <a
+          className={controls.link}
+          href={depositRefundReceiptPath(payment.statement_id)}
+        >
+          <ReceiptText size={16} aria-hidden="true" />{" "}
+          {confirmed ? "View refund receipt" : "View original refund receipt"}
+        </a>
+      )}
+      {!confirmed && (
+        <>
+          <p className={controls.muted}>The payment record needs review.</p>
+          <Link className={controls.link} href="/contact">
+            Get refund help
+          </Link>
+        </>
+      )}
+    </section>
+  );
+}
 
 function RefundDetails({
   refund,
@@ -160,22 +218,39 @@ export default async function TenantDepositRefund({
   } = await client.auth.getUser();
   if (!user || error) redirect(`/login?redirectTo=${encodeURIComponent(href)}`);
 
-  const [{ data: profile }, unreadMessageCount, result] = await Promise.all([
-    client
-      .from("profiles")
-      .select("full_name,email,avatar_url")
-      .eq("id", user.id)
-      .maybeSingle(),
-    getCustomerUnreadMessageCount(user.id),
-    statement
-      ? readDepositRefundReadiness({
-          actor: user.id,
-          side: "tenant",
-          statementId: statement,
-        })
-      : { state: "statement" as const },
-  ]);
+  const [{ data: profile }, unreadMessageCount, result, payment] =
+    await Promise.all([
+      client
+        .from("profiles")
+        .select("full_name,email,avatar_url")
+        .eq("id", user.id)
+        .maybeSingle(),
+      getCustomerUnreadMessageCount(user.id),
+      statement
+        ? readDepositRefundReadiness({
+            actor: user.id,
+            side: "tenant",
+            statementId: statement,
+          })
+        : { state: "statement" as const },
+      statement
+        ? readDepositRefundPayment({
+            actor: user.id,
+            side: "tenant",
+            statementId: statement,
+          })
+        : { state: "missing" as const },
+    ]);
   const refund = result.state === "ready" ? result.data : null;
+  const unavailable =
+    result.state === "unavailable" ||
+    (refund !== null &&
+      (payment.state === "unavailable" ||
+        (refund.status === "paid" && payment.state === "missing") ||
+        (payment.state === "ready" &&
+          (payment.data.amount !== refund.amount ||
+            payment.data.currency !== refund.currency ||
+            payment.data.lease_id !== refund.lease_id))));
   return (
     <CustomerDashboardShell
       profile={{
@@ -196,19 +271,23 @@ export default async function TenantDepositRefund({
           </Link>
           <h1>Deposit refund</h1>
         </header>
-        {refund ? (
-          <RefundDetails refund={refund} href={href} />
+        {refund && !unavailable ? (
+          payment.state === "ready" ? (
+            <PaymentDetails payment={payment.data} />
+          ) : (
+            <RefundDetails refund={refund} href={href} />
+          )
         ) : (
           <section
             className={controls.card}
             aria-label="Deposit refund unavailable"
           >
             <p>
-              {result.state === "statement"
-                ? "Open your agreed move-out statement to check the refund."
-                : "Couldn’t load the refund details."}
+              {unavailable
+                ? "Couldn’t load the refund details."
+                : "Open your agreed move-out statement to check the refund."}
             </p>
-            {result.state === "unavailable" && (
+            {unavailable && (
               <a href={href} className={controls.link}>
                 Try again
               </a>

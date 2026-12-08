@@ -13,6 +13,7 @@ import {
   tenantDepositRefundPath,
 } from "@/lib/landlord/lease-deposit-refunds";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
+import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import {
   moveOutCategoryLabel,
   moveOutHref,
@@ -126,14 +127,23 @@ function Record({
   record,
   scoped,
   history,
+  paymentState,
 }: {
   record: MoveOutRecord;
   scoped: boolean;
   history: MoveOutStatement[];
+  paymentState?: "confirmed" | "review" | "missing" | "unavailable";
 }) {
   const statement = record.latest;
   if (!statement) return null;
-  const refundNeedsReview = moveOutRefundNeedsReview(record);
+  const refundNeedsReview =
+    paymentState === "review" ||
+    (paymentState !== "confirmed" && moveOutRefundNeedsReview(record));
+  const refundSent = paymentState === "confirmed";
+  const agreedPositive =
+    statement.status === "agreed" && statement.return_amount > 0;
+  const refundDue =
+    agreedPositive && paymentState === "missing" && !refundNeedsReview;
   return (
     <li className={controls.card}>
       <div className={controls.cardHeader}>
@@ -152,9 +162,11 @@ function Record({
           className={controls.status}
           data-paid={statement.status === "agreed"}
         >
-          {refundNeedsReview
-            ? "Refund needs review"
-            : moveOutStatusLabel[statement.status]}
+          {refundSent
+            ? "Refund sent"
+            : refundNeedsReview
+              ? "Refund needs review"
+              : moveOutStatusLabel[statement.status]}
         </strong>
       </div>
       {scoped ? (
@@ -165,29 +177,30 @@ function Record({
               {localDate.format(new Date(statement.published_at))}
             </time>
           </p>
-          <StatementBody
-            statement={statement}
-            liveRefund={!refundNeedsReview && statement.return_amount > 0}
-          />
-          {refundNeedsReview ? (
+          <StatementBody statement={statement} liveRefund={refundDue} />
+          {paymentState === "review" ? (
+            <p className={controls.muted}>The payment record needs review.</p>
+          ) : refundNeedsReview ? (
             <p className={controls.muted}>
               The deposit record changed after this agreement.
             </p>
+          ) : paymentState === "unavailable" ? (
+            <p className={controls.muted}>Couldn’t check your refund status.</p>
+          ) : refundDue ? (
+            <p className={controls.muted}>
+              No refund payment is recorded here.
+            </p>
           ) : (
-            statement.status === "agreed" && (
-              <p className={controls.muted}>
-                {statement.return_amount > 0
-                  ? "No refund payment is recorded here."
-                  : "No refund due."}
-              </p>
+            statement.status === "agreed" &&
+            statement.return_amount === 0 && (
+              <p className={controls.muted}>No refund due.</p>
             )
           )}
           {statement.status === "proposed" && (
             <MoveOutResponseForm id={statement.id} key={statement.id} />
           )}
-          {statement.status === "agreed" &&
-            statement.return_amount > 0 &&
-            !refundNeedsReview && (
+          {agreedPositive &&
+            (refundDue || refundSent || paymentState === "review") && (
               <Link
                 href={depositRefundHref(tenantDepositRefundPath, statement.id)}
                 className={controls.link}
@@ -257,6 +270,29 @@ export default async function TenantMoveOut({
         }),
   ]);
   const data = result.state === "ready" ? result.data : null;
+  const current = lease
+    ? data?.rows.find((row) => row.lease_id === lease)?.latest
+    : null;
+  const payment =
+    current?.status === "agreed" && current.return_amount > 0
+      ? await readDepositRefundPayment({
+          actor: user.id,
+          side: "tenant",
+          statementId: current.id,
+        })
+      : null;
+  const paymentState =
+    payment?.state === "ready" && current
+      ? payment.data.amount === current.return_amount &&
+        payment.data.currency === current.currency &&
+        payment.data.lease_id === current.lease_id
+        ? payment.data.status
+        : "unavailable"
+      : payment?.state === "missing"
+        ? "missing"
+        : payment
+          ? "unavailable"
+          : undefined;
   const more = Boolean(
     data &&
     !lease &&
@@ -315,6 +351,9 @@ export default async function TenantMoveOut({
                 record={record}
                 scoped={Boolean(lease)}
                 history={data.history}
+                paymentState={
+                  record.latest?.id === current?.id ? paymentState : undefined
+                }
               />
             ))}
           </ul>

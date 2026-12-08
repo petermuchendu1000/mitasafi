@@ -10,6 +10,7 @@ import {
   landlordDepositsPath,
 } from "@/lib/landlord/lease-deposits";
 import { readMoveOutSettlements } from "@/lib/landlord/lease-move-out-report";
+import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import {
   depositRefundHref,
   landlordDepositRefundPath,
@@ -85,7 +86,7 @@ function LeaseMoveOutRecord({ record }: { record: MoveOutRecord }) {
               ? "Agreed refund"
               : agreed
                 ? agreed.return_amount > 0
-                  ? "Refund due"
+                  ? "Agreed refund"
                   : "No refund due"
                 : "Deposit held"}
           </span>
@@ -97,11 +98,6 @@ function LeaseMoveOutRecord({ record }: { record: MoveOutRecord }) {
           </strong>
         </div>
       </div>
-      {needsReview && (
-        <p className={styles.status} data-status="refund_review">
-          Refund needs review
-        </p>
-      )}
       <Link
         className={styles.link}
         href={moveOutHref(landlordMoveOutPath, lease)}
@@ -122,19 +118,23 @@ function StatementDetails({
   statement,
   active = false,
   needsReview = false,
+  paymentState,
 }: {
   statement: MoveOutStatement;
   active?: boolean;
   needsReview?: boolean;
+  paymentState?: "confirmed" | "review" | "unavailable";
 }) {
   let refundLabel = "Proposed refund";
   if (statement.status === "agreed") {
     refundLabel =
-      !active || needsReview
-        ? "Agreed refund"
-        : statement.return_amount > 0
-          ? "Refund due"
-          : "No refund due";
+      paymentState === "confirmed"
+        ? "Refund sent"
+        : !active || needsReview || paymentState === "unavailable"
+          ? "Agreed refund"
+          : statement.return_amount > 0
+            ? "Refund due"
+            : "No refund due";
   }
   return (
     <div className={styles.statement}>
@@ -151,12 +151,15 @@ function StatementDetails({
             Refund needs review
           </strong>
           <p className={styles.muted}>
-            Deposit records changed after this agreement.
+            {paymentState === "review"
+              ? "A payout record needs review."
+              : "Deposit records changed after this agreement."}
           </p>
         </div>
       )}
       {active &&
         !needsReview &&
+        !paymentState &&
         statement.status === "agreed" &&
         statement.return_amount > 0 && (
           <p className={styles.muted}>
@@ -206,7 +209,8 @@ function StatementDetails({
             className={styles.link}
             href={depositRefundHref(landlordDepositRefundPath, statement.id)}
           >
-            Refund setup <ArrowRight size={16} aria-hidden="true" />
+            {paymentState ? "Refund status" : "Refund setup"}{" "}
+            <ArrowRight size={16} aria-hidden="true" />
           </Link>
         )}
     </div>
@@ -216,9 +220,11 @@ function StatementDetails({
 function LeaseMoveOut({
   record,
   history,
+  paymentState,
 }: {
   record: MoveOutRecord;
   history: MoveOutStatement[];
+  paymentState?: "confirmed" | "review" | "unavailable";
 }) {
   const {
     latest,
@@ -270,7 +276,11 @@ function LeaseMoveOut({
           <StatementDetails
             statement={latest}
             active
-            needsReview={moveOutRefundNeedsReview(record)}
+            needsReview={
+              paymentState === "review" ||
+              (paymentState !== "confirmed" && moveOutRefundNeedsReview(record))
+            }
+            paymentState={paymentState}
           />
         </section>
       )}
@@ -342,6 +352,30 @@ export default async function LandlordMoveOutPage({
         });
   const report = result.state === "ready" ? result.data : null;
   const record = lease && report?.rows.find((row) => row.lease_id === lease);
+  const agreement =
+    record &&
+    record.latest?.status === "agreed" &&
+    record.latest.return_amount > 0
+      ? record.latest
+      : null;
+  const payment = agreement
+    ? await readDepositRefundPayment({
+        actor: session.user.id,
+        side: "landlord",
+        statementId: agreement.id,
+      })
+    : null;
+  const paymentState =
+    payment?.state === "ready"
+      ? agreement &&
+        payment.data.amount === agreement.return_amount &&
+        payment.data.currency === agreement.currency &&
+        payment.data.lease_id === lease
+        ? payment.data.status
+        : "unavailable"
+      : payment?.state === "unavailable"
+        ? "unavailable"
+        : undefined;
   const hasNext = Boolean(
     report && page < moveOutMaxPage && report.count > page * moveOutPageSize,
   );
@@ -379,7 +413,11 @@ export default async function LandlordMoveOutPage({
           )}
         </section>
       ) : record ? (
-        <LeaseMoveOut record={record} history={report.history} />
+        <LeaseMoveOut
+          record={record}
+          history={report.history}
+          paymentState={paymentState}
+        />
       ) : (
         <section
           className={styles.panel}

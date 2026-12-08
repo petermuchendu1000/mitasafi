@@ -1,14 +1,20 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft } from "lucide-react";
+import { ArrowLeft, ReceiptText } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
+import {
+  readDepositRefundPayment,
+  type DepositRefundPayment,
+} from "@/lib/landlord/lease-deposit-refund-payment";
 import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
 import {
   depositRefundHref,
   depositRefundId,
+  depositRefundReceiptPath,
+  depositRefundReference,
   depositRefundStatusLabels,
   landlordDepositRefundPath,
   type DepositRefundReadiness,
@@ -46,7 +52,13 @@ const day = new Intl.DateTimeFormat("en-KE", {
   timeZone: "Africa/Nairobi",
 });
 
-function RefundDetails({ data }: { data: DepositRefundReadiness }) {
+function RefundDetails({
+  data,
+  payment,
+}: {
+  data: DepositRefundReadiness;
+  payment?: DepositRefundPayment;
+}) {
   const amount = formatLeaseDepositAmount(data.amount, data.currency);
   return (
     <section className={controls.card} aria-labelledby="refund-unit">
@@ -54,7 +66,11 @@ function RefundDetails({ data }: { data: DepositRefundReadiness }) {
         <div>
           <h2 id="refund-unit">{data.unit_label}</h2>
           <p className={controls.muted}>
-            {depositRefundStatusLabels[data.status]}
+            {payment?.status === "review"
+              ? "Refund needs review"
+              : payment?.status === "confirmed"
+                ? "Refund sent"
+                : depositRefundStatusLabels[data.status]}
           </p>
         </div>
         <div className={controls.figure}>
@@ -62,7 +78,47 @@ function RefundDetails({ data }: { data: DepositRefundReadiness }) {
           <p className={styles.figure}>{amount}</p>
         </div>
       </div>
-      {data.status === "no_refund" ? (
+      {payment ? (
+        <>
+          <dl className={styles.fields}>
+            <div>
+              <dt>Refund reference</dt>
+              <dd className={styles.reference}>{payment.reference}</dd>
+            </div>
+            {payment.paid_on && (
+              <div>
+                <dt>
+                  {payment.status === "review"
+                    ? "Originally recorded"
+                    : "Sent on"}
+                </dt>
+                <dd>
+                  <time dateTime={payment.paid_on}>
+                    {day.format(new Date(`${payment.paid_on}T12:00:00Z`))}
+                  </time>
+                </dd>
+              </div>
+            )}
+          </dl>
+          {payment.status === "review" && (
+            <p className={controls.muted}>
+              A payment update needs review. Check this record before taking
+              further action.
+            </p>
+          )}
+          {payment.receipt && (
+            <a
+              className={controls.link}
+              href={depositRefundReceiptPath(data.statement_id)}
+            >
+              <ReceiptText size={16} aria-hidden="true" />{" "}
+              {payment.status === "review"
+                ? "View original refund receipt"
+                : "View refund receipt"}
+            </a>
+          )}
+        </>
+      ) : data.status === "no_refund" ? (
         <p>No refund is due on this statement.</p>
       ) : data.status === "unsupported" ? (
         <p>
@@ -95,6 +151,14 @@ function RefundDetails({ data }: { data: DepositRefundReadiness }) {
                 </dd>
               </div>
             )}
+            {data.status === "authorized" && data.authorization_id && (
+              <div>
+                <dt>Refund reference</dt>
+                <dd className={styles.reference}>
+                  {depositRefundReference(data.authorization_id)}
+                </dd>
+              </div>
+            )}
           </dl>
           {data.status === "review" && (
             <p className={controls.muted}>
@@ -106,6 +170,11 @@ function RefundDetails({ data }: { data: DepositRefundReadiness }) {
             Authorization records your approval. No refund payment is recorded
             here.
           </p>
+          {data.status === "authorized" && (
+            <p className={controls.muted}>
+              Use this reference to match the payout to this statement.
+            </p>
+          )}
           {data.source !== "verified" && (
             <Link className={controls.link} href="/dashboard/landlord/help">
               Get help with the funding account
@@ -146,13 +215,28 @@ export default async function LandlordDepositRefund({
   if (session.error || !session.user)
     redirect(`/login?redirectTo=${encodeURIComponent(self)}`);
   if (roles.error || !hasRole(roles.roles, "landlord")) redirect("/dashboard");
-  const result = statement.success
-    ? await readDepositRefundReadiness({
+  const scope = statement.success
+    ? {
         actor: session.user.id,
-        side: "landlord",
+        side: "landlord" as const,
         statementId: statement.data,
-      })
-    : { state: "statement" as const };
+      }
+    : null;
+  const [result, evidence] = scope
+    ? await Promise.all([
+        readDepositRefundReadiness(scope),
+        readDepositRefundPayment(scope),
+      ])
+    : [{ state: "statement" as const }, { state: "missing" as const }];
+  const payment = evidence.state === "ready" ? evidence.data : undefined;
+  const reliable =
+    result.state === "ready" &&
+    evidence.state !== "unavailable" &&
+    (payment
+      ? payment.amount === result.data.amount &&
+        payment.currency === result.data.currency &&
+        payment.lease_id === result.data.lease_id
+      : result.data.status !== "paid");
   const back =
     result.state === "ready"
       ? moveOutHref(landlordMoveOutPath, result.data.lease_id)
@@ -163,10 +247,10 @@ export default async function LandlordDepositRefund({
         <Link href={back} className={controls.link}>
           <ArrowLeft size={16} aria-hidden="true" /> Move-out statements
         </Link>
-        <h1>Deposit refund setup</h1>
+        <h1>{payment ? "Deposit refund" : "Deposit refund setup"}</h1>
       </header>
-      {result.state === "ready" ? (
-        <RefundDetails data={result.data} />
+      {result.state === "ready" && reliable ? (
+        <RefundDetails data={result.data} payment={payment} />
       ) : (
         <section className={controls.card} aria-label="Refund unavailable">
           <p>
@@ -174,7 +258,7 @@ export default async function LandlordDepositRefund({
               ? "Open an agreed statement to prepare its deposit refund."
               : "Couldn’t load the refund setup."}
           </p>
-          {result.state === "unavailable" && (
+          {result.state !== "statement" && (
             <a className={controls.link} href={self}>
               Try again
             </a>
