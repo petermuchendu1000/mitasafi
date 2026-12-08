@@ -1,0 +1,86 @@
+.panel {
+  display: grid;
+  gap: 0.65rem;
+  padding: clamp(0.95rem, 3vw, 1.4rem);
+  border: 1px solid #dce4e5;
+  border-radius: 0.9rem;
+  background: #fff;
+}
+
+.panel h2,
+.panel h3 {
+  color: #182326;
+  font-weight: 690;
+}
+
+.panel h2 {
+  font-size: 1.05rem;
+}
+
+.panel p {
+  color: #4d5f67;
+  font-size: 0.875rem;
+}
+
+.panel .total {
+  color: #182326;
+  font-weight: 680;
+  font-variant-numeric: tabular-nums;
+}
+
+.form {
+  display: grid;
+  gap: 0.4rem;
+  justify-items: start;
+}
+
+.button,
+.link {
+  display: inline-flex;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  align-items: center;
+  font-size: 0.875rem;
+  font-weight: 660;
+}
+
+.button {
+  padding-inline: 0.85rem;
+  border-radius: 0.5rem;
+  background: #115c55;
+  color: #fff;
+}
+
+.button:disabled {
+  opacity: 0.65;
+}
+
+.link {
+  color: #105f58;
+}
+
+.link:hover {
+  text-decoration: underline;
+}
+
+.button:focus-visible,
+.link:focus-visible {
+  outline: 2px solid #115c55;
+  outline-offset: 3px;
+}
+
+.versions {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.versions li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.25rem 0.75rem;
+  border-top: 1px solid #e1e8e9;
+  padding-block: 0.55rem;
+}

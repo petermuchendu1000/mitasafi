@@ -8197,6 +8197,26 @@ export type Database = {
         Args: { p_actor_id: string; p_note_id: string };
         Returns: Json;
       };
+      get_landlord_erits_collections: {
+        Args: { p_actor_id: string; p_month: string; p_limit?: number; p_offset?: number; p_scope?: string };
+        Returns: Json;
+      };
+      export_landlord_erits_collections: {
+        Args: { p_actor_id: string; p_month: string; p_scope?: string };
+        Returns: Json;
+      };
+      get_landlord_erits_review: {
+        Args: { p_actor_id: string; p_month: string; p_scope: string };
+        Returns: Json;
+      };
+      save_landlord_erits_review: {
+        Args: { p_actor_id: string; p_month: string; p_scope: string; p_revision: string };
+        Returns: Json;
+      };
+      export_landlord_erits_review: {
+        Args: { p_actor_id: string; p_review_id: string };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

@@ -29,6 +29,7 @@ const plansHref = "/dashboard/landlord/rent/payment-plans";
 const taxInvoicesHref = "/dashboard/landlord/rent/tax-invoices";
 const propertiesHref = "/dashboard/landlord/buildings";
 const reportsHref = "/dashboard/landlord/reports";
+const rentalIncomeHref = "/dashboard/landlord/reports/rental-income";
 const pageSize = 20;
 const standalone = "standalone";
 const missingCurrency = "missing";
@@ -505,6 +506,9 @@ export function RentCollection({
         </Link>
         <Link className={styles.textLink} href={taxInvoicesHref}>
           Tax invoices <ArrowRight aria-hidden="true" size={15} />
+        </Link>
+        <Link className={styles.textLink} href={rentalIncomeHref}>
+          Rental income worksheet <ArrowRight aria-hidden="true" size={15} />
         </Link>
         <Link className={styles.textLink} href={reportsHref}>
           View reports <ArrowRight aria-hidden="true" size={15} />
