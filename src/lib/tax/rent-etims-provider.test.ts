@@ -2,9 +2,12 @@
 
 import {
   getRentEtimsConnector,
+  processRentEtimsCreditNote,
   processRentEtimsInvoice,
+  readRentEtimsCreditNoteDocument,
   readRentEtimsDocument,
   type RentEtimsClaim,
+  type RentEtimsCreditNoteClaim,
 } from "./rent-etims-provider";
 
 jest.mock("server-only", () => ({}), { virtual: true });
@@ -323,4 +326,222 @@ test("rejects PDF spoofing, oversized streams and redirects", async () => {
   for (let request = 0; request < 6; request++) {
     await expect(readRentEtimsDocument(config, document)).resolves.toBeNull();
   }
+});
+
+describe("rent credit notes", () => {
+  const creditClaim: RentEtimsCreditNoteClaim = {
+    id: "799a4581-a838-44e9-918c-23a38e0be988",
+    token: "f8455278-9f6e-492f-aa6a-290bf88b68c2",
+    operation: "issue",
+    account_key: claim.account_key,
+    item_key: claim.item_key,
+    bill_id: claim.bill_id,
+    period: claim.period,
+    amount: 4_400.49,
+    currency: "KES",
+    original_invoice_number: invoiceNumber,
+    original_issued_on: evidence.issued_on,
+    kind: "partial",
+    reason: "agreed_reduction",
+  };
+  const creditPayload = {
+    version: 1,
+    id: creditClaim.id,
+    account_key: creditClaim.account_key,
+    item_key: creditClaim.item_key,
+    bill_id: creditClaim.bill_id,
+    period: creditClaim.period,
+    amount: creditClaim.amount,
+    currency: creditClaim.currency,
+    original_invoice_number: creditClaim.original_invoice_number,
+    original_issued_on: creditClaim.original_issued_on,
+    kind: creditClaim.kind,
+    reason: creditClaim.reason,
+  };
+  const noteNumber = "EXAMPLE-CN-4826";
+  const creditEvidence = {
+    ...creditPayload,
+    status: "issued",
+    note_number: noteNumber,
+    issued_on: "2025-06-08",
+    verification_code: "fixture-credit-862e",
+  };
+
+  test("submits only the immutable, original-invoice-scoped credit note", async () => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json(
+        {
+          ...creditEvidence,
+          provider_private_details: "discard",
+        },
+        { status: 201 },
+      ),
+    );
+    await expect(
+      processRentEtimsCreditNote(config, creditClaim),
+    ).resolves.toEqual({
+      outcome: "issued",
+      note_number: noteNumber,
+      issued_on: creditEvidence.issued_on,
+      verification_code: creditEvidence.verification_code,
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(fetchMock).toHaveBeenCalledWith(`${root}/rent-credit-notes`, {
+      method: "POST",
+      headers: {
+        accept: "application/json",
+        "content-type": "application/json",
+        "idempotency-key": creditClaim.id,
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(creditPayload),
+      redirect: "manual",
+      cache: "no-store",
+      signal: expect.any(AbortSignal),
+    });
+  });
+
+  test("recovers an ambiguous full credit note by GET for the same reference", async () => {
+    const fullClaim = {
+      ...creditClaim,
+      amount: claim.amount,
+      kind: "full",
+      reason: "supply_cancelled",
+    } as const;
+    const fullPayload = {
+      ...creditPayload,
+      amount: fullClaim.amount,
+      kind: "full",
+      reason: "supply_cancelled",
+    };
+    fetchMock
+      .mockRejectedValueOnce(new DOMException("Aborted", "TimeoutError"))
+      .mockResolvedValueOnce(new Response(null, { status: 404 }))
+      .mockResolvedValueOnce(
+        Response.json({ ...fullPayload, status: "pending" }, { status: 202 }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          ...creditEvidence,
+          ...fullPayload,
+          verification_code: undefined,
+        }),
+      );
+    const check = { ...fullClaim, operation: "check" } as const;
+    await expect(
+      processRentEtimsCreditNote(config, fullClaim),
+    ).resolves.toEqual({ outcome: "pending" });
+    await expect(processRentEtimsCreditNote(config, check)).resolves.toEqual({
+      outcome: "pending",
+    });
+    await expect(processRentEtimsCreditNote(config, check)).resolves.toEqual({
+      outcome: "pending",
+    });
+    await expect(processRentEtimsCreditNote(config, check)).resolves.toEqual({
+      outcome: "issued",
+      note_number: noteNumber,
+      issued_on: creditEvidence.issued_on,
+      verification_code: null,
+    });
+    expect(
+      fetchMock.mock.calls.map(([url, init]) => [url, init.method, init.body]),
+    ).toEqual([
+      [`${root}/rent-credit-notes`, "POST", JSON.stringify(fullPayload)],
+      ...Array.from({ length: 3 }, () => [
+        `${root}/rent-credit-notes/${creditClaim.id}`,
+        "GET",
+        undefined,
+      ]),
+    ]);
+  });
+
+  test.each([
+    ["incorrect job", { id: claim.id }],
+    ["incorrect original invoice", { original_invoice_number: "OTHER-CU" }],
+    ["incorrect original date", { original_issued_on: "2025-06-06" }],
+    ["incorrect bill", { bill_id: claim.id }],
+    ["incorrect supplier route", { account_key: "other-account" }],
+    ["incorrect item", { item_key: "other-item" }],
+    ["incorrect billing month", { period: "2025-07" }],
+    ["wrong cent amount", { amount: 4_400.48 }],
+    ["wrong kind", { kind: "full" }],
+    ["wrong reason", { reason: "billing_error" }],
+    ["reuse of original number", { note_number: invoiceNumber }],
+    ["unsafe note number", { note_number: "<script>" }],
+    ["note before the original", { issued_on: "2025-06-04" }],
+    ["future note", { issued_on: "2199-06-01" }],
+    ["rejected credit note", { status: "rejected" }],
+  ])("sends %s evidence to review", async (_label, fields) => {
+    fetchMock.mockResolvedValueOnce(
+      Response.json({ ...creditEvidence, ...fields }),
+    );
+    await expect(
+      processRentEtimsCreditNote(config, creditClaim),
+    ).resolves.toEqual({ outcome: "review" });
+  });
+
+  test("rejects an invalid note claim before it reaches the bridge", async () => {
+    await expect(
+      processRentEtimsCreditNote(config, {
+        ...creditClaim,
+        original_issued_on: "2199-06-05",
+      }),
+    ).resolves.toEqual({ outcome: "review" });
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  test("reads the authenticated credit-note PDF only when the credit-note number matches", async () => {
+    const bytes = new TextEncoder().encode("%PDF-1.7\ncredit-note fixture");
+    const document = { id: creditClaim.id, note_number: noteNumber };
+    const headers = {
+      "content-type": "application/pdf",
+      "x-rent-etims-credit-note-number": noteNumber,
+    };
+    fetchMock
+      .mockResolvedValueOnce(new Response(bytes, { headers }))
+      .mockResolvedValueOnce(
+        new Response(bytes, {
+          headers: {
+            ...headers,
+            "x-rent-etims-credit-note-number": "WRONG-NOTE",
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response(bytes, {
+          headers: {
+            "content-type": "application/pdf",
+            "x-rent-etims-invoice-number": noteNumber,
+          },
+        }),
+      )
+      .mockResolvedValueOnce(
+        new Response("<html>not a PDF</html>", { headers }),
+      );
+    await expect(
+      readRentEtimsCreditNoteDocument(config, document),
+    ).resolves.toEqual(bytes);
+    for (let request = 0; request < 3; request++) {
+      await expect(
+        readRentEtimsCreditNoteDocument(config, document),
+      ).resolves.toBeNull();
+    }
+    await expect(
+      readRentEtimsCreditNoteDocument(config, { ...document, id: "../other" }),
+    ).resolves.toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(4);
+    expect(fetchMock).toHaveBeenCalledWith(
+      `${root}/rent-credit-notes/${creditClaim.id}/document`,
+      {
+        method: "GET",
+        headers: {
+          accept: "application/pdf",
+          authorization: `Bearer ${token}`,
+        },
+        redirect: "manual",
+        cache: "no-store",
+        signal: expect.any(AbortSignal),
+      },
+    );
+  });
 });

@@ -11,6 +11,7 @@ import {
   rentEtimsDocumentPath,
   rentEtimsStateLabel,
 } from "@/lib/landlord/rent-etims";
+import { landlordRentEtimsCreditNotesPath } from "@/lib/landlord/rent-etims-credit-notes";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   formatRentAmount,
@@ -155,18 +156,30 @@ export default async function LandlordTaxInvoices({
                       )}
                     </dl>
                     {row.state === "issued" && (
-                      <a
-                        className={styles.link}
-                        href={rentEtimsDocumentPath(row.bill_id)}
-                      >
-                        <Download size={16} aria-hidden="true" />
-                        Download tax invoice
-                        <span className="sr-only">
-                          {" "}
-                          for {formatRentMonth(row.month)} rent
-                          {row.unit_label ? `, unit ${row.unit_label}` : ""}
-                        </span>
-                      </a>
+                      <div className={styles.invoiceActions}>
+                        <a
+                          className={styles.link}
+                          href={rentEtimsDocumentPath(row.bill_id)}
+                        >
+                          <Download size={16} aria-hidden="true" />
+                          Download tax invoice
+                          <span className="sr-only">
+                            {" "}
+                            for {formatRentMonth(row.month)} rent
+                            {row.unit_label ? `, unit ${row.unit_label}` : ""}
+                          </span>
+                        </a>
+                        <Link
+                          className={styles.link}
+                          href={landlordRentEtimsCreditNotesPath(row.id)}
+                        >
+                          Credit notes
+                          <span className="sr-only">
+                            {" "}
+                            for invoice {row.invoice_number}
+                          </span>
+                        </Link>
+                      </div>
                     )}
                   </li>
                 ))}

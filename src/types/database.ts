@@ -8158,6 +8158,45 @@ export type Database = {
         Args: { p_actor_id: string; p_bill_id: string };
         Returns: Json;
       };
+      request_rent_etims_credit_note: {
+        Args: {
+          p_actor_id: string;
+          p_invoice_id: string;
+          p_kind: string;
+          p_amount: number;
+          p_reason: string;
+          p_request_key: string;
+        };
+        Returns: Json;
+      };
+      cancel_rent_etims_credit_note: {
+        Args: { p_actor_id: string; p_note_id: string };
+        Returns: Json;
+      };
+      claim_rent_etims_credit_notes: { Args: { p_limit?: number }; Returns: Json };
+      finish_rent_etims_credit_note: {
+        Args: {
+          p_id: string;
+          p_token: string;
+          p_status: string;
+          p_note_number?: string;
+          p_issued_on?: string;
+          p_verification_code?: string;
+        };
+        Returns: Json;
+      };
+      get_landlord_rent_etims_credit_notes: {
+        Args: { p_actor_id: string; p_invoice_id: string };
+        Returns: Json;
+      };
+      get_tenant_rent_etims_credit_notes: {
+        Args: { p_actor_id: string; p_bill_id: string };
+        Returns: Json;
+      };
+      get_rent_etims_credit_note_document: {
+        Args: { p_actor_id: string; p_note_id: string };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

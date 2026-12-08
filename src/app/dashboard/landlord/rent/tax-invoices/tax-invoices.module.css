@@ -113,8 +113,14 @@
 }
 
 .dates,
-.invoice > a {
+.invoiceActions {
   grid-column: 1 / -1;
+}
+
+.invoiceActions {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 18px;
 }
 
 .dates {

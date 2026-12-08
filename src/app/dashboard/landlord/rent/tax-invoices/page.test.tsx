@@ -105,11 +105,20 @@ test("keeps the rent bill date, fiscal issue date and authenticated tax document
   expect(
     within(document).getByRole("link", { name: /Download tax invoice/ }),
   ).toHaveAttribute("href", `/api/payments/rent/tax-invoices/${bill}`);
+  expect(
+    within(document).getByRole("link", { name: /Credit notes for invoice/ }),
+  ).toHaveAttribute(
+    "href",
+    `/dashboard/landlord/rent/tax-invoices/${issued.id}/credit-notes`,
+  );
   expect(within(pending).getByText("Queued")).toBeVisible();
   expect(within(review).getByText("Needs review")).toBeVisible();
   expect(within(active).getByText("Awaiting confirmation")).toBeVisible();
   expect(
     screen.getAllByRole("link", { name: /Download tax invoice/ }),
+  ).toHaveLength(1);
+  expect(
+    screen.getAllByRole("link", { name: /Credit notes for invoice/ }),
   ).toHaveLength(1);
   expect(
     screen.queryByRole("link", { name: /receipt/i }),
