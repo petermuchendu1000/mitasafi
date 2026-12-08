@@ -14,14 +14,19 @@ concurrency:
 
 jobs:
   process:
-    # On by default; set RENT_ETIMS_ENABLED to 'false' to stop it. See
-    # utility-billing.yml for why the switch is inverted here rather than set
-    # in repository settings.
+    # OFF until an eTIMS connector exists. This gate was briefly inverted like
+    # the others and reverted after a dispatched run failed: the endpoint
+    # answered 503 "Couldn't process rent tax invoices."
     #
-    # This one files tax documents, so note what actually gates it: nothing is
-    # submitted for a landlord without a row in rent_etims_enrollments, and
-    # that table is populated only by a landlord enrolling.
-    if: vars.RENT_ETIMS_ENABLED != 'false'
+    # getRentEtimsConnector (src/lib/tax/rent-etims-provider.ts:102) needs
+    # RENT_ETIMS_CONNECTOR_URL and RENT_ETIMS_CONNECTOR_TOKEN. Neither is set
+    # as a Fly secret, and outside this workflow the pair appears only in
+    # src/lib/tax/rent-etims-provider.test.ts, so the bridge service they
+    # point at has not been stood up yet. This is a missing service, not a
+    # missing setting.
+    #
+    # Deploy the connector, set both secrets, then flip this to != 'false'.
+    if: vars.RENT_ETIMS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:

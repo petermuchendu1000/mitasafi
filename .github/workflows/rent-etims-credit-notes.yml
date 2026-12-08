@@ -14,11 +14,12 @@ concurrency:
 
 jobs:
   process:
-    # On by default; set RENT_ETIMS_CREDIT_NOTES_ENABLED to 'false' to stop
-    # it. See utility-billing.yml for why the switch is inverted here rather
-    # than set in repository settings. A credit note needs an issued eTIMS
-    # invoice to reverse, so this cannot act before rent-etims has.
-    if: vars.RENT_ETIMS_CREDIT_NOTES_ENABLED != 'false'
+    # OFF until an eTIMS connector exists, for the same reason as rent-etims:
+    # a dispatched run answered 503 "Couldn't process rent tax credit notes."
+    # It shares RENT_ETIMS_CONNECTOR_URL and RENT_ETIMS_CONNECTOR_TOKEN, and
+    # a credit note needs an issued eTIMS invoice to reverse, so this one is
+    # pointless until rent-etims works. Enable it with, or after, that one.
+    if: vars.RENT_ETIMS_CREDIT_NOTES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:

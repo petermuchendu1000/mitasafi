@@ -14,10 +14,19 @@ concurrency:
 
 jobs:
   reconcile:
-    # On by default; set PALPLUSS_RECOVERY_ENABLED to 'false' to stop it.
-    # See utility-billing.yml for why the switch is inverted here rather than
-    # set in repository settings.
-    if: vars.PALPLUSS_RECOVERY_ENABLED != 'false'
+    # OFF until Palpluss is configured on the app. This gate was briefly
+    # inverted like the others and reverted after a dispatched run failed:
+    # the endpoint answered 503 "Payment configuration unavailable."
+    #
+    # getPalplussCollectionConfig (src/lib/payments/palpluss.ts:59) returns
+    # null unless PALPLUSS_API_KEY matches ^pp_(live|test)_[A-Za-z0-9]+$ and
+    # PALPLUSS_WEBHOOK_SECRET is a usable signing key. Neither is set as a Fly
+    # secret on mitasafi-web. Nothing in src/ reads PAYHERO_*, so the PayHero
+    # credentials are not these under an older name.
+    #
+    # Set both secrets on the app, then flip this to != 'false'. Left on, it
+    # would fail six times an hour.
+    if: vars.PALPLUSS_RECOVERY_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:
