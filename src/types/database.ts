@@ -8246,6 +8246,18 @@ export type Database = {
         Args: { p_actor_id: string; p_side: string; p_lease_id?: string; p_offset?: number };
         Returns: Json;
       };
+      get_lease_move_out_settlements: {
+        Args: { p_actor_id: string; p_side: string; p_lease_id?: string; p_offset?: number };
+        Returns: Json;
+      };
+      publish_lease_move_out_settlement: {
+        Args: { p_actor_id: string; p_lease_id: string; p_expected_held: number; p_items: Json; p_draft_scope: string; p_note?: string; p_previous_id?: string };
+        Returns: Json;
+      };
+      decide_lease_move_out_settlement: {
+        Args: { p_actor_id: string; p_statement_id: string; p_action: string; p_reason?: string };
+        Returns: Json;
+      };
       get_my_rent_notices: {
         Args: { p_actor_id: string };
         Returns: Json;

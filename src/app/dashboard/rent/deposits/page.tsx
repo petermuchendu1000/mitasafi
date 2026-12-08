@@ -5,6 +5,7 @@ import { ArrowLeft, ArrowRight, ReceiptText } from "lucide-react";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
 import { readLeaseDeposits } from "@/lib/landlord/lease-deposit-report";
+import { tenantMoveOutPath } from "@/lib/landlord/lease-move-out";
 import {
   formatLeaseDepositAmount,
   leaseDepositId,
@@ -188,6 +189,9 @@ export default async function TenantDeposits({
           </Link>
           <h1>Security deposits</h1>
           <p className={styles.muted}>See your deposit balance and receipt.</p>
+          <Link href={tenantMoveOutPath} className={styles.link}>
+            Move-out statements <ArrowRight aria-hidden="true" size={16} />
+          </Link>
           {(leaseId || !valid) && (
             <Link href={tenantDepositsPath} className={styles.link}>
               All deposits

@@ -11,7 +11,7 @@ Landlords open **Rent overview → Security deposits** or enter from a lease in 
 ## Older records and move-out
 
 - Deposits previously marked held, partly refunded or refunded remain landlord records. The portal shows those statuses and any recorded refund without manufacturing an M-Pesa receipt. A pending lease with older deposit payment evidence is held for review to protect the tenant from paying twice.
-- The landlord’s collection destination receives the funds. A recorded held balance represents the lease liability. Move-out deductions and disbursements require a separate workflow and an authorized refund funding source. Palpluss distinguishes collection from B2C payouts and its fee wallet. [Palpluss terms](https://www.palpluss.com/terms)
+- The landlord’s collection destination receives the funds. A recorded held balance represents the lease liability. Use the [move-out statement](LEASE_MOVE_OUT.md) to agree on deductions and the refund due. Any disbursement requires an authorized funding source. [Palpluss terms](https://www.palpluss.com/terms)
 
 ## Rollout checks
 

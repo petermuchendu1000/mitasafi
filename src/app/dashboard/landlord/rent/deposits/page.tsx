@@ -16,6 +16,10 @@ import {
   leaseDepositStatusLabel,
   type LeaseDeposit,
 } from "@/lib/landlord/lease-deposits";
+import {
+  landlordMoveOutPath,
+  moveOutHref,
+} from "@/lib/landlord/lease-move-out";
 import { formatRentDate } from "../../../rent/rent-display";
 import styles from "./deposits.module.css";
 
@@ -111,6 +115,15 @@ function DepositRow({ row }: { row: LeaseDeposit }) {
           <span className="sr-only"> for {row.unit_label}</span>
         </a>
       )}
+      {(held > 0 || refunded > 0 || row.status === "refunded") && (
+        <Link
+          className={styles.link}
+          href={moveOutHref(landlordMoveOutPath, row.lease_id)}
+        >
+          Move-out statement
+          <span className="sr-only"> for {row.unit_label}</span>
+        </Link>
+      )}
       {needsReview && (
         <div className={styles.review}>
           {row.status !== "review" && <strong>Payment needs review</strong>}
@@ -175,6 +188,12 @@ export default async function LandlordSecurityDeposits({
         </Link>
         <h1>Security deposits</h1>
         <p className={styles.muted}>Track deposits agreed on your leases.</p>
+        <Link
+          className={styles.link}
+          href={moveOutHref(landlordMoveOutPath, leaseId)}
+        >
+          Move-out statements
+        </Link>
         {query?.lease !== undefined && (
           <Link className={styles.link} href={landlordDepositsPath}>
             All deposits

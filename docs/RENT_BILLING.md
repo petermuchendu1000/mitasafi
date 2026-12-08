@@ -74,3 +74,7 @@ Open **Credit notes** from an issued rent tax invoice to request a correction. T
 ### Phase 10 security deposit collection
 
 **Rent overview → Security deposits** shows deposits due and deposits recorded as held by currency. The linked tenant opens **My home → Security deposit** to pay a pending KES deposit or view verified payment evidence. See [deposit collection, historical records and rollout](RENT_DEPOSITS.md).
+
+### Phase 11 move-out statements
+
+**Security deposits → Move-out statements** gives landlords and tenants an itemized review of the held deposit, deductions and proposed refund. The tenant can accept the latest version or request changes. Both parties can open or save the statement and earlier versions. See [move-out review, notifications and rollout](LEASE_MOVE_OUT.md).
