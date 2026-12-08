@@ -14,7 +14,11 @@ concurrency:
 
 jobs:
   process:
-    if: vars.RENT_ETIMS_CREDIT_NOTES_ENABLED == 'true'
+    # On by default; set RENT_ETIMS_CREDIT_NOTES_ENABLED to 'false' to stop
+    # it. See utility-billing.yml for why the switch is inverted here rather
+    # than set in repository settings. A credit note needs an issued eTIMS
+    # invoice to reverse, so this cannot act before rent-etims has.
+    if: vars.RENT_ETIMS_CREDIT_NOTES_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:

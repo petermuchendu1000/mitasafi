@@ -14,7 +14,15 @@ concurrency:
 
 jobs:
   process:
-    if: vars.RENT_NOTICES_ENABLED == 'true'
+    # On by default; set RENT_NOTICES_ENABLED to 'false' to stop it. See
+    # utility-billing.yml for why the switch is inverted here rather than set
+    # in repository settings.
+    #
+    # This one sends messages to real tenants, so note the two things that
+    # gate it: a notice exists only for an issued rent bill, and only for a
+    # bill due on or after rent_notice_rollout.starts_at. With no rent bills
+    # issued there is nothing to send.
+    if: vars.RENT_NOTICES_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 7
     steps:

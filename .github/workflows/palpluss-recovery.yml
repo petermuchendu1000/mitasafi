@@ -14,7 +14,10 @@ concurrency:
 
 jobs:
   reconcile:
-    if: vars.PALPLUSS_RECOVERY_ENABLED == 'true'
+    # On by default; set PALPLUSS_RECOVERY_ENABLED to 'false' to stop it.
+    # See utility-billing.yml for why the switch is inverted here rather than
+    # set in repository settings.
+    if: vars.PALPLUSS_RECOVERY_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 3
     steps:

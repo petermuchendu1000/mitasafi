@@ -14,7 +14,14 @@ concurrency:
 
 jobs:
   process:
-    if: vars.RENT_ETIMS_ENABLED == 'true'
+    # On by default; set RENT_ETIMS_ENABLED to 'false' to stop it. See
+    # utility-billing.yml for why the switch is inverted here rather than set
+    # in repository settings.
+    #
+    # This one files tax documents, so note what actually gates it: nothing is
+    # submitted for a landlord without a row in rent_etims_enrollments, and
+    # that table is populated only by a landlord enrolling.
+    if: vars.RENT_ETIMS_ENABLED != 'false'
     runs-on: ubuntu-latest
     timeout-minutes: 4
     steps:
