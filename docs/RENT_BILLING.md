@@ -59,4 +59,8 @@ Landlords enable automatic monthly rent bills in **Rent overview**. They can sta
 
 **Rent overview → Tax invoices** tracks original rent bills submitted through a KRA-certified connector for reviewed leases. Tenants can open confirmed tax invoices from the **Statement** tab in **My home**. The existing rent bills, receipts and payment plans continue to account for what was billed and paid. See the [eTIMS connector contract, activation and recovery guide](RENT_ETIMS.md).
 
-Utility invoices, fees, tax credit note automation and eRITS filing remain separate work.
+### Phase 7 eTIMS credit notes
+
+Open **Credit notes** from an issued rent tax invoice to request a correction. The approved connector uses the original issuer and invoice and returns its own official credit note document. Authorized tenants can download confirmed notes alongside the original tax invoice. See the [credit-note rollout and recovery guide](RENT_ETIMS_CREDIT_NOTES.md).
+
+Utility invoices, fees and eRITS filing remain separate work.

@@ -10,6 +10,7 @@ import {
   tenantRentEtimsPath,
   type RentEtimsInvoice,
 } from "@/lib/landlord/rent-etims";
+import { tenantRentEtimsCreditNotesPath } from "@/lib/landlord/rent-etims-credit-notes";
 import { getCustomerUnreadMessageCount } from "@/lib/services/dashboard";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -67,6 +68,16 @@ function InvoiceRow({ invoice }: { invoice: RentEtimsInvoice }) {
               {` for ${month}${invoice.unit_label ? `, unit ${invoice.unit_label}` : ""}`}
             </span>
           </a>
+          <div>
+            <Link
+              className={styles.link}
+              href={tenantRentEtimsCreditNotesPath(invoice.bill_id)}
+            >
+              View credit notes
+              <ArrowRight size={15} aria-hidden="true" />
+              <span className="sr-only"> for {month} rent</span>
+            </Link>
+          </div>
         </>
       ) : (
         <p className={styles.detail}>

@@ -8,6 +8,7 @@ const timeoutMs = 8_000;
 const jsonLimit = 16_384;
 const pdfLimit = 5 * 1024 * 1024;
 const invoicePath = "/rent-invoices";
+const creditNotePath = "/rent-credit-notes";
 const pdfSignature = Buffer.from("%PDF-");
 
 const uuid = z.string().uuid();
@@ -36,34 +37,63 @@ const invoice = z.object({
   bill_issued_on: day,
 });
 
+const claimFields = { token: uuid, operation: z.enum(["issue", "check"]) };
+const issueEvidence = {
+  status: z.literal("issued"),
+  issued_on: day,
+  verification_code: verificationCode.nullish(),
+};
+
 export const rentEtimsClaim = invoice
   .omit({ version: true, bill_issued_on: true })
-  .extend({
-    token: uuid,
-    operation: z.enum(["issue", "check"]),
-    issued_on: day,
-  });
+  .extend({ ...claimFields, issued_on: day });
 
-const providerState = z.discriminatedUnion("status", [
+const invoiceProviderState = z.discriminatedUnion("status", [
   invoice.extend({ status: z.literal("pending") }),
   invoice.extend({ status: z.literal("rejected") }),
   invoice.extend({
-    status: z.literal("issued"),
+    ...issueEvidence,
     invoice_number: invoiceNumber,
-    issued_on: day,
-    verification_code: verificationCode.nullish(),
   }),
 ]);
 
+const creditNote = invoice.omit({ bill_issued_on: true }).extend({
+  original_invoice_number: invoiceNumber,
+  original_issued_on: day,
+  kind: z.enum(["partial", "full"]),
+  reason: z.enum(["agreed_reduction", "supply_cancelled", "billing_error"]),
+});
+
+export const rentEtimsCreditNoteClaim = creditNote
+  .omit({ version: true })
+  .extend(claimFields);
+
+const creditNoteProviderState = z.discriminatedUnion("status", [
+  creditNote.extend({ status: z.literal("pending") }),
+  creditNote.extend({ status: z.literal("rejected") }),
+  creditNote.extend({ ...issueEvidence, note_number: invoiceNumber }),
+]);
+
 const documentReference = z.object({ id: uuid, invoice_number: invoiceNumber });
+const creditNoteReference = z.object({ id: uuid, note_number: invoiceNumber });
 
 export type RentEtimsClaim = z.infer<typeof rentEtimsClaim>;
+export type RentEtimsCreditNoteClaim = z.infer<typeof rentEtimsCreditNoteClaim>;
 export type RentEtimsConnector = Readonly<{ baseUrl: string; token: string }>;
+type Unconfirmed = { outcome: "pending" | "review" };
 export type RentEtimsResult =
-  | { outcome: "pending" | "review" }
+  | Unconfirmed
   | {
       outcome: "issued";
       invoice_number: string;
+      issued_on: string;
+      verification_code: string | null;
+    };
+export type RentEtimsCreditNoteResult =
+  | Unconfirmed
+  | {
+      outcome: "issued";
+      note_number: string;
       issued_on: string;
       verification_code: string | null;
     };
@@ -145,7 +175,7 @@ async function readBody(response: Response, limit: number) {
   }
 }
 
-function reviewOrPendingStatus(status: number): RentEtimsResult {
+function reviewOrPendingStatus(status: number): Unconfirmed {
   return {
     outcome:
       status >= 500 || [404, 408, 409, 425, 429].includes(status)
@@ -154,51 +184,26 @@ function reviewOrPendingStatus(status: number): RentEtimsResult {
   };
 }
 
-export async function processRentEtimsInvoice(
+async function requestDocumentEvidence(
   config: RentEtimsConnector,
-  claim: RentEtimsClaim,
-): Promise<RentEtimsResult> {
-  const parsed = rentEtimsClaim.safeParse(claim);
-  if (!parsed.success || parsed.data.issued_on > formatCivil(nairobiToday())) {
-    return { outcome: "review" };
-  }
-  const {
-    id,
-    account_key,
-    item_key,
-    bill_id,
-    period,
-    amount,
-    currency,
-    issued_on,
-    operation,
-  } = parsed.data;
-  const payload = {
-    version: 1,
-    id,
-    account_key,
-    item_key,
-    bill_id,
-    period,
-    amount,
-    currency,
-    bill_issued_on: issued_on,
-  } as const;
-
+  path: typeof invoicePath | typeof creditNotePath,
+  operation: RentEtimsClaim["operation"],
+  payload: z.infer<typeof invoice> | z.infer<typeof creditNote>,
+): Promise<Unconfirmed | { outcome: "received"; data: unknown }> {
   try {
-    // Once issued, every retry of the database job only checks this stable reference.
+    // Once reserved, recovery uses the same reference and never repeats the POST.
     const response =
       operation === "issue"
-        ? await connectorFetch(config, invoicePath, {
+        ? await connectorFetch(config, path, {
             method: "POST",
             headers: {
               accept: "application/json",
               "content-type": "application/json",
-              "idempotency-key": id,
+              "idempotency-key": payload.id,
             },
             body: JSON.stringify(payload),
           })
-        : await connectorFetch(config, `${invoicePath}/${id}`, {
+        : await connectorFetch(config, `${path}/${payload.id}`, {
             method: "GET",
             headers: { accept: "application/json" },
           });
@@ -218,60 +223,125 @@ export async function processRentEtimsInvoice(
     }
     const bytes = await readBody(response, jsonLimit);
     if (!bytes?.length) return { outcome: "review" };
-    let decoded: unknown;
     try {
-      decoded = JSON.parse(
-        new TextDecoder("utf-8", { fatal: true }).decode(bytes),
-      );
+      return {
+        outcome: "received",
+        data: JSON.parse(
+          new TextDecoder("utf-8", { fatal: true }).decode(bytes),
+        ),
+      };
     } catch {
       return { outcome: "review" };
     }
-    const result = providerState.safeParse(decoded);
-    if (!result.success) return { outcome: "review" };
-    const evidence = result.data;
-    const keys = Object.keys(payload) as (keyof typeof payload)[];
-    if (keys.some((key) => payload[key] !== evidence[key]))
-      return { outcome: "review" };
-    if (evidence.status === "pending") return { outcome: "pending" };
-    if (
-      evidence.status === "rejected" ||
-      evidence.issued_on < issued_on ||
-      evidence.issued_on > formatCivil(nairobiToday())
-    ) {
-      return { outcome: "review" };
-    }
-    return {
-      outcome: "issued",
-      invoice_number: evidence.invoice_number,
-      issued_on: evidence.issued_on,
-      verification_code: evidence.verification_code ?? null,
-    };
   } catch {
     return { outcome: "pending" };
   }
 }
 
-export async function readRentEtimsDocument(
+function snapshotMatches<T extends object>(payload: T, evidence: T) {
+  return (Object.keys(payload) as (keyof T)[]).every(
+    (key) => payload[key] === evidence[key],
+  );
+}
+
+export async function processRentEtimsInvoice(
   config: RentEtimsConnector,
-  reference: z.infer<typeof documentReference>,
+  claim: RentEtimsClaim,
+): Promise<RentEtimsResult> {
+  const parsed = rentEtimsClaim.safeParse(claim);
+  if (!parsed.success || parsed.data.issued_on > formatCivil(nairobiToday())) {
+    return { outcome: "review" };
+  }
+
+  const payload = invoice.parse({
+    version: 1,
+    ...parsed.data,
+    bill_issued_on: parsed.data.issued_on,
+  });
+  const response = await requestDocumentEvidence(
+    config,
+    invoicePath,
+    parsed.data.operation,
+    payload,
+  );
+  if (response.outcome !== "received") return response;
+
+  const evidence = invoiceProviderState.safeParse(response.data);
+  if (!evidence.success || !snapshotMatches(payload, evidence.data))
+    return { outcome: "review" };
+  const result = evidence.data;
+  if (result.status === "pending") return { outcome: "pending" };
+  if (
+    result.status === "rejected" ||
+    result.issued_on < payload.bill_issued_on ||
+    result.issued_on > formatCivil(nairobiToday())
+  )
+    return { outcome: "review" };
+  return {
+    outcome: "issued",
+    invoice_number: result.invoice_number,
+    issued_on: result.issued_on,
+    verification_code: result.verification_code ?? null,
+  };
+}
+
+export async function processRentEtimsCreditNote(
+  config: RentEtimsConnector,
+  claim: RentEtimsCreditNoteClaim,
+): Promise<RentEtimsCreditNoteResult> {
+  const parsed = rentEtimsCreditNoteClaim.safeParse(claim);
+  if (
+    !parsed.success ||
+    parsed.data.original_issued_on > formatCivil(nairobiToday())
+  ) {
+    return { outcome: "review" };
+  }
+
+  const payload = creditNote.parse({ version: 1, ...parsed.data });
+  const response = await requestDocumentEvidence(
+    config,
+    creditNotePath,
+    parsed.data.operation,
+    payload,
+  );
+  if (response.outcome !== "received") return response;
+
+  const evidence = creditNoteProviderState.safeParse(response.data);
+  if (!evidence.success || !snapshotMatches(payload, evidence.data))
+    return { outcome: "review" };
+  const result = evidence.data;
+  if (result.status === "pending") return { outcome: "pending" };
+  if (
+    result.status === "rejected" ||
+    result.note_number === payload.original_invoice_number ||
+    result.issued_on < payload.original_issued_on ||
+    result.issued_on > formatCivil(nairobiToday())
+  )
+    return { outcome: "review" };
+  return {
+    outcome: "issued",
+    note_number: result.note_number,
+    issued_on: result.issued_on,
+    verification_code: result.verification_code ?? null,
+  };
+}
+
+async function readDocument(
+  config: RentEtimsConnector,
+  path: string,
+  numberHeader: string,
+  documentNumber: string,
 ): Promise<Uint8Array<ArrayBuffer> | null> {
-  const parsed = documentReference.safeParse(reference);
-  if (!parsed.success) return null;
   try {
-    const response = await connectorFetch(
-      config,
-      `${invoicePath}/${parsed.data.id}/document`,
-      {
-        method: "GET",
-        headers: { accept: "application/pdf" },
-      },
-    );
+    const response = await connectorFetch(config, path, {
+      method: "GET",
+      headers: { accept: "application/pdf" },
+    });
     if (
       response.status !== 200 ||
       response.headers.get("content-type")?.toLowerCase() !==
         "application/pdf" ||
-      response.headers.get("x-rent-etims-invoice-number") !==
-        parsed.data.invoice_number
+      response.headers.get(numberHeader) !== documentNumber
     ) {
       discardBody(response);
       return null;
@@ -283,4 +353,32 @@ export async function readRentEtimsDocument(
   } catch {
     return null;
   }
+}
+
+export async function readRentEtimsDocument(
+  config: RentEtimsConnector,
+  reference: z.infer<typeof documentReference>,
+) {
+  const parsed = documentReference.safeParse(reference);
+  if (!parsed.success) return null;
+  return readDocument(
+    config,
+    `${invoicePath}/${parsed.data.id}/document`,
+    "x-rent-etims-invoice-number",
+    parsed.data.invoice_number,
+  );
+}
+
+export async function readRentEtimsCreditNoteDocument(
+  config: RentEtimsConnector,
+  reference: z.infer<typeof creditNoteReference>,
+) {
+  const parsed = creditNoteReference.safeParse(reference);
+  if (!parsed.success) return null;
+  return readDocument(
+    config,
+    `${creditNotePath}/${parsed.data.id}/document`,
+    "x-rent-etims-credit-note-number",
+    parsed.data.note_number,
+  );
 }
