@@ -275,15 +275,23 @@ export function ReportsClient({
             Listing and portfolio analytics
           </a>
         </div>
-        <button
-          type="button"
-          onClick={exporters[tab]}
-          disabled={rowCount[tab] === 0}
-          className="shrink-0 inline-flex items-center gap-2 px-4 min-h-[44px] rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
-        >
-          <Download aria-hidden="true" className="w-4 h-4 shrink-0" />
-          CSV
-        </button>
+        <div className="flex flex-wrap justify-end gap-2">
+          <a
+            href="/dashboard/landlord/reconcile/settlements"
+            className="inline-flex min-h-11 items-center font-semibold text-sm text-brand-700 hover:underline"
+          >
+            Rent settlements
+          </a>
+          <button
+            type="button"
+            onClick={exporters[tab]}
+            disabled={rowCount[tab] === 0}
+            className="shrink-0 inline-flex items-center gap-2 px-4 min-h-[44px] rounded-lg bg-teal-600 text-white text-sm font-medium disabled:opacity-50"
+          >
+            <Download aria-hidden="true" className="w-4 h-4 shrink-0" />
+            CSV
+          </button>
+        </div>
       </div>
 
       {useRentOverview && (

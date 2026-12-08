@@ -20,6 +20,7 @@ const attemptId = "757e763a-e043-42a4-9f3e-74e842653ef3";
 const providerId = "b55e17b3-fa32-4d80-ae98-2452e532da49";
 const channelId = "55eb6c91-2042-48e3-aa9b-6d63cf71559b";
 const billId = "3f92bd4a-46e3-42d0-8646-3f31ac45ef98";
+const planId = "512d166e-4cd7-4934-9285-7349a44b6f3e";
 const reference = "RB23456789AB";
 const phone = "254712340987";
 const amount = 8400.25;
@@ -173,81 +174,109 @@ test.each([
   },
 );
 
-test("starts only the reserved part payment and keeps the outstanding quote separate", async () => {
-  const chosen = 2_500.05;
-  mockRpc.mockResolvedValueOnce({
-    data: {
-      ...quote,
-      bill_id: billId,
-      outcome: "created",
-      requested_amount: chosen,
-      attempt_amount: chosen,
-      phone,
-    },
-  });
-  mockRpc.mockResolvedValueOnce({ data: { outcome: "bound" } });
-  mockRpc.mockResolvedValueOnce({
-    data: {
-      ...quote,
-      bill_id: billId,
-      outcome: "available",
-      attempt_amount: chosen,
-      status: "pending",
-      allow_partial_payment: true,
-    },
-  });
-  jest
-    .mocked(fetch)
-    .mockResolvedValueOnce(
-      Response.json({ success: true, data: { mode: "test", livemode: false } }),
-    )
-    .mockResolvedValueOnce(
-      Response.json({
-        success: true,
-        livemode: false,
-        data: {
-          transactionId: providerId,
-          channelId,
-          phone,
-          amount: chosen,
-          currency: "KES",
-          accountReference: reference,
-          type: "STK",
-          status: "PENDING",
-        },
+test.each([undefined, planId])(
+  "charges only the reserved amount for plan %s",
+  async (scheduleId) => {
+    const chosen = 2_500.05;
+    const scheduled = scheduleId && {
+      id: scheduleId,
+      amount: chosen,
+      due_on: "2026-12-18",
+    };
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        ...quote,
+        bill_id: billId,
+        outcome: "created",
+        requested_amount: chosen,
+        attempt_amount: chosen,
+        phone,
+      },
+    });
+    mockRpc.mockResolvedValueOnce({ data: { outcome: "bound" } });
+    mockRpc.mockResolvedValueOnce({
+      data: {
+        ...quote,
+        bill_id: billId,
+        outcome: "available",
+        attempt_amount: chosen,
+        status: "pending",
+        allow_partial_payment: !scheduleId,
+        ...(scheduled && { plan: scheduled }),
+      },
+    });
+    jest
+      .mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          data: { mode: "test", livemode: false },
+        }),
+      )
+      .mockResolvedValueOnce(
+        Response.json({
+          success: true,
+          livemode: false,
+          data: {
+            transactionId: providerId,
+            channelId,
+            phone,
+            amount: chosen,
+            currency: "KES",
+            accountReference: reference,
+            type: "STK",
+            status: "PENDING",
+          },
+        }),
+      );
+
+    const response = await POST(
+      paymentRequest(origin, {
+        amount: chosen,
+        billId,
+        expectedBalance: amount,
+        planId: scheduleId,
       }),
     );
-
-  const response = await POST(
-    paymentRequest(origin, { amount: chosen, billId, expectedBalance: amount }),
-  );
-  expect(response.status).toBe(200);
-  expect(mockRpc).toHaveBeenNthCalledWith(
-    1,
-    "prepare_tenant_rent_bill_payment",
-    {
-      p_actor_id: actor,
-      p_bill_id: billId,
-      p_lease_id: leaseId,
-      p_period_year: 2026,
-      p_period_month: 12,
-      p_expected_balance: amount,
-      p_amount: chosen,
-      p_phone: phone,
-    },
-  );
-  expect(fetch).toHaveBeenCalledTimes(2);
-  expect(
-    JSON.parse(String(jest.mocked(fetch).mock.calls[1][1]?.body)),
-  ).toMatchObject({ amount: chosen });
-  expect(await response.json()).toMatchObject({
-    quote: { amount, billId, allowPartialPayment: true },
-    attempt: { amount: chosen, status: "pending" },
-  });
-});
+    expect(response.status).toBe(200);
+    expect(mockRpc).toHaveBeenNthCalledWith(
+      1,
+      scheduleId
+        ? "prepare_tenant_rent_plan_payment"
+        : "prepare_tenant_rent_bill_payment",
+      {
+        p_actor_id: actor,
+        p_bill_id: billId,
+        p_lease_id: leaseId,
+        p_period_year: 2026,
+        p_period_month: 12,
+        p_expected_balance: amount,
+        p_amount: chosen,
+        p_phone: phone,
+        ...(scheduleId && { p_plan_id: scheduleId }),
+      },
+    );
+    expect(fetch).toHaveBeenCalledTimes(2);
+    expect(
+      JSON.parse(String(jest.mocked(fetch).mock.calls[1][1]?.body)),
+    ).toMatchObject({ amount: chosen });
+    expect(await response.json()).toMatchObject({
+      quote: {
+        amount,
+        billId,
+        allowPartialPayment: !scheduleId,
+        ...(scheduleId && {
+          plan: { id: scheduleId, amount: chosen, dueOn: "2026-12-18" },
+        }),
+      },
+      attempt: { amount: chosen, status: "pending" },
+    });
+  },
+);
 
 test("rejects a partial request missing its bill or balance and never sends the prompt", async () => {
   expect((await POST(paymentRequest(origin, { billId }))).status).toBe(400);
+  expect((await POST(paymentRequest(origin, { planId }))).status).toBe(400);
   expect(
     (await POST(paymentRequest(origin, { expectedBalance: amount }))).status,
   ).toBe(400);
@@ -255,7 +284,12 @@ test("rejects a partial request missing its bill or balance and never sends the 
   expect(fetch).not.toHaveBeenCalled();
 });
 
-test.each(["price_changed", "partial_not_allowed", "unsupported_amount"])(
+test.each([
+  "price_changed",
+  "partial_not_allowed",
+  "unsupported_amount",
+  "plan_changed",
+])(
   "treats %s as a quote rejection before sending a payment prompt",
   async (outcome) => {
     mockRpc.mockResolvedValueOnce({ data: { outcome } });

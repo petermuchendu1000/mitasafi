@@ -10,9 +10,12 @@ import {
 import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
 import { tenancySummary } from "@/lib/tenant/summary";
 import { readTenantRentBilling } from "@/lib/payments/palpluss-rent";
+import { rentPlanId } from "@/lib/landlord/rent-payment-plans";
 import { getCustomerUnreadMessageCount } from "@/lib/services/dashboard";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { RentClient } from "./RentClient";
+import { readTenantPaymentPlans } from "./payment-plans/read";
+import { readTenantTaxInvoices } from "./tax-invoices/read";
 
 export const metadata: Metadata = { title: "My home | MitaSafi" };
 
@@ -43,13 +46,32 @@ function daysTo(from: string, to: string) {
 export default async function RentPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ lease?: string | string[] }>;
+  searchParams?: Promise<{
+    lease?: string | string[];
+    period?: string | string[];
+  }>;
 }) {
+  const query = await searchParams;
+  const parsedLease = rentPlanId.safeParse(query?.lease);
+  const requestedLease = parsedLease.success
+    ? parsedLease.data.toLowerCase()
+    : undefined;
+  const requestedPeriod =
+    typeof query?.period === "string" &&
+    /^\d{4}-(0[1-9]|1[0-2])$/.test(query.period)
+      ? query.period
+      : undefined;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
-  if (!user) redirect("/login?redirectTo=/dashboard/rent");
+  if (!user) {
+    const destination =
+      requestedLease && requestedPeriod
+        ? `/dashboard/rent?${new URLSearchParams({ lease: requestedLease, period: requestedPeriod })}#rent-payment-heading`
+        : "/dashboard/rent";
+    redirect(`/login?redirectTo=${encodeURIComponent(destination)}`);
+  }
 
   const [{ data: profile }, unreadMessageCount, tenantRows] = await Promise.all(
     [
@@ -125,47 +147,50 @@ export default async function RentPage({
         start_date <= day &&
         (!end_date || end_date >= day),
     );
-  const requested = (await searchParams)?.lease;
   const lease =
-    (typeof requested === "string"
-      ? leases.find((row) => row.id === requested)
-      : null) ??
+    (requestedLease ? leases.find((row) => row.id === requestedLease) : null) ??
     currentLease ??
     leases[0];
 
-  const [unitRows, payments, { data: maintenance }, checkout] =
-    await Promise.all([
-      readOwnedRows((after) => {
-        const query = supabase
-          .from("units")
-          .select("id, unit_number, building_id, bedrooms, bathrooms, currency")
-          .in("id", [...new Set(leases.map(({ unit_id }) => unit_id))])
-          .order("id")
-          .limit(rowsPerRead);
-        return after ? query.gt("id", after) : query;
-      }),
-      readOwnedRows((after) => {
-        const query = supabase
-          .from("payments")
-          .select(
-            "id, amount, payment_type, status, payment_date, payment_method, reference_number, mpesa_receipt, period_year, period_month",
-          )
-          .eq("lease_id", lease.id)
-          .order("id")
-          .limit(rowsPerRead);
-        return after ? query.gt("id", after) : query;
-      }),
-      supabase
-        .from("maintenance_requests")
+  const [
+    unitRows,
+    payments,
+    { data: maintenance },
+    checkout,
+    paymentPlans,
+    taxInvoices,
+  ] = await Promise.all([
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("units")
+        .select("id, unit_number, building_id, bedrooms, bathrooms, currency")
+        .in("id", [...new Set(leases.map(({ unit_id }) => unit_id))])
+        .order("id")
+        .limit(rowsPerRead);
+      return after ? query.gt("id", after) : query;
+    }),
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("payments")
         .select(
-          "id, title, category, status, urgency, reported_at, completed_at",
+          "id, amount, payment_type, status, payment_date, payment_method, reference_number, mpesa_receipt, period_year, period_month",
         )
-        .eq("tenant_id", lease.tenant_id)
-        .eq("unit_id", lease.unit_id)
-        .order("reported_at", { ascending: false })
-        .limit(20),
-      readTenantRentBilling(user.id, lease.id).catch(() => null),
-    ]);
+        .eq("lease_id", lease.id)
+        .order("id")
+        .limit(rowsPerRead);
+      return after ? query.gt("id", after) : query;
+    }),
+    supabase
+      .from("maintenance_requests")
+      .select("id, title, category, status, urgency, reported_at, completed_at")
+      .eq("tenant_id", lease.tenant_id)
+      .eq("unit_id", lease.unit_id)
+      .order("reported_at", { ascending: false })
+      .limit(20),
+    readTenantRentBilling(user.id, lease.id).catch(() => null),
+    readTenantPaymentPlans(user.id, undefined, 800),
+    readTenantTaxInvoices(user.id, 1, 0, 800),
+  ]);
   if (!unitRows || !payments || !checkout) return statusPage("unavailable");
 
   const units = new Map(unitRows.map((unit) => [unit.id, unit]));
@@ -210,6 +235,11 @@ export default async function RentPage({
   const currentBill = issued?.bills.find(
     (bill) => bill.period === currentPeriod,
   );
+  const checkoutPeriod =
+    requestedLease === lease.id &&
+    issued?.bills.some(({ period }) => period === requestedPeriod)
+      ? requestedPeriod
+      : undefined;
   const billCurrencyByPeriod = new Map(
     issued?.bills.map((bill) => [bill.period, bill.currency]),
   );
@@ -281,9 +311,10 @@ export default async function RentPage({
   return (
     <CustomerDashboardShell profile={shell}>
       <RentClient
-        key={lease.id}
+        key={`${lease.id}:${checkoutPeriod ?? "current"}`}
         state="ok"
         leaseId={lease.id}
+        initialPeriod={checkoutPeriod}
         leaseOptions={leases.map((item) => ({
           id: item.id,
           unitNumber: units.get(item.unit_id)?.unit_number ?? null,
@@ -293,6 +324,10 @@ export default async function RentPage({
         tenantPhone={tenants.get(lease.tenant_id)?.phone ?? null}
         currency={currency}
         issuedBilling={issued !== null}
+        hasPlanProposal={paymentPlans?.plans.some(
+          ({ status }) => status === "proposed",
+        )}
+        hasTaxInvoices={Boolean(taxInvoices?.count)}
         hasCurrentBill={Boolean(currentBill)}
         unitNumber={unit?.unit_number ?? null}
         buildingName={building?.name ?? null}

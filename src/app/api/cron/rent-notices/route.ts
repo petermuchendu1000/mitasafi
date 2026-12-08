@@ -28,6 +28,7 @@ const claim = z.object({
   currency: z.string().regex(/^[A-Z]{3}$/),
   due_on: z.string().date().nullable(),
   attempt_id: z.string().uuid().nullable(),
+  payment_plan: z.boolean().optional(),
 });
 const claims = z.array(claim).max(deliverySize);
 const recorded = z.object({
@@ -99,6 +100,7 @@ export async function POST(request: Request) {
                   currency: notice.currency,
                   dueOn: notice.due_on,
                   attemptId: notice.attempt_id,
+                  ...(notice.payment_plan && { paymentPlan: true }),
                 })
               : { status: "failed" as const };
             const outcome = await admin

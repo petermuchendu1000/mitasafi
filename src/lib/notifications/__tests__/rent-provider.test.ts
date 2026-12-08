@@ -131,6 +131,24 @@ test("Resend uses the same ID and exact private payload for each retry", async (
   expect(first[1]?.body).not.toEqual(expect.stringContaining(notice.dueOn!));
 });
 
+test("an installment email points to private rent updates without sharing the amount", async () => {
+  process.env.RENT_NOTICES_EMAIL_ENABLED = "true";
+  jest.mocked(fetch).mockResolvedValueOnce(Response.json({ id: emailId }));
+
+  expect(
+    await sendRentNotice({
+      ...notice,
+      kind: "due_today",
+      attemptId: null,
+      paymentPlan: true,
+    }),
+  ).toEqual({ status: "accepted", providerId: emailId });
+  const message = JSON.parse(String(jest.mocked(fetch).mock.calls[0][1]?.body));
+  expect(message.subject).toBe("Rent installment due today");
+  expect(message.text).toContain("/dashboard/rent/updates");
+  expect(message.text).not.toContain("8713.25");
+});
+
 test.each([
   [429, "rate_limit_exceeded", "retry"],
   [503, "application_error", "retry"],

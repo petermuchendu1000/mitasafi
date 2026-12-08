@@ -1,0 +1,37 @@
+# Automatic rent settlement matching
+
+Landlords open **Rent payments → Settlements** or **Reports → Settlements**. Choose a month to see confirmed tenant payments, linked bank and Paybill postings, and entries that need attention. The private CSV includes confirmed payments and statement entries for the chosen month, up to 20,000 rows. Months above the limit still have an on-screen summary.
+
+## Collection and posting dates
+
+- **Verified rent** is the sum of confirmed Palpluss rent payments received in the selected Nairobi calendar month. Each row also shows the separate rent billing month. A late payment can belong to an earlier bill.
+- **Bank deposits** and **Paybill entries** show independent evidence by the date the bank or Paybill recorded it. One payment can appear in both. A payment in one month can post in the next.
+- The confirmed receipt can match one entry of each source type. A match requires the same verified landlord destination, exact M-Pesa receipt, KES amount, and a supported posting date. An incoming entry can remain pending until the Palpluss receipt is confirmed. A conflict stays visible for review and the tenant’s recorded balance stays intact. [Palpluss custom Paybill flow](https://www.palpluss.com/blog/initiate-stk-push-any-bank-custom-paybill-kenya)
+- The monthly snapshot is created once. The worker considers months in the preceding 12 months from the fourth Nairobi calendar day after month-end. A candidate needs confirmed payments, independent bank matches for each, and clear payment and bank evidence. A Paybill match alone leaves the month open. The snapshot preserves the original collection total and payment membership. Live totals can change as late receipts arrive. Export shows which confirmed payments were captured. A snapshot covers matched rent collections. Use the bank statement for full account reconciliation.
+
+## Connect a source
+
+1. Apply migrations `20261208103700` through `20261208104000`. Verify the destination using the [Palpluss rollout](PALPLUSS_COLLECTIONS.md). Arrange a machine-readable statement, reconciliation report, or event feed with the destination provider. The provider export must have a stable unique posting identifier. To match individual payments, it must also contain the original M-Pesa receipt and exact posted KES amount. A lump-sum deposit or daily total requires a different allocation feed. [KCB corporate reconciliation](https://ke.kcbgroup.com/products/reconciliation-services-corporate) · [Jenga account API](https://www.jengaapi.io/accountaapi.php)
+2. Through a restricted database session, provision a `rent_settlement_sources` row with `landlord_id`, `channel_id`, `kind` (`bank` or `paybill`), a generic `label`, and `accept_from` for the first verified day covered. Record `verified_at` after checking the source's ownership and destination. Use one source identity per independent feed. Keep it disabled until the connector is ready. Use a new source identity when the destination or feed identity changes.
+3. Generate a fresh random 32-byte HMAC key for each source and encode it in standard Base64. Store a JSON map of lowercase source UUIDs to keys in the app host secret `RENT_SETTLEMENT_FEED_KEYS`. Store that source’s key in the connector’s own secret store. Set its `RENT_SETTLEMENT_SOURCE_ID`, `RENT_SETTLEMENT_SOURCE_KEY`, and `RENT_SETTLEMENT_FEED_URL` to the source UUID, key and full HTTPS endpoint ending in `/api/payments/rent/settlement-feed`. Never put statement rows, account numbers, contact details, or keys in Git or the scheduler output.
+4. Run the bank-specific normalizer on the provider’s scheduled feed. Pipe valid posted credits for one approved destination to `node scripts/rent-settlement-feed.mjs` as newline-delimited JSON, in batches of up to 1,000. Start with the source enabled in staging and a synthetic confirmation. Require a zero exit code before advancing the upstream cursor. On temporary failure, replay the same batch with the original entry IDs. The sender validates the whole batch before the first request and reports safe counts. When a row is refused, investigate it using the source provider’s records before retrying.
+5. Set the repository variable `RENT_SETTLEMENTS_ENABLED=true` once the HTTPS app is ready and its `SITE_URL` and `CRON_SECRET` are configured for GitHub Actions. The workflow calls the protected `/api/cron/rent-settlements` endpoint twice an hour to match delayed entries and save eligible snapshots. Entries awaiting a receipt become eligible for another check after 15 minutes on their first day, an hour during the rest of their first week, and a day thereafter. Check for successful runs, unexpected backlogs, and a successful replay before connecting a pilot feed.
+
+## Feed contract
+
+Each connector line supplies `externalId`, `postedOn`, `amount`, `currency` and an optional `receipt`. Use Nairobi dates (`YYYY-MM-DD`), positive KES amounts with at most two decimals, and the provider’s stable entry ID. For example, this line uses synthetic data.
+
+```text
+{"externalId":"bank-test-001","postedOn":"2026-11-30","amount":12000.5,"currency":"KES","receipt":"TESTMPESA1"}
+```
+
+The sender adds `sourceId` to each JSON body. For an independent integration, use the same fields and sign `v1.<Unix seconds>.<exact JSON bytes>` with HMAC-SHA256. Send the Unix seconds as `X-Rent-Settlement-Timestamp` and `v1=<lowercase hex digest>` as `X-Rent-Settlement-Signature`. The endpoint accepts a five-minute clock window. `204` acknowledges a new entry or identical retry. `409` signals changed financial fields under an existing entry ID. The system keeps the original and flags it for investigation. `404` means a source is unavailable. Preserve the original ID on network errors and retry with a fresh signature. Submit posted positive credits only. Reversals follow the [payment-issues workflow](RENT_BILLING.md#credits-and-payment-issues).
+
+## Prove the pilot end to end
+
+- Verify one test rent receipt, then send its Paybill posting. Confirm that the tenant is already paid and the report shows the Paybill match. Send the independent bank posting and confirm it provides the separate bank match. Send the same records again and verify the amounts are counted once in each measure.
+- Send an entry that arrives before receipt verification, a changed amount under the same entry ID, a duplicate bank claim under a different ID, and a record for a different landlord’s receipt. Check automatic recovery after receipt verification and review the other entries in the correct scope. Confirm balances from both portfolios and test signed-in CSV access.
+- Test month-end with a verified collection and a bank posting in the following month. Check both month views, snapshot membership and CSV. Confirm a month stays open with a missing bank match or unsettled payment issue. Late receipts stay visible next to the original snapshot totals.
+- Compare the report with the pilot destination’s real reconciliation export after the provider’s agreed posting window. If an upstream feed stops or its key is exposed, disable that source, rotate its credentials and replay affected batches once restored. Confirmed tenant receipts remain in the ledger.
+
+This release provides the receiving endpoint, batch sender, matching worker and landlord reports. Operating each destination requires its own provider connection, normalizer and source registration. Landlords can download tax invoices issued through their approved connector from [Rent overview → Tax invoices](RENT_ETIMS.md).

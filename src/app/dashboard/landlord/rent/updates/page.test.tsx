@@ -96,7 +96,7 @@ test("reports provider acceptance and delivery separately, scoped to the session
 
 test("checks landlord access before using the service role and handles a report outage", async () => {
   jest.mocked(getCachedRoles).mockResolvedValueOnce({
-    roles: [{ role: "tenant", isVerified: false }],
+    roles: [{ role: "service_provider", isVerified: false }],
     error: null,
   });
   await expect(LandlordRentNoticeDelivery()).rejects.toThrow("/dashboard");

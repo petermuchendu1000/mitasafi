@@ -80,6 +80,18 @@ describe("tenant record permissions", () => {
     );
   });
 
+  it("offers the tax invoice history from the statement when records exist", () => {
+    ok({ hasTaxInvoices: true });
+    expect(
+      screen.queryByRole("link", { name: "Tax invoices" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("tab", { name: "Statement" }));
+    expect(screen.getByRole("link", { name: "Tax invoices" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent/tax-invoices",
+    );
+  });
+
   it("links only confirmed payments with a verified receipt in payment history", () => {
     const payment = {
       id: "verified-payment",
@@ -210,11 +222,12 @@ describe("tenant record permissions", () => {
 
 describe("this month, at a glance", () => {
   it("keeps issued bills payable after move-out and opens the selected statement month", () => {
+    const billId = "3f92bd4a-46e3-42d0-8646-3f31ac45ef98";
     const statement = buildStatement(LEASE, [], TODAY, 36, {
       startsOn: "2026-10-01",
       bills: [
         {
-          id: "bill-10",
+          id: billId,
           periodStart: "2026-10-01",
           dueOn: "2026-10-05",
           graceEndsOn: "2026-10-10",
@@ -230,12 +243,26 @@ describe("this month, at a glance", () => {
       statement,
     });
     expect(screen.getByText("Rent checkout")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Payment plans" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent/payment-plans",
+    );
     fireEvent.click(screen.getByRole("tab", { name: "Statement" }));
     expect(screen.getByText("KES 24,000 still to pay")).toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Payment plans for Oct 2026" }),
+    ).toHaveAttribute("href", `/dashboard/rent/payment-plans?bill=${billId}`);
     fireEvent.click(
       screen.getByRole("button", { name: "View bill for Oct 2026" }),
     );
     expect(screen.getByText("Rent checkout for 2026-10")).toBeInTheDocument();
+  });
+
+  it("surfaces a review link if an owned bill on another lease has a proposal", () => {
+    ok({ hasPlanProposal: true });
+    expect(
+      screen.getByRole("link", { name: "Review payment plan" }),
+    ).toHaveAttribute("href", "/dashboard/rent/payment-plans");
   });
 
   it("keeps payment history usable after a lease ends", () => {

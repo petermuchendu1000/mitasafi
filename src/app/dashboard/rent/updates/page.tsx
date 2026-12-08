@@ -41,6 +41,12 @@ const titleByKind = {
   receipt: "Payment received",
 };
 
+const planTitleByKind = {
+  due_soon: "Rent installment due soon",
+  due_today: "Rent installment due today",
+  overdue: "Rent installment overdue",
+};
+
 async function readNoticeHistory(actorId: string) {
   try {
     const result = await createAdminClient().rpc("get_my_rent_notices", {
@@ -55,12 +61,17 @@ async function readNoticeHistory(actorId: string) {
 
 function NoticeRow({ notice }: { notice: RentNotice }) {
   const receipt = notice.kind === "receipt";
+  const plan = notice.kind !== "receipt" && notice.payment_plan;
   const Icon = receipt ? ReceiptText : CalendarDays;
   return (
     <li className={styles.notice}>
       <Icon size={19} aria-hidden="true" className={styles.icon} />
       <div className={styles.noticeBody}>
-        <h3>{titleByKind[notice.kind]}</h3>
+        <h3>
+          {notice.kind !== "receipt" && plan
+            ? planTitleByKind[notice.kind]
+            : titleByKind[notice.kind]}
+        </h3>
         <p className={styles.muted}>
           {formatRentMonth(notice.month)} rent
           {notice.unit_label && ` · Unit ${notice.unit_label}`}
@@ -85,6 +96,11 @@ function NoticeRow({ notice }: { notice: RentNotice }) {
               {notice.unit_label && `, unit ${notice.unit_label}`}
             </span>
           </a>
+        )}
+        {plan && (
+          <Link className={styles.link} href="/dashboard/rent/payment-plans">
+            View payment plan <ArrowRight aria-hidden="true" size={14} />
+          </Link>
         )}
       </div>
       <div className={styles.noticeAmounts}>

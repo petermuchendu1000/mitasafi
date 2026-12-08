@@ -47,4 +47,16 @@ Landlords enable automatic monthly rent bills in **Rent overview**. They can sta
 4. For WhatsApp, verify the business phone and register `/api/notifications/rent/whatsapp` for message statuses and inbound messages. Configure the signed callback, exact approved utility template names and locale, and the current Graph API version using the settings in `.env.example`. Templates use a static link to the signed-in rent portal. Use `RENT_NOTICES_WHATSAPP_ENABLED=true` only after confirming template approval. Test an upcoming bill and receipt. Reply **STOP** and check delivery switches to in-app. Case-insensitive **ACHA** and **SITISHA** also work. Overdue rent collections stay out of WhatsApp. [WhatsApp business messaging policy](https://whatsappbusiness.com/policy/)
 5. Exercise channel switching, a changed verified address, a paid or credited bill waiting in the queue, a pending payment, quiet hours, and two concurrent worker calls. Confirm ahead-of-time reminders stop when the balance is covered. Replayed signed callbacks should leave the same delivery state.
 
-Utility invoices, fees, payment plans, and additional settlement feeds remain separate work.
+### Phase 4 rent settlement
+
+**Rent payments → Settlements** shows confirmed tenant rent, matching bank and Paybill postings, and entries that need attention. An approved statement feed submits postings automatically. The system preserves a monthly snapshot of eligible collections after the bank evidence matches. See the [feed contract, rollout and reporting rules](RENT_SETTLEMENTS.md).
+
+### Phase 5 rent payment plans
+
+**Rent overview → Payment plans** lets a landlord propose two to six installments on an issued KES bill. **My home → Payment plans** lets the linked tenant review the exact amounts and dates, then accept or decline. On acceptance, the tenant can pay the next installment through the existing M-Pesa checkout. See the [workflow and staging checks](RENT_PAYMENT_PLANS.md).
+
+### Phase 6 eTIMS rent tax invoices
+
+**Rent overview → Tax invoices** tracks original rent bills submitted through a KRA-certified connector for reviewed leases. Tenants can open confirmed tax invoices from the **Statement** tab in **My home**. The existing rent bills, receipts and payment plans continue to account for what was billed and paid. See the [eTIMS connector contract, activation and recovery guide](RENT_ETIMS.md).
+
+Utility invoices, fees, tax credit note automation and eRITS filing remain separate work.

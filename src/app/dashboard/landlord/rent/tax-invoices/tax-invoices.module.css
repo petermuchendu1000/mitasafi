@@ -1,0 +1,164 @@
+.page {
+  display: grid;
+  gap: 18px;
+  width: min(100%, 850px);
+  min-width: 0;
+  margin-inline: auto;
+  padding-bottom: 34px;
+  color: var(--ink);
+  font-family: var(--font-mitasafi-home), system-ui, sans-serif;
+}
+
+.page h1 {
+  font-size: clamp(1.75rem, 5vw, 2.55rem);
+  font-weight: 720;
+  letter-spacing: -0.04em;
+}
+
+.page h2 {
+  margin-bottom: 5px;
+  font-size: 1.05rem;
+  font-weight: 690;
+}
+
+.panel {
+  min-width: 0;
+  padding: clamp(14px, 3.5vw, 22px);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--paper);
+  scroll-margin-top: 82px;
+}
+
+.link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  min-height: 44px;
+  color: var(--brand-link);
+  font-size: 0.87rem;
+  font-weight: 650;
+}
+
+.link:hover {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+
+.link:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 3px;
+}
+
+.link svg {
+  flex: none;
+}
+
+.muted,
+.dates dt {
+  color: var(--muted);
+  font-size: 0.84rem;
+  line-height: 1.5;
+}
+
+.figure {
+  font-size: 1.85rem;
+  font-weight: 690;
+  line-height: 1.2;
+  font-variant-numeric: tabular-nums;
+}
+
+.rows {
+  margin-top: 10px;
+}
+
+.invoice {
+  display: grid;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 6px 12px;
+  padding-block: 13px;
+  border-top: 1px solid var(--line);
+  overflow-wrap: anywhere;
+}
+
+.invoice:last-child {
+  padding-bottom: 0;
+}
+
+.invoice h3,
+.invoiceStatus strong {
+  font-size: 0.94rem;
+  font-weight: 680;
+}
+
+.invoiceStatus {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.state {
+  color: var(--muted);
+  font-size: 0.82rem;
+  font-weight: 630;
+}
+
+.state[data-state="review"] {
+  color: #925106;
+}
+
+.state[data-state="issued"] {
+  color: var(--brand-strong);
+}
+
+.dates,
+.invoice > a {
+  grid-column: 1 / -1;
+}
+
+.dates {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+}
+
+.dates > div {
+  min-width: 105px;
+  max-width: 100%;
+}
+
+.dates dd {
+  font-size: 0.84rem;
+  font-weight: 570;
+  font-variant-numeric: tabular-nums;
+}
+
+.reference {
+  overflow-wrap: anywhere;
+}
+
+.pages {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px 14px;
+  border-top: 1px solid var(--line);
+  padding-top: 3px;
+  margin-top: 10px;
+}
+
+@media (min-width: 720px) {
+  .invoice {
+    grid-template-columns: minmax(0, 1fr) minmax(125px, 0.7fr) minmax(0, 1.6fr);
+  }
+
+  .invoiceStatus {
+    text-align: left;
+  }
+
+  .dates {
+    grid-column: 3;
+  }
+}

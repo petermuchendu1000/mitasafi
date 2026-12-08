@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { Check, Smartphone } from "lucide-react";
 import { z } from "zod";
 import { rentBillAmounts } from "@/lib/landlord/rent-billing";
+import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import {
   formatRentAmount,
   formatRentDate,
@@ -15,6 +16,7 @@ import styles from "./rent-checkout.module.css";
 
 const period = z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/);
 const date = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
+const maxMpesaPayment = 10_000_000;
 const bill = z.object({
   id: z.string(),
   period,
@@ -36,6 +38,13 @@ const rentState = z.object({
       currency: z.literal("KES"),
       billId: z.string().uuid().optional(),
       allowPartialPayment: z.boolean().optional(),
+      plan: z
+        .object({
+          id: z.string().uuid(),
+          amount: z.number().min(1).max(maxMpesaPayment),
+          dueOn: z.string().date(),
+        })
+        .nullish(),
     })
     .nullable(),
   attempt: z
@@ -84,13 +93,13 @@ type RentSubmission = Pick<
 > & {
   phoneNumber: string;
   expectedBalance?: number;
+  planId?: string;
 };
 
 const pollInterval = 4_000;
 const maxPolls = 30;
 const requestTimeout = 12_000;
 const endpoint = "/api/payments/rent";
-const maxMpesaPayment = 10_000_000;
 
 const uncertainPrompt =
   "We couldn’t tell whether the prompt was sent. Check payment status before trying again.";
@@ -208,6 +217,7 @@ export function RentCheckout({
   const [expanded, setExpanded] = useState(false);
   const [invalidPhone, setInvalidPhone] = useState(false);
   const [choosePart, setChoosePart] = useState(false);
+  const [chooseFull, setChooseFull] = useState(false);
   const [partAmount, setPartAmount] = useState("");
   const [partIssue, setPartIssue] = useState<string>();
   const [checking, setChecking] = useState(true);
@@ -296,6 +306,7 @@ export function RentCheckout({
 
   function resetAmountChoice() {
     setChoosePart(false);
+    setChooseFull(false);
     setPartAmount("");
     setPartIssue(undefined);
   }
@@ -315,7 +326,7 @@ export function RentCheckout({
     event.preventDefault();
     if (!quote || !mayPay || submitted.current) return;
 
-    let amount = quote.amount;
+    let amount = payInstallment && plan ? plan.amount : quote.amount;
     if (payPart) {
       const part = partialAmount(partAmount, quote.amount);
       if (part.amount === undefined) {
@@ -348,6 +359,7 @@ export function RentCheckout({
           billId: quote.billId,
           expectedBalance: quote.amount,
         }),
+        ...(payInstallment && plan && { planId: plan.id }),
       });
       if (submitted.current !== controller) return;
       receive(next);
@@ -395,17 +407,24 @@ export function RentCheckout({
       lastAttempt.period === selectedBill.period)
       ? lastAttempt
       : null;
+  const plan =
+    quote?.billId && quote.plan && quote.plan.amount <= quote.amount
+      ? quote.plan
+      : null;
   const canPayPart = Boolean(
-    quote?.billId && quote.allowPartialPayment && quote.amount >= 2,
+    !plan && quote?.billId && quote.allowPartialPayment && quote.amount >= 2,
   );
   const canPayFull = Boolean(quote && quote.amount <= maxMpesaPayment);
+  const payInstallment = Boolean(
+    plan && (!chooseFull || !canPayFull || plan.amount === quote?.amount),
+  );
   const payPart = canPayPart && (choosePart || !canPayFull);
   const mayPay =
     !checking &&
     !needsCheck &&
     !isBlocked(attempt) &&
     quote &&
-    (canPayPart || canPayFull) &&
+    (Boolean(plan) || canPayPart || canPayFull) &&
     (!billing ||
       (selectedBill?.period === quote.period &&
         (!quote.billId || selectedBill.id === quote.billId)));
@@ -611,6 +630,22 @@ export function RentCheckout({
 
       {mayPay && (
         <div className={styles.details}>
+          {plan && quote.billId && (
+            <div>
+              <p className={styles.state}>
+                Next installment {formatRentAmount(plan.amount)}
+              </p>
+              <p className={styles.copy}>
+                Scheduled for {formatRentDate(plan.dueOn)}
+              </p>
+              <a
+                className={styles.secondary}
+                href={`${tenantRentPaymentPlansPath}?${new URLSearchParams({ bill: quote.billId })}`}
+              >
+                View payment plan
+              </a>
+            </div>
+          )}
           {!billing && (
             <dl className={styles.quote}>
               <div>
@@ -627,12 +662,40 @@ export function RentCheckout({
             <button
               className={styles.primary}
               type="button"
-              onClick={() => setExpanded(true)}
+              onClick={() => {
+                resetAmountChoice();
+                setExpanded(true);
+              }}
             >
               {failed ? "Try again with M-Pesa" : "Pay by M-Pesa"}
             </button>
           ) : (
             <form className={styles.form} onSubmit={send}>
+              {plan && canPayFull && plan.amount < quote.amount && (
+                <fieldset className={styles.amountOptions}>
+                  <legend>Amount to pay</legend>
+                  <label>
+                    <input
+                      type="radio"
+                      name="rent-payment-amount-mode"
+                      checked={payInstallment}
+                      disabled={sending}
+                      onChange={() => setChooseFull(false)}
+                    />
+                    Installment {formatRentAmount(plan.amount)}
+                  </label>
+                  <label>
+                    <input
+                      type="radio"
+                      name="rent-payment-amount-mode"
+                      checked={!payInstallment}
+                      disabled={sending}
+                      onChange={() => setChooseFull(true)}
+                    />
+                    Pay in full {formatRentAmount(quote.amount)}
+                  </label>
+                </fieldset>
+              )}
               {canPayPart && canPayFull && (
                 <fieldset className={styles.amountOptions}>
                   <legend>Amount to pay</legend>

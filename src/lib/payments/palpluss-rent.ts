@@ -45,6 +45,13 @@ const row = z.object({
   bill_id: uuid.nullish(),
   requested_amount: z.number().nullish(),
   allow_partial_payment: z.boolean().optional(),
+  plan: z
+    .object({
+      id: uuid,
+      amount: z.number().finite().min(1).max(10_000_000),
+      due_on: civilDate,
+    })
+    .nullish(),
   billing_enabled: z.boolean().optional(),
   billing_starts_on: civilDate.nullish(),
   bills: z.array(billRow).optional(),
@@ -140,6 +147,13 @@ function present(leaseId: string, value: AttemptRow, enabled: boolean) {
           ...(value.bill_id && {
             billId: value.bill_id,
             allowPartialPayment: value.allow_partial_payment === true,
+            ...(value.plan && {
+              plan: {
+                id: value.plan.id,
+                amount: value.plan.amount,
+                dueOn: value.plan.due_on,
+              },
+            }),
           }),
         }
       : null,
@@ -313,7 +327,7 @@ export async function startRentCheckout(
   amount: number,
   phone: string,
   config: PalplussCollectionConfig,
-  bill?: { billId: string; expectedBalance: number },
+  bill?: { billId: string; expectedBalance: number; planId?: string },
 ) {
   const admin = createAdminClient();
   const base = {
@@ -323,13 +337,21 @@ export async function startRentCheckout(
     p_period_month: month,
     p_phone: phone,
   };
-  const { data, error } = await (bill
-    ? admin.rpc("prepare_tenant_rent_bill_payment", {
+  const billArgs = bill
+    ? {
         ...base,
         p_bill_id: bill.billId,
         p_expected_balance: bill.expectedBalance,
         p_amount: amount,
-      })
+      }
+    : null;
+  const { data, error } = await (billArgs
+    ? bill?.planId
+      ? admin.rpc("prepare_tenant_rent_plan_payment", {
+          ...billArgs,
+          p_plan_id: bill.planId,
+        })
+      : admin.rpc("prepare_tenant_rent_bill_payment", billArgs)
     : admin.rpc("prepare_tenant_rent_payment", {
         ...base,
         p_expected_amount: amount,
