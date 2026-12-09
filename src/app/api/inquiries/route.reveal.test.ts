@@ -103,11 +103,22 @@ function adminStub({
   return { client: { from }, inserted };
 }
 
-function post(body: Record<string, unknown>) {
+/**
+ * Each request carries its own client IP, so one test's quota cannot spill
+ * into the next. getClientIp trusts a single-value platform header only when
+ * TRUSTED_CLIENT_IP_HEADER names it, which beforeEach sets to match fly.toml.
+ */
+let ipCounter = 0;
+function nextIp() {
+  ipCounter += 1;
+  return `203.0.113.${ipCounter % 250}`;
+}
+
+function post(body: Record<string, unknown>, ip: string = nextIp()) {
   return POST(
     new Request("https://example.invalid/api/inquiries", {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
+      headers: { "Content-Type": "application/json", "fly-client-ip": ip },
       body: JSON.stringify({
         listing_id: LISTING,
         landlord_id: LANDLORD,
@@ -120,14 +131,26 @@ function post(body: Record<string, unknown>) {
   );
 }
 
+const originalIpHeader = process.env.TRUSTED_CLIENT_IP_HEADER;
+
 beforeEach(() => {
   jest.resetAllMocks();
+  // fly.toml declares this in [env]; without it getClientIp falls through to
+  // x-forwarded-for and buckets every test together as "unknown".
+  process.env.TRUSTED_CLIENT_IP_HEADER = "fly-client-ip";
   jest.mocked(sendInquiryNotification).mockResolvedValue(undefined as never);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
 
-afterEach(() => jest.restoreAllMocks());
+afterEach(() => {
+  jest.restoreAllMocks();
+  if (originalIpHeader === undefined) {
+    delete process.env.TRUSTED_CLIENT_IP_HEADER;
+  } else {
+    process.env.TRUSTED_CLIENT_IP_HEADER = originalIpHeader;
+  }
+});
 
 describe("without reveal_contact", () => {
   it("records the enquiry and returns no number at all", async () => {
@@ -282,6 +305,112 @@ describe("with reveal_contact", () => {
 
     expect(response.status).toBe(400);
     expect(body).not.toHaveProperty("landlord_phone");
+  });
+});
+
+describe("the harvesting throttle", () => {
+  /**
+   * The defect these pin: the route's own hourly check counts rows matching
+   * the enquirer's SUBMITTED phone. A caller who varies that string gets a
+   * fresh quota every time, so before the IP limit the endpoint could be
+   * walked across every public listing to collect every landlord's number.
+   */
+  function stub() {
+    const made = adminStub();
+    jest
+      .mocked(createAdminClient)
+      .mockReturnValue(
+        made.client as unknown as ReturnType<typeof createAdminClient>,
+      );
+    return made;
+  }
+
+  it("stops a caller who varies the submitted phone to dodge the hourly check", async () => {
+    const { inserted } = stub();
+    const attacker = "198.51.100.7";
+
+    const statuses: number[] = [];
+    for (let attempt = 0; attempt < 8; attempt += 1) {
+      const response = await post(
+        { reveal_contact: true, phone: `+25471234${String(5000 + attempt)}` },
+        attacker,
+      );
+      statuses.push(response.status);
+    }
+
+    // Five get through, the rest are refused outright.
+    expect(statuses.filter((s) => s === 200)).toHaveLength(5);
+    expect(statuses.filter((s) => s === 429)).toHaveLength(3);
+    // And a refused reveal writes no lead row, so the table cannot be filled
+    // by the same loop.
+    expect(inserted).toHaveLength(5);
+  });
+
+  it("returns no number at all once the limit is hit", async () => {
+    stub();
+    const attacker = "198.51.100.8";
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      await post(
+        { reveal_contact: true, phone: `+2547000000${attempt}` },
+        attacker,
+      );
+    }
+
+    const response = await post({ reveal_contact: true }, attacker);
+    const body = await response.json();
+
+    expect(response.status).toBe(429);
+    expect(body).not.toHaveProperty("landlord_phone");
+    expect(JSON.stringify(body)).not.toContain("742421234");
+    expect(response.headers.get("Retry-After")).not.toBeNull();
+  });
+
+  it("does not punish a different visitor for the attacker's traffic", async () => {
+    stub();
+    const attacker = "198.51.100.9";
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      await post(
+        { reveal_contact: true, phone: `+2547111111${attempt}` },
+        attacker,
+      );
+    }
+
+    const response = await post({ reveal_contact: true }, "198.51.100.10");
+    const body = await response.json();
+
+    expect(response.status).toBe(200);
+    expect(body.landlord_phone).toBe(LANDLORD_PHONE);
+  });
+
+  it("charges quota even for a listing id that does not exist, so probing is not free", async () => {
+    stub();
+    const prober = "198.51.100.11";
+    for (let attempt = 0; attempt < 5; attempt += 1) {
+      const r = await post(
+        {
+          reveal_contact: true,
+          listing_id: "11111111-2222-3333-4444-555555555555",
+        },
+        prober,
+      );
+      // adminStub still resolves the listing, but the point is the quota call
+      // happens before the lookup either way.
+      expect([200, 404]).toContain(r.status);
+    }
+
+    const response = await post({ reveal_contact: true }, prober);
+    expect(response.status).toBe(429);
+  });
+
+  it("leaves ordinary enquiries on a looser limit than reveals", async () => {
+    stub();
+    const visitor = "198.51.100.12";
+
+    // Six plain enquiries are fine; a sixth REVEAL would not be.
+    for (let attempt = 0; attempt < 6; attempt += 1) {
+      const response = await post({ phone: `+2547222222${attempt}` }, visitor);
+      expect(response.status).toBe(200);
+    }
   });
 });
 

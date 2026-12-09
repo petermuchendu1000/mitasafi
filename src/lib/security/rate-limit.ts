@@ -148,6 +148,45 @@ export const authLimiter = createRateLimiter({
   name: "auth",
 });
 
+/**
+ * Landlord contact reveal: 5 per hour per client IP.
+ *
+ * POST /api/inquiries with reveal_contact returns a landlord's real phone
+ * number, and the route is deliberately unauthenticated because a tenant must
+ * be able to enquire without an account. Its own throttle counts prior rows
+ * matching the enquirer's SUBMITTED phone, which is a value the caller picks:
+ * send a different string each time and every request is a fresh first
+ * request, so the endpoint could be scripted to walk the public listing ids
+ * and collect every landlord's number. A limit keyed on caller input is not a
+ * limit, which is the same defect getClientIp was written to fix.
+ *
+ * Five an hour is well above what a person browsing homes needs and far below
+ * what makes bulk collection worthwhile. Note the ceiling this actually buys:
+ * the store is per machine and production runs two, so the real figure is up
+ * to ten per hour, and it resets on deploy and on cold start. That is a
+ * deterrent, not a gate. The gate is phone verification of the enquirer, which
+ * is blocked until an SMS sender exists.
+ */
+export const contactRevealLimiter = createRateLimiter({
+  windowMs: 60 * 60_000,
+  max: 5,
+  name: "contact-reveal",
+});
+
+/**
+ * Public inquiry submissions: 20 per hour per client IP.
+ *
+ * Separate from the reveal limit and deliberately looser. This one guards the
+ * inquiries TABLE rather than the phone number: the same caller-supplied-phone
+ * flaw means the per-contact hourly check cannot stop someone filling a
+ * landlord's dashboard with junk leads.
+ */
+export const inquiryLimiter = createRateLimiter({
+  windowMs: 60 * 60_000,
+  max: 20,
+  name: "inquiry-create",
+});
+
 // =============================================================================
 // HELPERS
 // =============================================================================

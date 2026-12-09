@@ -11,6 +11,12 @@ import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendInquiryNotification } from "@/lib/email";
 import { toE164Kenyan, whatsappLink } from "@/lib/listings/phone";
+import {
+  contactRevealLimiter,
+  getClientIp,
+  inquiryLimiter,
+  rateLimitResponse,
+} from "@/lib/security/rate-limit";
 
 interface InquiryRequestBody {
   listing_id: string;
@@ -71,6 +77,35 @@ async function revealLandlordContact(
 export async function POST(request: NextRequest) {
   try {
     const body: InquiryRequestBody = await request.json();
+
+    // Throttle on the client IP, BEFORE anything else and before any branch
+    // that can return a phone number.
+    //
+    // The hourly check further down counts prior rows matching the enquirer's
+    // submitted phone. That value is chosen by the caller, so varying it gives
+    // every request a fresh quota, and this route is unauthenticated by design.
+    // Together that made the reveal path scriptable: walk the public listing
+    // ids with a different phone string each time and collect every landlord's
+    // number. Keying on a position the caller cannot prepend to is the fix, and
+    // getClientIp already resolves it from the header fly-proxy writes.
+    //
+    // Both checks run before the listing lookup so that an invalid id costs the
+    // caller quota too; otherwise probing is free.
+    const clientIp = getClientIp(request.headers);
+
+    const inquiryQuota = inquiryLimiter.check(clientIp);
+    if (!inquiryQuota.allowed) {
+      return rateLimitResponse(inquiryQuota);
+    }
+
+    if (body.reveal_contact) {
+      const revealQuota = contactRevealLimiter.check(clientIp);
+      if (!revealQuota.allowed) {
+        // No lead row is written on a throttled reveal. Recording it would
+        // leave the table-filling half of the same abuse wide open.
+        return rateLimitResponse(revealQuota);
+      }
+    }
 
     // The enquirer's own phone number used to be logged here. It is personal
     // data belonging to someone who has not asked for it to be stored in a log
