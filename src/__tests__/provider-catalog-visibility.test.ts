@@ -8,7 +8,15 @@ jest.mock("@/lib/supabase/server");
 
 const providerId = "fixture-provider";
 const ownerId = "fixture-owner";
-const category = { id: "fixture-category", is_active: true };
+// A category row as the query selects it. `categories` on a provider carries
+// the SLUG, which is what getCategoryById and the browse filter both match on;
+// the id used to leak out here and ended up printed on the home page as text.
+const category = {
+  id: "fixture-category",
+  slug: "fixture-slug",
+  name: "Fixture Category",
+  is_active: true,
+};
 const rootService = {
   is_active: true,
   category_id: category.id,
@@ -59,9 +67,12 @@ it("filters direct public profile data even if the provider's cookie can read ow
   const { provider } = await getProviderById(providerId);
   expect(provider?.services).toEqual([offers[0]]);
   expect(provider).toMatchObject({
-    categories: [category.id],
+    categories: [category.slug],
+    category_names: [category.name],
     provider_services: [offers[0]],
   });
+  // Nothing id-shaped in the field that reaches a reader.
+  expect(provider?.categories).not.toContain(category.id);
 });
 
 it("keeps unpublished and paused references in the private owner profile", async () => {

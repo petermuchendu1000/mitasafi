@@ -18,7 +18,6 @@ import {
   SimilarListings,
 } from "@/components/listings";
 import { ApplyModal } from "@/components/listings/ApplyModal";
-import { TourPlayer } from "@/components/listings/TourPlayer";
 import { tourPublicUrl } from "@/lib/listings/tour";
 import { UnavailableListingModal } from "@/components/listings/UnavailableListingModal";
 import { formatCurrency } from "@/components/shared/listing-types";
@@ -275,11 +274,23 @@ export function ListingDetailClient({
           )}
           <div className={styles.layout}>
             <div className={styles.media}>
+              {/* The tour goes in here rather than below the rent card. It is
+                  media item one: the big frame on a desktop, the first thing on
+                  a phone. */}
               <ListingGallery
                 key={listing.id}
                 photos={listing.photos}
                 title={listing.title}
                 coverPhoto={listing.cover_photo}
+                tour={
+                  listing.tour_path
+                    ? {
+                        src: tourPublicUrl(listing.tour_path),
+                        durationSeconds: listing.tour_duration_seconds,
+                        sizeBytes: listing.tour_size_bytes,
+                      }
+                    : null
+                }
               />
             </div>
             <aside className={styles.pricing} aria-label="Rent and next steps">
@@ -294,14 +305,6 @@ export function ListingDetailClient({
               />
             </aside>
             <div className={styles.info}>
-              {listing.tour_path && (
-                <TourPlayer
-                  src={tourPublicUrl(listing.tour_path)}
-                  durationSeconds={listing.tour_duration_seconds}
-                  sizeBytes={listing.tour_size_bytes}
-                  posterUrl={listing.cover_photo}
-                />
-              )}
               <section aria-label="Property details">
                 <ListingDetails listing={listing} className={styles.details} />
               </section>
