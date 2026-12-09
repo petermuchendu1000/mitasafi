@@ -14,29 +14,22 @@
 
 "use client";
 
-import { useId, useState } from "react";
+import { useState } from "react";
 import {
   Bed,
   Bath,
   Square,
   Calendar,
+  Check,
   Sofa,
   Sparkles,
   ChevronDown,
   ChevronUp,
-  Droplets,
-  Zap,
-  Wifi,
-  Shield,
-  Car,
-  PawPrint,
-  Cigarette,
-  Clock,
-  CreditCard,
   Home,
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { AMENITY_CATEGORIES } from "@/app/dashboard/landlord/listings/new/types";
 import type {
   Listing,
   SecurityFeatures,
@@ -129,15 +122,6 @@ const AMENITY_LABELS: Record<string, { label: string; category: string }> = {
   clubhouse: { label: "Clubhouse", category: "building" },
 };
 
-/** The category headings, in the order they are shown. */
-const AMENITY_CATEGORY_ORDER = [
-  "utilities",
-  "security",
-  "indoor",
-  "kitchen",
-  "building",
-] as const;
-
 /** Lowercase, non-alphanumerics to underscores: "Water tank" -> "water_tank". */
 function slugifyAmenity(value: string): string {
   return value
@@ -146,45 +130,80 @@ function slugifyAmenity(value: string): string {
     .replace(/^_|_$/g, "");
 }
 
+/**
+ * id -> label for every amenity the product can store.
+ *
+ * AMENITY_CATEGORIES is the wizard's own checkbox list, so it is the list of
+ * ids that can be written and the wording the landlord ticked. Taking the
+ * labels from there rather than keeping a second copy here is what stops the
+ * two drifting: AMENITY_LABELS was missing water_included and
+ * electricity_kplc, both selectable in the wizard, so they reached a tenant as
+ * the raw strings "water_included" and "electricity_kplc".
+ *
+ * AMENITY_LABELS still contributes, for anything the wizard has dropped since
+ * a listing was saved. Where both have an id the wizard wins, because that is
+ * the wording on the form.
+ */
+const AMENITY_LABEL_BY_ID = new Map<string, string>();
+for (const [id, config] of Object.entries(AMENITY_LABELS)) {
+  AMENITY_LABEL_BY_ID.set(id, config.label);
+}
+for (const category of Object.values(AMENITY_CATEGORIES)) {
+  for (const amenity of category.amenities) {
+    AMENITY_LABEL_BY_ID.set(amenity.id, amenity.label);
+  }
+}
+
 const AMENITY_ID_BY_LABEL = new Map<string, string>();
 const AMENITY_ID_BY_SLUG = new Map<string, string>();
-for (const [id, config] of Object.entries(AMENITY_LABELS)) {
-  AMENITY_ID_BY_LABEL.set(config.label.toLowerCase(), id);
-  AMENITY_ID_BY_SLUG.set(slugifyAmenity(config.label), id);
+for (const [id, label] of AMENITY_LABEL_BY_ID) {
+  AMENITY_ID_BY_LABEL.set(label.toLowerCase(), id);
+  AMENITY_ID_BY_SLUG.set(slugifyAmenity(label), id);
 }
 
 interface ResolvedAmenity {
   id: string;
   label: string;
-  /** null when the value is not one this file knows a category for. */
-  category: string | null;
+}
+
+/** "water_included" -> "Water included". Only the first letter is raised, so
+ *  an id that is already a word keeps its shape and nothing is invented. */
+function humaniseAmenityId(id: string): string {
+  const words = id.replace(/_/g, " ").trim();
+  return words.charAt(0).toUpperCase() + words.slice(1);
 }
 
 /**
  * Turn a stored amenity into something a person can read.
  *
  * THE DEFECT THIS FIXES
- *   listings.amenities holds two vocabularies. The wizard's checkbox list
- *   writes ids such as water_24_7, and most rows hold the display text
- *   instead, such as "Borehole water". AMENITY_LABELS only ever knew the ids,
- *   and the grouping below dropped every value it did not recognise while the
- *   count beside the heading still counted the raw array. That is how a
- *   listing came to show "(4)" above the words "No amenities listed".
+ *   listings.amenities holds two vocabularies. The wizard writes ids such as
+ *   water_24_7; the rows seeded into the database hold the display text
+ *   instead, such as "Borehole water". The display map only ever knew the ids,
+ *   so the panel dropped every value it could not resolve while the count
+ *   beside the heading counted the raw array. That is how a listing came to
+ *   report four amenities above the words "No amenities listed".
  *
  *   The two other places in this file that read a stored code already get this
- *   right: the ISP list at the Internet row and the payment methods both fall
- *   back to the raw value rather than dropping it. Amenities was the one that
- *   did not.
+ *   right: the ISP list and the payment methods both fall back to the raw
+ *   value rather than dropping it. Amenities was the one that did not.
  *
- * FOUR EXACT LOOKUPS, NO FUZZY MATCHING
- *   the value as an id, its slug as an id, its label case-insensitively, and
- *   its slug against the slugged labels. Anything none of them resolve is
- *   already display text and is shown as written, so nothing is ever dropped.
- *   "Lift" does not become "Elevator", because guessing that is worse than
- *   printing what the landlord typed.
+ * THE LOOKUPS SETTLE IDENTITY, NOT WORDING
+ *   Four of them, all exact: the value as an id, its slug as an id, its label
+ *   without regard to case, and its slug against the slugged labels. They
+ *   decide whether two stored values are the same thing, so "Borehole" on one
+ *   listing and "borehole" on another do not appear as two rows on a third.
  *
- *   Measured against every distinct value in production: 7 are already ids,
- *   9 more resolve to one, 14 pass through as text, 0 are dropped.
+ *   What is printed is a separate question. A value stored as an id has no
+ *   wording of its own, so it is shown by its label. A value stored as text
+ *   already has wording and keeps it: rewriting "Gym" to "Gym/Fitness Center"
+ *   or "Balcony" to "Balcony/Terrace" because a map happens to spell it that
+ *   way replaces what a landlord wrote with something longer and no truer.
+ *   Only a value that looks like an id and is not one gets reworded, into
+ *   spaced words, so a tenant is never shown an underscore.
+ *
+ *   Nothing is dropped and nothing is guessed at: "Lift" stays "Lift" rather
+ *   than becoming "Elevator".
  */
 function resolveAmenity(value: string): ResolvedAmenity | null {
   const trimmed = value.trim();
@@ -192,21 +211,22 @@ function resolveAmenity(value: string): ResolvedAmenity | null {
 
   const slug = slugifyAmenity(trimmed);
   const id =
-    (AMENITY_LABELS[trimmed] ? trimmed : undefined) ??
-    (AMENITY_LABELS[slug] ? slug : undefined) ??
+    (AMENITY_LABEL_BY_ID.has(trimmed) ? trimmed : undefined) ??
+    (AMENITY_LABEL_BY_ID.has(slug) ? slug : undefined) ??
     AMENITY_ID_BY_LABEL.get(trimmed.toLowerCase()) ??
     AMENITY_ID_BY_SLUG.get(slug);
 
-  if (id) {
-    return {
-      id,
-      label: AMENITY_LABELS[id].label,
-      category: AMENITY_LABELS[id].category,
-    };
+  // Stored as an id, exactly. That is a checkbox the landlord ticked, so the
+  // wording on the form is the wording to show.
+  if (AMENITY_LABEL_BY_ID.has(trimmed)) {
+    return { id: trimmed, label: AMENITY_LABEL_BY_ID.get(trimmed)! };
   }
-  // Already readable. The slug is the identity so that "Borehole" stored on
-  // one listing and "borehole" on another do not show up twice on a third.
-  return { id: slug || trimmed, label: trimmed, category: null };
+
+  const looksLikeAnId = /^[a-z0-9]+(_[a-z0-9]+)+$/.test(trimmed);
+  return {
+    id: id ?? slug ?? trimmed,
+    label: looksLikeAnId ? humaniseAmenityId(trimmed) : trimmed,
+  };
 }
 
 // Security feature labels
@@ -306,25 +326,8 @@ const ISP_LABELS: Record<string, string> = {
 
 export function ListingDetails({ listing, className }: ListingDetailsProps) {
   const [showFullDescription, setShowFullDescription] = useState(false);
-  // All four open on arrival. Everything here is what a tenant came to find
-  // out, and three taps to read it on a phone is three chances to leave. They
-  // still collapse, so a long list can be folded away.
-  const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    () => new Set(["amenities", "utilities", "security", "policies"]),
-  );
 
-  const toggleSection = (section: string) => {
-    const newSet = new Set(expandedSections);
-    if (newSet.has(section)) {
-      newSet.delete(section);
-    } else {
-      newSet.add(section);
-    }
-    setExpandedSections(newSet);
-  };
-
-  // Every stored amenity, readable and deduplicated. Nothing is dropped, so
-  // the count beside the heading is the number of chips below it.
+  // Every stored amenity, readable and deduplicated. Nothing is dropped.
   const amenities: ResolvedAmenity[] = [];
   const seenAmenities = new Set<string>();
   for (const raw of listing.amenities ?? []) {
@@ -335,17 +338,60 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
     amenities.push(resolved);
   }
 
-  // Grouped in a fixed order, with whatever has no category last. Headings are
-  // dropped entirely when there is only one group, which is the case for any
-  // listing whose amenities are all stored as text: a single heading over the
-  // whole list says nothing. When there are several, the last group needs one
-  // too, or its chips read as part of the group above it.
-  const amenityGroups = [...AMENITY_CATEGORY_ORDER, null]
-    .map((category) => ({
-      category,
-      items: amenities.filter((a) => a.category === category),
-    }))
-    .filter((group) => group.items.length > 0);
+  /**
+   * What is actually connected, as a list of plain statements.
+   *
+   * Only what is there. The four rows this replaced each printed a heading and
+   * then "Not specified" when the landlord had left the field empty, so a
+   * sparse listing spent half a screen saying nothing. A fact that is absent
+   * is not a fact worth a row.
+   */
+  const utilities: string[] = [];
+  if (listing.utilities.water)
+    utilities.push(WATER_LABELS[listing.utilities.water]);
+  if (listing.utilities.has_storage) utilities.push("Water tank");
+  if (
+    listing.utilities.backup_power &&
+    listing.utilities.backup_power !== "none"
+  )
+    utilities.push(BACKUP_POWER_LABELS[listing.utilities.backup_power]);
+  if (listing.utilities.internet_ready) {
+    const isps = (listing.utilities.isps ?? [])
+      .map((isp) => ISP_LABELS[isp])
+      .filter(Boolean);
+    // The raw code is dropped here rather than printed: "Available: other"
+    // tells a tenant nothing, where the plain "Fibre ready" does.
+    utilities.push(
+      isps.length ? `Fibre ready (${isps.join(", ")})` : "Fibre ready",
+    );
+  }
+  if (listing.parking !== "none") {
+    utilities.push(
+      listing.parking_spaces > 0
+        ? `${PARKING_LABELS[listing.parking]} (${listing.parking_spaces})`
+        : PARKING_LABELS[listing.parking],
+    );
+  }
+  if (listing.service_charge && listing.service_charge > 0)
+    utilities.push("Service charge");
+
+  /** Same rule: only the measures that are in place. */
+  const security: string[] = [];
+  const guard = listing.security_features.guard;
+  if (guard && guard !== "none") security.push(SECURITY_GUARD_LABELS[guard]);
+  const cctv = listing.security_features.cctv;
+  if (cctv && cctv !== "none") security.push(CCTV_LABELS[cctv]);
+  const access = listing.security_features.access_control;
+  if (access && access !== "none") security.push(ACCESS_LABELS[access]);
+
+  // Guarded, because these are read straight off a column. An unexpected value
+  // used to be an unguarded property access on a label map, which throws and
+  // takes the whole listing page down rather than losing one row of it.
+  const petPolicy = PET_POLICY_LABELS[listing.pet_policy];
+  const smokingPolicy = SMOKING_POLICY_LABELS[listing.smoking_policy];
+  const paymentMethods = (listing.payment_methods ?? [])
+    .map((m) => PAYMENT_METHOD_LABELS[m] || m)
+    .join(", ");
 
   const FurnishingIcon = FURNISHING_LABELS[listing.furnishing]?.icon || Sofa;
   const furnishing = FURNISHING_LABELS[listing.furnishing]?.label;
@@ -437,277 +483,84 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
         )}
       </div>
 
-      {/* Amenities Section */}
-      <CollapsibleSection
-        title="Amenities & Features"
-        icon={<Sparkles className="w-5 h-5" />}
-        isOpen={expandedSections.has("amenities")}
-        onToggle={() => toggleSection("amenities")}
-        count={amenities.length}
-      >
-        {amenityGroups.length > 0 ? (
-          <div className="space-y-4">
-            {amenityGroups.map((group) => (
-              <div key={group.category ?? "other"}>
-                {amenityGroups.length > 1 && (
-                  <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-                    {group.category ?? "other"}
-                  </h4>
-                )}
-                <div className="flex flex-wrap gap-2">
-                  {group.items.map((item) => (
-                    <span
-                      key={item.id}
-                      className="inline-flex items-center text-sm bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full"
-                    >
-                      {item.label}
-                    </span>
-                  ))}
-                </div>
-              </div>
+      {/* What this place offers */}
+      <section data-part="offers">
+        <h2>What this place offers</h2>
+        {amenities.length > 0 ? (
+          <ul data-part="checks" role="list">
+            {amenities.map((amenity) => (
+              <li key={amenity.id}>
+                <Check size={16} aria-hidden="true" />
+                {amenity.label}
+              </li>
             ))}
-          </div>
+          </ul>
         ) : (
-          <p className="text-gray-500 text-sm">No amenities listed</p>
+          <p data-part="nothing">No amenities listed</p>
         )}
-      </CollapsibleSection>
+      </section>
 
-      {/* Utilities & Infrastructure */}
-      <CollapsibleSection
-        title="Utilities & Infrastructure"
-        icon={<Zap className="w-5 h-5" />}
-        isOpen={expandedSections.has("utilities")}
-        onToggle={() => toggleSection("utilities")}
-      >
-        <div className="grid sm:grid-cols-2 gap-4">
-          {/* Water */}
-          <div className="flex items-start gap-3">
-            <div data-part="utility-icon">
-              <Droplets className="w-5 h-5 text-brand-600" />
-            </div>
+      {utilities.length > 0 && (
+        <section data-part="offers">
+          <h2>Utilities connected</h2>
+          <ul data-part="checks" role="list">
+            {utilities.map((utility) => (
+              <li key={utility}>
+                <Check size={16} aria-hidden="true" />
+                {utility}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {security.length > 0 && (
+        <section data-part="offers">
+          <h2>Security</h2>
+          <ul data-part="checks" role="list">
+            {security.map((feature) => (
+              <li key={feature}>
+                <Check size={16} aria-hidden="true" />
+                {feature}
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {/* House rules. Pairs rather than a checklist: each one is a question a
+          tenant has, and the answer is as often no as yes. */}
+      <section data-part="offers">
+        <h2>House rules</h2>
+        <dl data-part="rules">
+          {petPolicy && (
             <div>
-              <p className="font-medium text-gray-900">Water Supply</p>
-              <p className="text-sm text-gray-600">
-                {listing.utilities.water
-                  ? WATER_LABELS[listing.utilities.water]
-                  : "Not specified"}
-                {listing.utilities.has_storage && " • Tank Storage"}
-              </p>
+              <dt>Pets</dt>
+              <dd className={petPolicy.color}>{petPolicy.label}</dd>
             </div>
-          </div>
-
-          {/* Power */}
-          <div className="flex items-start gap-3">
-            <div data-part="utility-icon">
-              <Zap className="w-5 h-5 text-brand-600" />
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">Backup Power</p>
-              <p className="text-sm text-gray-600">
-                {listing.utilities.backup_power
-                  ? BACKUP_POWER_LABELS[listing.utilities.backup_power]
-                  : "Not specified"}
-              </p>
-            </div>
-          </div>
-
-          {/* Internet */}
-          <div className="flex items-start gap-3">
-            <div data-part="utility-icon">
-              <Wifi className="w-5 h-5 text-brand-600" />
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">Internet</p>
-              <p className="text-sm text-gray-600">
-                {listing.utilities.internet_ready
-                  ? "Internet Ready"
-                  : "Not specified"}
-                {listing.utilities.isps &&
-                  listing.utilities.isps.length > 0 && (
-                    <span className="block mt-0.5">
-                      Available:{" "}
-                      {listing.utilities.isps
-                        .map((isp) => ISP_LABELS[isp] || isp)
-                        .join(", ")}
-                    </span>
-                  )}
-              </p>
-            </div>
-          </div>
-
-          {/* Parking */}
-          <div className="flex items-start gap-3">
-            <div data-part="utility-icon">
-              <Car className="w-5 h-5 text-gray-600" />
-            </div>
-            <div>
-              <p className="font-medium text-gray-900">Parking</p>
-              <p className="text-sm text-gray-600">
-                {PARKING_LABELS[listing.parking]}
-                {listing.parking_spaces > 0 &&
-                  ` • ${listing.parking_spaces} space${listing.parking_spaces > 1 ? "s" : ""}`}
-              </p>
-            </div>
-          </div>
-        </div>
-      </CollapsibleSection>
-
-      {/* Security */}
-      <CollapsibleSection
-        title="Security"
-        icon={<Shield className="w-5 h-5" />}
-        isOpen={expandedSections.has("security")}
-        onToggle={() => toggleSection("security")}
-      >
-        <div className="grid sm:grid-cols-3 gap-4">
-          <div className="text-center p-4 bg-gray-50 rounded-lg">
-            <p className="text-sm text-gray-500 mb-1">Security Guard</p>
-            <p className="font-medium text-gray-900">
-              {listing.security_features.guard
-                ? SECURITY_GUARD_LABELS[listing.security_features.guard]
-                : "Not specified"}
-            </p>
-          </div>
-          <div className="text-center p-4 bg-gray-50 rounded-lg">
-            <p className="text-sm text-gray-500 mb-1">CCTV</p>
-            <p className="font-medium text-gray-900">
-              {listing.security_features.cctv
-                ? CCTV_LABELS[listing.security_features.cctv]
-                : "Not specified"}
-            </p>
-          </div>
-          <div className="text-center p-4 bg-gray-50 rounded-lg">
-            <p className="text-sm text-gray-500 mb-1">Access Control</p>
-            <p className="font-medium text-gray-900">
-              {listing.security_features.access_control
-                ? ACCESS_LABELS[listing.security_features.access_control]
-                : "Not specified"}
-            </p>
-          </div>
-        </div>
-      </CollapsibleSection>
-
-      {/* Policies */}
-      <CollapsibleSection
-        title="House Rules & Policies"
-        icon={<Clock className="w-5 h-5" />}
-        isOpen={expandedSections.has("policies")}
-        onToggle={() => toggleSection("policies")}
-      >
-        <div className="grid sm:grid-cols-2 gap-4">
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <PawPrint
-              className={cn(
-                "w-5 h-5",
-                PET_POLICY_LABELS[listing.pet_policy].color,
-              )}
-            />
-            <div>
-              <p className="text-sm text-gray-500">Pets</p>
-              <p
-                className={cn(
-                  "font-medium",
-                  PET_POLICY_LABELS[listing.pet_policy].color,
-                )}
-              >
-                {PET_POLICY_LABELS[listing.pet_policy].label}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <Cigarette
-              className={cn(
-                "w-5 h-5",
-                SMOKING_POLICY_LABELS[listing.smoking_policy].color,
-              )}
-            />
-            <div>
-              <p className="text-sm text-gray-500">Smoking</p>
-              <p
-                className={cn(
-                  "font-medium",
-                  SMOKING_POLICY_LABELS[listing.smoking_policy].color,
-                )}
-              >
-                {SMOKING_POLICY_LABELS[listing.smoking_policy].label}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <Calendar className="w-5 h-5 text-brand-600" />
-            <div>
-              <p className="text-sm text-gray-500">Lease Term</p>
-              <p className="font-medium text-gray-900">
-                {LEASE_TERM_LABELS[listing.lease_term]}
-                {listing.min_lease_months > 1 &&
-                  ` (Min ${listing.min_lease_months} months)`}
-              </p>
-            </div>
-          </div>
-
-          <div className="flex items-center gap-3 p-3 bg-gray-50 rounded-lg">
-            <CreditCard className="w-5 h-5 text-brand-600" />
-            <div>
-              <p className="text-sm text-gray-500">Payment Methods</p>
-              <p className="font-medium text-gray-900">
-                {listing.payment_methods
-                  .map((m) => PAYMENT_METHOD_LABELS[m] || m)
-                  .join(", ") || "Not specified"}
-              </p>
-            </div>
-          </div>
-        </div>
-      </CollapsibleSection>
-    </div>
-  );
-}
-
-// Collapsible section component
-interface CollapsibleSectionProps {
-  title: string;
-  icon: React.ReactNode;
-  isOpen: boolean;
-  onToggle: () => void;
-  count?: number;
-  children: React.ReactNode;
-}
-
-function CollapsibleSection({
-  title,
-  icon,
-  isOpen,
-  onToggle,
-  count,
-  children,
-}: CollapsibleSectionProps) {
-  const panelId = useId();
-  return (
-    <div data-part="section">
-      <h3>
-        <button
-          type="button"
-          onClick={onToggle}
-          aria-expanded={isOpen}
-          aria-controls={panelId}
-        >
-          <span>
-            {icon} {title}
-            {count ? (
-              <small className="font-normal text-gray-600">({count})</small>
-            ) : null}
-          </span>
-          {isOpen ? (
-            <ChevronUp size={18} aria-hidden="true" />
-          ) : (
-            <ChevronDown size={18} aria-hidden="true" />
           )}
-        </button>
-      </h3>
-      <div id={panelId} data-part="panel" hidden={!isOpen}>
-        {children}
-      </div>
+          {smokingPolicy && (
+            <div>
+              <dt>Smoking</dt>
+              <dd className={smokingPolicy.color}>{smokingPolicy.label}</dd>
+            </div>
+          )}
+          <div>
+            <dt>Lease</dt>
+            <dd>
+              {LEASE_TERM_LABELS[listing.lease_term] ?? "Not specified"}
+              {listing.min_lease_months > 1 &&
+                `, min ${listing.min_lease_months} months`}
+            </dd>
+          </div>
+          {paymentMethods && (
+            <div>
+              <dt>Pay by</dt>
+              <dd>{paymentMethods}</dd>
+            </div>
+          )}
+        </dl>
+      </section>
     </div>
   );
 }

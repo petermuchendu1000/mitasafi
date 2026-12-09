@@ -3,35 +3,39 @@
  */
 
 /**
- * What the amenities panel shows, and which sections are open on arrival.
+ * What a tenant is told about a property, and whether they have to tap for it.
  *
  * THE DEFECT THIS GUARDS
- *   listings.amenities holds two vocabularies. The listing wizard's checkbox
- *   list writes ids such as water_24_7; most rows hold the display text
- *   instead, such as "Borehole water". AMENITY_LABELS only ever knew the ids.
- *   The grouping silently dropped every value it could not resolve, while the
- *   count beside the heading counted the raw array, so a listing showed "(4)"
- *   above the words "No amenities listed".
+ *   listings.amenities holds two vocabularies. The listing wizard writes ids
+ *   such as water_24_7; the rows seeded into the database hold display text
+ *   instead, such as "Borehole water". The display map only ever knew the ids,
+ *   so the panel dropped every value it could not resolve while the count
+ *   beside the heading counted the raw array. A listing reported four
+ *   amenities above the words "No amenities listed".
  *
- *   It was quiet because the two vocabularies share a type, string[], and
- *   because the seven listings that happen to hold ids rendered perfectly.
+ *   It was quiet because both vocabularies are string[], and because the few
+ *   listings that do hold ids rendered perfectly.
  *
  * THE FIXTURE IS THE REAL VOCABULARY
- *   PRODUCTION_AMENITIES below is every distinct value in the amenities column
- *   on production, read with a grouped count. A test written against invented
- *   values would have passed before the fix as easily as after it, which is
- *   exactly how this shipped.
+ *   PRODUCTION_AMENITIES is every distinct value in the column on production,
+ *   read with a grouped count. A test written against invented values would
+ *   have passed before the fix as readily as after, which is how this shipped.
+ *
+ * THE LAYOUT
+ *   Four accordions became four open sections, each row one plain fact. There
+ *   is nothing to expand, so the assertions are about what is on the page, and
+ *   a section with nothing in it is not drawn at all.
  */
 
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { ListingDetails } from "../ListingDetails";
 import type { Listing } from "@/lib/listings/types";
 
 /**
  * Every distinct amenity value on production, most common first.
  *
- * Fourteen of them are display text with no id behind them, nine resolve to a
- * known id by their label or their slug, and seven are already ids.
+ * Fourteen are display text with no id behind them, nine resolve to a known id
+ * by their label or their slug, and seven are already ids.
  */
 const PRODUCTION_AMENITIES = [
   "Borehole water",
@@ -132,11 +136,12 @@ function listing(overrides: Partial<Listing> = {}): Listing {
   };
 }
 
-/** The panel belonging to a section, found through its own toggle. */
-function panelFor(title: string | RegExp) {
-  const toggle = screen.getByRole("button", { name: title });
-  const id = toggle.getAttribute("aria-controls")!;
-  return document.getElementById(id)!;
+/** The rows of a named section, as the text a person reads. */
+function rowsOf(heading: string): string[] {
+  const section = screen.getByRole("heading", { name: heading }).parentElement!;
+  return Array.from(section.querySelectorAll('[data-part="checks"] > li')).map(
+    (li) => li.textContent!.trim(),
+  );
 }
 
 describe("amenities stored as display text", () => {
@@ -150,87 +155,59 @@ describe("amenities stored as display text", () => {
 
   it("shows them rather than counting them and printing nothing", () => {
     render(<ListingDetails listing={listing({ amenities: stored })} />);
-    const panel = panelFor(/Amenities & Features/);
 
-    for (const value of stored) {
-      expect(within(panel).getByText(value)).toBeInTheDocument();
-    }
-    expect(within(panel).queryByText("No amenities listed")).toBeNull();
-  });
-
-  it("counts what it shows", () => {
-    render(<ListingDetails listing={listing({ amenities: stored })} />);
-    const panel = panelFor(/Amenities & Features/);
-
-    // Against the count of chips, not against the literal 4. The defect was a
-    // count of 4 over an empty panel, so a test asserting "(4)" passes on the
-    // broken code as readily as on the fixed code.
-    const chips = panel.querySelectorAll("span.rounded-full");
-    expect(chips).toHaveLength(stored.length);
-    expect(
-      screen.getByRole("button", { name: /Amenities & Features/ }),
-    ).toHaveTextContent(`(${chips.length})`);
-  });
-
-  it("prints no category heading when there is only one group", () => {
-    render(<ListingDetails listing={listing({ amenities: stored })} />);
-    const panel = panelFor(/Amenities & Features/);
-
-    // The chips have to be there first, or this passes on an empty panel.
-    expect(panel.querySelectorAll("span.rounded-full")).toHaveLength(
-      stored.length,
-    );
-    // The headings are the category keys. A single one over the whole list is
-    // noise, so none is drawn.
-    for (const category of [
-      "utilities",
-      "security",
-      "indoor",
-      "kitchen",
-      "building",
-    ]) {
-      expect(within(panel).queryByText(category)).toBeNull();
-    }
+    expect(rowsOf("What this place offers")).toEqual(stored);
+    expect(screen.queryByText("No amenities listed")).toBeNull();
   });
 });
 
 describe("amenities stored as ids", () => {
-  it("still shows their labels, grouped", () => {
+  it("are shown by their label", () => {
     render(
       <ListingDetails
         listing={listing({ amenities: ["water_24_7", "cctv", "hot_water"] })}
       />,
     );
-    const panel = panelFor(/Amenities & Features/);
 
-    expect(within(panel).getByText("24/7 Water Supply")).toBeInTheDocument();
-    expect(within(panel).getByText("CCTV Cameras")).toBeInTheDocument();
-    expect(within(panel).getByText("Hot Water")).toBeInTheDocument();
-    // Three categories, so the headings earn their place.
-    expect(within(panel).getByText("utilities")).toBeInTheDocument();
-    expect(within(panel).getByText("security")).toBeInTheDocument();
-    expect(within(panel).getByText("indoor")).toBeInTheDocument();
+    expect(rowsOf("What this place offers")).toEqual([
+      "24/7 Water Supply",
+      "CCTV Cameras",
+      "Hot Water (Shower)",
+    ]);
   });
 
-  it("heads the uncategorised group too, so it is not read as the one above", () => {
-    // Without a heading of its own, "Private garden" sits directly under the
-    // chips of the last headed group and reads as one of them.
+  it("are labelled even when only the wizard knows them", () => {
+    // water_included and electricity_kplc are selectable in the wizard and
+    // were absent from this component's own map. They used to be dropped, and
+    // then for one commit they reached a tenant as raw snake_case.
     render(
       <ListingDetails
-        listing={listing({ amenities: ["gym", "Private garden"] })}
+        listing={listing({
+          amenities: ["water_included", "electricity_kplc"],
+        })}
       />,
     );
-    const panel = panelFor(/Amenities & Features/);
-    const headings = Array.from(panel.querySelectorAll("h4")).map((h) =>
-      h.textContent?.trim(),
+
+    expect(rowsOf("What this place offers")).toEqual([
+      "Water Included in Rent",
+      "Electricity (KPLC)",
+    ]);
+  });
+
+  it("never shows an underscore to a tenant, whatever is stored", () => {
+    render(
+      <ListingDetails
+        listing={listing({ amenities: ["some_future_amenity"] })}
+      />,
     );
 
-    expect(headings).toEqual(["building", "other"]);
+    // Not a known id anywhere, so it is made readable rather than printed raw.
+    expect(rowsOf("What this place offers")).toEqual(["Some future amenity"]);
   });
 });
 
-describe("display text that names something the map knows", () => {
-  it("is resolved to the known label, by label or by slug", () => {
+describe("display text that names something the product knows", () => {
+  it("keeps the wording the landlord wrote", () => {
     render(
       <ListingDetails
         listing={listing({
@@ -238,79 +215,66 @@ describe("display text that names something the map knows", () => {
         })}
       />,
     );
-    const panel = panelFor(/Amenities & Features/);
 
-    // "Backup generator" matches the label of `generator`.
-    expect(within(panel).getByText("Backup Generator")).toBeInTheDocument();
-    // "Swimming pool" slugs to `swimming_pool`, an id.
-    expect(within(panel).getByText("Swimming Pool")).toBeInTheDocument();
-    // "Balcony" slugs to `balcony`, whose label differs from the stored text.
-    expect(within(panel).getByText("Balcony/Terrace")).toBeInTheDocument();
+    // Each is recognised, which is what makes a duplicate collapse below, and
+    // each keeps the wording the landlord wrote. `generator` is labelled
+    // "Backup Generator" and `balcony` "Balcony/Terrace", and neither label
+    // replaces the text that is already on the listing.
+    expect(rowsOf("What this place offers")).toEqual([
+      "Backup generator",
+      "Swimming pool",
+      "Balcony",
+    ]);
   });
 
   it("is not guessed at when nothing matches exactly", () => {
     render(<ListingDetails listing={listing({ amenities: ["Lift"] })} />);
-    const panel = panelFor(/Amenities & Features/);
 
-    // The map has `elevator`: "Elevator". Printing what the landlord wrote
+    // There is an `elevator`: "Elevator". Printing what the landlord wrote
     // beats deciding they meant something else.
-    expect(within(panel).getByText("Lift")).toBeInTheDocument();
-    expect(within(panel).queryByText("Elevator")).toBeNull();
+    expect(rowsOf("What this place offers")).toEqual(["Lift"]);
   });
 
-  it("shows one chip when both spellings of the same thing are stored", () => {
+  it("shows one row when both spellings of the same thing are stored", () => {
     render(
       <ListingDetails
         listing={listing({ amenities: ["Borehole", "borehole"] })}
       />,
     );
 
-    expect(screen.getAllByText("Borehole")).toHaveLength(1);
-    expect(
-      screen.getByRole("button", { name: /Amenities & Features/ }),
-    ).toHaveTextContent("(1)");
+    expect(rowsOf("What this place offers")).toEqual(["Borehole"]);
   });
 });
 
 describe("every value on production", () => {
-  it("reaches the page, and the count equals the chips", () => {
+  it("reaches the page", () => {
     render(
       <ListingDetails listing={listing({ amenities: PRODUCTION_AMENITIES })} />,
     );
-    const panel = panelFor(/Amenities & Features/);
+    const rows = rowsOf("What this place offers");
 
-    // Two pairs collapse into one chip each: "Borehole"/"borehole" and
+    // Two pairs collapse to one row each: "Borehole"/"borehole" and
     // "Balcony"/"balcony". Nothing else is dropped.
-    const chips = panel.querySelectorAll("span.rounded-full");
-    expect(chips).toHaveLength(PRODUCTION_AMENITIES.length - 2);
-    expect(
-      screen.getByRole("button", { name: /Amenities & Features/ }),
-    ).toHaveTextContent(`(${PRODUCTION_AMENITIES.length - 2})`);
+    expect(rows).toHaveLength(PRODUCTION_AMENITIES.length - 2);
 
-    // A sample from each of the three kinds, so a regression in any one of
-    // them fails here.
-    expect(within(panel).getByText("Shared drying area")).toBeInTheDocument();
-    expect(within(panel).getByText("Tiled Floors")).toBeInTheDocument();
-    expect(within(panel).getByText("24/7 Water Supply")).toBeInTheDocument();
+    // One from each of the three kinds, so a regression in any of them fails:
+    // text that matches nothing, text that matches a known id, and an id.
+    expect(rows).toContain("Shared drying area");
+    expect(rows).toContain("Tiled floors");
+    expect(rows).toContain("24/7 Water Supply");
   });
 
   it("is still honest about a listing with none", () => {
     render(<ListingDetails listing={listing({ amenities: [] })} />);
-    const panel = panelFor(/Amenities & Features/);
 
-    expect(within(panel).getByText("No amenities listed")).toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /Amenities & Features/ }),
-    ).not.toHaveTextContent("(0)");
+    expect(screen.getByText("No amenities listed")).toBeInTheDocument();
   });
 
   it("survives a null column and a non-string in the array", () => {
     const { unmount } = render(
       <ListingDetails listing={listing({ amenities: null })} />,
     );
-    expect(
-      within(panelFor(/Amenities & Features/)).getByText("No amenities listed"),
-    ).toBeInTheDocument();
+    expect(screen.getByText("No amenities listed")).toBeInTheDocument();
     unmount();
 
     render(
@@ -320,37 +284,167 @@ describe("every value on production", () => {
         })}
       />,
     );
+    expect(rowsOf("What this place offers")).toEqual(["Gym"]);
+  });
+});
+
+describe("utilities connected", () => {
+  it("lists what is there and nothing else", () => {
+    render(
+      <ListingDetails
+        listing={listing({
+          utilities: {
+            water: "24_7",
+            has_storage: true,
+            backup_power: "full",
+            internet_ready: true,
+            isps: ["safaricom", "other"],
+          },
+          parking: "covered",
+          parking_spaces: 2,
+          service_charge: 5000,
+        })}
+      />,
+    );
+
+    expect(rowsOf("Utilities connected")).toEqual([
+      "24/7 Water Supply",
+      "Water tank",
+      "Full Backup Power",
+      // "other" is dropped rather than printed: it tells a tenant nothing.
+      "Fibre ready (Safaricom Fibre)",
+      "Covered Parking (2)",
+      "Service charge",
+    ]);
+  });
+
+  it("is not drawn at all when nothing is connected", () => {
+    render(<ListingDetails listing={listing()} />);
+
+    // The old version printed four headings and "Not specified" under each.
     expect(
-      screen.getByRole("button", { name: /Amenities & Features/ }),
-    ).toHaveTextContent("(1)");
+      screen.queryByRole("heading", { name: "Utilities connected" }),
+    ).toBeNull();
+    expect(screen.queryByText("Not specified")).toBeNull();
+  });
+
+  it("says Fibre ready with no provider rather than an empty bracket", () => {
+    render(
+      <ListingDetails
+        listing={listing({ utilities: { internet_ready: true, isps: [] } })}
+      />,
+    );
+
+    expect(rowsOf("Utilities connected")).toEqual(["Fibre ready"]);
+  });
+});
+
+describe("security", () => {
+  it("lists only the measures in place", () => {
+    render(
+      <ListingDetails
+        listing={listing({
+          security_features: {
+            guard: "24_hour",
+            cctv: "none",
+            access_control: "biometric",
+          },
+        })}
+      />,
+    );
+
+    // cctv is "none", so no row claims there is no CCTV.
+    expect(rowsOf("Security")).toEqual([
+      "24-Hour Security",
+      "Biometric Access",
+    ]);
+  });
+
+  it("is not drawn when there are none", () => {
+    render(<ListingDetails listing={listing()} />);
+
+    expect(screen.queryByRole("heading", { name: "Security" })).toBeNull();
+  });
+});
+
+describe("house rules", () => {
+  it("answers the questions a tenant has", () => {
+    render(
+      <ListingDetails
+        listing={listing({
+          pet_policy: "small_only",
+          smoking_policy: "balcony_only",
+          lease_term: "fixed",
+          min_lease_months: 12,
+          payment_methods: ["mpesa", "bank"],
+        })}
+      />,
+    );
+    const rules = screen
+      .getByRole("heading", { name: "House rules" })
+      .parentElement!.querySelector('[data-part="rules"]')!;
+
+    expect(
+      within(rules as HTMLElement).getByText("Small Pets Only"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules as HTMLElement).getByText("Balcony Only"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules as HTMLElement).getByText("Fixed Term, min 12 months"),
+    ).toBeInTheDocument();
+    expect(
+      within(rules as HTMLElement).getByText("M-Pesa, Bank Transfer"),
+    ).toBeInTheDocument();
+  });
+
+  it("loses one row rather than the page when a policy is unrecognised", () => {
+    // These are read straight off columns. An unguarded lookup on the label
+    // map threw, which takes the whole listing page down.
+    expect(() =>
+      render(
+        <ListingDetails
+          listing={listing({
+            pet_policy: "unknown" as Listing["pet_policy"],
+            smoking_policy: null as unknown as Listing["smoking_policy"],
+            lease_term: "weird" as Listing["lease_term"],
+          })}
+        />,
+      ),
+    ).not.toThrow();
+
+    expect(
+      screen.getByRole("heading", { name: "House rules" }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Not specified")).toBeInTheDocument();
   });
 });
 
 describe("the sections on arrival", () => {
-  it("are all open, so nothing has to be tapped to be read", () => {
-    render(<ListingDetails listing={listing({ amenities: ["Gym"] })} />);
+  it("need no tap to be read", () => {
+    render(
+      <ListingDetails
+        listing={listing({
+          amenities: ["Gym"],
+          utilities: { water: "24_7" },
+          security_features: { guard: "daytime" },
+        })}
+      />,
+    );
 
-    for (const title of [
-      /Amenities & Features/,
-      /Utilities & Infrastructure/,
-      /^Security$/,
-      /House Rules & Policies/,
+    for (const heading of [
+      "What this place offers",
+      "Utilities connected",
+      "Security",
+      "House rules",
     ]) {
-      expect(screen.getByRole("button", { name: title })).toHaveAttribute(
-        "aria-expanded",
-        "true",
-      );
-      expect(panelFor(title)).not.toHaveAttribute("hidden");
+      expect(screen.getByRole("heading", { name: heading })).toBeVisible();
     }
-  });
-
-  it("still fold away", () => {
-    render(<ListingDetails listing={listing({ amenities: ["Gym"] })} />);
-    const toggle = screen.getByRole("button", { name: /^Security$/ });
-
-    fireEvent.click(toggle);
-
-    expect(toggle).toHaveAttribute("aria-expanded", "false");
-    expect(panelFor(/^Security$/)).toHaveAttribute("hidden");
+    // Nothing in these sections is behind a disclosure control any more. The
+    // only one left on the page belongs to the description.
+    expect(screen.queryAllByRole("button", { expanded: true })).toHaveLength(0);
+    expect(screen.queryAllByRole("button", { expanded: false })).toHaveLength(
+      0,
+    );
   });
 });
