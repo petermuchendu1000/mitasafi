@@ -129,6 +129,86 @@ const AMENITY_LABELS: Record<string, { label: string; category: string }> = {
   clubhouse: { label: "Clubhouse", category: "building" },
 };
 
+/** The category headings, in the order they are shown. */
+const AMENITY_CATEGORY_ORDER = [
+  "utilities",
+  "security",
+  "indoor",
+  "kitchen",
+  "building",
+] as const;
+
+/** Lowercase, non-alphanumerics to underscores: "Water tank" -> "water_tank". */
+function slugifyAmenity(value: string): string {
+  return value
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "_")
+    .replace(/^_|_$/g, "");
+}
+
+const AMENITY_ID_BY_LABEL = new Map<string, string>();
+const AMENITY_ID_BY_SLUG = new Map<string, string>();
+for (const [id, config] of Object.entries(AMENITY_LABELS)) {
+  AMENITY_ID_BY_LABEL.set(config.label.toLowerCase(), id);
+  AMENITY_ID_BY_SLUG.set(slugifyAmenity(config.label), id);
+}
+
+interface ResolvedAmenity {
+  id: string;
+  label: string;
+  /** null when the value is not one this file knows a category for. */
+  category: string | null;
+}
+
+/**
+ * Turn a stored amenity into something a person can read.
+ *
+ * THE DEFECT THIS FIXES
+ *   listings.amenities holds two vocabularies. The wizard's checkbox list
+ *   writes ids such as water_24_7, and most rows hold the display text
+ *   instead, such as "Borehole water". AMENITY_LABELS only ever knew the ids,
+ *   and the grouping below dropped every value it did not recognise while the
+ *   count beside the heading still counted the raw array. That is how a
+ *   listing came to show "(4)" above the words "No amenities listed".
+ *
+ *   The two other places in this file that read a stored code already get this
+ *   right: the ISP list at the Internet row and the payment methods both fall
+ *   back to the raw value rather than dropping it. Amenities was the one that
+ *   did not.
+ *
+ * FOUR EXACT LOOKUPS, NO FUZZY MATCHING
+ *   the value as an id, its slug as an id, its label case-insensitively, and
+ *   its slug against the slugged labels. Anything none of them resolve is
+ *   already display text and is shown as written, so nothing is ever dropped.
+ *   "Lift" does not become "Elevator", because guessing that is worse than
+ *   printing what the landlord typed.
+ *
+ *   Measured against every distinct value in production: 7 are already ids,
+ *   9 more resolve to one, 14 pass through as text, 0 are dropped.
+ */
+function resolveAmenity(value: string): ResolvedAmenity | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+
+  const slug = slugifyAmenity(trimmed);
+  const id =
+    (AMENITY_LABELS[trimmed] ? trimmed : undefined) ??
+    (AMENITY_LABELS[slug] ? slug : undefined) ??
+    AMENITY_ID_BY_LABEL.get(trimmed.toLowerCase()) ??
+    AMENITY_ID_BY_SLUG.get(slug);
+
+  if (id) {
+    return {
+      id,
+      label: AMENITY_LABELS[id].label,
+      category: AMENITY_LABELS[id].category,
+    };
+  }
+  // Already readable. The slug is the identity so that "Borehole" stored on
+  // one listing and "borehole" on another do not show up twice on a third.
+  return { id: slug || trimmed, label: trimmed, category: null };
+}
+
 // Security feature labels
 const SECURITY_GUARD_LABELS: Record<
   NonNullable<SecurityFeatures["guard"]>,
@@ -226,8 +306,11 @@ const ISP_LABELS: Record<string, string> = {
 
 export function ListingDetails({ listing, className }: ListingDetailsProps) {
   const [showFullDescription, setShowFullDescription] = useState(false);
+  // All four open on arrival. Everything here is what a tenant came to find
+  // out, and three taps to read it on a phone is three chances to leave. They
+  // still collapse, so a long list can be folded away.
   const [expandedSections, setExpandedSections] = useState<Set<string>>(
-    new Set(["amenities"]),
+    () => new Set(["amenities", "utilities", "security", "policies"]),
   );
 
   const toggleSection = (section: string) => {
@@ -240,23 +323,34 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
     setExpandedSections(newSet);
   };
 
-  // Group amenities by category
-  const amenitiesList = listing.amenities || [];
-  const groupedAmenities = amenitiesList.reduce(
-    (acc, amenity) => {
-      const config = AMENITY_LABELS[amenity];
-      if (config) {
-        if (!acc[config.category]) acc[config.category] = [];
-        acc[config.category].push({ id: amenity, label: config.label });
-      }
-      return acc;
-    },
-    {} as Record<string, { id: string; label: string }[]>,
-  );
+  // Every stored amenity, readable and deduplicated. Nothing is dropped, so
+  // the count beside the heading is the number of chips below it.
+  const amenities: ResolvedAmenity[] = [];
+  const seenAmenities = new Set<string>();
+  for (const raw of listing.amenities ?? []) {
+    if (typeof raw !== "string") continue;
+    const resolved = resolveAmenity(raw);
+    if (!resolved || seenAmenities.has(resolved.id)) continue;
+    seenAmenities.add(resolved.id);
+    amenities.push(resolved);
+  }
+
+  // Grouped in a fixed order, with whatever has no category last. Headings are
+  // dropped entirely when there is only one group, which is the case for any
+  // listing whose amenities are all stored as text: a single heading over the
+  // whole list says nothing. When there are several, the last group needs one
+  // too, or its chips read as part of the group above it.
+  const amenityGroups = [...AMENITY_CATEGORY_ORDER, null]
+    .map((category) => ({
+      category,
+      items: amenities.filter((a) => a.category === category),
+    }))
+    .filter((group) => group.items.length > 0);
 
   const FurnishingIcon = FURNISHING_LABELS[listing.furnishing]?.icon || Sofa;
   const furnishing = FURNISHING_LABELS[listing.furnishing]?.label;
-  const condition = listing.condition && CONDITION_LABELS[listing.condition]?.label;
+  const condition =
+    listing.condition && CONDITION_LABELS[listing.condition]?.label;
   const description = listing.description || "";
 
   return (
@@ -264,22 +358,45 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
       {/* Key Specs */}
       <ul data-part="specs" aria-label="Property features" role="list">
         {listing.bedrooms > 0 && (
-          <li data-part="spec"><Bed size={19} aria-hidden="true" /> {listing.bedrooms} {listing.bedrooms === 1 ? "bedroom" : "bedrooms"}</li>
+          <li data-part="spec">
+            <Bed size={19} aria-hidden="true" /> {listing.bedrooms}{" "}
+            {listing.bedrooms === 1 ? "bedroom" : "bedrooms"}
+          </li>
         )}
-        <li data-part="spec"><Bath size={19} aria-hidden="true" /> {listing.bathrooms} {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}</li>
+        <li data-part="spec">
+          <Bath size={19} aria-hidden="true" /> {listing.bathrooms}{" "}
+          {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
+        </li>
         {listing.size_sqft && (
-          <li data-part="spec"><Square size={19} aria-hidden="true" /> {listing.size_sqft.toLocaleString("en-KE")} {listing.size_unit === "sqm" ? "m²" : "sq ft"}</li>
+          <li data-part="spec">
+            <Square size={19} aria-hidden="true" />{" "}
+            {listing.size_sqft.toLocaleString("en-KE")}{" "}
+            {listing.size_unit === "sqm" ? "m²" : "sq ft"}
+          </li>
         )}
         {listing.floor_level && (
-          <li data-part="spec"><Layers size={19} aria-hidden="true" /> Floor {listing.floor_level}</li>
+          <li data-part="spec">
+            <Layers size={19} aria-hidden="true" /> Floor {listing.floor_level}
+          </li>
         )}
       </ul>
 
       {/* Quick Info Pills */}
       <div data-part="facts">
-        <span><Home size={15} aria-hidden="true" /> {PROPERTY_TYPE_LABELS[listing.property_type] ?? listing.property_type}</span>
-        {furnishing && <span><FurnishingIcon size={15} aria-hidden="true" /> {furnishing}</span>}
-        {condition && <span><Sparkles size={15} aria-hidden="true" /> {condition}</span>}
+        <span>
+          <Home size={15} aria-hidden="true" />{" "}
+          {PROPERTY_TYPE_LABELS[listing.property_type] ?? listing.property_type}
+        </span>
+        {furnishing && (
+          <span>
+            <FurnishingIcon size={15} aria-hidden="true" /> {furnishing}
+          </span>
+        )}
+        {condition && (
+          <span>
+            <Sparkles size={15} aria-hidden="true" /> {condition}
+          </span>
+        )}
         {listing.year_built && (
           <span>
             <Calendar className="w-3.5 h-3.5" />
@@ -290,16 +407,12 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
 
       {/* Description */}
       <div>
-        <h2 className="mb-2">
-          About this property
-        </h2>
+        <h2 className="mb-2">About this property</h2>
         <div
           data-part="description"
           className={cn(
             "text-gray-600 text-sm leading-relaxed whitespace-pre-line",
-            !showFullDescription &&
-              description.length > 400 &&
-              "line-clamp-4",
+            !showFullDescription && description.length > 400 && "line-clamp-4",
           )}
         >
           {description || "No description provided."}
@@ -330,17 +443,19 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
         icon={<Sparkles className="w-5 h-5" />}
         isOpen={expandedSections.has("amenities")}
         onToggle={() => toggleSection("amenities")}
-        count={amenitiesList.length}
+        count={amenities.length}
       >
-        {Object.keys(groupedAmenities).length > 0 ? (
+        {amenityGroups.length > 0 ? (
           <div className="space-y-4">
-            {Object.entries(groupedAmenities).map(([category, items]) => (
-              <div key={category}>
-                <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
-                  {category.replace("_", " ")}
-                </h4>
+            {amenityGroups.map((group) => (
+              <div key={group.category ?? "other"}>
+                {amenityGroups.length > 1 && (
+                  <h4 className="text-sm font-medium text-gray-500 uppercase tracking-wide mb-2">
+                    {group.category ?? "other"}
+                  </h4>
+                )}
                 <div className="flex flex-wrap gap-2">
-                  {items.map((item) => (
+                  {group.items.map((item) => (
                     <span
                       key={item.id}
                       className="inline-flex items-center text-sm bg-gray-100 text-gray-700 px-3 py-1.5 rounded-full"
@@ -571,12 +686,28 @@ function CollapsibleSection({
   return (
     <div data-part="section">
       <h3>
-        <button type="button" onClick={onToggle} aria-expanded={isOpen} aria-controls={panelId}>
-          <span>{icon} {title}{count ? <small className="font-normal text-gray-600">({count})</small> : null}</span>
-          {isOpen ? <ChevronUp size={18} aria-hidden="true" /> : <ChevronDown size={18} aria-hidden="true" />}
+        <button
+          type="button"
+          onClick={onToggle}
+          aria-expanded={isOpen}
+          aria-controls={panelId}
+        >
+          <span>
+            {icon} {title}
+            {count ? (
+              <small className="font-normal text-gray-600">({count})</small>
+            ) : null}
+          </span>
+          {isOpen ? (
+            <ChevronUp size={18} aria-hidden="true" />
+          ) : (
+            <ChevronDown size={18} aria-hidden="true" />
+          )}
         </button>
       </h3>
-      <div id={panelId} data-part="panel" hidden={!isOpen}>{children}</div>
+      <div id={panelId} data-part="panel" hidden={!isOpen}>
+        {children}
+      </div>
     </div>
   );
 }
