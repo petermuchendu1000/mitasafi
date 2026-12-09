@@ -55,6 +55,25 @@ export interface LandlordInfo {
   full_name: string | null;
   avatar_url: string | null;
   is_verified: boolean;
+
+  /**
+   * The landlord's number with the last four digits replaced by dots, e.g.
+   * "+254 742 42••••", or null when there is no number on file.
+   *
+   * This is the ONLY form of the number that reaches the browser. The full
+   * number is returned by POST /api/inquiries with reveal_contact set, once
+   * the enquirer has given their own name and number. Do not add a field here
+   * for the full number: the page payload is public, so anything in it is
+   * published, and listing a landlord's direct line next to their address is
+   * the exact exposure profiles_public was narrowed to prevent.
+   */
+  phone_mask: string | null;
+
+  /**
+   * How many other active listings this landlord has, excluding the one being
+   * viewed. Drives the "See N other homes" link, which is hidden at 0.
+   */
+  other_listings: number;
 }
 
 // Full listing with parsed JSON fields

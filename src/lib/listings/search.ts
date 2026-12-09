@@ -42,6 +42,13 @@ export interface SearchParams {
 
   // Search query
   query?: string;
+
+  /**
+   * One landlord's homes only. Set by /landlords/[id], which is reached from
+   * the "See N other homes" link on a listing's contact card. Not a filter the
+   * search UI exposes: a landlord id is not something a tenant would type.
+   */
+  landlordId?: string;
 }
 
 export interface SearchResult {
@@ -118,6 +125,7 @@ export async function searchListings(
     limit = 12,
     sortBy = "newest",
     query,
+    landlordId,
   } = params;
 
   try {
@@ -231,6 +239,10 @@ export async function searchListings(
 
     if (hasTour === true) {
       queryBuilder = queryBuilder.eq("has_tour", true);
+    }
+
+    if (landlordId) {
+      queryBuilder = queryBuilder.eq("landlord_id", landlordId);
     }
 
     // Text search in title and description

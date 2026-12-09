@@ -1,8 +1,8 @@
 /**
  * Inquiries API Route
- * 
+ *
  * POST /api/inquiries
- * 
+ *
  * Creates an inquiry (lead) - works for BOTH public and authenticated users.
  * No login required to contact a landlord.
  */
@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { sendInquiryNotification } from "@/lib/email";
+import { toE164Kenyan, whatsappLink } from "@/lib/listings/phone";
 
 interface InquiryRequestBody {
   listing_id: string;
@@ -28,30 +29,69 @@ interface InquiryRequestBody {
   user_id?: string | null;
   // Source tracking
   source?: string;
+  /**
+   * Set by the "Show contact" button on the listing page. The lead is written
+   * exactly as it would be for any other enquiry; the only difference is that
+   * the response then carries the landlord's number.
+   *
+   * This is the whole contact gate. The listing page only ever holds a mask
+   * (see landlordContactFacts in lib/listings/get-listing.ts), so the number
+   * cannot be read out of the page source: it exists nowhere in the browser
+   * until this route has recorded who asked for it.
+   */
+  reveal_contact?: boolean;
+}
+
+/**
+ * The landlord's number, for a request that has earned it.
+ *
+ * Read with the service-role client because no client-reachable view carries a
+ * phone, and returned only after the lead row exists. Degrades to nulls rather
+ * than throwing: a failed reveal should leave the enquiry recorded.
+ */
+async function revealLandlordContact(
+  // eslint-disable-next-line @typescript-eslint/no-explicit-any
+  adminSupabase: any,
+  landlordId: string,
+): Promise<{ phone: string | null; whatsapp: string | null }> {
+  try {
+    const { data } = await adminSupabase
+      .from("profiles")
+      .select("phone")
+      .eq("id", landlordId)
+      .maybeSingle();
+    const raw = (data as { phone: string | null } | null)?.phone ?? null;
+    return { phone: toE164Kenyan(raw), whatsapp: whatsappLink(raw) };
+  } catch (error) {
+    console.error("[Inquiries API] Contact reveal failed:", error);
+    return { phone: null, whatsapp: null };
+  }
 }
 
 export async function POST(request: NextRequest) {
   try {
     const body: InquiryRequestBody = await request.json();
 
-    console.log("[Inquiries API] Received request:", {
-      listing_id: body.listing_id,
-      landlord_id: body.landlord_id,
-      phone: body.phone,
-    });
+    // The enquirer's own phone number used to be logged here. It is personal
+    // data belonging to someone who has not asked for it to be stored in a log
+    // aggregator, so only the listing id is recorded now.
+    console.log(
+      "[Inquiries API] Received request for listing:",
+      body.listing_id,
+    );
 
     // Validate required fields
     if (!body.listing_id) {
       return NextResponse.json(
         { error: "Listing ID is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     if (!body.landlord_id) {
       return NextResponse.json(
         { error: "Landlord ID is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -59,7 +99,7 @@ export async function POST(request: NextRequest) {
     if (!body.phone?.trim()) {
       return NextResponse.json(
         { error: "Phone number is required" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -67,23 +107,30 @@ export async function POST(request: NextRequest) {
     if (body.email?.trim() && !body.email.includes("@")) {
       return NextResponse.json(
         { error: "Please provide a valid email address" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     // Use admin client to verify listing (bypasses RLS for reliable check)
     console.log("[Inquiries API] Creating admin client...");
     const adminSupabase = createAdminClient();
-    console.log("[Inquiries API] Admin client created, querying listing:", body.listing_id);
-    
+    console.log(
+      "[Inquiries API] Admin client created, querying listing:",
+      body.listing_id,
+    );
+
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: listingData, error: listingError } = await (adminSupabase as any)
+    const { data: listingData, error: listingError } = await (
+      adminSupabase as any
+    )
       .from("listings")
       .select("id, landlord_id, title, area, status, inquiries_count")
       .eq("id", body.listing_id)
       .single();
 
-    console.log("[Inquiries API] Query result:", { listingData, listingError });
+    if (listingError) {
+      console.log("[Inquiries API] Listing lookup error:", listingError.code);
+    }
 
     interface ListingResult {
       id: string;
@@ -97,21 +144,18 @@ export async function POST(request: NextRequest) {
     const listing = listingData as ListingResult | null;
 
     if (listingError || !listing) {
-      console.error("Listing query failed:", { 
-        listing_id: body.listing_id, 
+      console.error("Listing query failed:", {
+        listing_id: body.listing_id,
         error: listingError?.message || "No listing found",
-        code: listingError?.code 
+        code: listingError?.code,
       });
-      return NextResponse.json(
-        { error: "Listing not found" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Listing not found" }, { status: 404 });
     }
 
     if (listing.status !== "active") {
       return NextResponse.json(
         { error: "This listing is no longer accepting inquiries" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
@@ -119,13 +163,43 @@ export async function POST(request: NextRequest) {
     if (body.user_id && body.user_id === listing.landlord_id) {
       return NextResponse.json(
         { error: "You cannot inquire on your own listing" },
-        { status: 400 }
+        { status: 400 },
       );
     }
 
     // Rate limiting check for the same contact on same listing (1 per hour)
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000).toISOString();
-    
+
+    // A reveal request from someone who already left their details on this
+    // listing in the last hour is not spam, it is the same person coming back
+    // to the number they already earned -- a phone that locked up for an hour
+    // after one tap would read as a broken button. So the rate limit still
+    // stops a second lead row being written, but the number is still returned.
+    if (body.reveal_contact) {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data: alreadyAsked } = await (adminSupabase as any)
+        .from("inquiries")
+        .select("id")
+        .eq("listing_id", body.listing_id)
+        .eq("phone", body.phone)
+        .gte("created_at", oneHourAgo)
+        .limit(1);
+
+      if (alreadyAsked && alreadyAsked.length > 0) {
+        const contact = await revealLandlordContact(
+          adminSupabase,
+          listing.landlord_id,
+        );
+        return NextResponse.json({
+          success: true,
+          inquiry_id: alreadyAsked[0].id,
+          message: "Contact details unlocked",
+          landlord_phone: contact.phone,
+          landlord_whatsapp: contact.whatsapp,
+        });
+      }
+    }
+
     // Check by email if provided
     if (body.email) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -139,8 +213,11 @@ export async function POST(request: NextRequest) {
 
       if (existingByEmail && existingByEmail.length > 0) {
         return NextResponse.json(
-          { error: "You've already sent an inquiry recently. Please wait before sending another." },
-          { status: 429 }
+          {
+            error:
+              "You've already sent an inquiry recently. Please wait before sending another.",
+          },
+          { status: 429 },
         );
       }
     }
@@ -158,16 +235,20 @@ export async function POST(request: NextRequest) {
 
       if (existingByPhone && existingByPhone.length > 0) {
         return NextResponse.json(
-          { error: "You've already sent an inquiry recently. Please wait before sending another." },
-          { status: 429 }
+          {
+            error:
+              "You've already sent an inquiry recently. Please wait before sending another.",
+          },
+          { status: 429 },
         );
       }
     }
 
     // Derive name from email or phone if not provided
-    const derivedName = body.name?.trim() 
-      || (body.email ? body.email.split("@")[0] : null)
-      || (body.phone ? `User ${body.phone.slice(-4)}` : "Anonymous");
+    const derivedName =
+      body.name?.trim() ||
+      (body.email ? body.email.split("@")[0] : null) ||
+      (body.phone ? `User ${body.phone.slice(-4)}` : "Anonymous");
 
     // Create inquiry record
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -194,7 +275,7 @@ export async function POST(request: NextRequest) {
       console.error("Error creating inquiry:", insertError);
       return NextResponse.json(
         { error: "Failed to send inquiry. Please try again." },
-        { status: 500 }
+        { status: 500 },
       );
     }
 
@@ -229,21 +310,33 @@ export async function POST(request: NextRequest) {
         requestViewing: body.request_viewing || false,
         preferredTime: body.preferred_viewing_time || null,
         preferredDay: body.preferred_viewing_day || null,
-      }).catch(err => {
+      }).catch((err) => {
         console.error("[Inquiry] Failed to send email notification:", err);
       });
     }
 
+    const contact = body.reveal_contact
+      ? await revealLandlordContact(adminSupabase, listing.landlord_id)
+      : null;
+
     return NextResponse.json({
       success: true,
       inquiry_id: inquiry.id,
-      message: "Inquiry sent successfully",
+      message: contact
+        ? "Contact details unlocked"
+        : "Inquiry sent successfully",
+      ...(contact
+        ? {
+            landlord_phone: contact.phone,
+            landlord_whatsapp: contact.whatsapp,
+          }
+        : {}),
     });
   } catch (error) {
     console.error("Inquiry API error:", error);
     return NextResponse.json(
       { error: "An unexpected error occurred" },
-      { status: 500 }
+      { status: 500 },
     );
   }
 }

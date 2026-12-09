@@ -6,7 +6,9 @@
  */
 
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveListingRef } from "./id-prefix";
+import { maskPhone } from "./phone";
 import type { Listing, LandlordInfo, PropertyType } from "./types";
 import {
   parseListingPhotos,
@@ -118,6 +120,65 @@ interface RawListingData {
 }
 
 /**
+ * The two facts the contact card needs that profiles_public cannot give it:
+ * a mask of the landlord's number, and how many other homes they have listed.
+ *
+ * The phone is read with the service-role client because it has to be. A
+ * browser cannot reach it: profiles has exactly three RLS policies and its
+ * SELECT one is `auth.uid() = id`, and profiles_public deliberately exposes
+ * only id, full_name, avatar_url and is_verified. Widening either one to carry
+ * a phone would publish every landlord's direct line to anyone holding the
+ * anon key, which is the exposure 20260335000000 was written to close.
+ *
+ * So the number is read here, on the server, and maskPhone() runs on it before
+ * it is returned. Only the mask crosses to the browser. The full number is
+ * served by POST /api/inquiries with reveal_contact set, after the enquirer
+ * has given their own name and number and a lead row exists.
+ *
+ * The listing count needs no privilege: active listings are publicly readable,
+ * so it goes through the caller's own client.
+ *
+ * Everything here is best-effort. createAdminClient() throws outright when
+ * SUPABASE_SERVICE_ROLE_KEY is absent, which is the normal state in a local
+ * build and in tests, and a blank contact panel must never take down the
+ * listing page. Both reads are therefore wrapped and both failures degrade to
+ * a null mask and a zero count.
+ */
+async function landlordContactFacts(
+  landlordId: string,
+  currentListingId: string,
+): Promise<{ mask: string | null; otherListings: number }> {
+  let mask: string | null = null;
+  let otherListings = 0;
+
+  try {
+    const { data } = await createAdminClient()
+      .from("profiles")
+      .select("phone")
+      .eq("id", landlordId)
+      .maybeSingle();
+    mask = maskPhone((data as { phone: string | null } | null)?.phone);
+  } catch (error) {
+    console.error("[Listings] landlord phone mask unavailable:", error);
+  }
+
+  try {
+    const supabase = await createClient();
+    const { count } = await supabase
+      .from("listings_public")
+      .select("id", { count: "exact", head: true })
+      .eq("landlord_id", landlordId)
+      .eq("status", "active")
+      .neq("id", currentListingId);
+    otherListings = count ?? 0;
+  } catch (error) {
+    console.error("[Listings] landlord listing count unavailable:", error);
+  }
+
+  return { mask, otherListings };
+}
+
+/**
  * Fetch a listing by ID (server-side)
  * Includes landlord profile info and increments view count
  */
@@ -213,11 +274,17 @@ export async function getListingById(
         // A missing landlord card must not blank the whole listing.
         console.error("[Listings] landlord lookup failed:", landlordError);
       } else if (landlordRow?.id) {
+        const { mask, otherListings } = await landlordContactFacts(
+          landlordRow.id,
+          listingId,
+        );
         profileData = {
           id: landlordRow.id,
           full_name: landlordRow.full_name,
           avatar_url: landlordRow.avatar_url,
           is_verified: landlordRow.is_verified ?? false,
+          phone_mask: mask,
+          other_listings: otherListings,
         };
       }
     }

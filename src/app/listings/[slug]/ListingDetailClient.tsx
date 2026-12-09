@@ -322,7 +322,10 @@ export function ListingDetailClient({
                 hideExactAddress={listing.hide_exact_address}
               />
               {listing.landlord && (
-                <ListingLandlord landlord={listing.landlord} />
+                <ListingLandlord
+                  landlord={listing.landlord}
+                  listingId={listing.id}
+                />
               )}
             </div>
           </div>
