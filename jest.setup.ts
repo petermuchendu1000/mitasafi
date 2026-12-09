@@ -29,6 +29,15 @@ jest.mock("@/lib/supabase/client", () => ({
         data: { user: { id: "test-user-id", email: "test@example.com" } },
         error: null,
       }),
+      // Signed out by default. useSignedIn reads this to decide whether a
+      // navbar draws "Log in" or an account link, so leaving it off meant the
+      // hook threw and fell back to signed out, which looked like a pass for
+      // the wrong reason. A test that wants the signed-in branch overrides the
+      // module mock itself; see HomeNavbar.auth.test.tsx.
+      getSession: jest.fn().mockResolvedValue({
+        data: { session: null },
+        error: null,
+      }),
       // Without this, every component that subscribes to auth state throws
       // "supabase.auth.onAuthStateChange is not a function" on mount, and the render
       // fails as an opaque AggregateError. That made Navbar, NotificationCenter and
@@ -53,11 +62,9 @@ jest.mock("@/lib/supabase/client", () => ({
         upload: jest
           .fn()
           .mockResolvedValue({ data: { path: "test-path" }, error: null }),
-        getPublicUrl: jest
-          .fn()
-          .mockReturnValue({
-            data: { publicUrl: "https://test.com/image.jpg" },
-          }),
+        getPublicUrl: jest.fn().mockReturnValue({
+          data: { publicUrl: "https://test.com/image.jpg" },
+        }),
         remove: jest.fn().mockResolvedValue({ data: null, error: null }),
       })),
     },

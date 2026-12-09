@@ -14,6 +14,7 @@
 import { useState, useEffect, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
+import { useSignedIn } from "@/hooks/useSignedIn";
 import { cn } from "@/lib/utils";
 
 // =============================================================================
@@ -33,6 +34,11 @@ const NAV_LINKS = [
 const AUTH_LINKS = {
   login: { label: "Log In", href: "/login" },
   signup: { label: "Get Started", href: "/signup" },
+  /**
+   * What a signed-in person gets instead. /dashboard routes by role, so one
+   * link is right for a tenant, a landlord and a provider alike.
+   */
+  account: { label: "Dashboard", href: "/dashboard" },
 } as const;
 
 /** Scroll threshold (px) for transparent → solid transition */
@@ -76,6 +82,11 @@ function getIsScrolledOnServer(): boolean {
 }
 
 export function ServicesNavbar() {
+  // This header took no props and read no session at all, so a signed-in
+  // customer browsing /services was told to log in and get started. Both links
+  // were also dead ends: proxy.ts:303 sends anyone who already holds a role
+  // from /login and /signup straight back to /dashboard.
+  const signedIn = useSignedIn();
   const isScrolled = useSyncExternalStore(
     subscribeToScroll,
     getIsScrolled,
@@ -154,31 +165,43 @@ export function ServicesNavbar() {
           </div>
 
           {/* ── Desktop Auth ──────────────────────────────────────── */}
+          {/*
+            Nothing is drawn while signedIn is null, which is the server render
+            and the first client frame. Either claim would be a guess printed on
+            the page: a signed-in person told to log in again, or a visitor
+            offered a dashboard they cannot open.
+          */}
           <div className="hidden lg:flex items-center gap-3">
-            <Link
-              href={AUTH_LINKS.login.href}
-              className={cn(
-                "px-4 py-2 text-sm font-medium rounded-lg transition-colors",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                isScrolled
-                  ? "text-gray-700 hover:text-brand-600 hover:bg-gray-100"
-                  : "text-white/90 hover:text-white hover:bg-white/10",
-              )}
-            >
-              {AUTH_LINKS.login.label}
-            </Link>
-            <Link
-              href={AUTH_LINKS.signup.href}
-              className={cn(
-                "inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200",
-                "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-                isScrolled
-                  ? "action-primary focus-visible:ring-brand-700"
-                  : "bg-white text-cta-700 hover:bg-white/90 focus-visible:ring-white",
-              )}
-            >
-              {AUTH_LINKS.signup.label}
-            </Link>
+            {signedIn === false && (
+              <Link
+                href={AUTH_LINKS.login.href}
+                className={cn(
+                  "px-4 py-2 text-sm font-medium rounded-lg transition-colors",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
+                  isScrolled
+                    ? "text-gray-700 hover:text-brand-600 hover:bg-gray-100"
+                    : "text-white/90 hover:text-white hover:bg-white/10",
+                )}
+              >
+                {AUTH_LINKS.login.label}
+              </Link>
+            )}
+            {signedIn !== null && (
+              <Link
+                href={
+                  signedIn ? AUTH_LINKS.account.href : AUTH_LINKS.signup.href
+                }
+                className={cn(
+                  "inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200",
+                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
+                  isScrolled
+                    ? "action-primary focus-visible:ring-brand-700"
+                    : "bg-white text-cta-700 hover:bg-white/90 focus-visible:ring-white",
+                )}
+              >
+                {signedIn ? AUTH_LINKS.account.label : AUTH_LINKS.signup.label}
+              </Link>
+            )}
           </div>
 
           {/* ── Mobile Hamburger ──────────────────────────────────── */}
@@ -270,22 +293,30 @@ export function ServicesNavbar() {
             </ul>
 
             {/* Auth actions */}
-            <div className="mt-8 pt-6 border-t border-gray-100 space-y-3">
-              <Link
-                href={AUTH_LINKS.login.href}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block w-full text-center px-4 py-3 text-base font-medium text-gray-700 rounded-lg border-2 border-gray-200 hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              >
-                {AUTH_LINKS.login.label}
-              </Link>
-              <Link
-                href={AUTH_LINKS.signup.href}
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="block w-full text-center px-4 py-3 text-base font-semibold rounded-lg action-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-700"
-              >
-                {AUTH_LINKS.signup.label}
-              </Link>
-            </div>
+            {signedIn !== null && (
+              <div className="mt-8 pt-6 border-t border-gray-100 space-y-3">
+                {signedIn === false && (
+                  <Link
+                    href={AUTH_LINKS.login.href}
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className="block w-full text-center px-4 py-3 text-base font-medium text-gray-700 rounded-lg border-2 border-gray-200 hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
+                  >
+                    {AUTH_LINKS.login.label}
+                  </Link>
+                )}
+                <Link
+                  href={
+                    signedIn ? AUTH_LINKS.account.href : AUTH_LINKS.signup.href
+                  }
+                  onClick={() => setIsMobileMenuOpen(false)}
+                  className="block w-full text-center px-4 py-3 text-base font-semibold rounded-lg action-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-700"
+                >
+                  {signedIn
+                    ? AUTH_LINKS.account.label
+                    : AUTH_LINKS.signup.label}
+                </Link>
+              </div>
+            )}
           </nav>
         </div>
       )}

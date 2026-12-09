@@ -678,8 +678,8 @@ async function getProviderDetails(
     const visibleListings =
       "ownerId" in scope
         ? listings
-        : // eslint-disable-next-line @typescript-eslint/no-explicit-any
-          listings.filter(
+        : listings.filter(
+            // eslint-disable-next-line @typescript-eslint/no-explicit-any
             (listing: any) =>
               listing.is_active === true &&
               isCatalogServicePublished(listing.service),

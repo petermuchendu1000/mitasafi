@@ -12,6 +12,7 @@ import {
   readSavedListings,
   getSavedListingsServerSnapshot,
 } from "@/lib/saved-listings/store";
+import { useSignedIn } from "@/hooks/useSignedIn";
 
 const navLinks = [
   { label: "Browse Homes", href: "/properties" },
@@ -72,6 +73,9 @@ function SavedCountBadge() {
 
 export function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  // This navbar never knew who was looking. /saved, /landlords, /contact and
+  // the legal pages all offered "Log In" to people who were already signed in.
+  const signedIn = useSignedIn();
 
   return (
     <header
@@ -108,18 +112,33 @@ export function Navbar() {
           <div className="hidden lg:flex items-center gap-2">
             <NotificationCenter />
             <SavedCountBadge />
-            <Link
-              href="/login"
-              className="inline-flex items-center min-h-[44px] font-medium transition-colors duration-200 text-gray-600 hover:text-brand-600 px-3"
-            >
-              Log In
-            </Link>
-            <Link
-              href="/signup"
-              className={buttonVariants({ variant: "cta", size: "sm" })}
-            >
-              Create Account
-            </Link>
+            {/* null is "not known yet" and draws nothing. This navbar had no
+                session at all, so /saved and /landlords offered "Log In" to
+                people who were already signed in. */}
+            {signedIn === true && (
+              <Link
+                href="/dashboard"
+                className={buttonVariants({ variant: "cta", size: "sm" })}
+              >
+                Dashboard
+              </Link>
+            )}
+            {signedIn === false && (
+              <>
+                <Link
+                  href="/login"
+                  className="inline-flex items-center min-h-[44px] font-medium transition-colors duration-200 text-gray-600 hover:text-brand-600 px-3"
+                >
+                  Log In
+                </Link>
+                <Link
+                  href="/signup"
+                  className={buttonVariants({ variant: "cta", size: "sm" })}
+                >
+                  Create Account
+                </Link>
+              </>
+            )}
           </div>
 
           {/* Mobile: Notifications + Saved + Menu Button */}
@@ -163,25 +182,42 @@ export function Navbar() {
                 {link.label}
               </Link>
             ))}
-            <div className="flex flex-col gap-3 pt-4 border-t border-gray-200">
-              <Link
-                href="/login"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className="flex items-center justify-center min-h-[44px] font-medium text-gray-600 hover:text-brand-600"
-              >
-                Log In
-              </Link>
-              <Link
-                href="/signup"
-                onClick={() => setIsMobileMenuOpen(false)}
-                className={buttonVariants({
-                  variant: "primary",
-                  fullWidth: true,
-                })}
-              >
-                Create Account
-              </Link>
-            </div>
+            {signedIn !== null && (
+              <div className="flex flex-col gap-3 pt-4 border-t border-gray-200">
+                {signedIn ? (
+                  <Link
+                    href="/dashboard"
+                    onClick={() => setIsMobileMenuOpen(false)}
+                    className={buttonVariants({
+                      variant: "primary",
+                      fullWidth: true,
+                    })}
+                  >
+                    Dashboard
+                  </Link>
+                ) : (
+                  <>
+                    <Link
+                      href="/login"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className="flex items-center justify-center min-h-[44px] font-medium text-gray-600 hover:text-brand-600"
+                    >
+                      Log In
+                    </Link>
+                    <Link
+                      href="/signup"
+                      onClick={() => setIsMobileMenuOpen(false)}
+                      className={buttonVariants({
+                        variant: "primary",
+                        fullWidth: true,
+                      })}
+                    >
+                      Create Account
+                    </Link>
+                  </>
+                )}
+              </div>
+            )}
           </div>
         </div>
       </Container>

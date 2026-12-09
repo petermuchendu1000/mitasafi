@@ -20,6 +20,7 @@ import Link from "next/link";
 import { Section } from "@/components/ui/Section";
 import { Container } from "@/components/ui/Container";
 import { buttonVariants } from "@/components/ui/Button";
+import { SignedOutOnly } from "@/components/auth/SignedOutOnly";
 import { cn } from "@/lib/utils";
 
 // =============================================================================
@@ -56,16 +57,23 @@ export function ServicesFinalCTA() {
             </Link>
           </div>
 
-          {/* Login Link */}
-          <p className="mt-8 text-sm text-white/70">
-            Already have an account?{" "}
-            <Link
-              href="/login"
-              className="font-medium text-white hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-cta-700 rounded"
-            >
-              Log in
-            </Link>
-          </p>
+          {/* Login Link.
+              Only for someone who is not signed in. It used to be printed for
+              everyone, so a signed-in customer reading to the bottom of
+              /services was asked whether they already had an account, and the
+              link was a round trip: proxy.ts:303 sends anyone holding a role
+              from /login back to /dashboard. */}
+          <SignedOutOnly>
+            <p className="mt-8 text-sm text-white/70">
+              Already have an account?{" "}
+              <Link
+                href="/login"
+                className="font-medium text-white hover:underline underline-offset-4 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white focus-visible:ring-offset-2 focus-visible:ring-offset-cta-700 rounded"
+              >
+                Log in
+              </Link>
+            </p>
+          </SignedOutOnly>
         </div>
       </Container>
     </Section>

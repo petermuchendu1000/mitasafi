@@ -95,35 +95,77 @@ describe("tenant pages and the listing detail", () => {
     ),
   };
 
-  /** The min-height / min-width a selector declares, in px. */
+  /**
+   * Every rule in a stylesheet, as a selector list and a body.
+   *
+   * This used to read one line at a time, which assumed a rule's selectors and
+   * its declarations shared that line. Prettier gives each selector its own
+   * line once a rule names more than one, so when the gallery's 44px rule grew
+   * from three selectors to five it became six lines, and the line reader
+   * found a body with no selectors attached. Two tests went red on a reformat
+   * that changed no style at all, which is the opposite of what they are for.
+   * Reading blocks keeps the subject the contract rather than the line breaks.
+   *
+   * The pattern cannot cross a brace, so a rule nested in a media query is
+   * found on its own and the @media wrapper is skipped, which is what the
+   * callers want.
+   */
+  function rules(css: string) {
+    return [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].map(([, list, body]) => ({
+      selectors: list
+        .split(",")
+        .map((one) => one.trim())
+        .filter(Boolean),
+      body,
+    }));
+  }
+
+  /** The min-height / min-width the rules naming `selector` declare, in px. */
   function minBox(css: string, selector: string) {
-    const rule = css
-      .split("\n")
-      .find((l) => l.trimStart().startsWith(selector) && l.includes("{"));
-    const h = rule?.match(/min-height:\s*(\d+)px/);
-    const w = rule?.match(/min-width:\s*(\d+)px/);
-    return { h: h ? Number(h[1]) : null, w: w ? Number(w[1]) : null };
+    const matching = rules(css).filter((rule) =>
+      rule.selectors.includes(selector),
+    );
+    const read = (prop: string) => {
+      for (const rule of matching) {
+        const found = rule.body.match(new RegExp(`${prop}:\\s*(\\d+)px`));
+        if (found) return Number(found[1]);
+      }
+      return null;
+    };
+    return { h: read("min-height"), w: read("min-width") };
   }
 
   describe("the photo carousel", () => {
     it("gives every control a 44px box", () => {
-      expect(
-        minBox(CSS.gallery, ".photoControl, .viewPhotos, .viewerControl").h,
-      ).toBe(44);
+      for (const control of [
+        ".photoControl",
+        ".viewPhotos",
+        ".viewerControl",
+      ]) {
+        expect(minBox(CSS.gallery, control).h).toBe(44);
+      }
       // The round ones need the width too, or min-height alone gives a pill.
-      expect(minBox(CSS.gallery, ".photoControl, .viewerControl").w).toBe(44);
+      expect(minBox(CSS.gallery, ".photoControl").w).toBe(44);
+      expect(minBox(CSS.gallery, ".viewerControl").w).toBe(44);
     });
 
     it("covers the filmstrip and the category chips, not just the arrows", () => {
-      // Counted the same way as before: one rule must name all of them, so a
-      // mutant that drops a single selector from it is caught.
-      const rule =
-        CSS.gallery.split("\n").find((l) => /min-height:\s*44px/.test(l)) ?? "";
-      expect(rule).toContain(".photoControl");
-      expect(rule).toContain(".viewPhotos");
-      expect(rule).toContain(".viewerControl");
-      expect(rule).toContain(".categories button");
-      expect(rule).toContain(".filmstrip button");
+      // One rule must name all of them, so a mutant that drops a single
+      // selector from it is caught rather than silently covered by a second
+      // rule somewhere else in the file.
+      const declaring = rules(CSS.gallery).filter((rule) =>
+        /min-height:\s*44px/.test(rule.body),
+      );
+      expect(declaring).toHaveLength(1);
+      expect(declaring[0].selectors.sort()).toEqual(
+        [
+          ".categories button",
+          ".filmstrip button",
+          ".photoControl",
+          ".viewPhotos",
+          ".viewerControl",
+        ].sort(),
+      );
     });
 
     it("says which photo is the current one", () => {
