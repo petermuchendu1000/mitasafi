@@ -33,7 +33,7 @@ const PROPS = {
   ratingAverage: 4.8,
   ratingCount: 134,
   minPrice: 3500,
-  categoryIds: "cleaning,repairs",
+  categoryNames: "Cleaning|Repairs",
 };
 
 describe("recording a view", () => {
@@ -51,9 +51,50 @@ describe("recording a view", () => {
       rating_average: 4.8,
       rating_count: 134,
       min_price: 3500,
-      categories: ["cleaning", "repairs"],
+      categories: ["Cleaning", "Repairs"],
     });
     expect(typeof stored[0].viewedAt).toBe("number");
+  });
+
+  // The defect this guards: the prop was `categoryIds` and the caller passed
+  // service_categories.id, so three home-page cards printed a uuid where the
+  // category name belonged. What is stored is printed verbatim.
+  it("stores names as given, with no id-shaped value anywhere", () => {
+    render(<TrackProviderView {...PROPS} />);
+
+    const raw = localStorage.getItem(KEY) ?? "";
+    expect(raw).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+    );
+    const stored = JSON.parse(raw);
+    expect(stored[0].categories).toEqual(["Cleaning", "Repairs"]);
+  });
+
+  it("keeps a name that contains a comma in one piece", () => {
+    // Why the separator is a pipe and not a comma.
+    render(
+      <TrackProviderView
+        id="p3"
+        businessName="Comma Co"
+        categoryNames="Repairs, Fixes|Cleaning"
+      />,
+    );
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    expect(stored[0].categories).toEqual(["Repairs, Fixes", "Cleaning"]);
+  });
+
+  it("drops empty segments rather than storing blanks", () => {
+    render(
+      <TrackProviderView
+        id="p4"
+        businessName="Gappy"
+        categoryNames="|Cleaning||"
+      />,
+    );
+
+    const stored = JSON.parse(localStorage.getItem(KEY) ?? "[]");
+    expect(stored[0].categories).toEqual(["Cleaning"]);
   });
 
   it("copes with a provider that has no logo, rating or price", () => {

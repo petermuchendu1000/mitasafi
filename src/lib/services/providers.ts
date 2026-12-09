@@ -221,7 +221,9 @@ function mapProviderRow(provider: any): ServiceProviderCardData {
 
   // SQL maintains the published-offer minimum for sorting and filtering.
   const minPrice =
-    typeof provider.min_price === "number" ? provider.min_price : computedMinPrice;
+    typeof provider.min_price === "number"
+      ? provider.min_price
+      : computedMinPrice;
 
   // Extract unique area names from joined provider_service_areas
   const areaNames = new Set<string>();
@@ -274,7 +276,7 @@ export async function getProviders(
   options: GetProvidersOptions = {},
   client?: Awaited<ReturnType<typeof createClient>>,
 ): Promise<GetProvidersResult> {
-  const supabase = client ?? await createClient();
+  const supabase = client ?? (await createClient());
 
   const { filters = {}, page = 1, pageSize = PROVIDERS_PER_PAGE } = options;
 
@@ -345,7 +347,9 @@ export async function getProviders(
           query = query.not("matching_catalog", "is", null);
         }
       } else if (tsQuery) {
-        query = query.textSearch("search_vector", tsQuery, { config: "english" });
+        query = query.textSearch("search_vector", tsQuery, {
+          config: "english",
+        });
       } else {
         query = query.or(
           `business_name.ilike.%${raw}%,tagline.ilike.%${raw}%,bio.ilike.%${raw}%`,
@@ -586,10 +590,8 @@ async function getProviderDetails(
   try {
     // Fetch provider with services (sub-joined to subcategory → category)
     // and service areas so the profile page can display coverage.
-    const query = supabase
-      .from("service_providers")
-      .select(
-        `
+    const query = supabase.from("service_providers").select(
+      `
         *,
         provider_services (
           *,
@@ -604,7 +606,7 @@ async function getProviderDetails(
         ),
         provider_service_areas (area_name)
       `,
-      );
+    );
     const { data, error } = await (
       "ownerId" in scope
         ? query.eq("user_id", scope.ownerId)
@@ -660,8 +662,12 @@ async function getProviderDetails(
         return {
           day_of_week: dayOfWeek,
           is_available: true,
-          start_time: Number.isNaN(fromDate.getTime()) ? null : localTime.format(fromDate),
-          end_time: Number.isNaN(toDate.getTime()) ? null : localTime.format(toDate),
+          start_time: Number.isNaN(fromDate.getTime())
+            ? null
+            : localTime.format(fromDate),
+          end_time: Number.isNaN(toDate.getTime())
+            ? null
+            : localTime.format(toDate),
         };
       },
     );
@@ -669,20 +675,43 @@ async function getProviderDetails(
     // Cast to any for Supabase complex join type inference
     const providerData = data as any;
     const listings = providerData.provider_services ?? [];
-    const visibleListings = "ownerId" in scope
-      ? listings
-      // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      : listings.filter((listing: any) =>
-          listing.is_active === true && isCatalogServicePublished(listing.service),
-        );
+    const visibleListings =
+      "ownerId" in scope
+        ? listings
+        : // eslint-disable-next-line @typescript-eslint/no-explicit-any
+          listings.filter(
+            (listing: any) =>
+              listing.is_active === true &&
+              isCatalogServicePublished(listing.service),
+          );
 
     // Extract categories and subcategories
+    //
+    // `categories` holds SLUGS, not row ids. This used to add
+    // `ps.service.category.id`, a uuid, while mapProviderRow (the other producer
+    // of the same field name, for browse cards) added the slug. One field name,
+    // two incompatible value kinds, both typed string[], so nothing caught it.
+    // Every reader wants the slug:
+    //   - getCategoryById matches cat.id or cat.dbCategoryIds, which are slugs,
+    //     so a uuid returned undefined and the page title read
+    //     "Service Provider" instead of the category, and the JSON-LD dropped
+    //     its category field;
+    //   - CompareProviders fell back to printing the unresolved value;
+    //   - the recently-viewed card printed the uuid on the home page.
+    // category_names carries the human text, which is a separate job from the
+    // machine key and should not be guessed back out of it.
     const categoriesSet = new Set<string>();
+    const categoryNamesSet = new Set<string>();
     const subcategoriesSet = new Set<string>();
 
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     visibleListings.forEach((ps: any) => {
-      if (ps.service?.category?.id) categoriesSet.add(ps.service.category.id);
+      if (ps.service?.category?.slug) {
+        categoriesSet.add(ps.service.category.slug);
+      }
+      if (ps.service?.category?.name) {
+        categoryNamesSet.add(ps.service.category.name);
+      }
       if (ps.service?.subcategory?.id) {
         subcategoriesSet.add(ps.service.subcategory.id);
       }
@@ -700,6 +729,7 @@ async function getProviderDetails(
       provider_services: visibleListings,
       services: visibleListings,
       categories: Array.from(categoriesSet),
+      category_names: Array.from(categoryNamesSet),
       subcategories: Array.from(subcategoriesSet),
       service_areas: Array.from(areaNames),
       recent_reviews: [],
@@ -874,15 +904,23 @@ export async function getSimilarProviders(
   const supabase = await createClient();
 
   try {
-    // First get the current provider's categories
+    // First get the current provider's category slugs.
+    //
+    // This read used to take subcategory.category_id, a uuid, and compare it at
+    // the bottom of this function against mapProviderRow's `categories`, which
+    // are slugs. String equality between a uuid and a slug is never true, so
+    // withMatchingCategory was always empty and "similar providers" was ordered
+    // by rating alone. It also went through subcategory, whose FK on services
+    // is nullable, so a service with no subcategory contributed nothing even
+    // though it has a category of its own. Read the category directly.
     const { data: currentProvider } = await supabase
       .from("service_providers")
       .select(
         `
         provider_services (
           service:services (
-            subcategory:service_subcategories (
-              category_id
+            category:service_categories!services_category_id_fkey (
+              slug
             )
           )
         )
@@ -895,11 +933,11 @@ export async function getSimilarProviders(
 
     const currentProviderData = currentProvider as any;
 
-    // Extract categories
+    // Extract category slugs, matching what mapProviderRow produces below.
     const categories = new Set<string>();
     (currentProviderData.provider_services || []).forEach((ps: any) => {
-      if (ps.service?.subcategory?.category_id) {
-        categories.add(ps.service.subcategory.category_id);
+      if (ps.service?.category?.slug) {
+        categories.add(ps.service.category.slug);
       }
     });
 

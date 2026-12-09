@@ -29,8 +29,17 @@ import { ChevronDown, Scale, Star, X } from "lucide-react";
 import { HomeIcon } from "@/components/landing/HomeIcons";
 import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
 import { cn } from "@/lib/utils";
-import { formatServicePrice, TIER_CONFIG, getCategoryById, type PriceType } from "@/lib/constants";
-import { canInstantBook, getResponseTimeLabel, type ServiceProviderCardData } from "@/types/service-providers";
+import {
+  formatServicePrice,
+  TIER_CONFIG,
+  getCategoryById,
+  type PriceType,
+} from "@/lib/constants";
+import {
+  canInstantBook,
+  getResponseTimeLabel,
+  type ServiceProviderCardData,
+} from "@/types/service-providers";
 import { createArrayStore } from "@/lib/browser-storage/local-store";
 import { useLocalStore } from "@/lib/browser-storage/useLocalStore";
 import styles from "./compare.module.css";
@@ -207,7 +216,6 @@ export function CompareBar({ className }: CompareBarProps) {
               </button>
             </div>
           ))}
-
         </div>
 
         {/* Compare Count */}
@@ -292,24 +300,50 @@ function CompareModal({ providers, onClose }: CompareModalProps) {
       ref={dialog}
       className={styles.dialog}
       aria-labelledby={titleId}
-      onCancel={(event) => { event.preventDefault(); onClose(); }}
+      onCancel={(event) => {
+        event.preventDefault();
+        onClose();
+      }}
     >
       <header className={styles.header}>
         <h2 id={titleId}>Compare your picks</h2>
-        <button type="button" aria-label="Close comparison" onClick={onClose} className={styles.dismiss}>
+        <button
+          type="button"
+          aria-label="Close comparison"
+          onClick={onClose}
+          className={styles.dismiss}
+        >
           <X size={21} aria-hidden="true" />
         </button>
       </header>
 
       <div className={styles.content}>
-        <ul className={styles.picks} data-count={providers.length} aria-label="Selected providers" role="list">
-          {providers.map((provider) => <ProviderPick key={provider.id} provider={provider} />)}
+        <ul
+          className={styles.picks}
+          data-count={providers.length}
+          aria-label="Selected providers"
+          role="list"
+        >
+          {providers.map((provider) => (
+            <ProviderPick key={provider.id} provider={provider} />
+          ))}
         </ul>
 
         <details className={styles.more}>
-          <summary>More details <ChevronDown size={17} aria-hidden="true" /></summary>
-          <ul className={styles.picks} data-count={providers.length} aria-label="Provider details" role="list">
-            {providers.map((provider) => <li key={provider.id}><ProviderDetails provider={provider} /></li>)}
+          <summary>
+            More details <ChevronDown size={17} aria-hidden="true" />
+          </summary>
+          <ul
+            className={styles.picks}
+            data-count={providers.length}
+            aria-label="Provider details"
+            role="list"
+          >
+            {providers.map((provider) => (
+              <li key={provider.id}>
+                <ProviderDetails provider={provider} />
+              </li>
+            ))}
           </ul>
         </details>
       </div>
@@ -321,43 +355,78 @@ function ProviderPick({ provider }: { provider: ServiceProviderCardData }) {
   const [failedPhoto, setFailedPhoto] = useState<string | null>(null);
   const photo = provider.service_image_urls?.[0] || provider.cover_photo_url;
   const areas = provider.service_areas ?? [];
-  const pricing = formatServicePrice(provider.min_price, (provider.price_type ?? "fixed") as PriceType);
+  const pricing = formatServicePrice(
+    provider.min_price,
+    (provider.price_type ?? "fixed") as PriceType,
+  );
   const hasPrice = pricing !== "Get Quote";
-  const hasRating = typeof provider.rating_average === "number" && provider.rating_average > 0;
+  const hasRating =
+    typeof provider.rating_average === "number" && provider.rating_average > 0;
 
   return (
     <li className={styles.pick}>
       {photo && photo !== failedPhoto && (
         <div className={styles.photo}>
-          <Image src={photo} alt="" fill sizes="(max-width: 590px) 160px, 250px" unoptimized
-            onError={() => setFailedPhoto(photo)} />
+          <Image
+            src={photo}
+            alt=""
+            fill
+            sizes="(max-width: 590px) 160px, 250px"
+            unoptimized
+            onError={() => setFailedPhoto(photo)}
+          />
         </div>
       )}
 
       <div className={styles.pickBody}>
         <h3>{provider.business_name}</h3>
-        {provider.is_verified && <p className={styles.verified}><HomeIcon name="shield" size={15} /> ID verified</p>}
+        {provider.is_verified && (
+          <p className={styles.verified}>
+            <HomeIcon name="shield" size={15} /> ID verified
+          </p>
+        )}
 
         <div className={styles.essentials}>
-          <p className={styles.price}>{hasPrice && <span>From </span>}{hasPrice ? pricing : "Ask for a quote"}</p>
+          <p className={styles.price}>
+            {hasPrice && <span>From </span>}
+            {hasPrice ? pricing : "Ask for a quote"}
+          </p>
           <p className={styles.rating}>
             {hasRating ? (
               <>
                 <Star size={15} aria-hidden="true" />
-                <strong>{provider.rating_average?.toFixed(1)}<span className="sr-only"> out of 5 stars</span></strong>
-                {Boolean(provider.rating_count) && <span>({provider.rating_count} {provider.rating_count === 1 ? "review" : "reviews"})</span>}
+                <strong>
+                  {provider.rating_average?.toFixed(1)}
+                  <span className="sr-only"> out of 5 stars</span>
+                </strong>
+                {Boolean(provider.rating_count) && (
+                  <span>
+                    ({provider.rating_count}{" "}
+                    {provider.rating_count === 1 ? "review" : "reviews"})
+                  </span>
+                )}
               </>
-            ) : "No reviews yet"}
+            ) : (
+              "No reviews yet"
+            )}
           </p>
           <p className={styles.area}>
             <HomeIcon name="pin" size={17} />
-            <span>{areas.length ? areas.slice(0, 2).join(", ") : "Ask about your area"}{areas.length > 2 ? " +" + (areas.length - 2) : ""}</span>
+            <span>
+              {areas.length
+                ? areas.slice(0, 2).join(", ")
+                : "Ask about your area"}
+              {areas.length > 2 ? " +" + (areas.length - 2) : ""}
+            </span>
           </p>
         </div>
       </div>
 
-      <Link href={"/services/provider/" + encodeURIComponent(provider.id)} className={styles.profile}
-        aria-label={"View profile for " + provider.business_name}>
+      <Link
+        href={"/services/provider/" + encodeURIComponent(provider.id)}
+        className={styles.profile}
+        aria-label={"View profile for " + provider.business_name}
+      >
         View profile <HomeIcon name="arrow" size={16} />
       </Link>
     </li>
@@ -365,8 +434,15 @@ function ProviderPick({ provider }: { provider: ServiceProviderCardData }) {
 }
 
 function ProviderDetails({ provider }: { provider: ServiceProviderCardData }) {
-  const categories = (provider.categories ?? []).map((category) => getCategoryById(category)?.name ?? category);
-  const services = provider.service_names?.length ? provider.service_names : categories;
+  // Drop what will not resolve rather than printing it. `?? category` put the
+  // raw value on screen, which is how a slug, or a uuid before the fix in
+  // getProviderDetails, reached a reader. An empty list is handled below.
+  const categories = (provider.categories ?? [])
+    .map((category) => getCategoryById(category)?.name)
+    .filter((name): name is string => Boolean(name));
+  const services = provider.service_names?.length
+    ? provider.service_names
+    : categories;
   const areas = provider.service_areas ?? [];
   const membership = provider.tier ? TIER_CONFIG[provider.tier]?.badge : null;
 
@@ -374,12 +450,42 @@ function ProviderDetails({ provider }: { provider: ServiceProviderCardData }) {
     <div className={styles.detail}>
       <h3>{provider.business_name}</h3>
       <dl>
-        {Boolean(services.length) && <div><dt>Services</dt><dd>{services.join(", ")}</dd></div>}
-        {areas.length > 2 && <div><dt>All service areas</dt><dd>{areas.join(", ")}</dd></div>}
-        <div><dt>Booking</dt><dd>{canInstantBook(provider) ? "Instant booking" : "Contact to arrange"}</dd></div>
-        <div><dt>Response time</dt><dd>{getResponseTimeLabel(provider.response_time_minutes)}</dd></div>
-        {provider.total_jobs_completed != null && <div><dt>Jobs completed</dt><dd>{provider.total_jobs_completed.toLocaleString("en-KE")}</dd></div>}
-        {membership && <div><dt>MitaSafi plan</dt><dd>{membership}</dd></div>}
+        {Boolean(services.length) && (
+          <div>
+            <dt>Services</dt>
+            <dd>{services.join(", ")}</dd>
+          </div>
+        )}
+        {areas.length > 2 && (
+          <div>
+            <dt>All service areas</dt>
+            <dd>{areas.join(", ")}</dd>
+          </div>
+        )}
+        <div>
+          <dt>Booking</dt>
+          <dd>
+            {canInstantBook(provider)
+              ? "Instant booking"
+              : "Contact to arrange"}
+          </dd>
+        </div>
+        <div>
+          <dt>Response time</dt>
+          <dd>{getResponseTimeLabel(provider.response_time_minutes)}</dd>
+        </div>
+        {provider.total_jobs_completed != null && (
+          <div>
+            <dt>Jobs completed</dt>
+            <dd>{provider.total_jobs_completed.toLocaleString("en-KE")}</dd>
+          </div>
+        )}
+        {membership && (
+          <div>
+            <dt>MitaSafi plan</dt>
+            <dd>{membership}</dd>
+          </div>
+        )}
       </dl>
     </div>
   );

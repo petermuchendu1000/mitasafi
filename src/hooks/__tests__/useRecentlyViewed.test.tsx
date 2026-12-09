@@ -284,3 +284,86 @@ describe("another tab", () => {
     expect(result.current.providers.map((p) => p.id)).toEqual(["other-tab"]);
   });
 });
+
+describe("categories already stored as ids", () => {
+  // The writer used to store service_categories.id, so a browser that visited a
+  // provider page before that was fixed is holding uuids under this key, and
+  // RecentlyViewedSection prints this field verbatim. Expiry is 30 days, so
+  // without this filter those uuids stay on the home page for a month.
+  const UUIDS = [
+    "e93a4c7d-2d62-4a2c-9014-a4c8a97bc9ce",
+    "f19b039d-dc9b-45f9-92c7-fa30d3385ca3",
+  ];
+
+  function withCategories(id: string, categories: string[]) {
+    return { ...storedProvider(id, Date.now()), categories };
+  }
+
+  it("hides a uuid that is already in storage", () => {
+    localStorage.setItem(
+      PROVIDERS_KEY,
+      JSON.stringify([withCategories("p1", UUIDS)]),
+    );
+
+    const { result } = renderHook(() => useRecentlyViewed());
+
+    expect(result.current.providers).toHaveLength(1);
+    expect(result.current.providers[0].categories).toEqual([]);
+  });
+
+  it("keeps the names and drops only the ids when both are present", () => {
+    localStorage.setItem(
+      PROVIDERS_KEY,
+      JSON.stringify([
+        withCategories("p2", [UUIDS[0], "Painting", "  ", "Cleaning"]),
+      ]),
+    );
+
+    const { result } = renderHook(() => useRecentlyViewed());
+
+    expect(result.current.providers[0].categories).toEqual([
+      "Painting",
+      "Cleaning",
+    ]);
+  });
+
+  it("leaves a clean record untouched, by reference", () => {
+    // parse must return the same object when there is nothing to change, so the
+    // useSyncExternalStore snapshot stays stable across reads.
+    localStorage.setItem(
+      PROVIDERS_KEY,
+      JSON.stringify([withCategories("p3", ["Pest Control"])]),
+    );
+
+    const { result } = renderHook(() => useRecentlyViewed());
+    const first = result.current.providers;
+
+    expect(first[0].categories).toEqual(["Pest Control"]);
+    expect(result.current.providers).toBe(first);
+  });
+
+  it("writes the cleaned list back on the next recorded view", () => {
+    localStorage.setItem(
+      PROVIDERS_KEY,
+      JSON.stringify([withCategories("old", UUIDS)]),
+    );
+
+    act(() => {
+      trackProviderView({
+        id: "new",
+        business_name: "New Co",
+        tagline: null,
+        logo_url: null,
+        rating_average: null,
+        rating_count: null,
+        min_price: null,
+        categories: ["Painting"],
+      });
+    });
+
+    const raw = localStorage.getItem(PROVIDERS_KEY) ?? "";
+    expect(raw).not.toMatch(
+      /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i,
+    );
+  });
+});

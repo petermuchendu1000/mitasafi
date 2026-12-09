@@ -26,6 +26,10 @@ export interface RecentlyViewedProvider {
   rating_average: number | null;
   rating_count: number | null;
   min_price: number | null;
+  /**
+   * Human category names, e.g. ["Painting"]. RecentlyViewedSection prints these
+   * verbatim, so an id here reaches the screen. See sanitiseCategories.
+   */
   categories: string[];
   viewedAt: number; // timestamp
 }
@@ -66,6 +70,38 @@ function isRecentProvider(value: unknown): value is RecentlyViewedProvider {
   );
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Drop anything in `categories` that is not readable text.
+ *
+ * The writer used to store category row ids, so a browser that visited a
+ * provider page before the fix is holding uuids under this key, and the home
+ * page prints them. Expiry is 30 days, which is 30 days of showing
+ * "e93a4c7d-2d62-4a2c-9014-a4c8a97bc9ce" to someone who did nothing wrong.
+ * Filtering on read hides them from the next page load instead. The stored copy
+ * is rewritten clean the next time anything calls write, since both writers
+ * build their new list from read(); pruneExpiredIn does not do it, because it
+ * only writes when the usable count differs from the stored count and this
+ * filter changes contents, not length.
+ *
+ * This stays even once no writer can produce an id: localStorage is editable
+ * input, and this is the last point before the value becomes pixels.
+ */
+function sanitiseCategories(
+  provider: RecentlyViewedProvider,
+): RecentlyViewedProvider {
+  const categories = Array.isArray(provider.categories)
+    ? provider.categories.filter(
+        (c) =>
+          typeof c === "string" && c.trim().length > 0 && !UUID.test(c.trim()),
+      )
+    : [];
+  return categories.length === provider.categories?.length
+    ? provider
+    : { ...provider, categories };
+}
+
 const providersStore = createLocalStore<readonly RecentlyViewedProvider[]>({
   key: PROVIDERS_KEY,
   empty: EMPTY_PROVIDERS,
@@ -75,7 +111,8 @@ const providersStore = createLocalStore<readonly RecentlyViewedProvider[]>({
     const cutoff = Date.now() - EXPIRY_MS;
     const valid = parsed
       .filter(isRecentProvider)
-      .filter((p) => p.viewedAt > cutoff);
+      .filter((p) => p.viewedAt > cutoff)
+      .map(sanitiseCategories);
     return valid.length === 0 ? EMPTY_PROVIDERS : valid;
   },
 });

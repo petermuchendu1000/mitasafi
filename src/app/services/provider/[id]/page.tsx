@@ -25,7 +25,7 @@ import {
 } from "@/lib/services/providers";
 import dynamic from "next/dynamic";
 import { getProviderReviewsWithVotes } from "@/lib/services/reviews";
-import { formatRating, getCategoryById } from "@/lib/constants";
+import { formatRating } from "@/lib/constants";
 import {
   getResponseTimeLabel,
   type WorkingHoursEntry,
@@ -35,7 +35,10 @@ import { ProviderCard } from "@/components/services/ProviderCard";
 import { SocialLinksSection } from "@/components/services/SocialLinksSection";
 import { ShareButton } from "@/components/services/ShareButton";
 import { TrackProviderView } from "@/components/services/TrackProviderView";
-import { ProviderContactLink, ProviderTouchView } from "@/lib/analytics/use-provider-touch";
+import {
+  ProviderContactLink,
+  ProviderTouchView,
+} from "@/lib/analytics/use-provider-touch";
 import { createClient } from "@/lib/supabase/server";
 import { ExpandableText } from "@/components/ui/ExpandableText";
 import { siteUrl } from "@/lib/site/urls";
@@ -185,14 +188,17 @@ export async function generateMetadata({
     };
   }
 
-  const firstCategoryId = provider.categories?.[0];
-  const firstCategory = firstCategoryId
-    ? getCategoryById(firstCategoryId)
-    : null;
+  // The provider's own category name, not the group it sits in.
+  // getCategoryById maps a slug up to one of nine broad buckets, so running
+  // "pest-control" through it titled a pest control firm "Cleaning", and
+  // "painting" became "Interior & Design". Before that it was handed a uuid,
+  // matched nothing, and every provider page was titled "Service Provider".
+  const firstCategory = provider.category_names?.[0] ?? null;
 
-  const title = `${provider.business_name} | ${firstCategory?.name || "Service Provider"} | MitaSafi`;
+  const title = `${provider.business_name} | ${firstCategory || "Service Provider"} | MitaSafi`;
   const area = provider.service_areas?.[0];
-  const description = provider.bio?.trim().slice(0, 160) ||
+  const description =
+    provider.bio?.trim().slice(0, 160) ||
     `Explore services, coverage and reviews for ${provider.business_name}${area ? ` in ${area}` : ""} on MitaSafi.`;
   const canonical = siteUrl(`/services/provider/${provider.id}`);
 
@@ -247,12 +253,18 @@ export default async function ProviderProfilePage({ params }: PageProps) {
       const psAny = ps as unknown as Record<string, unknown>;
       const cp = psAny.custom_pricing as Record<string, unknown> | null;
       const imageUrls = Array.isArray(cp?.image_urls)
-        ? cp.image_urls.filter((url): url is string => typeof url === "string" && Boolean(url.trim()))
+        ? cp.image_urls.filter(
+            (url): url is string =>
+              typeof url === "string" && Boolean(url.trim()),
+          )
         : [];
       return {
         id: ps.id,
         name: ps.service?.name || "Service",
-        category: ps.service?.category?.name || ps.service?.subcategory?.category?.name || "",
+        category:
+          ps.service?.category?.name ||
+          ps.service?.subcategory?.category?.name ||
+          "",
         subcategory: ps.service?.subcategory?.name || "",
         priceType: (cp?.type as string) || "fixed",
         price: typeof cp?.amount === "number" ? cp.amount : null,
@@ -371,7 +383,11 @@ export default async function ProviderProfilePage({ params }: PageProps) {
       show: isBackgroundChecked,
       label: "Background checked",
     },
-    { key: "registration", show: hasBusinessReg, label: "Business registration provided" },
+    {
+      key: "registration",
+      show: hasBusinessReg,
+      label: "Business registration provided",
+    },
     { key: "tax", show: hasTaxId, label: "KRA PIN provided" },
   ].filter((item) => item.show);
 
@@ -405,18 +421,16 @@ export default async function ProviderProfilePage({ params }: PageProps) {
   );
 
   // ── JSON-LD Structured Data ──
-  const firstCategoryId = provider.categories?.[0];
-  const firstCategory = firstCategoryId
-    ? getCategoryById(firstCategoryId)
-    : null;
+  // Same reason as the title above: schema.org `category` should say what this
+  // business does, not which of nine buckets it falls in.
+  const firstCategory = provider.category_names?.[0] ?? null;
 
   const jsonLd = {
     "@context": "https://schema.org",
     "@type": "LocalBusiness",
     name: provider.business_name,
     description:
-      provider.bio?.slice(0, 300) ||
-      `${provider.business_name} on MitaSafi`,
+      provider.bio?.slice(0, 300) || `${provider.business_name} on MitaSafi`,
     url: canonical,
     ...(provider.profile_photo_url
       ? { image: provider.profile_photo_url }
@@ -433,7 +447,7 @@ export default async function ProviderProfilePage({ params }: PageProps) {
           },
         }
       : {}),
-    ...(firstCategory ? { category: firstCategory.name } : {}),
+    ...(firstCategory ? { category: firstCategory } : {}),
     ...(servicesWithPricing.length > 0
       ? {
           makesOffer: servicesWithPricing.slice(0, 5).map((s) => ({
@@ -462,8 +476,19 @@ export default async function ProviderProfilePage({ params }: PageProps) {
     servicePrices.length > 0 ? Math.min(...servicePrices) : null;
 
   return (
-    <div className={[homeFont.variable, homeStyles.home, styles.page, !isOwnProfile && styles.withAction].filter(Boolean).join(" ")}>
-      {!isOwnProfile && <ProviderTouchView providerId={provider.id} metric="profile_view" />}
+    <div
+      className={[
+        homeFont.variable,
+        homeStyles.home,
+        styles.page,
+        !isOwnProfile && styles.withAction,
+      ]
+        .filter(Boolean)
+        .join(" ")}
+    >
+      {!isOwnProfile && (
+        <ProviderTouchView providerId={provider.id} metric="profile_view" />
+      )}
       <TrackProviderView
         id={provider.id}
         businessName={provider.business_name}
@@ -472,10 +497,19 @@ export default async function ProviderProfilePage({ params }: PageProps) {
         ratingAverage={provider.average_rating ?? null}
         ratingCount={provider.total_reviews ?? null}
         minPrice={minServicePrice}
-        categoryIds={(provider.categories ?? []).join(",")}
+        categoryNames={(provider.category_names ?? [])
+          .map((name) => name.replace(/\|/g, " "))
+          .join("|")}
       />
-      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c") }} />
-      <a className={homeStyles.skipLink} href="#provider-content">Skip to provider profile</a>
+      <script
+        type="application/ld+json"
+        dangerouslySetInnerHTML={{
+          __html: JSON.stringify(jsonLd).replace(/</g, "\\u003c"),
+        }}
+      />
+      <a className={homeStyles.skipLink} href="#provider-content">
+        Skip to provider profile
+      </a>
       <HomeNavbar activePage="services" />
 
       <main id="provider-content" tabIndex={-1}>
@@ -483,15 +517,31 @@ export default async function ProviderProfilePage({ params }: PageProps) {
           <div className={styles.wrap}>
             <div className={styles.topLine}>
               <nav aria-label="Back navigation">
-                <Link href={isOwnProfile ? "/dashboard/provider" : "/services/browse"} className={styles.back}>
-                  <ChevronLeft size={17} aria-hidden="true" /> {isOwnProfile ? "Dashboard" : "Browse services"}
+                <Link
+                  href={
+                    isOwnProfile ? "/dashboard/provider" : "/services/browse"
+                  }
+                  className={styles.back}
+                >
+                  <ChevronLeft size={17} aria-hidden="true" />{" "}
+                  {isOwnProfile ? "Dashboard" : "Browse services"}
                 </Link>
               </nav>
               <div className={styles.utilities}>
-                {isOwnProfile && <Link href="/dashboard/provider/profile" className={styles.utility}>
-                  <Pencil size={16} aria-hidden="true" /> Edit profile
-                </Link>}
-                <ShareButton title={provider.business_name} text={provider.business_name} url={canonical} className={styles.utility} />
+                {isOwnProfile && (
+                  <Link
+                    href="/dashboard/provider/profile"
+                    className={styles.utility}
+                  >
+                    <Pencil size={16} aria-hidden="true" /> Edit profile
+                  </Link>
+                )}
+                <ShareButton
+                  title={provider.business_name}
+                  text={provider.business_name}
+                  url={canonical}
+                  className={styles.utility}
+                />
               </div>
             </div>
 
@@ -499,7 +549,13 @@ export default async function ProviderProfilePage({ params }: PageProps) {
               <div className={styles.identity}>
                 {provider.profile_photo_url && (
                   <div className={styles.avatar}>
-                    <Image src={provider.profile_photo_url} alt="" fill sizes="72px" className={styles.photo} />
+                    <Image
+                      src={provider.profile_photo_url}
+                      alt=""
+                      fill
+                      sizes="72px"
+                      className={styles.photo}
+                    />
                   </div>
                 )}
                 <h1>{provider.business_name}</h1>
@@ -507,30 +563,61 @@ export default async function ProviderProfilePage({ params }: PageProps) {
                 <div className={styles.profileMeta}>
                   {provider.average_rating && totalReviews > 0 ? (
                     <a href="#reviews-section">
-                      <Star size={16} aria-hidden="true" className={styles.star} />
+                      <Star
+                        size={16}
+                        aria-hidden="true"
+                        className={styles.star}
+                      />
                       <strong>{formatRating(provider.average_rating)}</strong>
-                      <span>{totalReviews} {totalReviews === 1 ? "review" : "reviews"}</span>
+                      <span>
+                        {totalReviews}{" "}
+                        {totalReviews === 1 ? "review" : "reviews"}
+                      </span>
                     </a>
                   ) : null}
-                  {(provider.is_verified || isIdentityVerified) && <span><HomeIcon name="shield" size={18} /> {isIdentityVerified ? "Identity verified" : "Verified provider"}</span>}
+                  {(provider.is_verified || isIdentityVerified) && (
+                    <span>
+                      <HomeIcon name="shield" size={18} />{" "}
+                      {isIdentityVerified
+                        ? "Identity verified"
+                        : "Verified provider"}
+                    </span>
+                  )}
                   {serviceAreas.length > 0 && (
-                    <a href="#coverage-section"><HomeIcon name="pin" size={18} />
-                      <span>{serviceAreas.slice(0, 2).join(", ")}{serviceAreas.length > 2 ? " +" + (serviceAreas.length - 2) : ""}</span>
+                    <a href="#coverage-section">
+                      <HomeIcon name="pin" size={18} />
+                      <span>
+                        {serviceAreas.slice(0, 2).join(", ")}
+                        {serviceAreas.length > 2
+                          ? " +" + (serviceAreas.length - 2)
+                          : ""}
+                      </span>
                     </a>
                   )}
                 </div>
               </div>
               {heroImageUrl && (
                 <div className={styles.cover}>
-                  <Image src={heroImageUrl} alt="" fill sizes="(max-width: 759px) 100vw, 550px" priority
-                    unoptimized={heroImageUrl.startsWith("/images/services-landing/optimized/")} className={styles.photo} />
+                  <Image
+                    src={heroImageUrl}
+                    alt=""
+                    fill
+                    sizes="(max-width: 759px) 100vw, 550px"
+                    priority
+                    unoptimized={heroImageUrl.startsWith(
+                      "/images/services-landing/optimized/",
+                    )}
+                    className={styles.photo}
+                  />
                 </div>
               )}
             </div>
             <nav className={styles.jumpLinks} aria-label="On this profile">
               <a href="#services-section">Services</a>
               <a href="#reviews-section">Reviews</a>
-              {(serviceAreas.length > 0 || languages?.length) ? <a href="#coverage-section">Coverage</a> : null}
+              {serviceAreas.length > 0 || languages?.length ? (
+                <a href="#coverage-section">Coverage</a>
+              ) : null}
               {bio && <a href="#about-section">About</a>}
             </nav>
           </div>
@@ -538,78 +625,202 @@ export default async function ProviderProfilePage({ params }: PageProps) {
 
         <div className={styles.wrap}>
           <div className={styles.layout}>
-            <section className={styles.services} id="services-section" aria-labelledby="provider-services-heading">
+            <section
+              className={styles.services}
+              id="services-section"
+              aria-labelledby="provider-services-heading"
+            >
               <h2 id="provider-services-heading">Services</h2>
               {hasServices ? (
                 <ProviderServiceCards
-                  services={servicesWithPricing.map((service) => service.imageUrls[0] === heroImageUrl && service.imageUrls.length > 1
-                    ? { ...service, imageUrls: [...service.imageUrls.slice(1), service.imageUrls[0]] } : service)}
+                  services={servicesWithPricing.map((service) =>
+                    service.imageUrls[0] === heroImageUrl &&
+                    service.imageUrls.length > 1
+                      ? {
+                          ...service,
+                          imageUrls: [
+                            ...service.imageUrls.slice(1),
+                            service.imageUrls[0],
+                          ],
+                        }
+                      : service,
+                  )}
                   providerId={provider.id}
                   isOwnProfile={isOwnProfile}
                   phoneUrl={phoneUrl}
                   whatsappUrl={whatsappUrl}
                   profileLayout
                 />
-              ) : <p className={styles.note}>No services listed yet.</p>}
+              ) : (
+                <p className={styles.note}>No services listed yet.</p>
+              )}
             </section>
 
-            <aside id="provider-contact" className={styles.sidebar} aria-label="Provider contact and hours">
-              <section className={styles.contact} aria-labelledby="provider-contact-heading">
-                <h2 id="provider-contact-heading">{isOwnProfile ? "Your public profile" : "Get in touch"}</h2>
-                {isOwnProfile
-                  ? <Link href="/dashboard/provider/profile" className={styles.primary}>Edit public profile</Link>
-                  : <Link href={requestHref} className={styles.primary}>Request a service <HomeIcon name="arrow" size={17} /></Link>}
+            <aside
+              id="provider-contact"
+              className={styles.sidebar}
+              aria-label="Provider contact and hours"
+            >
+              <section
+                className={styles.contact}
+                aria-labelledby="provider-contact-heading"
+              >
+                <h2 id="provider-contact-heading">
+                  {isOwnProfile ? "Your public profile" : "Get in touch"}
+                </h2>
+                {isOwnProfile ? (
+                  <Link
+                    href="/dashboard/provider/profile"
+                    className={styles.primary}
+                  >
+                    Edit public profile
+                  </Link>
+                ) : (
+                  <Link href={requestHref} className={styles.primary}>
+                    Request a service <HomeIcon name="arrow" size={17} />
+                  </Link>
+                )}
                 {(whatsappUrl || phoneUrl) && (
                   <div className={styles.contactLinks}>
-                    {whatsappUrl && <ProviderContactLink providerId={isOwnProfile ? null : provider.id} metric="whatsapp_intent" href={whatsappUrl} target="_blank" rel="noopener noreferrer"><FaWhatsapp size={18} aria-hidden="true" /> WhatsApp</ProviderContactLink>}
-                    {phoneUrl && <ProviderContactLink providerId={isOwnProfile ? null : provider.id} metric="call_intent" href={phoneUrl}><Phone size={16} aria-hidden="true" /> Call</ProviderContactLink>}
+                    {whatsappUrl && (
+                      <ProviderContactLink
+                        providerId={isOwnProfile ? null : provider.id}
+                        metric="whatsapp_intent"
+                        href={whatsappUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                      >
+                        <FaWhatsapp size={18} aria-hidden="true" /> WhatsApp
+                      </ProviderContactLink>
+                    )}
+                    {phoneUrl && (
+                      <ProviderContactLink
+                        providerId={isOwnProfile ? null : provider.id}
+                        metric="call_intent"
+                        href={phoneUrl}
+                      >
+                        <Phone size={16} aria-hidden="true" /> Call
+                      </ProviderContactLink>
+                    )}
                   </div>
                 )}
-                {provider.response_time_minutes != null && <p className={styles.note}>{getResponseTimeLabel(provider.response_time_minutes)}</p>}
+                {provider.response_time_minutes != null && (
+                  <p className={styles.note}>
+                    {getResponseTimeLabel(provider.response_time_minutes)}
+                  </p>
+                )}
                 {workingHours.length > 0 && (
                   <details className={styles.hours}>
-                    <summary>Working hours <ChevronDown size={16} aria-hidden="true" /></summary>
-                    {availabilityStatusLabel && <p className={styles.note}>{availabilityStatusLabel}</p>}
+                    <summary>
+                      Working hours <ChevronDown size={16} aria-hidden="true" />
+                    </summary>
+                    {availabilityStatusLabel && (
+                      <p className={styles.note}>{availabilityStatusLabel}</p>
+                    )}
                     <p className={styles.note}>East Africa Time</p>
-                    <dl className={styles.schedule} aria-label="Working hours in East Africa Time">
+                    <dl
+                      className={styles.schedule}
+                      aria-label="Working hours in East Africa Time"
+                    >
                       {normalizedWorkingHours.map((hours) => (
                         <div key={hours.day_of_week}>
-                          <dt>{DAY_NAMES[hours.day_of_week]}{hours.day_of_week === currentDayOfWeek ? " (Today)" : ""}</dt>
-                          <dd>{hours.is_available ? [formatTime(hours.start_time), formatTime(hours.end_time)].filter(Boolean).join(" – ") : "Closed"}</dd>
+                          <dt>
+                            {DAY_NAMES[hours.day_of_week]}
+                            {hours.day_of_week === currentDayOfWeek
+                              ? " (Today)"
+                              : ""}
+                          </dt>
+                          <dd>
+                            {hours.is_available
+                              ? [
+                                  formatTime(hours.start_time),
+                                  formatTime(hours.end_time),
+                                ]
+                                  .filter(Boolean)
+                                  .join(" – ")
+                              : "Closed"}
+                          </dd>
                         </div>
                       ))}
                     </dl>
                   </details>
                 )}
               </section>
-              {socialEntries.length > 0 && <SocialLinksSection providerId={provider.id} socialEntries={socialEntries} labelMap={SOCIAL_LABEL_MAP} />}
+              {socialEntries.length > 0 && (
+                <SocialLinksSection
+                  providerId={provider.id}
+                  socialEntries={socialEntries}
+                  labelMap={SOCIAL_LABEL_MAP}
+                />
+              )}
             </aside>
 
             <div className={styles.sections}>
               {bio && (
-                <section id="about-section" aria-labelledby="provider-about-heading">
-                  <h2 id="provider-about-heading">About {provider.business_name}</h2>
-                  <ExpandableText text={bio} maxChars={380} className={styles.prose} buttonClassName={styles.textButton} />
+                <section
+                  id="about-section"
+                  aria-labelledby="provider-about-heading"
+                >
+                  <h2 id="provider-about-heading">
+                    About {provider.business_name}
+                  </h2>
+                  <ExpandableText
+                    text={bio}
+                    maxChars={380}
+                    className={styles.prose}
+                    buttonClassName={styles.textButton}
+                  />
                 </section>
               )}
 
-              {(serviceAreas.length > 0 || languages?.length) ? (
-                <section id="coverage-section" aria-labelledby="provider-coverage-heading">
+              {serviceAreas.length > 0 || languages?.length ? (
+                <section
+                  id="coverage-section"
+                  aria-labelledby="provider-coverage-heading"
+                >
                   <h2 id="provider-coverage-heading">Service areas</h2>
-                  {serviceAreas.length > 0
-                    ? <p className={styles.coverage}><HomeIcon name="pin" size={18} /> <span>{serviceAreas.join(", ")}</span></p>
-                    : <p className={styles.note}>Ask this provider if they cover your area.</p>}
-                  {languages?.length ? <dl className={styles.facts}><div><dt>Languages</dt><dd>{languages.join(", ")}</dd></div></dl> : null}
+                  {serviceAreas.length > 0 ? (
+                    <p className={styles.coverage}>
+                      <HomeIcon name="pin" size={18} />{" "}
+                      <span>{serviceAreas.join(", ")}</span>
+                    </p>
+                  ) : (
+                    <p className={styles.note}>
+                      Ask this provider if they cover your area.
+                    </p>
+                  )}
+                  {languages?.length ? (
+                    <dl className={styles.facts}>
+                      <div>
+                        <dt>Languages</dt>
+                        <dd>{languages.join(", ")}</dd>
+                      </div>
+                    </dl>
+                  ) : null}
                 </section>
               ) : null}
 
-              <section id="reviews-section" aria-labelledby="provider-reviews-heading">
+              <section
+                id="reviews-section"
+                aria-labelledby="provider-reviews-heading"
+              >
                 <div className={styles.sectionHead}>
                   <h2 id="provider-reviews-heading">Reviews</h2>
-                  {totalReviews > 0 && <span>{totalReviews} {totalReviews === 1 ? "review" : "reviews"}</span>}
+                  {totalReviews > 0 && (
+                    <span>
+                      {totalReviews} {totalReviews === 1 ? "review" : "reviews"}
+                    </span>
+                  )}
                 </div>
-                {totalReviews === 0 ? <p className={styles.note}>No public reviews yet.</p> : (
-                  <ProviderReviewsList providerId={id} initialReviews={reviews} totalReviews={totalReviews} isAuthenticated={!!user} />
+                {totalReviews === 0 ? (
+                  <p className={styles.note}>No public reviews yet.</p>
+                ) : (
+                  <ProviderReviewsList
+                    providerId={id}
+                    initialReviews={reviews}
+                    totalReviews={totalReviews}
+                    isAuthenticated={!!user}
+                  />
                 )}
               </section>
 
@@ -618,15 +829,43 @@ export default async function ProviderProfilePage({ params }: PageProps) {
                   <h2 id="provider-business-heading">Business details</h2>
                   {trustItems.length > 0 && (
                     <ul className={styles.trust} role="list">
-                      {trustItems.map((item) => <li key={item.key}><HomeIcon name="shield" size={18} /> {item.label}</li>)}
+                      {trustItems.map((item) => (
+                        <li key={item.key}>
+                          <HomeIcon name="shield" size={18} /> {item.label}
+                        </li>
+                      ))}
                     </ul>
                   )}
                   {hasFacts && (
                     <dl className={styles.facts}>
-                      {yearsLabel && <div><dt>Experience</dt><dd>{yearsLabel}</dd></div>}
-                      {teamSize ? <div><dt>Team size</dt><dd>{teamSize === 1 ? "One person" : teamSize + " people"}</dd></div> : null}
-                      {memberSince && <div><dt>On MitaSafi since</dt><dd>{memberSince}</dd></div>}
-                      {lastActive && <div><dt>Last active</dt><dd>{lastActive}</dd></div>}
+                      {yearsLabel && (
+                        <div>
+                          <dt>Experience</dt>
+                          <dd>{yearsLabel}</dd>
+                        </div>
+                      )}
+                      {teamSize ? (
+                        <div>
+                          <dt>Team size</dt>
+                          <dd>
+                            {teamSize === 1
+                              ? "One person"
+                              : teamSize + " people"}
+                          </dd>
+                        </div>
+                      ) : null}
+                      {memberSince && (
+                        <div>
+                          <dt>On MitaSafi since</dt>
+                          <dd>{memberSince}</dd>
+                        </div>
+                      )}
+                      {lastActive && (
+                        <div>
+                          <dt>Last active</dt>
+                          <dd>{lastActive}</dd>
+                        </div>
+                      )}
                     </dl>
                   )}
                 </section>
@@ -635,13 +874,26 @@ export default async function ProviderProfilePage({ params }: PageProps) {
           </div>
 
           {similarProviders.length > 0 && (
-            <section className={styles.related} aria-labelledby="similar-providers-heading">
+            <section
+              className={styles.related}
+              aria-labelledby="similar-providers-heading"
+            >
               <div className={styles.sectionHead}>
                 <h2 id="similar-providers-heading">Similar providers</h2>
-                <Link href="/services/browse" className={styles.textLink}>Browse all <HomeIcon name="arrow" size={16} /></Link>
+                <Link href="/services/browse" className={styles.textLink}>
+                  Browse all <HomeIcon name="arrow" size={16} />
+                </Link>
               </div>
               <ul className={styles.relatedGrid} role="list">
-                {similarProviders.map((item) => <li key={item.id}><ProviderCard provider={item} variant="marketplace" showCompare={false} /></li>)}
+                {similarProviders.map((item) => (
+                  <li key={item.id}>
+                    <ProviderCard
+                      provider={item}
+                      variant="marketplace"
+                      showCompare={false}
+                    />
+                  </li>
+                ))}
               </ul>
             </section>
           )}
@@ -650,9 +902,19 @@ export default async function ProviderProfilePage({ params }: PageProps) {
 
       <Footer />
       {!isOwnProfile && (
-        <div className={styles.actionBar} role="group" aria-label="Provider actions">
-          <Link href={requestHref} className={styles.primary}>Request a service <HomeIcon name="arrow" size={17} /></Link>
-          {(whatsappUrl || phoneUrl) && <a href="#provider-contact" className={styles.secondary}>Contact</a>}
+        <div
+          className={styles.actionBar}
+          role="group"
+          aria-label="Provider actions"
+        >
+          <Link href={requestHref} className={styles.primary}>
+            Request a service <HomeIcon name="arrow" size={17} />
+          </Link>
+          {(whatsappUrl || phoneUrl) && (
+            <a href="#provider-contact" className={styles.secondary}>
+              Contact
+            </a>
+          )}
         </div>
       )}
     </div>

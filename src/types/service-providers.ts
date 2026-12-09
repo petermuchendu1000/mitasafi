@@ -17,21 +17,30 @@ import type { Database } from "./database";
 // updated to reference the canonical table names. See M0.4 in milestones.
 // =============================================================================
 
-export type ServiceCategory = Database["public"]["Tables"]["service_categories"]["Row"];
-export type ServiceCategoryInsert = Database["public"]["Tables"]["service_categories"]["Insert"];
+export type ServiceCategory =
+  Database["public"]["Tables"]["service_categories"]["Row"];
+export type ServiceCategoryInsert =
+  Database["public"]["Tables"]["service_categories"]["Insert"];
 
-export type ServiceSubcategory = Database["public"]["Tables"]["service_subcategories"]["Row"];
-export type ServiceSubcategoryInsert = Database["public"]["Tables"]["service_subcategories"]["Insert"];
+export type ServiceSubcategory =
+  Database["public"]["Tables"]["service_subcategories"]["Row"];
+export type ServiceSubcategoryInsert =
+  Database["public"]["Tables"]["service_subcategories"]["Insert"];
 
 export type Service = Database["public"]["Tables"]["services"]["Row"];
 export type ServiceInsert = Database["public"]["Tables"]["services"]["Insert"];
 
-export type ServiceProvider = Database["public"]["Tables"]["service_providers"]["Row"];
-export type ServiceProviderInsert = Database["public"]["Tables"]["service_providers"]["Insert"];
-export type ServiceProviderUpdate = Database["public"]["Tables"]["service_providers"]["Update"];
+export type ServiceProvider =
+  Database["public"]["Tables"]["service_providers"]["Row"];
+export type ServiceProviderInsert =
+  Database["public"]["Tables"]["service_providers"]["Insert"];
+export type ServiceProviderUpdate =
+  Database["public"]["Tables"]["service_providers"]["Update"];
 
-export type ProviderService = Database["public"]["Tables"]["provider_services"]["Row"];
-export type ProviderServiceInsert = Database["public"]["Tables"]["provider_services"]["Insert"];
+export type ProviderService =
+  Database["public"]["Tables"]["provider_services"]["Row"];
+export type ProviderServiceInsert =
+  Database["public"]["Tables"]["provider_services"]["Insert"];
 
 /**
  * @deprecated Use `provider_availability_intervals` table and WorkingHoursEntry
@@ -41,9 +50,11 @@ export type ProviderServiceInsert = Database["public"]["Tables"]["provider_servi
  * This alias remains for backward compatibility until getProviderById is
  * migrated (see M0.6).
  */
-export type ProviderAvailability = Database["public"]["Tables"]["provider_availability"]["Row"];
+export type ProviderAvailability =
+  Database["public"]["Tables"]["provider_availability"]["Row"];
 /** @deprecated See ProviderAvailability deprecation note */
-export type ProviderAvailabilityInsert = Database["public"]["Tables"]["provider_availability"]["Insert"];
+export type ProviderAvailabilityInsert =
+  Database["public"]["Tables"]["provider_availability"]["Insert"];
 
 /**
  * @deprecated The `provider_blocked_dates` table no longer exists in the DB.
@@ -58,26 +69,34 @@ export interface ProviderBlockedDate {
   created_at: string;
 }
 /** @deprecated See ProviderBlockedDate */
-export type ProviderBlockedDateInsert = Omit<ProviderBlockedDate, "id" | "created_at">;
+export type ProviderBlockedDateInsert = Omit<
+  ProviderBlockedDate,
+  "id" | "created_at"
+>;
 
 /**
  * Canonical table: `reviews`.
  * Previously mapped to the legacy `provider_reviews` table.
  */
 export type ProviderReview = Database["public"]["Tables"]["reviews"]["Row"];
-export type ProviderReviewInsert = Database["public"]["Tables"]["reviews"]["Insert"];
+export type ProviderReviewInsert =
+  Database["public"]["Tables"]["reviews"]["Insert"];
 
 /**
  * @deprecated The app uses `provider_documents` / `provider_verification_documents`
  * for document verification. This type alias now points to the canonical
  * `provider_verification_documents` table.
  */
-export type ProviderVerification = Database["public"]["Tables"]["provider_verification_documents"]["Row"];
+export type ProviderVerification =
+  Database["public"]["Tables"]["provider_verification_documents"]["Row"];
 /** @deprecated See ProviderVerification deprecation note */
-export type ProviderVerificationInsert = Database["public"]["Tables"]["provider_verification_documents"]["Insert"];
+export type ProviderVerificationInsert =
+  Database["public"]["Tables"]["provider_verification_documents"]["Insert"];
 
-export type SavedProvider = Database["public"]["Tables"]["saved_providers"]["Row"];
-export type SavedProviderInsert = Database["public"]["Tables"]["saved_providers"]["Insert"];
+export type SavedProvider =
+  Database["public"]["Tables"]["saved_providers"]["Row"];
+export type SavedProviderInsert =
+  Database["public"]["Tables"]["saved_providers"]["Insert"];
 
 /**
  * Canonical table: `bookings`.
@@ -86,37 +105,49 @@ export type SavedProviderInsert = Database["public"]["Tables"]["saved_providers"
  */
 export type ServiceJob = Database["public"]["Tables"]["bookings"]["Row"];
 /** @deprecated See ServiceJob note */
-export type ServiceJobInsert = Database["public"]["Tables"]["bookings"]["Insert"];
+export type ServiceJobInsert =
+  Database["public"]["Tables"]["bookings"]["Insert"];
 /** @deprecated See ServiceJob note */
-export type ServiceJobUpdate = Database["public"]["Tables"]["bookings"]["Update"];
+export type ServiceJobUpdate =
+  Database["public"]["Tables"]["bookings"]["Update"];
 
 /**
  * Canonical table: `booking_quotes`.
  * Previously mapped to the legacy `service_job_quotes` table.
  * @deprecated Prefer using Database["public"]["Tables"]["booking_quotes"]["Row"] directly.
  */
-export type ServiceJobQuote = Database["public"]["Tables"]["booking_quotes"]["Row"];
+export type ServiceJobQuote =
+  Database["public"]["Tables"]["booking_quotes"]["Row"];
 /** @deprecated See ServiceJobQuote note */
-export type ServiceJobQuoteInsert = Database["public"]["Tables"]["booking_quotes"]["Insert"];
+export type ServiceJobQuoteInsert =
+  Database["public"]["Tables"]["booking_quotes"]["Insert"];
 
 /**
  * Canonical table: `booking_messages`.
  * Previously mapped to the legacy `service_job_messages` table.
  * @deprecated Prefer using Database["public"]["Tables"]["booking_messages"]["Row"] directly.
  */
-export type ServiceJobMessage = Database["public"]["Tables"]["booking_messages"]["Row"];
+export type ServiceJobMessage =
+  Database["public"]["Tables"]["booking_messages"]["Row"];
 /** @deprecated See ServiceJobMessage note */
-export type ServiceJobMessageInsert = Database["public"]["Tables"]["booking_messages"]["Insert"];
+export type ServiceJobMessageInsert =
+  Database["public"]["Tables"]["booking_messages"]["Insert"];
 
 // Provider documents (new table)
 // Note: Will be available after migration is applied
 export interface ProviderDocument {
   id: string;
   provider_id: string;
-  document_type: 'national_id' | 'selfie_with_id' | 'business_registration' | 'kra_certificate' | 'professional_license' | 'other';
+  document_type:
+    | "national_id"
+    | "selfie_with_id"
+    | "business_registration"
+    | "kra_certificate"
+    | "professional_license"
+    | "other";
   document_url: string;
   document_number: string | null;
-  status: 'pending' | 'approved' | 'rejected';
+  status: "pending" | "approved" | "rejected";
   rejection_reason: string | null;
   reviewed_at: string | null;
   reviewed_by: string | null;
@@ -131,10 +162,10 @@ export interface ProviderDocument {
 // =============================================================================
 
 // Provider type (individual or company) — canonical DB enum values
-export type ServiceProviderType = 'individual' | 'company';
+export type ServiceProviderType = "individual" | "company";
 
 // Verification level for profiles
-export type VerificationLevel = 'none' | 'phone' | 'identity' | 'full';
+export type VerificationLevel = "none" | "phone" | "identity" | "full";
 
 // These types were previously derived from Database["public"]["Enums"] but the
 // legacy enums (job_status, job_priority, provider_type, etc.) were replaced by
@@ -159,7 +190,8 @@ export type ServicePaymentStatus =
   | "released"
   | "refunded"
   | "disputed";
-export type VerificationStatus = Database["public"]["Enums"]["verification_status"];
+export type VerificationStatus =
+  Database["public"]["Enums"]["verification_status"];
 
 // =============================================================================
 // SERVICE ELIGIBILITY TYPES
@@ -170,8 +202,11 @@ export interface ServiceEligibilityResult {
   allowed: boolean;
   reason?: string;
   warning?: string;
-  required_action?: 'upgrade_to_business' | 'upload_license' | 'upload_certification';
-  recommended_action?: 'upload_certification';
+  required_action?:
+    | "upgrade_to_business"
+    | "upload_license"
+    | "upload_certification";
+  recommended_action?: "upload_certification";
   license_type?: string;
 }
 
@@ -202,7 +237,10 @@ export interface ServiceSubcategoryWithServices extends ServiceSubcategory {
 // Provider with services and reviews summary
 export interface ServiceProviderWithDetails extends ServiceProvider {
   services: ProviderServiceWithDetails[];
+  /** Category SLUGS, e.g. "pest-control". A machine key, never display text. */
   categories: string[];
+  /** Category names as a person reads them, e.g. "Pest Control". */
+  category_names?: string[];
   subcategories: string[];
   service_areas?: string[];
   recent_reviews?: ProviderReview[];
@@ -296,12 +334,12 @@ export interface CategoriesResponse {
 export interface ServiceProviderCardData {
   id: string;
   business_name: string;
-  tagline: string | null;                      // Required by product intent; nullable for legacy rows
+  tagline: string | null; // Required by product intent; nullable for legacy rows
   description: string | null;
   logo_url: string | null;
   cover_photo_url: string | null;
   service_image_urls: string[];
-  service_names: string[];                     // Human-readable names from provider_services → services.name
+  service_names: string[]; // Human-readable names from provider_services → services.name
   service_areas: string[];
   is_available: boolean;
   instant_booking: boolean | null;
@@ -309,7 +347,7 @@ export interface ServiceProviderCardData {
   rating_average: number | null;
   rating_count: number | null;
   total_jobs_completed: number | null;
-  response_time_minutes: number | null;        // Always shown — transparency is core to Mitasafi
+  response_time_minutes: number | null; // Always shown — transparency is core to Mitasafi
   tier: ProviderTier | null;
   min_price: number | null;
   price_type: string | null;
@@ -318,10 +356,10 @@ export interface ServiceProviderCardData {
 
   // ── Trust & Activity fields (Hybrid card v2) ────────────────────────
   years_in_business: number | null;
-  last_active_at: string | null;               // ISO timestamp — drives green "active" dot
-  has_insurance: boolean;                      // Aspirational — not yet populated from DB
-  has_business_license: boolean;               // Aspirational — not yet populated from DB
-  has_id_verified: boolean;                    // Aspirational — not yet populated from DB
+  last_active_at: string | null; // ISO timestamp — drives green "active" dot
+  has_insurance: boolean; // Aspirational — not yet populated from DB
+  has_business_license: boolean; // Aspirational — not yet populated from DB
+  has_id_verified: boolean; // Aspirational — not yet populated from DB
 }
 
 // Provider card with comparison state
@@ -438,11 +476,36 @@ export interface ComparisonMetric {
 }
 
 export const COMPARISON_METRICS: ComparisonMetric[] = [
-  { key: "rating_average", label: "Rating", type: "rating", higherIsBetter: true },
-  { key: "rating_count", label: "Reviews", type: "number", higherIsBetter: true },
-  { key: "total_jobs_completed", label: "Jobs Completed", type: "number", higherIsBetter: true },
-  { key: "response_time_minutes", label: "Response Time", type: "number", higherIsBetter: false },
-  { key: "min_price", label: "Starting Price", type: "number", higherIsBetter: false },
+  {
+    key: "rating_average",
+    label: "Rating",
+    type: "rating",
+    higherIsBetter: true,
+  },
+  {
+    key: "rating_count",
+    label: "Reviews",
+    type: "number",
+    higherIsBetter: true,
+  },
+  {
+    key: "total_jobs_completed",
+    label: "Jobs Completed",
+    type: "number",
+    higherIsBetter: true,
+  },
+  {
+    key: "response_time_minutes",
+    label: "Response Time",
+    type: "number",
+    higherIsBetter: false,
+  },
+  {
+    key: "min_price",
+    label: "Starting Price",
+    type: "number",
+    higherIsBetter: false,
+  },
   { key: "is_verified", label: "Verified", type: "boolean" },
   { key: "instant_booking", label: "Instant Booking", type: "boolean" },
   { key: "service_areas", label: "Service Areas", type: "list" },
@@ -453,8 +516,8 @@ export const COMPARISON_METRICS: ComparisonMetric[] = [
 // =============================================================================
 
 export interface TimeSlot {
-  start: string;  // HH:mm format
-  end: string;    // HH:mm format
+  start: string; // HH:mm format
+  end: string; // HH:mm format
 }
 
 export interface DayAvailability {
@@ -466,7 +529,7 @@ export interface DayAvailability {
 
 export interface WeeklySchedule {
   days: DayAvailability[];
-  blockedDates: string[];  // ISO date strings
+  blockedDates: string[]; // ISO date strings
 }
 
 // =============================================================================
@@ -476,22 +539,27 @@ export interface WeeklySchedule {
 /**
  * Check if a provider serves a specific area
  */
-export function providerServesArea(provider: ServiceProviderCardData, area: string): boolean {
+export function providerServesArea(
+  provider: ServiceProviderCardData,
+  area: string,
+): boolean {
   return provider.service_areas.includes(area);
 }
 
 /**
  * Get provider's display price
  */
-export function getProviderDisplayPrice(provider: ServiceProviderCardData): string {
+export function getProviderDisplayPrice(
+  provider: ServiceProviderCardData,
+): string {
   if (!provider.min_price) return "Get Quote";
-  
+
   const formatted = new Intl.NumberFormat("en-KE", {
     style: "currency",
     currency: "KES",
     minimumFractionDigits: 0,
   }).format(provider.min_price);
-  
+
   return `From ${formatted}`;
 }
 
@@ -517,9 +585,13 @@ export function canInstantBook(provider: ServiceProviderCardData): boolean {
  */
 export function getTierWeight(tier: ProviderTier | null): number {
   switch (tier) {
-    case "enterprise": return 3;
-    case "premium": return 2;
-    case "free": return 1;
-    default: return 0;
+    case "enterprise":
+      return 3;
+    case "premium":
+      return 2;
+    case "free":
+      return 1;
+    default:
+      return 0;
   }
 }
