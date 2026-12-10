@@ -29,5 +29,5 @@ jobs:
           result=$(curl --silent --show-error --max-time 55 \
             --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
             "${SITE_URL%/}/api/cron/deposit-refund-monitoring")
-          jq -c '{accounts, failedAccounts, outcomes}' <<< "$result"
+          jq -c '{accounts, failedAccounts, failedChecks, outcomes}' <<< "$result"
           jq -e '.success == true' <<< "$result" > /dev/null

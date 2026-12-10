@@ -210,9 +210,35 @@ test("keeps separate merchants moving when another merchant cannot claim records
 test("counts the stored outcome when a duplicate success is under review", async () => {
   const evidence = {
     authorizationId: authorization,
-    merchantId: merchant,
-    transactionId,
-  } as NonNullable<Awaited<ReturnType<typeof verifyPalplussDepositRefund>>>;
+    eventId: "deposit-refund-success:test",
+    transaction: {
+      id: transactionId,
+      merchantId: merchant,
+      type: "B2C",
+      status: "SUCCESS",
+      reference,
+      amount: check.amount,
+      currency: "KES",
+      phone: "254712345678",
+      receipt: "RF3456789Z",
+      occurredAt: check.authorized_at,
+      livemode: true,
+    },
+    wallet: {
+      id: "wallet:test-debit",
+      transactionId,
+      merchantId: merchant,
+      wallet: "b2c",
+      entryType: "B2C_WITHDRAWAL",
+      direction: "DEBIT",
+      amount: check.amount,
+      currency: "KES",
+      occurredAt: check.authorized_at,
+      livemode: true,
+    },
+  } satisfies NonNullable<
+    Awaited<ReturnType<typeof verifyPalplussDepositRefund>>
+  >;
   jest
     .mocked(discoverPalplussDepositRefund)
     .mockResolvedValue({ state: "terminal", transactionId, status: "SUCCESS" });
