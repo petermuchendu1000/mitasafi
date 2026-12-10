@@ -13,13 +13,13 @@ import {
   refundEvidenceReference,
   refundEvidenceTimestamp,
 } from "./deposit-refund-evidence";
-import { readPalplussWireBody } from "./palpluss-wire";
+import {
+  openPalplussDepositRefundRead,
+  palplussRefundField,
+} from "./palpluss-deposit-refund-read";
 
-const apiOrigin = "https://api.palpluss.com/v1";
-const timeoutMs = 10_000;
 const pageLimit = 5;
 const pageSize = 100;
-const responseBytes = 128_000;
 
 const request = z.object({
   authorizationId: refundEvidenceId,
@@ -27,16 +27,6 @@ const request = z.object({
   transactionId: refundEvidenceId,
   status: z.enum(["SUCCESS", "REVERSED"]),
   originalReceipt: refundEvidenceReceipt.optional(),
-});
-const readKey = z.object({
-  id: refundEvidenceId,
-  kind: z.literal("MCP"),
-  mode: z.literal("live"),
-  livemode: z.literal(true),
-  scopes: z
-    .array(z.enum(["transactions:read", "wallets:read"]))
-    .length(2)
-    .refine((scopes) => new Set(scopes).size === 2),
 });
 const transactionResponse = z.object({
   transactionId: refundEvidenceId.nullish(),
@@ -77,18 +67,6 @@ const history = z.object({
   nextCursor: z.string().max(512).nullish(),
   livemode: z.literal(true).optional(),
 });
-const envelope = z.object({
-  success: z.literal(true),
-  data: z.unknown(),
-  livemode: z.literal(true).optional(),
-});
-
-function agree(...values: (string | null | undefined)[]) {
-  const known = new Set(
-    values.filter((value): value is string => value != null),
-  );
-  return known.size === 1 ? [...known][0] : null;
-}
 
 /** Read-only reference for an isolated connector. The application never calls it. */
 export async function verifyPalplussDepositRefund({
@@ -101,56 +79,35 @@ export async function verifyPalplussDepositRefund({
   fetcher?: typeof fetch;
 }) {
   const parsed = request.safeParse(evidenceRequest);
-  if (!parsed.success || !/^[A-Za-z0-9._-]{20,200}$/.test(apiKey)) return null;
+  if (!parsed.success) return null;
   const wanted = parsed.data;
   const reference = `DF-${wanted.authorizationId}`;
-  const signal = AbortSignal.timeout(timeoutMs);
-
-  async function get(path: string) {
-    const response = await fetcher(`${apiOrigin}${path}`, {
-      method: "GET",
-      headers: {
-        Authorization: `Basic ${Buffer.from(`${apiKey}:`).toString("base64")}`,
-        Accept: "application/json",
-      },
-      signal,
-      cache: "no-store",
-      redirect: "error",
-    });
-    if (
-      !response.ok ||
-      response.headers.get("X-PalPluss-Livemode")?.toLowerCase() === "false"
-    )
-      return null;
-    const body = await readPalplussWireBody(response.body, responseBytes);
-    if (!body?.length) return null;
-    const framed = envelope.safeParse(
-      JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(body)),
-    );
-    return framed.success ? framed.data.data : null;
-  }
 
   try {
-    const initialKey = readKey.safeParse(await get("/api-key"));
-    if (!initialKey.success) return null;
+    const reader = await openPalplussDepositRefundRead(apiKey, fetcher);
+    if (!reader) return null;
     const verified = transactionResponse.safeParse(
-      await get(`/transactions/${wanted.transactionId}`),
+      await reader.get(`/transactions/${wanted.transactionId}`),
     );
     if (!verified.success) return null;
     const record = verified.data;
-    const providerReceipt = agree(
+    const providerReceipt = palplussRefundField(
       record.mpesaReceipt,
       record.mpesa_receipt,
       wanted.originalReceipt,
     );
-    const reportedReceipt = agree(record.mpesaReceipt, record.mpesa_receipt);
-    const occurredAt = agree(record.updatedAt, record.updated_at);
-    const phone = agree(record.phone, record.phone_number);
+    const reportedReceipt = palplussRefundField(
+      record.mpesaReceipt,
+      record.mpesa_receipt,
+    );
+    const occurredAt = palplussRefundField(record.updatedAt, record.updated_at);
+    const phone = palplussRefundField(record.phone, record.phone_number);
     if (
-      agree(record.transactionId, record.transaction_id) !==
+      palplussRefundField(record.transactionId, record.transaction_id) !==
         wanted.transactionId ||
-      agree(record.tenantId, record.tenant_id) !== wanted.merchantId ||
-      agree(
+      palplussRefundField(record.tenantId, record.tenant_id) !==
+        wanted.merchantId ||
+      palplussRefundField(
         record.reference,
         record.accountReference,
         record.external_reference,
@@ -172,7 +129,7 @@ export async function verifyPalplussDepositRefund({
     const seen = new Set<string>();
     for (let page = 0; page < pageLimit; page++) {
       const wallet = history.safeParse(
-        await get(`/wallets/history?${filters}`),
+        await reader.get(`/wallets/history?${filters}`),
       );
       if (!wallet.success) return null;
       const matches = wallet.data.items.filter(
@@ -190,9 +147,7 @@ export async function verifyPalplussDepositRefund({
       const match = matches[0];
       if (match) {
         if (match.amount !== record.amount) return null;
-        const finalKey = readKey.safeParse(await get("/api-key"));
-        if (!finalKey.success || finalKey.data.id !== initialKey.data.id)
-          return null;
+        if (!(await reader.stillReadOnly())) return null;
         const result = depositRefundEvidence.safeParse({
           authorizationId: wanted.authorizationId,
           eventId: `palpluss:${wanted.transactionId}:${wanted.status}`,

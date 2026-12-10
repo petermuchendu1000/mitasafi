@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ReceiptText } from "lucide-react";
+import { DepositRefundTracking } from "@/components/dashboard/DepositRefundTracking";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
+import {
+  readDepositRefundMonitoring,
+  type DepositRefundMonitoringResult,
+} from "@/lib/landlord/lease-deposit-refund-monitoring";
 import {
   readDepositRefundPayment,
   type DepositRefundPayment,
@@ -55,11 +60,24 @@ const day = new Intl.DateTimeFormat("en-KE", {
 function RefundDetails({
   data,
   payment,
+  tracking,
+  refreshHref,
 }: {
   data: DepositRefundReadiness;
   payment?: DepositRefundPayment;
+  tracking?: DepositRefundMonitoringResult;
+  refreshHref: string;
 }) {
   const amount = formatLeaseDepositAmount(data.amount, data.currency);
+  const observation =
+    tracking?.state === "ready" ? tracking.data.provider_observation : null;
+  const payoutBeingChecked =
+    observation === "pending" ||
+    observation === "review" ||
+    observation === "reconciled" ||
+    (data.status === "authorized" &&
+      data.authorization_id !== null &&
+      !data.can_cancel);
   return (
     <section className={controls.card} aria-labelledby="refund-unit">
       <div className={controls.cardHeader}>
@@ -175,6 +193,19 @@ function RefundDetails({
               Use this reference to match the payout to this statement.
             </p>
           )}
+          {tracking && (
+            <DepositRefundTracking
+              tracking={tracking}
+              refreshHref={refreshHref}
+              owner
+            />
+          )}
+          {payoutBeingChecked && (
+            <p className={controls.muted}>
+              A payout is being checked. You can’t cancel the authorization
+              during this check.
+            </p>
+          )}
           {data.source !== "verified" && (
             <Link className={controls.link} href="/dashboard/landlord/help">
               Get help with the funding account
@@ -188,7 +219,7 @@ function RefundDetails({
               amount={amount}
             />
           )}
-          {data.can_cancel && data.authorization_id && (
+          {data.can_cancel && data.authorization_id && !payoutBeingChecked && (
             <CancelAuthorization
               key={data.authorization_id}
               authorization={data.authorization_id}
@@ -237,6 +268,14 @@ export default async function LandlordDepositRefund({
         payment.currency === result.data.currency &&
         payment.lease_id === result.data.lease_id
       : result.data.status !== "paid");
+  const tracking =
+    scope &&
+    reliable &&
+    result.data.status === "authorized" &&
+    result.data.authorization_id &&
+    evidence.state === "missing"
+      ? await readDepositRefundMonitoring(scope)
+      : undefined;
   const back =
     result.state === "ready"
       ? moveOutHref(landlordMoveOutPath, result.data.lease_id)
@@ -250,7 +289,12 @@ export default async function LandlordDepositRefund({
         <h1>{payment ? "Deposit refund" : "Deposit refund setup"}</h1>
       </header>
       {result.state === "ready" && reliable ? (
-        <RefundDetails data={result.data} payment={payment} />
+        <RefundDetails
+          data={result.data}
+          payment={payment}
+          tracking={tracking}
+          refreshHref={self}
+        />
       ) : (
         <section className={controls.card} aria-label="Refund unavailable">
           <p>

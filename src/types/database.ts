@@ -8432,6 +8432,18 @@ export type Database = {
         Args: { p_actor_id: string; p_side: string; p_statement_id: string };
         Returns: Json;
       };
+      get_lease_deposit_refund_monitoring: {
+        Args: { p_actor_id: string; p_side: string; p_statement_id: string };
+        Returns: Json;
+      };
+      claim_lease_deposit_refund_checks: {
+        Args: { p_merchant_id: string; p_limit?: number };
+        Returns: Json;
+      };
+      finish_lease_deposit_refund_check: {
+        Args: { p_merchant_id: string; p_authorization_id: string; p_claim_token: string; p_outcome: string };
+        Returns: Json;
+      };
       get_admin_lease_deposit_refund_evidence: {
         Args: {
           p_actor_id: string;

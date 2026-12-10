@@ -19,6 +19,8 @@ The only POST from the worker goes to MitaSafi’s exact HTTPS endpoint `/api/pa
 
 The endpoint acknowledges a confirmed or exact repeated delivery with `204`. A `202` acknowledgment means review was recorded. A conflict requires investigation. Retry transient failures with the same event identity and a fresh signature. The worker keeps the evidence payload private and avoids returning provider error bodies.
 
+Deployments can also [find and reconcile refunds automatically](LEASE_DEPOSIT_REFUND_MONITORING.md) using the merchant’s read-only Palpluss credential, without supplying each transaction ID to the external connector.
+
 ## Rollout
 
 Apply `20261208105900` through `20261208106200`. Verify the merchant-specific read-only key and prove the required provider fields from an approved test environment. Validate success, replay, owner and tenant access, a changed destination, reversal, and the admin review inbox using isolated synthetic evidence. Enable the connector only once it can associate each transaction with a known authorization and the correct merchant. Dispatching refunds inside MitaSafi still depends on a provider-confirmed way to select and verify the landlord’s payout wallet.

@@ -2,9 +2,14 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
+import { DepositRefundTracking } from "@/components/dashboard/DepositRefundTracking";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
 import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
+import {
+  readDepositRefundMonitoring,
+  type DepositRefundMonitoringResult,
+} from "@/lib/landlord/lease-deposit-refund-monitoring";
 import {
   readDepositRefundPayment,
   type DepositRefundPayment,
@@ -95,9 +100,11 @@ function PaymentDetails({ payment }: { payment: DepositRefundPayment }) {
 function RefundDetails({
   refund,
   href,
+  tracking,
 }: {
   refund: DepositRefundReadiness;
   href: string;
+  tracking?: DepositRefundMonitoringResult;
 }) {
   const {
     amount,
@@ -141,6 +148,13 @@ function RefundDetails({
             )}
             . There’s no refund payment recorded here yet.
           </p>
+        )}
+        {tracking && (
+          <DepositRefundTracking
+            tracking={tracking}
+            refreshHref={href}
+            owner={false}
+          />
         )}
         {status === "ready" && (
           <p className={controls.muted}>
@@ -251,6 +265,18 @@ export default async function TenantDepositRefund({
           (payment.data.amount !== refund.amount ||
             payment.data.currency !== refund.currency ||
             payment.data.lease_id !== refund.lease_id))));
+  const tracking =
+    refund?.status === "authorized" &&
+    refund.authorization_id &&
+    statement &&
+    payment.state === "missing" &&
+    !unavailable
+      ? await readDepositRefundMonitoring({
+          actor: user.id,
+          side: "tenant",
+          statementId: statement,
+        })
+      : undefined;
   return (
     <CustomerDashboardShell
       profile={{
@@ -275,7 +301,7 @@ export default async function TenantDepositRefund({
           payment.state === "ready" ? (
             <PaymentDetails payment={payment.data} />
           ) : (
-            <RefundDetails refund={refund} href={href} />
+            <RefundDetails refund={refund} href={href} tracking={tracking} />
           )
         ) : (
           <section

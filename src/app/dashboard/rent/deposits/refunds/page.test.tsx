@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { readDepositRefundMonitoring } from "@/lib/landlord/lease-deposit-refund-monitoring";
 import {
   readDepositRefundPayment,
   type DepositRefundPayment,
@@ -28,6 +29,9 @@ jest.mock("@/lib/landlord/lease-deposit-refund-report", () => ({
 }));
 jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
   readDepositRefundPayment: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-monitoring", () => ({
+  readDepositRefundMonitoring: jest.fn(),
 }));
 jest.mock("@/lib/services/dashboard", () => ({
   getCustomerUnreadMessageCount: async () => 0,
@@ -80,6 +84,9 @@ const refund = (overrides: Partial<DepositRefundReadiness> = {}) =>
 beforeEach(() => {
   jest.resetAllMocks();
   jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
+  jest
+    .mocked(readDepositRefundMonitoring)
+    .mockResolvedValue({ state: "missing" });
   jest.mocked(createClient).mockResolvedValue({
     auth: {
       getUser: async () => ({ data: { user: { id: actor } }, error: null }),
@@ -122,6 +129,7 @@ test("uses verified payment instead of the previous authorization and keeps the 
     screen.queryByRole("button", { name: "Confirm this number" }),
   ).not.toBeInTheDocument();
   expect(screen.queryByText("•••• 0199")).not.toBeInTheDocument();
+  expect(readDepositRefundMonitoring).not.toHaveBeenCalled();
 });
 
 test("preserves a historical receipt on review and removes all actions that could start another payment", async () => {
@@ -142,12 +150,10 @@ test("preserves a historical receipt on review and removes all actions that coul
   expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 
-  jest
-    .mocked(readDepositRefundPayment)
-    .mockResolvedValue({
-      state: "ready",
-      data: { ...review, receipt: null, paid_on: null },
-    });
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({
+    state: "ready",
+    data: { ...review, receipt: null, paid_on: null },
+  });
   view.rerender(await page());
   expect(
     screen.queryByRole("link", { name: /refund receipt/ }),
@@ -171,12 +177,10 @@ test("pauses actions on an evidence outage, a conflicting amount, or a paid reco
   );
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
 
-  jest
-    .mocked(readDepositRefundPayment)
-    .mockResolvedValue({
-      state: "ready",
-      data: { ...paid, amount: paid.amount + 1 },
-    });
+  jest.mocked(readDepositRefundPayment).mockResolvedValue({
+    state: "ready",
+    data: { ...paid, amount: paid.amount + 1 },
+  });
   view.rerender(await page());
   expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
@@ -289,6 +293,8 @@ test("reports authorization without claiming payment and hides scoped informatio
   const view = render(await page());
   expect(screen.getByText("Refund authorized")).toBeVisible();
   expect(screen.getByText(/no refund payment recorded here yet/)).toBeVisible();
+  expect(screen.getByText("No provider check recorded")).toBeVisible();
+  expect(screen.queryByText(/Last checked/)).not.toBeInTheDocument();
   expect(screen.queryByRole("button")).not.toBeInTheDocument();
   jest
     .mocked(readDepositRefundReadiness)
@@ -298,4 +304,46 @@ test("reports authorization without claiming payment and hides scoped informatio
   expect(screen.queryByText("•••• 0199")).not.toBeInTheDocument();
   view.rerender(await page([statement, authorization]));
   expect(readDepositRefundReadiness).toHaveBeenCalledTimes(2);
+  expect(readDepositRefundMonitoring).toHaveBeenCalledTimes(1);
+  expect(readDepositRefundMonitoring).toHaveBeenCalledWith({
+    actor,
+    side: "tenant",
+    statementId: statement,
+  });
+});
+
+test("shows only actual provider observations and never reports pending as paid", async () => {
+  refund({
+    status: "authorized",
+    source: "verified",
+    recipient: "confirmed",
+    authorization_id: authorization,
+    authorized_at: "2026-12-08T10:00:00+03:00",
+    can_confirm: false,
+  });
+  const checked = "2026-12-08T12:00:00+03:00";
+  const monitor = jest.mocked(readDepositRefundMonitoring);
+  monitor.mockResolvedValue({
+    state: "ready",
+    data: { provider_observation: "pending", last_checked_at: checked },
+  });
+  const view = render(await page());
+  expect(screen.getByText("Palpluss transfer pending")).toBeVisible();
+  expect(
+    screen.getByText(/Last checked/).querySelector("time"),
+  ).toHaveAttribute("datetime", checked);
+  expect(screen.queryByText("Refund sent")).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: /refund receipt/ }),
+  ).not.toBeInTheDocument();
+  monitor.mockResolvedValue({ state: "disabled" });
+  view.rerender(await page());
+  expect(screen.getByText("Automatic tracking is off")).toBeVisible();
+  expect(screen.queryByText(/Last checked/)).not.toBeInTheDocument();
+  monitor.mockResolvedValue({ state: "unavailable" });
+  view.rerender(await page());
+  expect(screen.getByRole("link", { name: "Refresh status" })).toHaveAttribute(
+    "href",
+    `/dashboard/rent/deposits/refunds?statement=${statement}`,
+  );
 });

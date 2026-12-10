@@ -1,0 +1,33 @@
+name: Monitor deposit refunds
+
+on:
+  schedule:
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: deposit-refund-monitoring
+  cancel-in-progress: false
+
+jobs:
+  run:
+    if: vars.DEPOSIT_REFUND_MONITORING_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Check for approved refunds in Palpluss
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$SITE_URL"
+          test -n "$CRON_SECRET"
+          result=$(curl --silent --show-error --max-time 55 \
+            --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${SITE_URL%/}/api/cron/deposit-refund-monitoring")
+          jq -c '{accounts, failedAccounts, outcomes}' <<< "$result"
+          jq -e '.success == true' <<< "$result" > /dev/null

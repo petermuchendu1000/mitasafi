@@ -1,5 +1,5 @@
 import { timingSafeEqual } from "node:crypto";
-import { z } from "zod";
+import { applyDepositRefundEvidence } from "@/lib/payments/apply-deposit-refund-evidence";
 import {
   decodeDepositRefundEvidenceSecret,
   depositRefundEvidence,
@@ -7,21 +7,10 @@ import {
   depositRefundEvidenceSignature,
 } from "@/lib/payments/deposit-refund-evidence";
 import { readPalplussWireBody } from "@/lib/payments/palpluss-wire";
-import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
 
 const maxClockSkewSeconds = 300;
-const result = z.object({
-  outcome: z.enum([
-    "confirmed",
-    "duplicate",
-    "review",
-    "conflict",
-    "unavailable",
-    "invalid",
-  ]),
-});
 const headers = {
   "Cache-Control": "no-store",
   "X-Content-Type-Options": "nosniff",
@@ -88,43 +77,19 @@ export async function POST(request: Request) {
   }
   const verified = depositRefundEvidence.safeParse(body);
   if (!verified.success) return fail(400, "invalid_request");
-  const { authorizationId, eventId, transaction, wallet } = verified.data;
-
-  try {
-    const response = await createAdminClient()
-      .rpc("apply_lease_deposit_refund_evidence", {
-        p_authorization_id: authorizationId,
-        p_event_id: eventId,
-        p_merchant_id: transaction.merchantId,
-        p_transaction_id: transaction.id,
-        p_reference: transaction.reference,
-        p_amount: transaction.amount,
-        p_currency: transaction.currency,
-        p_phone: transaction.phone,
-        p_status: transaction.status,
-        p_receipt: transaction.receipt,
-        p_occurred_at: transaction.occurredAt,
-        p_wallet_entry_id: wallet.id,
-      })
-      .abortSignal(AbortSignal.timeout(8_000));
-    const applied = result.safeParse(response.data);
-    if (response.error || !applied.success)
+  switch (await applyDepositRefundEvidence(verified.data)) {
+    case "confirmed":
+    case "duplicate":
+      return new Response(null, { status: 204, headers });
+    case "review":
+      return fail(202, "evidence_under_review");
+    case "unavailable":
+      return fail(404, "authorization_unavailable");
+    case "conflict":
+      return fail(409, "evidence_conflict");
+    case "invalid":
+      return fail(400, "invalid_request");
+    case null:
       return fail(503, "evidence_unavailable");
-
-    switch (applied.data.outcome) {
-      case "confirmed":
-      case "duplicate":
-        return new Response(null, { status: 204, headers });
-      case "review":
-        return fail(202, "evidence_under_review");
-      case "unavailable":
-        return fail(404, "authorization_unavailable");
-      case "conflict":
-        return fail(409, "evidence_conflict");
-      case "invalid":
-        return fail(400, "invalid_request");
-    }
-  } catch {
-    return fail(503, "evidence_unavailable");
   }
 }

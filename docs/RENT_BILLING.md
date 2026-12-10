@@ -86,3 +86,7 @@ After agreement, **Refund setup** shows whether the payout account is verified a
 ### Phase 13 deposit refund reconciliation
 
 MitaSafi can reconcile an existing Palpluss payout against its wallet debit and the saved refund authorization. Both parties can see the verified outcome and save a private receipt. Flagged evidence goes to the admin review inbox. See [the connector contract and rollout checks](LEASE_DEPOSIT_REFUND_RECONCILIATION.md).
+
+### Phase 14 automatic refund tracking
+
+The scheduled monitor finds already-started Palpluss payouts by the saved authorization reference. It shows pending payouts separately from verified payments and checks recently confirmed transfers for reversals. See [account configuration, statuses and rollout checks](LEASE_DEPOSIT_REFUND_MONITORING.md).

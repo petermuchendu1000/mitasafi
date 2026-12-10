@@ -1,0 +1,55 @@
+.tracking {
+  display: grid;
+  width: 100%;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: start;
+  gap: 0.65rem;
+  padding-block: 0.75rem;
+  border-block: 1px solid var(--line, #dce4e5);
+}
+
+.icon {
+  margin-top: 0.16rem;
+  color: var(--brand-strong);
+}
+
+.content {
+  display: grid;
+  gap: 0.3rem;
+}
+
+.title {
+  font-size: 0.9rem;
+  font-weight: 690;
+  line-height: 1.4;
+}
+
+.detail {
+  color: #506068;
+  font-size: 0.85rem;
+  line-height: 1.45;
+}
+
+.links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.3rem 1rem;
+}
+
+.links a {
+  display: inline-flex;
+  min-height: 2.75rem;
+  align-items: center;
+  color: var(--brand-link);
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.links a:hover {
+  text-decoration: underline;
+}
+
+.links a:focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
