@@ -37,6 +37,14 @@ BEGIN
   THEN RAISE EXCEPTION 'Unsafe tenant account privileges'; END IF;
   groups := groups + 1;
 
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+    WHERE conrelid = 'public.tenant_account_claim_limits'::regclass
+      AND conname = 'tenant_account_claim_limits_actor_id_fkey'
+      AND confrelid = 'public.profiles'::regclass
+      AND confdeltype = 'c' AND convalidated
+  ) THEN RAISE EXCEPTION 'Tenant account limits must cascade from public.profiles'; END IF;
+  groups := groups + 1;
   -- The CI bootstrap has the minimal auth.users shape. Mirror the managed
   -- confirmed-address field in this transaction without changing production auth.
   ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
