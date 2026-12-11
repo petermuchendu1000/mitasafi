@@ -101,6 +101,22 @@ export function formatCivil(date: CivilDate): string {
   return `${date.year}-${mm}-${dd}`;
 }
 
+export type LegacyOverdueSummaryStatus =
+  | "available"
+  | "billing_started"
+  | "unavailable";
+
+/** The scheduled summary applies through the month before automatic billing starts. */
+export function legacyOverdueSummaryStatus(
+  startsOn: string | null,
+  billingReadFailed: boolean,
+  today = nairobiToday(),
+): LegacyOverdueSummaryStatus {
+  if (billingReadFailed) return "unavailable";
+  const billingMonth = formatCivil({ ...today, day: 1 });
+  return startsOn && startsOn <= billingMonth ? "billing_started" : "available";
+}
+
 export type RentStatus = "paid" | "partial" | "pending" | "overdue";
 
 export interface RentStatusInput {

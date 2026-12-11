@@ -29,10 +29,14 @@ BEGIN
   END IF;
   checked := checked + 1;
 
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
   INSERT INTO auth.users(id, email) VALUES
     (owner_id, 'archive-landlord@test.invalid'),
     (other_id, 'archive-other-landlord@test.invalid'),
     (requester, 'archive-staff@test.invalid');
+  UPDATE auth.users SET phone = '254700900002', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = requester;
   INSERT INTO public.profiles(id, email, full_name, phone) VALUES
     (owner_id, 'archive-landlord@test.invalid', 'Archive Landlord', NULL),
     (other_id, 'archive-other-landlord@test.invalid', 'Other Archive Landlord', NULL),

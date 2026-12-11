@@ -6,6 +6,7 @@ import {
   validateProfileDraft,
   sanitisePreferences,
   verificationLabel,
+  sanitiseActiveLandlordSettingsPatch,
   sanitiseSettingsPatch,
   lateFeeProblem,
   MAX_NAME_LENGTH,
@@ -18,6 +19,7 @@ import {
   TENANT_NOTIFICATIONS,
   type NotifyGroup,
 } from "../settings-schema";
+import { legacyOverdueSummaryStatus, nairobiToday } from "../rent-status";
 
 describe("the name", () => {
   it("collapses runs of whitespace rather than storing them", () => {
@@ -155,6 +157,35 @@ describe("verification label", () => {
 });
 
 describe("the settings patch whitelist", () => {
+  it("keeps active preferences and schedule days without updating dormant values", () => {
+    expect(
+      sanitiseActiveLandlordSettingsPatch({
+        application_screening: false,
+        accept_partial_payment: true,
+        overdue_summary_day_2: 15,
+        tenant_notify_invoice_late: false,
+        tenant_invoice_due_notice_days: 7,
+        enable_chat: true,
+        accept_future_payments: false,
+        notify_payment_failed: false,
+        mpesa_fee_payer: "landlord",
+        late_fee_enabled: true,
+      }),
+    ).toEqual({
+      application_screening: false,
+      accept_partial_payment: true,
+      overdue_summary_day_2: 15,
+      tenant_notify_invoice_late: false,
+      tenant_invoice_due_notice_days: 7,
+    });
+  });
+
+  it("rejects an empty, invalid or dormant-only active settings patch", () => {
+    expect(sanitiseActiveLandlordSettingsPatch({ grace_period_days: 10 })).toBeNull();
+    expect(sanitiseActiveLandlordSettingsPatch({ overdue_summary_day_2: 29 })).toBeNull();
+    expect(sanitiseActiveLandlordSettingsPatch(null)).toBeNull();
+  });
+
   it("keeps known keys of the right shape", () => {
     expect(
       sanitiseSettingsPatch({
@@ -208,6 +239,21 @@ describe("the settings patch whitelist", () => {
       late_fee_amount: null,
     });
     expect(sanitiseSettingsPatch({ late_fee_amount: -5 })).toBeNull();
+  });
+});
+
+describe("legacy overdue summary availability", () => {
+  const kenyaNewYear = nairobiToday(new Date("2026-12-31T21:00:00Z"));
+
+  it("retires the legacy summary from the first Nairobi billing month", () => {
+    expect(legacyOverdueSummaryStatus("2027-01-01", false, kenyaNewYear)).toBe("billing_started");
+    expect(legacyOverdueSummaryStatus("2026-12-01", false, kenyaNewYear)).toBe("billing_started");
+    expect(legacyOverdueSummaryStatus("2027-02-01", false, kenyaNewYear)).toBe("available");
+    expect(legacyOverdueSummaryStatus(null, false, kenyaNewYear)).toBe("available");
+  });
+
+  it("keeps the summary unavailable when billing status cannot be read", () => {
+    expect(legacyOverdueSummaryStatus(null, true, kenyaNewYear)).toBe("unavailable");
   });
 });
 

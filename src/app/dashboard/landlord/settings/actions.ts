@@ -17,22 +17,30 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
+import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { hasRole } from "@/lib/identity/roles";
 import { createClient } from "@/lib/supabase/server";
 import { submitAccountErasureRequest } from "@/lib/erasure/request";
+import { legacyOverdueSummaryStatus } from "@/lib/landlord/rent-status";
 import {
   validateProfileDraft,
   sanitisePreferences,
-  sanitiseSettingsPatch,
-  lateFeeProblem,
+  sanitiseActiveLandlordSettingsPatch,
   type NotificationPreferences,
 } from "@/lib/landlord/settings";
+import {
+  effectiveStaffLevel,
+  LEGACY_OVERDUE_SUMMARY_KEYS,
+  ROLE_PRESETS,
+  STAFF_ACCESS_MODULES,
+} from "@/lib/landlord/settings-schema";
 import { normaliseKenyanPhone } from "@/lib/landlord/tenancy-form";
 
 export interface SaveResult {
   success: boolean;
   error?: string;
-  /** Keyed by field name; the staff form has more fields than a profile. */
-  /** Keyed by field name; the staff form has more fields than a profile. */
+  /** Validation issues keyed by form field. */
   fieldErrors?: Record<string, string | undefined>;
 }
 
@@ -112,10 +120,8 @@ export async function requestLandlordAccountDeletion(
 /**
  * Upsert the landlord's settings row.
  *
- * The patch is whitelisted by SETTING_FIELDS before it goes near the database.
- * The column grants would stop the worst of it anyway — landlord_id is not
- * client-writable and RLS pins the row to auth.uid() — but a key that never
- * reaches the query cannot be the thing that gets a grant wrong later.
+ * Validate the active preferences, then write only the supplied values.
+ * The account keeps its saved preferences for dormant workflows.
  */
 export async function saveLandlordSettings(
   patch: Record<string, unknown>,
@@ -126,11 +132,32 @@ export async function saveLandlordSettings(
   } = await supabase.auth.getUser();
   if (!user) return { success: false, error: "You need to be signed in." };
 
-  const clean = sanitiseSettingsPatch(patch);
+  const clean = sanitiseActiveLandlordSettingsPatch(patch);
   if (!clean) return { success: false, error: "Nothing to change." };
 
-  const problem = lateFeeProblem(clean);
-  if (problem) return { success: false, error: problem };
+  if (LEGACY_OVERDUE_SUMMARY_KEYS.some((key) => key in clean)) {
+    const { data: billing, error: billingError } = await supabase
+      .from("landlord_rent_billing")
+      .select("starts_on")
+      .eq("landlord_id", user.id)
+      .maybeSingle();
+    const status = legacyOverdueSummaryStatus(
+      billing?.starts_on ?? null,
+      Boolean(billingError),
+    );
+    if (status === "billing_started") {
+      return {
+        success: false,
+        error: "Automatic rent billing has started. Open Rent overview to review overdue balances.",
+      };
+    }
+    if (status === "unavailable") {
+      return {
+        success: false,
+        error: "Could not check automatic rent billing. Try again to change the overdue summary.",
+      };
+    }
+  }
 
   const { error } = await supabase
     .from("landlord_settings")
@@ -145,6 +172,9 @@ export async function saveLandlordSettings(
   }
 
   revalidatePath("/dashboard/landlord/settings");
+  if ("enable_staff_access" in clean) {
+    revalidatePath("/dashboard/landlord/users");
+  }
   return { success: true };
 }
 
@@ -162,57 +192,96 @@ export interface StaffInput {
   allProperties: boolean;
   /** One level per module, keyed by column name. Whitelisted below. */
   levels: Record<string, string>;
-  categoryMode: string;
-  allowCustomCategory: boolean;
+  categoryMode: "all" | "specific";
   maintenanceCategories: string[];
 }
 
-import { ACCESS_MODULES, ROLE_PRESETS } from "@/lib/landlord/settings-schema";
-
 const STAFF_ROLE_VALUES = new Set(ROLE_PRESETS.map((r) => r.value));
+const usersPath = "/dashboard/landlord/users";
+const staffIdSchema = z.string().uuid();
+const staffInputSchema = z.object({
+  firstName: z.string(),
+  lastName: z.string(),
+  phone: z.string(),
+  email: z.string(),
+  staffRole: z.string(),
+  buildingIds: z.array(staffIdSchema),
+  allProperties: z.boolean(),
+  levels: z.record(z.string(), z.string()),
+  categoryMode: z.enum(["all", "specific"]),
+  maintenanceCategories: z.array(z.string()),
+});
+
+type StaffWriteResult = SaveResult & { access?: "linked" | "pending" | "paused" };
+
+async function activeTeamLandlord() {
+  const [session, roles] = await Promise.all([getCachedUser(), getCachedRoles()]);
+  return !session.error && !roles.error && hasRole(roles.roles, "landlord")
+    ? session.user?.id
+    : null;
+}
+
+const teamSessionError = {
+  success: false,
+  error: "An active landlord account is required to manage users.",
+};
+const missingStaff = {
+  success: false,
+  error: "This team record is no longer available. Refresh Users and try again.",
+};
+
+async function teamSetupError(
+  supabase: Awaited<ReturnType<typeof createClient>>,
+  landlordId: string,
+) {
+  const { data, error } = await supabase
+    .from("landlord_settings")
+    .select("enable_staff_access")
+    .eq("landlord_id", landlordId)
+    .maybeSingle();
+  if (error) return "Could not check team setup. Try again.";
+  return data?.enable_staff_access
+    ? null
+    : "Turn on Caretakers and staff in Settings to add, edit or restore team members.";
+}
+
+function staffOutcome(row: { user_id: string | null; status: string }): StaffWriteResult {
+  revalidatePath(usersPath);
+  return {
+    success: true,
+    access: row.status === "suspended" ? "paused" : row.user_id && row.status === "active" ? "linked" : "pending",
+  };
+}
 
 export async function saveStaffMember(
   staffId: string | null,
-  input: StaffInput,
-): Promise<SaveResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: "You need to be signed in." };
-
+  submitted: StaffInput,
+): Promise<StaffWriteResult> {
+  const landlordId = await activeTeamLandlord();
+  if (!landlordId) return teamSessionError;
+  const parsed = staffInputSchema.safeParse(submitted);
+  if (!parsed.success || (staffId !== null && !staffIdSchema.safeParse(staffId).success)) {
+    return { success: false, error: "Check the team record and try again." };
+  }
+  const input = parsed.data;
   const firstName = input.firstName.trim().replace(/\s+/g, " ");
   const lastName = input.lastName.trim().replace(/\s+/g, " ");
-  if (firstName === "") {
-    return { success: false, fieldErrors: { firstName: "Required" } };
-  }
-  if (lastName === "") {
-    return { success: false, fieldErrors: { lastName: "Required" } };
-  }
-  // Required here as well as by the CHECK constraint, so the landlord gets a
-  // sentence against the field rather than an opaque 23514.
   const email = input.email.trim();
-  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) {
-    return { success: false, fieldErrors: { email: "Enter a valid email." } };
-  }
   const phone = normaliseKenyanPhone(input.phone.trim());
-  if (phone === null) {
-    return {
-      success: false,
-      fieldErrors: { phone: "Enter a Kenyan mobile number, like 0712345678." },
-    };
-  }
-  if (!STAFF_ROLE_VALUES.has(input.staffRole)) {
-    return { success: false, error: "Pick a role." };
+  const fieldErrors: Record<string, string> = {};
+  if (!firstName) fieldErrors.firstName = "Enter a first name.";
+  if (!lastName) fieldErrors.lastName = "Enter a last name.";
+  if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) fieldErrors.email = "Enter a valid contact email.";
+  if (!phone) fieldErrors.phone = "Enter a Kenyan mobile number, like 0712345678.";
+  if (!STAFF_ROLE_VALUES.has(input.staffRole)) fieldErrors.staffRole = "Choose a role.";
+  if (Object.keys(fieldErrors).length || !phone) {
+    return { success: false, fieldErrors };
   }
 
-  // Only known module keys carrying a known level survive. The column grants
-  // and RLS would stop the rest, but a key that never reaches the query
-  // cannot be the thing a future grant gets wrong.
   const levels: Record<string, string> = {};
-  for (const m of ACCESS_MODULES) {
+  for (const m of STAFF_ACCESS_MODULES) {
     const v = input.levels[m.key];
-    if (v === "all" || v === "view" || v === "none") levels[m.key] = v;
+    if (v === "all" || v === "view" || v === "none") levels[m.key] = effectiveStaffLevel(m, v);
   }
 
   const row = {
@@ -229,25 +298,26 @@ export async function saveStaffMember(
     // quietly dropped.
     building_ids: input.allProperties ? [] : input.buildingIds,
     all_properties: input.allProperties,
-    maintenance_category_mode:
-      input.categoryMode === "specific" ? "specific" : "all",
-    allow_custom_category: input.allowCustomCategory,
+    maintenance_category_mode: input.categoryMode,
     maintenance_categories: input.maintenanceCategories,
     ...levels,
   };
 
-  const { error } = staffId
-    ? await supabase
+  const supabase = await createClient();
+  const setupError = await teamSetupError(supabase, landlordId);
+  if (setupError) return { success: false, error: setupError };
+
+  const query = staffId
+    ? supabase
         .from("property_staff")
         .update(row)
         .eq("id", staffId)
-        .eq("landlord_id", user.id)
-    : await supabase
-        .from("property_staff")
-        .insert({ ...row, landlord_id: user.id });
+        .eq("landlord_id", landlordId)
+    : supabase.from("property_staff").insert({ ...row, landlord_id: landlordId });
+  const { data, error } = await query.select("user_id, status").maybeSingle();
 
   if (error) {
-    console.error("[LandlordStaff] save failed:", error.code, error.message);
+    console.error("[LandlordStaff] save failed:", error.code);
     if (error.code === "28000") {
       return { success: false, error: "That building is not one of yours." };
     }
@@ -263,53 +333,59 @@ export async function saveStaffMember(
     return { success: false, error: "Could not save that person." };
   }
 
-  revalidatePath("/dashboard/landlord/settings");
-  return { success: true };
+  return data ? staffOutcome(data) : missingStaff;
 }
 
-/** Suspend rather than delete: access stops at once, the record survives. */
 export async function setStaffStatus(
   staffId: string,
   status: "active" | "suspended",
-): Promise<SaveResult> {
+): Promise<StaffWriteResult> {
+  const landlordId = await activeTeamLandlord();
+  if (!landlordId) return teamSessionError;
+  if (!staffIdSchema.safeParse(staffId).success || !["active", "suspended"].includes(status)) {
+    return missingStaff;
+  }
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: "You need to be signed in." };
+  if (status === "active") {
+    const setupError = await teamSetupError(supabase, landlordId);
+    if (setupError) return { success: false, error: setupError };
+  }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("property_staff")
     .update({ status })
     .eq("id", staffId)
-    .eq("landlord_id", user.id);
+    .eq("landlord_id", landlordId)
+    .select("user_id, status")
+    .maybeSingle();
 
   if (error) {
-    console.error("[LandlordStaff] status failed:", error.message);
-    return { success: false, error: "Could not change that." };
+    console.error("[LandlordStaff] status failed:", error.code);
+    return { success: false, error: "Could not change this team member’s access." };
   }
-  revalidatePath("/dashboard/landlord/settings");
-  return { success: true };
+  return data ? staffOutcome(data) : missingStaff;
 }
 
 export async function removeStaffMember(staffId: string): Promise<SaveResult> {
+  const landlordId = await activeTeamLandlord();
+  if (!landlordId) return teamSessionError;
+  if (!staffIdSchema.safeParse(staffId).success) return missingStaff;
   const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: "You need to be signed in." };
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("property_staff")
     .delete()
     .eq("id", staffId)
-    .eq("landlord_id", user.id);
+    .eq("landlord_id", landlordId)
+    .select("id")
+    .maybeSingle();
 
   if (error) {
-    console.error("[LandlordStaff] remove failed:", error.message);
+    console.error("[LandlordStaff] remove failed:", error.code);
     return { success: false, error: "Could not remove that person." };
   }
-  revalidatePath("/dashboard/landlord/settings");
+  if (!data) return missingStaff;
+  revalidatePath(usersPath);
   return { success: true };
 }
 

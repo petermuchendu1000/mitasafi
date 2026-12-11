@@ -3,6 +3,7 @@
 import type { Metadata } from "next";
 import { readAccountErasureRequest } from "@/lib/erasure/request-status";
 import { isAccountDataExportEnabled } from "@/lib/feature-flags/account-data-export";
+import { legacyOverdueSummaryStatus } from "@/lib/landlord/rent-status";
 import { createClient } from "@/lib/supabase/server";
 import { SettingsClient } from "./SettingsClient";
 
@@ -25,6 +26,7 @@ export default async function LandlordSettingsPage() {
     { data: buildings },
     { data: payouts, error: payoutsError },
     { data: sampleUnitRow },
+    { data: billing, error: billingError },
     showAccountData,
   ] = await Promise.all([
     supabase
@@ -66,6 +68,11 @@ export default async function LandlordSettingsPage() {
       .eq("landlord_id", userId)
       .limit(1)
       .maybeSingle(),
+    supabase
+      .from("landlord_rent_billing")
+      .select("starts_on")
+      .eq("landlord_id", userId)
+      .maybeSingle(),
     isAccountDataExportEnabled(),
   ]);
 
@@ -74,6 +81,10 @@ export default async function LandlordSettingsPage() {
   return (
     <SettingsClient
       settingsMissing={settingsMissing}
+      overdueSummaryStatus={legacyOverdueSummaryStatus(
+        billing?.starts_on ?? null,
+        Boolean(billingError),
+      )}
       showAccountData={showAccountData}
       profile={{
         fullName: profile?.full_name ?? "",

@@ -229,8 +229,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "add-caretaker",
         question: "How do I add a caretaker?",
         answer: [
-          "Turn on Caretakers and staff in Settings under General. Open Users, choose New user and save their contact information and role. Use the same phone number as the one on their own MitaSafi account.",
-          "Open Users to check their account status and review the saved access settings for that person. If the screen shows “No account yet”, ask them to create a MitaSafi account with the phone number you saved.",
+          "Turn on Caretakers and staff in Settings under General. Open Users, choose New user and enter the phone number your team member has verified for signing in to their MitaSafi account.",
+          "If the record is awaiting a match, ask them to check their sign-in phone. Edit and save the record again once that number is verified. A change to a linked phone ends that link and requires a separate save to check the new number.",
         ],
         links: [
           { label: "Open Settings", href: "/dashboard/landlord/settings" },
@@ -242,7 +242,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "access-levels",
         question: "Where do I review a caretaker’s access?",
         answer: [
-          "Open Users and choose the caretaker’s record to review their role, access settings and status. If the person already has a MitaSafi account, check that their saved phone number matches the one on that account.",
+          "Open Users to review each team member’s assignment. Existing records stay visible when team setup is off. You can still pause or remove a team member there.",
+          "A linked account needs a current verified sign-in phone to use its assigned data permissions. The landlord dashboard is available to landlord accounts.",
         ],
         links: [{ label: "Users", href: "/dashboard/landlord/users" }],
         keywords: [
@@ -443,7 +444,7 @@ export const FEATURE_LIMITS: { what: string; why: string }[] = [
   },
   {
     what: "Staff invitations",
-    why: "A caretaker is linked by phone number to an account that already exists. There is no invitation email and no way for somebody to accept one and sign up from it.",
+    why: "Team records use a matching verified sign-in phone on an existing MitaSafi account. Give the person the signup link yourself if they need an account, then save their team record to check the link.",
   },
   {
     what: "Late fees added to what a tenant owes",

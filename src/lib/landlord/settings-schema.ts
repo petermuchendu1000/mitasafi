@@ -31,7 +31,7 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
     key: "enable_staff_access",
     label: "Caretakers and staff",
     description:
-      "Open team management in Users. Existing team permissions stay in place when this is off.",
+      "Add, edit and restore team members in Users. Pause or remove existing team members any time.",
     inForce: true,
   },
   {
@@ -96,6 +96,12 @@ export interface NotifyGroup {
   title: string;
   items: NotifySpec[];
 }
+
+export const LEGACY_OVERDUE_SUMMARY_KEYS = [
+  "notify_overdue_summary",
+  "overdue_summary_day_1",
+  "overdue_summary_day_2",
+] as const;
 
 /** Landlord email choices, including keys reserved for future events. */
 export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
@@ -332,51 +338,43 @@ export interface AccessModule {
   blurb: string;
   /** True when RLS actually acts on this level today. */
   enforced: boolean;
-  notYet?: string;
-  /** Tenant access cannot be scoped to a block; see the migration header. */
-  portfolioWideOnly?: boolean;
-  /** Overrides the default All/View/None triple. */
-  choices?: string[];
-  /** Visible only once another module is granted. */
-  requires?: { key: string; why: string };
+  /** The module has staff update policies as well as read policies. */
+  canUpdate?: boolean;
 }
 
 export const ACCESS_MODULES: AccessModule[] = [
   {
     key: "access_property",
     label: "Properties",
-    blurb:
-      "Edit blocks and units. They can always SEE the block a job or lease sits in.",
+    blurb: "Other permissions can also allow viewing assigned buildings and units.",
     enforced: true,
+    canUpdate: true,
   },
   {
     key: "access_maintenance",
     label: "Maintenance",
-    blurb: "See and update maintenance for their blocks.",
+    blurb: "Requests and their costs for assigned properties.",
     enforced: true,
+    canUpdate: true,
   },
   {
     key: "access_lease",
     label: "Leases",
     blurb: "Agreements on their blocks.",
     enforced: true,
+    canUpdate: true,
   },
   {
     key: "access_tenant",
     label: "Tenants",
-    blurb: "Names and contact details.",
+    blurb: "Tenant records and private notes across the portfolio.",
     enforced: true,
-    portfolioWideOnly: true,
   },
   {
     key: "access_invoice",
     label: "Invoices and payments",
-    blurb: "Rent recorded against leases they can see.",
+    blurb: "Payment records for leases they can see.",
     enforced: true,
-    requires: {
-      key: "access_lease",
-      why: "A payment reaches a block only through its lease, so this needs at least Leases: View.",
-    },
   },
   {
     key: "access_listing",
@@ -387,7 +385,7 @@ export const ACCESS_MODULES: AccessModule[] = [
   {
     key: "access_application",
     label: "Applications",
-    blurb: "People applying to those listings.",
+    blurb: "Applications for listings the person can see.",
     enforced: true,
   },
   {
@@ -395,28 +393,24 @@ export const ACCESS_MODULES: AccessModule[] = [
     label: "Expenses",
     blurb: "Maintenance spend.",
     enforced: false,
-    notYet:
-      "Recorded only: expenses ARE maintenance costs on the same rows, so Maintenance already governs them.",
   },
   {
     key: "access_report",
     label: "Reports",
     blurb: "Portfolio reporting.",
     enforced: false,
-    notYet: "Recorded only: MitaSafi has no reporting module yet.",
   },
   {
     key: "access_messaging",
     label: "Messaging",
     blurb: "Talking to tenants.",
     enforced: false,
-    notYet: "Recorded only: landlord-to-tenant messaging has not been built.",
   },
   {
     key: "access_bank",
-    label: "Bank",
+    label: "Payout details",
     blurb:
-      "Where your rent is collected — paybill, till or bank account. Read only; nobody but you can change it.",
+      "Rent destinations for their properties, including portfolio-wide methods.",
     // Enforced from 20260358000000: landlord_payout_methods exists, and this
     // level is the policy that governs reading it. It was "recorded only"
     // while there was no bank data to govern.
@@ -427,33 +421,35 @@ export const ACCESS_MODULES: AccessModule[] = [
     label: "Settings",
     blurb: "Your account settings.",
     enforced: false,
-    notYet:
-      "Recorded only: staff have no settings page yet, so this changes nothing today.",
-    // Innago offers All or Limited here and no None, because everyone with a
-    // login needs some of it. Mirrored.
-    choices: ["all", "limited"],
   },
 ];
+
+export const STAFF_ACCESS_MODULES = ACCESS_MODULES.filter((module) => module.enforced);
 
 export const ACCESS_CHOICES: {
   value: AccessLevel;
   label: string;
   blurb: string;
 }[] = [
-  { value: "all", label: "All", blurb: "View, edit and delete." },
-  { value: "view", label: "View", blurb: "Can look, cannot change." },
-  { value: "limited", label: "Limited", blurb: "Part of the module only." },
-  { value: "none", label: "None", blurb: "No access at all." },
+  { value: "all", label: "View and edit", blurb: "Read and update assigned records." },
+  { value: "view", label: "View only", blurb: "Read assigned records." },
+  { value: "none", label: "None", blurb: "No access to this module." },
 ];
 
-/**
- * The buttons one module offers. Settings is All/Limited with no None,
- * because anyone with a login needs some of it — that is Innago's rule and
- * it is the only module that departs from the triple.
- */
 export function choicesFor(m: AccessModule) {
-  const allowed = m.choices ?? ["all", "view", "none"];
-  return ACCESS_CHOICES.filter((c) => allowed.includes(c.value));
+  if (!m.enforced) return [];
+  return ACCESS_CHOICES.filter((c) => c.value !== "all" || m.canUpdate);
+}
+
+/** Older rows can have all on modules whose policies only grant reads. */
+export function effectiveStaffLevel(m: AccessModule, level?: string): AccessLevel {
+  if (!m.enforced) return "none";
+  if (level === "all" && m.canUpdate) return "all";
+  return level === "all" || level === "view" ? "view" : "none";
+}
+
+export function staffLevelLabel(m: AccessModule, level?: string) {
+  return ACCESS_CHOICES.find((choice) => choice.value === effectiveStaffLevel(m, level))?.label ?? "None";
 }
 
 export type RolePreset = {
@@ -469,57 +465,52 @@ const none = (
   over: Record<string, AccessLevel>,
 ): Record<string, AccessLevel> => {
   const base: Record<string, AccessLevel> = {};
-  for (const m of ACCESS_MODULES) base[m.key] = "none";
+  for (const m of STAFF_ACCESS_MODULES) base[m.key] = "none";
   return { ...base, ...over };
 };
 
 /**
- * Presets, shaped after Innago's access table but honest about this schema:
- * tenant access forces all_properties, because it cannot be scoped to a block.
+ * Tenant records require a portfolio-wide assignment.
  */
 export const ROLE_PRESETS: RolePreset[] = [
   {
     value: "manager",
     label: "Property Manager",
-    blurb: "Runs the blocks for you. Full access to everything you give them.",
+    blurb: "Updates properties, repairs and leases, and views rental and payment records.",
     allProperties: true,
     levels: none({
       access_property: "all",
       access_maintenance: "all",
       access_lease: "all",
-      access_tenant: "all",
-      access_invoice: "all",
-      access_listing: "all",
-      access_application: "all",
-      access_expense: "all",
-      access_report: "all",
-      access_settings: "all",
+      access_tenant: "view",
+      access_invoice: "view",
+      access_listing: "view",
+      access_application: "view",
     }),
   },
   {
     value: "lease_manager",
     label: "Lease Manager",
-    blurb: "Fills vacancies and handles agreements. No maintenance, no money.",
+    blurb: "Updates leases and views listings, applications and tenant records.",
     allProperties: true,
     levels: none({
       access_property: "view",
       access_lease: "all",
-      access_tenant: "all",
-      access_listing: "all",
-      access_application: "all",
-      access_settings: "limited",
+      access_tenant: "view",
+      access_listing: "view",
+      access_application: "view",
     }),
   },
   {
     value: "caretaker",
     label: "Maintenance Staff",
-    blurb: "The caretaker. Maintenance on their blocks and nothing else.",
-    levels: none({ access_maintenance: "all", access_settings: "limited" }),
+    blurb: "Views and updates maintenance for their assigned properties.",
+    levels: none({ access_maintenance: "all" }),
   },
   {
     value: "owner",
     label: "Property Owner",
-    blurb: "A co-owner who watches but does not act. View only, throughout.",
+    blurb: "Views portfolio records with no editing permissions.",
     allProperties: true,
     levels: none({
       access_property: "view",
@@ -529,23 +520,17 @@ export const ROLE_PRESETS: RolePreset[] = [
       access_invoice: "view",
       access_listing: "view",
       access_application: "view",
-      access_expense: "view",
-      access_report: "all",
-      access_settings: "limited",
     }),
   },
   {
     value: "accountant",
     label: "Bookkeeper",
-    blurb: "Keeps the books. Sees the money, not the maintenance.",
+    blurb: "Views recorded payments, leases and tenant records.",
     allProperties: true,
     levels: none({
       access_lease: "view",
-      access_invoice: "all",
+      access_invoice: "view",
       access_tenant: "view",
-      access_expense: "view",
-      access_report: "all",
-      access_settings: "limited",
     }),
   },
   {
@@ -566,16 +551,16 @@ export function accessWarnings(
 
   if (on("access_tenant") && !allProperties) {
     out.push(
-      "Tenants cannot be limited to selected blocks — a tenant belongs to a lease, not a building. With specific blocks chosen they will see no tenants at all. Give them all properties, or set Tenants to None.",
+      "Tenant records require an all-properties assignment.",
     );
   }
   if (on("access_invoice") && !on("access_lease")) {
     out.push(
-      "Invoices reach a block only through their lease, so with Leases set to None they will see no payments. Give them at least Leases: View.",
+      "Invoices and payments require at least View only for Leases.",
     );
   }
-  if (!ACCESS_MODULES.some((m) => m.enforced && on(m.key))) {
-    out.push("Nothing is granted, so this person will see nothing.");
+  if (!STAFF_ACCESS_MODULES.some((module) => on(module.key))) {
+    out.push("This user has no team permissions selected.");
   }
   return out;
 }

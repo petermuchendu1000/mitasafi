@@ -10,7 +10,7 @@
  * These pin the absence of those controls.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ComponentProps } from "react";
 import { SettingsClient, type SettingsProfile } from "../SettingsClient";
 import { saveLandlordSettings, updateLandlordNotifications } from "../actions";
@@ -59,6 +59,7 @@ function open(
       | "payoutDestinations"
       | "settingsMissing"
       | "sampleUnit"
+      | "overdueSummaryStatus"
     >
   > = {},
 ) {
@@ -72,6 +73,7 @@ function open(
       payoutDestinations={[]}
       sampleUnit={"A1"}
       settingsMissing={false}
+      overdueSummaryStatus="available"
       {...reads}
     />,
   );
@@ -449,6 +451,56 @@ it("keeps invalid visible schedule edits from being reported as saved", () => {
     /Check the reminder days/i,
   );
   expect(saveLandlordSettings).not.toHaveBeenCalled();
+});
+
+it.each(["billing_started", "unavailable"] as const)(
+  "keeps legacy summary controls out of the %s workflow and leaves bill reminders editable",
+  async (overdueSummaryStatus) => {
+    open(
+      {},
+      {
+        notify_overdue_summary: true,
+        overdue_summary_day_1: 12,
+        overdue_summary_day_2: 23,
+      },
+      { overdueSummaryStatus },
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Notifications" }));
+    expect(
+      screen.queryByRole("switch", { name: "Overdue rent summary" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("spinbutton", { name: "First summary day" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("spinbutton", { name: "Second summary day" }),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.getByRole("link", { name: "Open rent overview" }),
+    ).toHaveAttribute("href", "/dashboard/landlord/rent");
+    fireEvent.click(screen.getByRole("switch", { name: "Rent due today" }));
+    const save = screen.getByRole("button", { name: "Save changes" });
+    await act(async () => {
+      fireEvent.click(save);
+    });
+    expect(saveLandlordSettings).toHaveBeenCalledWith({
+      tenant_notify_invoice_due_day: false,
+    });
+  },
+);
+
+it("links to supported rent workflows in Integrations", () => {
+  open();
+  fireEvent.click(screen.getByRole("button", { name: "Integrations" }));
+  expect(
+    screen.getByRole("link", { name: "Open rental income worksheet" }),
+  ).toHaveAttribute("href", "/dashboard/landlord/reports/rental-income");
+  expect(
+    screen.getByRole("link", { name: "Open settlements" }),
+  ).toHaveAttribute("href", "/dashboard/landlord/reconcile/settlements");
+  expect(
+    screen.getByRole("link", { name: "Open rent updates" }),
+  ).toHaveAttribute("href", "/dashboard/landlord/rent/updates");
 });
 
 it("keeps account alerts separate and restores the switch after a failed save", async () => {

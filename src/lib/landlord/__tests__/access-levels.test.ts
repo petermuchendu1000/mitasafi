@@ -8,8 +8,10 @@ import {
   accessWarnings,
   choicesFor,
   describeLateFeeRule,
+  effectiveStaffLevel,
   ROLE_PRESETS,
   ACCESS_MODULES,
+  STAFF_ACCESS_MODULES,
 } from "../settings-schema";
 
 const allNone = () => {
@@ -21,40 +23,37 @@ const allNone = () => {
 describe("warnings", () => {
   it("warns that tenant access cannot be limited to selected blocks", () => {
     const l = { ...allNone(), access_tenant: "view" };
-    expect(accessWarnings(l, false).join(" ")).toMatch(/cannot be limited/i);
-    // ...and stops warning once it is portfolio-wide.
-    expect(accessWarnings(l, true).join(" ")).not.toMatch(/cannot be limited/i);
+    expect(accessWarnings(l, false)).toEqual([
+      "Tenant records require an all-properties assignment.",
+    ]);
+    expect(accessWarnings(l, true)).toEqual([]);
   });
 
   it("warns that invoices without leases show nothing", () => {
     const l = { ...allNone(), access_invoice: "all" };
-    expect(accessWarnings(l, true).join(" ")).toMatch(
-      /only through their lease/i,
-    );
+    expect(accessWarnings(l, true)).toEqual([
+      "Invoices and payments require at least View only for Leases.",
+    ]);
     const ok = { ...l, access_lease: "view" };
-    expect(accessWarnings(ok, true).join(" ")).not.toMatch(
-      /only through their lease/i,
-    );
+    expect(accessWarnings(ok, true)).toEqual([]);
   });
 
   it("says plainly when a person has been granted nothing", () => {
-    expect(accessWarnings(allNone(), false).join(" ")).toMatch(/see nothing/i);
+    expect(accessWarnings(allNone(), false).join(" ")).toMatch(
+      /no team permissions selected/i,
+    );
   });
 
-  it("does not warn about a module that is merely unenforced", () => {
-    // Reports is recorded-only; granting it alone still means "sees nothing",
-    // because nothing enforced was granted.
+  it("ignores dormant permissions when determining effective access", () => {
     const l = { ...allNone(), access_report: "all" };
-    expect(accessWarnings(l, true).join(" ")).toMatch(/see nothing/i);
+    expect(accessWarnings(l, true).join(" ")).toMatch(
+      /no team permissions selected/i,
+    );
   });
 });
 
 describe("the presets", () => {
-  it("gives Maintenance Staff maintenance and nothing else that bites", () => {
-    // Innago's own matrix gives this role Settings: Limited, which is
-    // recorded-only here. What matters is that no ENFORCED module beyond
-    // maintenance is granted — that is the difference between a caretaker and
-    // somebody with the run of the place.
+  it("gives Maintenance Staff access to maintenance alone", () => {
     const p = ROLE_PRESETS.find((r) => r.value === "caretaker")!;
     const enforcedGrants = ACCESS_MODULES.filter(
       (m) => m.enforced && p.levels![m.key] && p.levels![m.key] !== "none",
@@ -62,26 +61,33 @@ describe("the presets", () => {
     expect(enforcedGrants).toEqual(["access_maintenance"]);
   });
 
-  it("mirrors Innago's Settings column: All or Limited, never None", () => {
-    const settings = ACCESS_MODULES.find((m) => m.key === "access_settings")!;
-    expect(choicesFor(settings).map((c) => c.value)).toEqual([
-      "all",
-      "limited",
-    ]);
-  });
-
-  it("offers All/View/None everywhere else", () => {
-    for (const m of ACCESS_MODULES) {
-      if (m.key === "access_settings") continue;
-      expect(choicesFor(m).map((c) => c.value)).toEqual([
-        "all",
-        "view",
-        "none",
-      ]);
+  it("offers no choices for dormant modules", () => {
+    for (const dormant of ACCESS_MODULES.filter((module) => !module.enforced)) {
+      expect(choicesFor(dormant)).toEqual([]);
+      expect(effectiveStaffLevel(dormant, "all")).toBe("none");
     }
   });
 
-  it("never gives a non-owner role write access to money without leases", () => {
+  it("offers editing only for properties, maintenance and leases", () => {
+    const editable = STAFF_ACCESS_MODULES.filter((module) =>
+      choicesFor(module).some((choice) => choice.value === "all"),
+    );
+    expect(editable.map((module) => module.key)).toEqual([
+      "access_property",
+      "access_maintenance",
+      "access_lease",
+    ]);
+    const payments = STAFF_ACCESS_MODULES.find(
+      (module) => module.key === "access_invoice",
+    )!;
+    expect(choicesFor(payments).map((choice) => choice.value)).toEqual([
+      "view",
+      "none",
+    ]);
+    expect(effectiveStaffLevel(payments, "all")).toBe("view");
+  });
+
+  it("pairs payment visibility with lease visibility in every preset", () => {
     for (const p of ROLE_PRESETS) {
       if (!p.levels) continue;
       if (p.levels.access_invoice !== "none") {

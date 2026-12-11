@@ -25,6 +25,8 @@ DECLARE
   v_ll    uuid := gen_random_uuid();
   v_ll2   uuid := gen_random_uuid();
   v_care  uuid := gen_random_uuid();
+  v_wait  uuid := gen_random_uuid();
+  v_next  uuid := gen_random_uuid();
   v_b1    uuid := gen_random_uuid();
   v_b2    uuid := gen_random_uuid();
   v_b3    uuid := gen_random_uuid();
@@ -34,15 +36,23 @@ DECLARE
   v_lease uuid := gen_random_uuid();
   v_lst   uuid := gen_random_uuid();
   v_staff uuid;
+  v_pending uuid;
   v_n     int;
   v_txt   text;
 BEGIN
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
   INSERT INTO auth.users (id,email) VALUES
-    (v_ll,'ls-ll@test.invalid'),(v_ll2,'ls-ll2@test.invalid'),(v_care,'ls-care@test.invalid');
+    (v_ll,'ls-ll@test.invalid'),(v_ll2,'ls-ll2@test.invalid'),(v_care,'ls-care@test.invalid'),
+    (v_wait,'ls-wait@test.invalid'),(v_next,'ls-next@test.invalid');
   INSERT INTO public.profiles (id,email,full_name,phone) VALUES
     (v_ll,'ls-ll@test.invalid','Landlord','+254700000001'),
     (v_ll2,'ls-ll2@test.invalid','Other Landlord','+254700000002'),
-    (v_care,'ls-care@test.invalid','Mwangi Caretaker','+254711222333');
+    (v_care,'ls-care@test.invalid','Mwangi Caretaker','+254711222333'),
+    (v_wait,'ls-wait@test.invalid','Pending Person','+254711222334'),
+    (v_next,'ls-next@test.invalid','Next Person','+254711222335');
+  UPDATE auth.users SET phone = '254711222333', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_care;
   INSERT INTO public.buildings (id,landlord_id,name,address,area,building_type) VALUES
     (v_b1,v_ll,'Block A','1 Rd','Kilimani','apartment'),
     (v_b2,v_ll,'Block B','2 Rd','Karen','apartment'),
@@ -125,7 +135,7 @@ BEGIN
     RESET ROLE; pass:=pass+1; rep:=rep||'PASS S6  user_id is not client-writable (42501)'||E'\n';
   END;
 
-  -- ===== S7: a caretaker with an existing account is linked by phone =====
+  -- ===== S7: link the verified account's sign-in phone ==================
   PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
   SET LOCAL ROLE authenticated;
   INSERT INTO public.property_staff
@@ -135,7 +145,7 @@ BEGIN
   RESET ROLE;
   SELECT status INTO v_txt FROM public.property_staff WHERE id=v_staff;
   IF v_txt='active' AND (SELECT user_id FROM public.property_staff WHERE id=v_staff)=v_care THEN
-    pass:=pass+1; rep:=rep||'PASS S7  an existing account is linked by phone and made active'||E'\n';
+    pass:=pass+1; rep:=rep||'PASS S7  a verified account is linked by phone and made active'||E'\n';
   ELSE fail:=fail+1; rep:=rep||'FAIL S7  status='||v_txt||E'\n'; END IF;
 
   -- ===== S8: INNAGO'S "MAINTENANCE STAFF" — Property:None, Maintenance:All
@@ -444,6 +454,61 @@ BEGIN
   EXCEPTION WHEN check_violation THEN
     RESET ROLE; pass:=pass+1; rep:=rep||'PASS S35 an inapplicable rule is refused'||E'\n';
   END;
+
+  -- Display contact information alone is never proof of a link.
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  INSERT INTO public.property_staff
+    (first_name, last_name, email, phone, building_ids, access_maintenance)
+  VALUES ('Pending', 'Person', 'ls-wait@test.invalid', '+254711222334', ARRAY[v_b1], 'view')
+  RETURNING id INTO v_pending;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_pending AND user_id IS NULL AND accepted_at IS NULL AND status = 'invited') THEN
+    pass:=pass+1; rep:=rep||'PASS S36 a profile contact does not establish an account link'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S36 unverified staff contact was linked'||E'\n'; END IF;
+
+  UPDATE auth.users SET phone = '254711222334', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_wait;
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.property_staff SET first_name = 'Verified' WHERE id = v_pending;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_pending AND user_id = v_wait AND status = 'active' AND accepted_at IS NOT NULL) THEN
+    pass:=pass+1; rep:=rep||'PASS S37 the owner can recheck a pending record after verification'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S37 ownership recheck did not link the verified account'||E'\n'; END IF;
+
+  UPDATE auth.users SET phone_confirmed_at = NULL WHERE id = v_care;
+  PERFORM set_config('request.jwt.claim.sub', v_care::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT (SELECT count(*) FROM public.property_staff WHERE id = v_staff)
+       + (SELECT count(*) FROM public.maintenance_requests) INTO v_n;
+  RESET ROLE;
+  IF v_n = 0 AND EXISTS (SELECT 1 FROM public.property_staff WHERE id = v_staff AND user_id = v_care) THEN
+    pass:=pass+1; rep:=rep||'PASS S38 revoked proof stops assigned reads before any roster edit'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S38 staff reads continued without verified proof'||E'\n'; END IF;
+
+  UPDATE auth.users SET phone_confirmed_at = now() - interval '1 day' WHERE id = v_care;
+  UPDATE auth.users SET phone = '254711222335', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_next;
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.property_staff SET phone = '+254711222335' WHERE id = v_staff;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_staff AND user_id IS NULL AND accepted_at IS NULL AND status = 'invited') THEN
+    pass:=pass+1; rep:=rep||'PASS S39 editing the phone ends the old link without reassigning access'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S39 a phone edit retained or transferred access'||E'\n'; END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.property_staff SET first_name = 'New' WHERE id = v_staff;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_staff AND user_id = v_next AND status = 'active') THEN
+    pass:=pass+1; rep:=rep||'PASS S40 a separate owner save establishes the new verified link'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S40 the updated verified account did not link'||E'\n'; END IF;
 
   RAISE EXCEPTION E'LANDLORD_SETTINGS_STAFF_RESULT pass=% fail=%\n%', pass, fail, rep;
 END

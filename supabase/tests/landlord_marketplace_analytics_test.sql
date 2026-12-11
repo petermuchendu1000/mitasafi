@@ -46,9 +46,13 @@ BEGIN
   END IF;
   passes := passes + 1;
 
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
   INSERT INTO auth.users (id, email) VALUES (actor_id, 'analytics-landlord@test.invalid'),
     (other_id, 'analytics-other@test.invalid'), (applicant_id, 'analytics-applicant@test.invalid'),
     (staff_id, 'analytics-staff@test.invalid');
+  UPDATE auth.users SET phone = '254715550126', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = other_id;
   INSERT INTO public.profiles (id, email) VALUES (actor_id, 'analytics-landlord@test.invalid'),
     (other_id, 'analytics-other@test.invalid'), (applicant_id, 'analytics-applicant@test.invalid'),
     (staff_id, 'analytics-staff@test.invalid');
@@ -91,8 +95,8 @@ BEGIN
   INSERT INTO public.buildings (id, landlord_id, name, building_type, address, area) VALUES
     (active_building, actor_id, 'Main building', 'apartment', 'Private location East', 'Nairobi'),
     (other_building, other_id, 'Other landlord building', 'apartment', 'Private location West', 'Nairobi');
-  INSERT INTO public.property_staff (landlord_id, user_id, full_name, phone, email, staff_role, status, all_properties)
-    VALUES (actor_id, other_id, 'Report fixture collaborator', '+12025550126', 'analytics-other@test.invalid', 'manager', 'active', true);
+  INSERT INTO public.property_staff (landlord_id, full_name, phone, email, staff_role, all_properties)
+    VALUES (actor_id, 'Report fixture collaborator', '+254715550126', 'analytics-other@test.invalid', 'manager', true);
   INSERT INTO public.units (id, landlord_id, building_id, unit_number, unit_type, monthly_rent, status, currency) VALUES
     (occupied_unit, actor_id, active_building, '001', '1br', 10000, 'occupied', 'KES'),
     (future_unit, actor_id, active_building, '002', '1br', 10000, 'vacant', 'USD'),

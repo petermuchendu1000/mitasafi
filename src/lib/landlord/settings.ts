@@ -26,6 +26,12 @@
  */
 
 import { normaliseKenyanPhone } from "./tenancy-form";
+import {
+  GENERAL_TOGGLES,
+  LANDLORD_NOTIFICATIONS,
+  LEGACY_OVERDUE_SUMMARY_KEYS,
+  TENANT_NOTIFICATIONS,
+} from "./settings-schema";
 
 export interface ProfileDraft {
   fullName: string;
@@ -203,6 +209,26 @@ export const SETTING_FIELDS: Record<string, FieldSpec> = {
 };
 
 export type SettingsPatch = Record<string, boolean | number | string | null>;
+
+const activeSettingFields = new Set([
+  ...GENERAL_TOGGLES.filter(({ inForce }) => inForce).map(({ key }) => key),
+  ...[...LANDLORD_NOTIFICATIONS, ...TENANT_NOTIFICATIONS]
+    .flatMap(({ items }) => items)
+    .filter(({ inForce }) => inForce)
+    .flatMap(({ key, numberKey }) => (numberKey ? [key, numberKey] : [key])),
+  LEGACY_OVERDUE_SUMMARY_KEYS[2],
+]);
+
+/** Only live preferences belong in the landlord Settings update. */
+export function sanitiseActiveLandlordSettingsPatch(
+  input: Record<string, unknown> | null,
+): SettingsPatch | null {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const activeEntries = Object.entries(input).filter(([key]) =>
+    activeSettingFields.has(key),
+  );
+  return sanitiseSettingsPatch(Object.fromEntries(activeEntries));
+}
 
 /**
  * Keep only known keys carrying a value of the right shape and inside the

@@ -27,8 +27,12 @@ DECLARE
   v_n     int;
   v_txt   text;
 BEGIN
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
   INSERT INTO auth.users (id,email) VALUES
     (v_ll,'pm-ll@test.invalid'),(v_ll2,'pm-ll2@test.invalid'),(v_staff,'pm-st@test.invalid');
+  UPDATE auth.users SET phone = '254715550000', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_staff;
   INSERT INTO public.profiles (id,email,full_name,phone) VALUES
     (v_ll,'pm-ll@test.invalid','Landlord',NULL),
     (v_ll2,'pm-ll2@test.invalid','Other Landlord',NULL),

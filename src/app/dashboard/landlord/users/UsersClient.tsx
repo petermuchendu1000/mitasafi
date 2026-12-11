@@ -1,49 +1,31 @@
 "use client";
 
-/**
- * Users: the people who work on your portfolio, and exactly what each can see.
- *
- * THE ACCESS TABLE IS NOT DECORATION
- *   Every level is enforced by a row-level policy, or it is marked "Recorded
- *   only" with the reason. The enforced ones were proven by 36 behavioural
- *   assertions running as the staff member's own role — which is how a draft
- *   was caught where "all properties" meant every building in the database,
- *   another landlord's included.
- *
- * THE WARNINGS ARE COMPUTED, NOT WRITTEN
- *   Two combinations produce a person who sees nothing: tenants scoped to
- *   specific blocks, and invoices without leases. Both follow from the schema,
- *   both are explained in place, both are tested. A silent empty list is the
- *   failure this prevents.
- *
- * A ROLE MUST BE CHOSEN
- *   The form opens on "Select role" and refuses to save without one, so the
- *   access decision is made deliberately rather than inherited from a default
- *   nobody looked at.
- */
-
-import { useMemo, useState, useTransition } from "react";
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
-  UserPlus,
-  Pencil,
-  Trash2,
-  PauseCircle,
-  PlayCircle,
-  AlertTriangle,
-} from "lucide-react";
+  useEffect,
+  useRef,
+  useState,
+  useTransition,
+  type FormEvent,
+} from "react";
+import { ArrowUpRight, ChevronDown, UserPlus } from "lucide-react";
 import {
-  ACCESS_MODULES,
-  ROLE_PRESETS,
   CATEGORY_MODES,
   MAINTENANCE_CATEGORIES,
+  ROLE_PRESETS,
+  STAFF_ACCESS_MODULES,
   accessWarnings,
   choicesFor,
+  effectiveStaffLevel,
+  staffLevelLabel,
   type AccessLevel,
 } from "@/lib/landlord/settings-schema";
 import {
+  removeStaffMember,
   saveStaffMember,
   setStaffStatus,
-  removeStaffMember,
+  type StaffInput,
 } from "../settings/actions";
 
 export interface StaffRow {
@@ -58,8 +40,7 @@ export interface StaffRow {
   buildingIds: string[];
   allProperties: boolean;
   levels: Record<string, string>;
-  categoryMode: string;
-  allowCustomCategory: boolean;
+  categoryMode: "all" | "specific";
   maintenanceCategories: string[];
   linked: boolean;
 }
@@ -69,27 +50,7 @@ export interface BuildingRef {
   name: string;
 }
 
-function emptyLevels(): Record<string, AccessLevel> {
-  const l: Record<string, AccessLevel> = {};
-  for (const m of ACCESS_MODULES) l[m.key] = "none";
-  return l;
-}
-
-interface Draft {
-  firstName: string;
-  lastName: string;
-  phone: string;
-  email: string;
-  staffRole: string;
-  allProperties: boolean;
-  buildingIds: string[];
-  levels: Record<string, AccessLevel>;
-  categoryMode: string;
-  allowCustomCategory: boolean;
-  maintenanceCategories: string[];
-}
-
-const EMPTY: Draft = {
+const EMPTY: StaffInput = {
   firstName: "",
   lastName: "",
   phone: "",
@@ -97,98 +58,103 @@ const EMPTY: Draft = {
   staffRole: "",
   allProperties: false,
   buildingIds: [],
-  levels: emptyLevels(),
+  levels: {},
   categoryMode: "all",
-  allowCustomCategory: false,
   maintenanceCategories: [],
 };
 
-/** Innago shows the preset matrix side by side so you can compare before picking. */
-function RoleComparison({ current }: { current: string }) {
-  const presets = ROLE_PRESETS.filter((r) => r.levels);
+const primaryButton =
+  "action-primary inline-flex min-h-11 items-center justify-center gap-2 rounded-lg px-4 text-sm font-semibold disabled:opacity-60";
+const secondaryButton =
+  "inline-flex min-h-11 items-center justify-center rounded-lg border border-gray-200 px-3 text-sm font-medium text-gray-700 hover:border-gray-400 disabled:opacity-60";
+const inputClass =
+  "mt-1 min-h-11 w-full rounded-lg border border-gray-300 px-3 text-sm text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-600";
+
+export function ReloadUsersButton() {
+  const router = useRouter();
   return (
-    <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-      <div className="px-5 py-3 bg-gray-50 border-b border-gray-200">
-        <h2 className="text-sm font-semibold text-gray-900">Access levels</h2>
-        <p className="text-xs text-gray-500 mt-0.5">
-          What each role gets. Choose Custom to set them yourself.
-        </p>
-      </div>
-      {/* Five role columns do not fit a sidebar; scroll rather than clip. */}
-      <div className="overflow-x-auto max-w-full">
-        <table className="w-full text-xs">
-          <caption className="sr-only">
-            Access each role is given, by module
-          </caption>
-          <thead className="bg-gray-50 text-gray-600">
-            <tr>
-              <th scope="col" className="text-left font-medium px-4 py-2">
-                Feature
+    <button
+      type="button"
+      onClick={() => router.refresh()}
+      className="min-h-11 text-sm font-semibold text-brand-700 hover:underline"
+    >
+      Try again
+    </button>
+  );
+}
+
+function accessMessage(access?: "linked" | "pending" | "paused") {
+  switch (access) {
+    case "linked":
+      return "Account linked.";
+    case "paused":
+      return "Access paused.";
+    case "pending":
+      return "Saved. Awaiting account link.";
+    default:
+      return "Changes saved.";
+  }
+}
+
+function categoryLabel(category: string) {
+  const text = category.replaceAll("_", " ");
+  return text.charAt(0).toUpperCase() + text.slice(1);
+}
+
+function RoleComparison({ current }: { current: string }) {
+  const presets = ROLE_PRESETS.filter((preset) => preset.levels);
+  return (
+    <details className="group min-w-0 rounded-xl border border-gray-200 bg-white">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 px-4 text-sm font-semibold text-gray-900 [&::-webkit-details-marker]:hidden">
+        Compare role permissions
+        <ChevronDown
+          aria-hidden="true"
+          className="size-4 text-gray-500 group-open:rotate-180"
+        />
+      </summary>
+      <p className="border-t border-gray-200 px-4 py-3 text-xs text-gray-600">
+        Other permissions can also allow viewing assigned buildings and units.
+      </p>
+      <div
+        className="overflow-x-auto border-t border-gray-200"
+        tabIndex={0}
+        role="region"
+        aria-label="Role permissions"
+      >
+        <table className="w-full min-w-[33rem] text-left text-xs">
+          <thead>
+            <tr className="border-b border-gray-200">
+              <th scope="col" className="p-3 font-medium text-gray-700">
+                Access
               </th>
-              {presets.map((p) => (
+              {presets.map((preset) => (
                 <th
-                  key={p.value}
+                  key={preset.value}
                   scope="col"
-                  className={`text-left font-medium px-3 py-2 ${
-                    p.value === current ? "bg-teal-50 text-teal-800" : ""
-                  }`}
+                  className={`p-3 font-medium ${preset.value === current ? "text-brand-700" : "text-gray-700"}`}
                 >
-                  {p.label}
+                  {preset.label}
                 </th>
               ))}
             </tr>
           </thead>
           <tbody className="divide-y divide-gray-100">
-            {ACCESS_MODULES.map((m) => (
-              <tr key={m.key}>
-                <th
-                  scope="row"
-                  className="text-left font-normal text-gray-700 px-4 py-2"
-                >
-                  {m.label}
-                  {!m.enforced && (
-                    <span className="block text-[10px] text-amber-700">
-                      recorded only
-                    </span>
-                  )}
+            {STAFF_ACCESS_MODULES.map((module) => (
+              <tr key={module.key}>
+                <th scope="row" className="p-3 font-medium text-gray-900">
+                  {module.label}
                 </th>
-                {presets.map((p) => {
-                  const v = p.levels![m.key] ?? "none";
-                  return (
-                    <td
-                      key={p.value}
-                      className={`px-3 py-2 capitalize ${
-                        p.value === current ? "bg-teal-50 font-medium" : ""
-                      } ${v === "none" ? "text-gray-400" : "text-gray-900"}`}
-                    >
-                      {v}
-                    </td>
-                  );
-                })}
+                {presets.map((preset) => (
+                  <td key={preset.value} className="p-3 text-gray-700">
+                    {staffLevelLabel(module, preset.levels?.[module.key])}
+                  </td>
+                ))}
               </tr>
             ))}
           </tbody>
         </table>
       </div>
-      <dl className="px-4 py-3 border-t border-gray-200 text-xs text-gray-600 space-y-1">
-        <div>
-          <dt className="inline font-medium">All — </dt>
-          <dd className="inline">view, edit and delete.</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">View — </dt>
-          <dd className="inline">can look, cannot change.</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">Limited — </dt>
-          <dd className="inline">part of the module only.</dd>
-        </div>
-        <div>
-          <dt className="inline font-medium">None — </dt>
-          <dd className="inline">no access at all.</dd>
-        </div>
-      </dl>
-    </div>
+    </details>
   );
 }
 
@@ -202,271 +168,367 @@ export function UsersClient({
   staffEnabled: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
-  const [d, setD] = useState<Draft>(EMPTY);
+  const [draft, setDraft] = useState<StaffInput>(EMPTY);
   const [error, setError] = useState<string | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<
+    Record<string, string | undefined>
+  >({});
+  const [removing, setRemoving] = useState<string | null>(null);
   const [busy, start] = useTransition();
-
-  const warnings = useMemo(
-    () => accessWarnings(d.levels, d.allProperties),
-    [d.levels, d.allProperties],
+  const editorHeading = useRef<HTMLHeadingElement>(null);
+  const showEditor = staffEnabled && editing !== null;
+  useEffect(() => {
+    if (showEditor) editorHeading.current?.focus();
+  }, [showEditor]);
+  const buildingNames = new Map(
+    buildings.map((building) => [building.id, building.name]),
   );
 
-  const nameOf = (id: string) =>
-    buildings.find((b) => b.id === id)?.name ?? "a block you no longer own";
+  function openEditor(member?: StaffRow) {
+    setNotice(null);
+    setError(null);
+    setFieldErrors({});
+    setRemoving(null);
+    setEditing(member?.id ?? "new");
+    setDraft(
+      member
+        ? {
+            firstName: member.firstName,
+            lastName: member.lastName,
+            phone: member.phone,
+            email: member.email ?? "",
+            staffRole: member.staffRole,
+            allProperties: member.allProperties,
+          buildingIds: member.buildingIds.filter((id) => buildingNames.has(id)),
+            levels: Object.fromEntries(
+              STAFF_ACCESS_MODULES.map((module) => [
+                module.key,
+                effectiveStaffLevel(module, member.levels[module.key]),
+              ]),
+            ),
+            categoryMode: member.categoryMode,
+            maintenanceCategories: member.maintenanceCategories,
+          }
+        : EMPTY,
+    );
+  }
 
   function applyPreset(value: string) {
-    // Clear the Required badge the moment the thing it asked for is supplied;
-    // leaving it up tells the landlord they still have a problem they fixed.
-    if (value !== "") {
-      setFieldErrors((prev) => {
-        const next = { ...prev };
-        delete next.staffRole;
-        return next;
-      });
-    }
-    const p = ROLE_PRESETS.find((r) => r.value === value);
-    setD((prev) => ({
-      ...prev,
+    setFieldErrors((current) => ({ ...current, staffRole: undefined }));
+    const preset = ROLE_PRESETS.find((role) => role.value === value);
+    setDraft((current) => ({
+      ...current,
       staffRole: value,
-      levels: p?.levels
-        ? { ...(p.levels as Record<string, AccessLevel>) }
-        : prev.levels,
-      allProperties: p?.allProperties ?? prev.allProperties,
+      levels: preset?.levels ?? current.levels,
+      allProperties: preset?.allProperties ?? current.allProperties,
     }));
   }
 
-  function openNew() {
-    setEditing("new");
-    setD(EMPTY);
+  function save(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!staffEnabled || !editing || busy) return;
     setError(null);
+    setNotice(null);
     setFieldErrors({});
-  }
-
-  function openEdit(s: StaffRow) {
-    setEditing(s.id);
-    setD({
-      firstName: s.firstName,
-      lastName: s.lastName,
-      phone: s.phone,
-      email: s.email ?? "",
-      staffRole: s.staffRole,
-      allProperties: s.allProperties,
-      buildingIds: s.buildingIds,
-      levels: {
-        ...emptyLevels(),
-        ...(s.levels as Record<string, AccessLevel>),
-      },
-      categoryMode: s.categoryMode,
-      allowCustomCategory: s.allowCustomCategory,
-      maintenanceCategories: s.maintenanceCategories,
-    });
-    setError(null);
-    setFieldErrors({});
-  }
-
-  function save() {
-    setError(null);
-    setFieldErrors({});
-    // Checked here as well as on the server so the landlord sees "Required"
-    // against the control rather than a sentence at the bottom.
-    if (d.staffRole === "") {
-      setFieldErrors({ staffRole: "Required" });
+    if (!draft.staffRole) {
+      setFieldErrors({ staffRole: "Choose a role." });
       return;
     }
     start(async () => {
-      const r = await saveStaffMember(editing === "new" ? null : editing, {
-        firstName: d.firstName,
-        lastName: d.lastName,
-        phone: d.phone,
-        email: d.email,
-        staffRole: d.staffRole,
-        buildingIds: d.buildingIds,
-        allProperties: d.allProperties,
-        levels: d.levels,
-        categoryMode: d.categoryMode,
-        allowCustomCategory: d.allowCustomCategory,
-        maintenanceCategories: d.maintenanceCategories,
-      });
-      if (r.success) setEditing(null);
-      else {
-        setFieldErrors((r.fieldErrors ?? {}) as Record<string, string>);
-        if (r.error) setError(r.error);
+      try {
+        const result = await saveStaffMember(
+          editing === "new" ? null : editing,
+          draft,
+        );
+        if (!result.success) {
+          setFieldErrors(result.fieldErrors ?? {});
+          setError(result.error ?? null);
+          return;
+        }
+        setEditing(null);
+        setNotice(accessMessage(result.access));
+      } catch {
+        setError("Couldn’t save this user. Try again.");
       }
     });
   }
 
-  const input =
-    "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
-  const req = <span className="text-red-600">*</span>;
-
-  if (!staffEnabled) {
-    return (
-      <div className="space-y-6">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Users</h1>
-          <p className="mt-1 text-gray-500">
-            Caretakers, managers and anyone else who works on your portfolio
-          </p>
-        </div>
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <p className="text-sm text-gray-700">
-            Staff access is switched off. Turn on{" "}
-            <span className="font-medium">Caretakers and staff</span> under
-            Settings → General to add someone.
-          </p>
-        </div>
-      </div>
-    );
+  function changeStatus(member: StaffRow) {
+    const next = member.status === "suspended" ? "active" : "suspended";
+    setNotice(null);
+    setError(null);
+    setRemoving(null);
+    start(async () => {
+      try {
+        const result = await setStaffStatus(member.id, next);
+        if (!result.success) {
+          setError(result.error ?? "Couldn’t update access. Try again.");
+          return;
+        }
+        setNotice(accessMessage(result.access));
+      } catch {
+        setError("Couldn’t update access. Try again.");
+      }
+    });
   }
 
+  function remove(member: StaffRow) {
+    setNotice(null);
+    setError(null);
+    start(async () => {
+      try {
+        const result = await removeStaffMember(member.id);
+        if (!result.success) {
+          setError(result.error ?? "Couldn’t remove this user. Try again.");
+          return;
+        }
+        setRemoving(null);
+        setNotice(`${member.fullName} was removed.`);
+      } catch {
+        setError("Couldn’t remove this user. Try again.");
+      }
+    });
+  }
+
+  const chosenRole = ROLE_PRESETS.find(
+    (role) => role.value === draft.staffRole,
+  );
+  const warnings = draft.staffRole
+    ? accessWarnings(draft.levels, draft.allProperties)
+    : [];
+
   return (
-    <div className="space-y-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">Users</h1>
-          <p className="mt-1 text-gray-500">
-            Caretakers, managers and anyone else who works on your portfolio
+    <section className="space-y-6">
+      <header className="flex flex-wrap items-start justify-between gap-4">
+        <div className="max-w-xl">
+          <h1 className="text-2xl font-bold tracking-tight text-gray-900">
+            Users
+          </h1>
+          <p className="mt-2 text-sm leading-relaxed text-gray-600">
+            Manage your team’s access to properties and rental records.
           </p>
         </div>
-        {editing === null && (
+        {staffEnabled && !showEditor && (
           <button
             type="button"
-            onClick={openNew}
-            className="inline-flex items-center gap-2 px-4 py-2 rounded-lg action-primary text-sm font-medium"
+            onClick={() => openEditor()}
+            disabled={busy}
+            className={primaryButton}
           >
-            <UserPlus aria-hidden="true" className="w-4 h-4" />
+            <UserPlus aria-hidden="true" className="size-4" />
             New user
           </button>
         )}
-      </div>
+      </header>
 
-      {editing === null ? (
-        <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-          {staff.length === 0 ? (
-            <p className="px-5 py-12 text-center text-gray-500">
-              Nobody yet. Add the caretaker for a block and they will be able to
-              see its maintenance.
+      {!staffEnabled && (
+        <div className="rounded-xl border border-gray-200 bg-white px-4 py-3 sm:px-5">
+          <p className="text-sm font-semibold text-gray-900">
+            Team setup is off.
+          </p>
+          <p className="mt-1 text-sm text-gray-600">
+            Existing permissions still apply. You can pause or remove people
+            here.
+          </p>
+          <Link
+            href="/dashboard/landlord/settings"
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-brand-700 hover:underline"
+          >
+            Open Settings <ArrowUpRight aria-hidden="true" className="size-4" />
+          </Link>
+        </div>
+      )}
+
+      {notice && (
+        <p
+          role="status"
+          className="rounded-lg border border-gray-200 px-4 py-3 text-sm text-gray-900"
+        >
+          {notice}
+        </p>
+      )}
+      {!showEditor && error && (
+        <p
+          role="alert"
+          className="rounded-lg border border-red-200 px-4 py-3 text-sm text-red-700"
+        >
+          {error}
+        </p>
+      )}
+
+      {!showEditor ? (
+        <div className="space-y-4">
+          {staff.length > 0 && (
+            <p className="max-w-xl text-sm leading-relaxed text-gray-600">
+              Access requires a matching verified MitaSafi phone number. Only
+              landlord accounts can open the landlord dashboard.
             </p>
+          )}
+          {staff.length === 0 ? (
+            <div className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
+              <p className="text-sm font-semibold text-gray-900">
+                No team members yet
+              </p>
+              <p className="mt-1 text-sm text-gray-600">
+                {staffEnabled
+                  ? "Add a team member and choose what they can access."
+                  : "Turn on Caretakers and staff in Settings to add someone."}
+              </p>
+            </div>
           ) : (
-            <ul className="divide-y divide-gray-100">
-              {staff.map((s) => {
-                const granted = ACCESS_MODULES.filter(
-                  (m) => s.levels[m.key] && s.levels[m.key] !== "none",
+            <ul aria-label="Team members" className="space-y-4">
+              {staff.map((member) => {
+                const paused = member.status === "suspended";
+                const linked = member.status === "active" && member.linked;
+                const grants = STAFF_ACCESS_MODULES.filter(
+                  (module) =>
+                    effectiveStaffLevel(module, member.levels[module.key]) !==
+                    "none",
                 );
                 return (
-                  <li key={s.id} className="p-5">
+                  <li
+                    key={member.id}
+                    className="rounded-xl border border-gray-200 bg-white p-4 sm:p-5"
+                  >
                     <div className="flex flex-wrap items-start justify-between gap-3">
                       <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-900">
-                          {s.fullName}
-                          <span className="ml-2 text-xs font-normal text-gray-500">
-                            {ROLE_PRESETS.find((r) => r.value === s.staffRole)
-                              ?.label ?? s.staffRole}
-                          </span>
-                          <span
-                            className={`ml-2 px-2 py-0.5 rounded-full text-xs font-medium ${
-                              s.status === "active"
-                                ? "bg-teal-50 text-teal-700 border border-teal-200"
-                                : s.status === "suspended"
-                                  ? "bg-gray-100 text-gray-600"
-                                  : "bg-amber-50 text-amber-800 border border-amber-200"
-                            }`}
+                        <h2 className="break-words text-base font-semibold text-gray-900">
+                          {member.fullName}
+                        </h2>
+                        <p className="mt-1 text-sm text-gray-600">
+                          {ROLE_PRESETS.find(
+                            (role) => role.value === member.staffRole,
+                          )?.label ?? member.staffRole}
+                        </p>
+                      </div>
+                      <p
+                        className={`rounded-md border px-2 py-1 text-xs font-medium ${linked ? "border-brand-200 text-brand-700" : "border-gray-200 text-gray-700"}`}
+                      >
+                        {paused
+                          ? "Paused"
+                          : linked
+                            ? "Linked"
+                            : "Awaiting account link"}
+                      </p>
+                    </div>
+                    <div className="mt-4 space-y-2 text-sm text-gray-700">
+                      <p className="break-words">
+                        {member.phone}
+                        {member.email && <> · {member.email}</>}
+                      </p>
+                      <p className="break-words">
+                        {member.allProperties
+                          ? "All properties"
+                          : member.buildingIds.length
+                            ? member.buildingIds
+                                .map(
+                                  (id) =>
+                                    buildingNames.get(id) ??
+                                    "Unavailable property",
+                                )
+                                .join(", ")
+                            : "No properties selected"}
+                      </p>
+                      {grants.length ? (
+                        <ul
+                          aria-label="Saved permissions"
+                          className="flex flex-wrap gap-x-4 gap-y-1"
+                        >
+                          {grants.map((module) => (
+                            <li key={module.key} className="text-xs">
+                              <span className="font-semibold">
+                                {module.label}
+                              </span>
+                              {" · "}
+                              {staffLevelLabel(
+                                module,
+                                member.levels[module.key],
+                              )}
+                            </li>
+                          ))}
+                        </ul>
+                      ) : (
+                        <p>No permissions selected.</p>
+                      )}
+                      {grants.some(
+                        (module) => module.key === "access_maintenance",
+                      ) &&
+                        member.categoryMode === "specific" && (
+                          <p className="text-xs">
+                            Maintenance categories ·{" "}
+                            {member.maintenanceCategories
+                              .map(categoryLabel)
+                              .join(", ") || "None selected"}
+                          </p>
+                        )}
+                      {!paused && !linked && staffEnabled && (
+                        <p className="text-xs text-gray-600">
+                          After they verify their number, edit and save this
+                          user to check for a match.
+                        </p>
+                      )}
+                    </div>
+                    <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
+                      {removing === member.id ? (
+                        <div className="space-y-2">
+                          <p className="text-sm text-gray-700">
+                            Remove {member.fullName} and revoke their access?
+                          </p>
+                          <div className="flex flex-wrap gap-2">
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => remove(member)}
+                              className={`${secondaryButton} text-red-700`}
+                            >
+                              Remove user
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => setRemoving(null)}
+                              className={secondaryButton}
+                            >
+                              Cancel
+                            </button>
+                          </div>
+                        </div>
+                      ) : (
+                        <>
+                          {staffEnabled && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => openEditor(member)}
+                              aria-label={`Edit ${member.fullName}`}
+                              className={secondaryButton}
+                            >
+                              Edit
+                            </button>
+                          )}
+                          {(!paused || staffEnabled) && (
+                            <button
+                              type="button"
+                              disabled={busy}
+                              onClick={() => changeStatus(member)}
+                              aria-label={`${paused ? "Restore" : "Pause"} ${member.fullName}`}
+                              className={secondaryButton}
+                            >
+                              {paused ? "Restore" : "Pause"}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            disabled={busy}
+                            onClick={() => setRemoving(member.id)}
+                            aria-label={`Remove ${member.fullName}`}
+                            className={secondaryButton}
                           >
-                            {s.status === "invited"
-                              ? "No account yet"
-                              : s.status}
-                          </span>
-                        </p>
-                        <p className="text-xs text-gray-500 mt-0.5">
-                          {s.phone}
-                          {s.email && <> · {s.email}</>}
-                        </p>
-                        <p className="text-xs text-gray-600 mt-1">
-                          {s.allProperties
-                            ? "All properties"
-                            : s.buildingIds.length === 0
-                              ? "No blocks assigned — they can see nothing."
-                              : `Blocks: ${s.buildingIds.map(nameOf).join(", ")}`}
-                        </p>
-                        <p className="text-xs text-gray-600 mt-1">
-                          {granted.length === 0 ? (
-                            <span className="text-amber-700">
-                              Nothing granted.
-                            </span>
-                          ) : (
-                            granted
-                              .map((m) => `${m.label}: ${s.levels[m.key]}`)
-                              .join(" · ")
-                          )}
-                        </p>
-                        {s.levels.access_maintenance !== "none" &&
-                          s.categoryMode === "specific" && (
-                            <p className="text-xs text-gray-600 mt-1">
-                              Categories:{" "}
-                              {s.maintenanceCategories.length === 0
-                                ? "none chosen, so no jobs at all"
-                                : s.maintenanceCategories
-                                    .map((c) => c.replace(/_/g, " "))
-                                    .join(", ")}
-                            </p>
-                          )}
-                      </div>
-                      <div className="flex items-center gap-1">
-                        <button
-                          type="button"
-                          onClick={() => openEdit(s)}
-                          aria-label={`Edit ${s.fullName}`}
-                          className="p-2 rounded-lg hover:bg-gray-100 text-gray-600"
-                        >
-                          <Pencil aria-hidden="true" className="w-4 h-4" />
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            start(async () => {
-                              await setStaffStatus(
-                                s.id,
-                                s.status === "suspended"
-                                  ? "active"
-                                  : "suspended",
-                              );
-                            })
-                          }
-                          aria-label={
-                            s.status === "suspended"
-                              ? `Restore ${s.fullName}`
-                              : `Suspend ${s.fullName}`
-                          }
-                          className="p-2 rounded-lg hover:bg-gray-100 text-gray-600"
-                        >
-                          {s.status === "suspended" ? (
-                            <PlayCircle
-                              aria-hidden="true"
-                              className="w-4 h-4"
-                            />
-                          ) : (
-                            <PauseCircle
-                              aria-hidden="true"
-                              className="w-4 h-4"
-                            />
-                          )}
-                        </button>
-                        <button
-                          type="button"
-                          disabled={busy}
-                          onClick={() =>
-                            start(async () => {
-                              await removeStaffMember(s.id);
-                            })
-                          }
-                          aria-label={`Remove ${s.fullName}`}
-                          className="p-2 rounded-lg hover:bg-red-50 text-red-600"
-                        >
-                          <Trash2 aria-hidden="true" className="w-4 h-4" />
-                        </button>
-                      </div>
+                            Remove
+                          </button>
+                        </>
+                      )}
                     </div>
                   </li>
                 );
@@ -475,412 +537,315 @@ export function UsersClient({
           )}
         </div>
       ) : (
-        <div className="grid grid-cols-1 xl:grid-cols-[minmax(0,1fr)_34rem] gap-6 items-start">
-          <div className="bg-white rounded-xl border border-gray-200 p-5 space-y-4">
-            <h2 className="text-base font-semibold text-gray-900">
+        <form onSubmit={save} noValidate className="space-y-4">
+          <div className="rounded-xl border border-gray-200 bg-white p-4 sm:p-6">
+            <h2
+              ref={editorHeading}
+              tabIndex={-1}
+              className="text-base font-semibold text-gray-900"
+            >
               {editing === "new" ? "New user" : "Edit user"}
             </h2>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
+            <div className="mt-4 grid gap-4 sm:grid-cols-2">
+              {(
+                [
+                  ["firstName", "First name", "text", "given-name"],
+                  ["lastName", "Last name", "text", "family-name"],
+                  ["phone", "Sign-in phone number", "tel", "tel"],
+                  ["email", "Contact email", "email", "email"],
+                ] as const
+              ).map(([key, label, type, autoComplete]) => (
+                <div key={key} className="min-w-0">
+                  <label
+                    htmlFor={`user-${key}`}
+                    className="block text-sm font-medium text-gray-800"
+                  >
+                    {label}
+                  </label>
+                  <input
+                    id={`user-${key}`}
+                    type={type}
+                    autoComplete={autoComplete}
+                    value={draft[key] ?? ""}
+                    required
+                    aria-invalid={Boolean(fieldErrors[key])}
+                    aria-describedby={
+                      fieldErrors[key]
+                        ? `user-${key}-error`
+                        : key === "phone"
+                          ? "user-phone-hint"
+                          : undefined
+                    }
+                    onChange={(event) =>
+                      setDraft({ ...draft, [key]: event.target.value })
+                    }
+                    className={inputClass}
+                  />
+                  {key === "phone" && (
+                    <p
+                      id="user-phone-hint"
+                      className="mt-1 text-xs leading-relaxed text-gray-600"
+                    >
+                      Use the number they’ve verified on their MitaSafi account.
+                    </p>
+                  )}
+                  {fieldErrors[key] && (
+                    <p
+                      id={`user-${key}-error`}
+                      role="alert"
+                      className="mt-1 text-sm text-red-700"
+                    >
+                      {fieldErrors[key]}
+                    </p>
+                  )}
+                </div>
+              ))}
+              <div className="sm:col-span-2">
                 <label
-                  htmlFor="u-first"
-                  className="block text-sm font-medium text-gray-700"
+                  htmlFor="user-role"
+                  className="block text-sm font-medium text-gray-800"
                 >
-                  First name {req}
+                  Role
                 </label>
-                <input
-                  id="u-first"
-                  value={d.firstName}
-                  onChange={(e) => setD({ ...d, firstName: e.target.value })}
-                  aria-invalid={fieldErrors.firstName ? true : undefined}
-                  className={input}
-                />
-                {fieldErrors.firstName && (
-                  <p role="alert" className="mt-1 text-sm text-red-700">
-                    {fieldErrors.firstName}
-                  </p>
-                )}
-              </div>
-              <div>
-                <label
-                  htmlFor="u-last"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Last name {req}
-                </label>
-                <input
-                  id="u-last"
-                  value={d.lastName}
-                  onChange={(e) => setD({ ...d, lastName: e.target.value })}
-                  aria-invalid={fieldErrors.lastName ? true : undefined}
-                  className={input}
-                />
-                {fieldErrors.lastName && (
-                  <p role="alert" className="mt-1 text-sm text-red-700">
-                    {fieldErrors.lastName}
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-              <div>
-                <label
-                  htmlFor="u-email"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Email {req}
-                </label>
-                <input
-                  id="u-email"
-                  type="email"
-                  value={d.email}
-                  onChange={(e) => setD({ ...d, email: e.target.value })}
-                  aria-invalid={fieldErrors.email ? true : undefined}
-                  aria-describedby="u-email-hint"
-                  className={input}
-                />
-                {fieldErrors.email ? (
-                  <p role="alert" className="mt-1 text-sm text-red-700">
-                    {fieldErrors.email}
-                  </p>
-                ) : (
-                  <p id="u-email-hint" className="mt-1 text-xs text-gray-500">
-                    The only way to reach someone who has no account yet.
-                  </p>
-                )}
-              </div>
-              <div>
-                <label
-                  htmlFor="u-phone"
-                  className="block text-sm font-medium text-gray-700"
-                >
-                  Phone {req}
-                </label>
-                <input
-                  id="u-phone"
-                  inputMode="tel"
-                  placeholder="0712345678"
-                  value={d.phone}
-                  onChange={(e) => setD({ ...d, phone: e.target.value })}
-                  aria-invalid={fieldErrors.phone ? true : undefined}
-                  aria-describedby="u-phone-hint"
-                  className={input}
-                />
-                {fieldErrors.phone ? (
-                  <p role="alert" className="mt-1 text-sm text-red-700">
-                    {fieldErrors.phone}
-                  </p>
-                ) : (
-                  <p id="u-phone-hint" className="mt-1 text-xs text-gray-500">
-                    Their access attaches to the MitaSafi account on this
-                    number.
-                  </p>
-                )}
-              </div>
-            </div>
-
-            <div>
-              <label
-                htmlFor="u-role"
-                className="block text-sm font-medium text-gray-700"
-              >
-                Role {req}
-              </label>
-              <select
-                id="u-role"
-                value={d.staffRole}
-                onChange={(e) => applyPreset(e.target.value)}
-                aria-invalid={fieldErrors.staffRole ? true : undefined}
-                aria-describedby={
-                  fieldErrors.staffRole ? "u-role-error" : undefined
-                }
-                className={input}
-              >
-                <option value="">Select role</option>
-                {ROLE_PRESETS.map((r) => (
-                  <option key={r.value} value={r.value}>
-                    {r.label}
-                  </option>
-                ))}
-              </select>
-              {fieldErrors.staffRole ? (
-                <p
-                  id="u-role-error"
-                  role="alert"
-                  className="mt-1 inline-block rounded bg-red-600 px-2 py-0.5 text-xs font-medium text-white"
-                >
-                  {fieldErrors.staffRole}
-                </p>
-              ) : (
-                <p className="mt-1 text-xs text-gray-500">
-                  {ROLE_PRESETS.find((r) => r.value === d.staffRole)?.blurb ??
-                    "Pick a role to set the access levels, or choose Custom."}
-                </p>
-              )}
-            </div>
-
-            <fieldset>
-              <legend className="text-sm font-medium text-gray-700">
-                Assign properties
-              </legend>
-              <label className="mt-2 flex items-center gap-2 text-sm text-gray-800">
-                <input
-                  type="checkbox"
-                  checked={d.allProperties}
-                  onChange={() =>
-                    setD({ ...d, allProperties: !d.allProperties })
+                <select
+                  id="user-role"
+                  value={draft.staffRole}
+                  required
+                  aria-invalid={Boolean(fieldErrors.staffRole)}
+                  aria-describedby={
+                    fieldErrors.staffRole ? "user-role-error" : "user-role-hint"
                   }
-                  className="w-4 h-4"
-                />
-                All properties, including ones added later
-              </label>
-
-              {!d.allProperties &&
-                (buildings.length === 0 ? (
-                  <p className="mt-2 text-sm text-gray-500">
-                    You have no blocks yet. Add a property first.
+                  onChange={(event) => applyPreset(event.target.value)}
+                  className={inputClass}
+                >
+                  <option value="">Select role</option>
+                  {ROLE_PRESETS.map((role) => (
+                    <option key={role.value} value={role.value}>
+                      {role.label}
+                    </option>
+                  ))}
+                </select>
+                {fieldErrors.staffRole ? (
+                  <p
+                    id="user-role-error"
+                    role="alert"
+                    className="mt-1 text-sm text-red-700"
+                  >
+                    {fieldErrors.staffRole}
                   </p>
                 ) : (
-                  <div className="mt-2 grid grid-cols-1 sm:grid-cols-2 gap-2">
-                    {buildings.map((b) => {
-                      const on = d.buildingIds.includes(b.id);
-                      return (
-                        <label
-                          key={b.id}
-                          className="flex items-center gap-2 text-sm text-gray-800 border border-gray-200 rounded-lg px-3 py-2"
-                        >
-                          <input
-                            type="checkbox"
-                            checked={on}
-                            onChange={() =>
-                              setD({
-                                ...d,
-                                buildingIds: on
-                                  ? d.buildingIds.filter((x) => x !== b.id)
-                                  : [...d.buildingIds, b.id],
-                              })
-                            }
-                            className="w-4 h-4"
-                          />
-                          {b.name}
-                        </label>
-                      );
-                    })}
+                  <p id="user-role-hint" className="mt-1 text-xs text-gray-600">
+                    {chosenRole?.blurb ??
+                      "Choose a role or set permissions with Custom."}
+                  </p>
+                )}
+              </div>
+            </div>
+          </div>
+
+          <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-white px-4 pb-4 sm:px-6 sm:pb-6">
+            <legend className="px-1 text-base font-semibold text-gray-900">
+              Properties
+            </legend>
+            <label className="flex min-h-11 items-center gap-2 text-sm text-gray-800">
+              <input
+                type="checkbox"
+                checked={draft.allProperties}
+                onChange={(event) =>
+                  setDraft({ ...draft, allProperties: event.target.checked })
+                }
+                className="size-4 shrink-0 accent-brand-600"
+              />
+              All properties, including future properties
+            </label>
+            {!draft.allProperties &&
+              (buildings.length ? (
+                <div className="grid gap-2 sm:grid-cols-2">
+                  {buildings.map((building) => {
+                    const selected = draft.buildingIds.includes(building.id);
+                    return (
+                      <label
+                        key={building.id}
+                        className="flex min-h-11 min-w-0 items-center gap-2 rounded-lg border border-gray-200 px-3 text-sm text-gray-800"
+                      >
+                        <input
+                          type="checkbox"
+                          checked={selected}
+                          onChange={() =>
+                            setDraft({
+                              ...draft,
+                              buildingIds: selected
+                                ? draft.buildingIds.filter(
+                                    (id) => id !== building.id,
+                                  )
+                                : [...draft.buildingIds, building.id],
+                            })
+                          }
+                          className="size-4 shrink-0 accent-brand-600"
+                        />
+                        <span className="break-words">{building.name}</span>
+                      </label>
+                    );
+                  })}
+                </div>
+              ) : (
+                <p className="text-sm text-gray-600">
+                  Add a property to assign it here.
+                </p>
+              ))}
+          </fieldset>
+
+          {draft.staffRole === "custom" ? (
+            <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-white px-4 pb-4 sm:px-6 sm:pb-6">
+              <legend className="px-1 text-base font-semibold text-gray-900">
+                Permissions
+              </legend>
+              <div className="divide-y divide-gray-100">
+                {STAFF_ACCESS_MODULES.map((module) => (
+                  <div
+                    key={module.key}
+                    className="grid items-start gap-2 py-2 sm:grid-cols-[minmax(0,1fr)_minmax(10rem,35%)] sm:items-center sm:gap-4"
+                  >
+                    <div>
+                      <label
+                        htmlFor={module.key}
+                        className="block text-sm font-semibold text-gray-900"
+                      >
+                        {module.label} access
+                      </label>
+                      <p className="mt-1 text-xs text-gray-600">
+                        {module.blurb}
+                      </p>
+                    </div>
+                    <select
+                      id={module.key}
+                      value={effectiveStaffLevel(
+                        module,
+                        draft.levels[module.key],
+                      )}
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          levels: {
+                            ...draft.levels,
+                            [module.key]: event.target.value as AccessLevel,
+                          },
+                        })
+                      }
+                      className={inputClass}
+                    >
+                      {choicesFor(module).map((choice) => (
+                        <option key={choice.value} value={choice.value}>
+                          {choice.label}
+                        </option>
+                      ))}
+                    </select>
                   </div>
                 ))}
+              </div>
             </fieldset>
+          ) : (
+            <RoleComparison current={draft.staffRole} />
+          )}
 
-            {d.levels.access_maintenance !== "none" && (
-              <fieldset>
-                <legend className="text-sm font-medium text-gray-700">
+          {draft.levels.access_maintenance &&
+            draft.levels.access_maintenance !== "none" && (
+              <fieldset className="min-w-0 rounded-xl border border-gray-200 bg-white px-4 pb-4 sm:px-6 sm:pb-6">
+                <legend className="px-1 text-base font-semibold text-gray-900">
                   Maintenance categories
                 </legend>
-                <div
-                  role="group"
-                  aria-label="Maintenance category scope"
-                  className="mt-2 inline-flex rounded-lg border border-gray-300 overflow-hidden"
-                >
-                  {CATEGORY_MODES.map((m) => (
-                    <button
-                      key={m.value}
-                      type="button"
-                      aria-pressed={d.categoryMode === m.value}
-                      onClick={() => setD({ ...d, categoryMode: m.value })}
-                      className={`px-3 py-1.5 text-xs font-medium border-r last:border-r-0 border-gray-300 ${
-                        d.categoryMode === m.value
-                          ? "bg-teal-600 text-white"
-                          : "bg-white text-gray-700 hover:bg-gray-50"
-                      }`}
+                <div className="flex flex-wrap gap-x-5">
+                  {CATEGORY_MODES.map((mode) => (
+                    <label
+                      key={mode.value}
+                      className="flex min-h-11 items-center gap-2 text-sm text-gray-800"
                     >
-                      {m.label}
-                    </button>
+                      <input
+                        type="radio"
+                        name="maintenance-category-mode"
+                        value={mode.value}
+                        checked={draft.categoryMode === mode.value}
+                        onChange={() =>
+                          setDraft({ ...draft, categoryMode: mode.value })
+                        }
+                        className="size-4 accent-brand-600"
+                      />
+                      {mode.label}
+                    </label>
                   ))}
                 </div>
-
-                {d.categoryMode === "specific" && (
+                {draft.categoryMode === "specific" && (
                   <>
-                    <div className="mt-3 flex flex-wrap gap-2">
-                      {MAINTENANCE_CATEGORIES.map((c) => {
-                        const on = d.maintenanceCategories.includes(c);
+                    <div className="flex flex-wrap gap-x-5">
+                      {MAINTENANCE_CATEGORIES.map((category) => {
+                        const selected =
+                          draft.maintenanceCategories.includes(category);
                         return (
                           <label
-                            key={c}
-                            className={`flex items-center gap-1.5 text-xs border rounded-full px-3 py-1.5 ${
-                              on
-                                ? "bg-teal-50 border-teal-300 text-teal-800"
-                                : "border-gray-200 text-gray-700"
-                            }`}
+                            key={category}
+                            className="flex min-h-11 items-center gap-2 text-sm text-gray-800"
                           >
                             <input
                               type="checkbox"
-                              checked={on}
+                              checked={selected}
                               onChange={() =>
-                                setD({
-                                  ...d,
-                                  maintenanceCategories: on
-                                    ? d.maintenanceCategories.filter(
-                                        (x) => x !== c,
+                                setDraft({
+                                  ...draft,
+                                  maintenanceCategories: selected
+                                    ? draft.maintenanceCategories.filter(
+                                        (current) => current !== category,
                                       )
-                                    : [...d.maintenanceCategories, c],
+                                    : [
+                                        ...draft.maintenanceCategories,
+                                        category,
+                                      ],
                                 })
                               }
-                              className="w-3 h-3"
+                              className="size-4 accent-brand-600"
                             />
-                            {c.replace(/_/g, " ")}
+                            {categoryLabel(category)}
                           </label>
                         );
                       })}
                     </div>
-                    {d.maintenanceCategories.length === 0 && (
-                      <p className="mt-2 text-xs text-amber-700">
-                        No category chosen, so they will see no maintenance at
-                        all. That is what &ldquo;specific&rdquo; means here — it
-                        is not read as &ldquo;everything&rdquo;.
+                    {draft.maintenanceCategories.length === 0 && (
+                      <p className="text-sm text-gray-600">
+                        Select categories to grant access to their maintenance
+                        requests.
                       </p>
                     )}
                   </>
                 )}
-
-                <label className="mt-3 flex items-center gap-2 text-sm text-gray-800">
-                  <input
-                    type="checkbox"
-                    checked={d.allowCustomCategory}
-                    onChange={() =>
-                      setD({
-                        ...d,
-                        allowCustomCategory: !d.allowCustomCategory,
-                      })
-                    }
-                    className="w-4 h-4"
-                  />
-                  Allow custom category
-                </label>
-                <p className="text-xs text-amber-700 mt-1">
-                  Recorded only: maintenance categories are a fixed list today,
-                  so this changes nothing yet.
-                </p>
               </fieldset>
             )}
 
-            {warnings.length > 0 && (
-              <div
-                role="alert"
-                className="rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 space-y-2"
-              >
-                {warnings.map((w) => (
-                  <p key={w} className="flex gap-2 text-sm text-amber-900">
-                    <AlertTriangle
-                      aria-hidden="true"
-                      className="w-4 h-4 shrink-0 mt-0.5"
-                    />
-                    {w}
-                  </p>
-                ))}
-              </div>
-            )}
-
-            {error && (
-              <p role="alert" className="text-sm text-red-700">
-                {error}
-              </p>
-            )}
-
-            <div className="flex items-center gap-3 pt-1">
-              <button
-                type="button"
-                onClick={save}
-                disabled={busy}
-                className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
-              >
-                {busy ? "Saving…" : "Save"}
-              </button>
-              <button
-                type="button"
-                onClick={() => setEditing(null)}
-                className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700"
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
-
-          {/* Comparison while picking a preset; the editable matrix for Custom. */}
-          {d.staffRole !== "custom" ? (
-            <RoleComparison current={d.staffRole} />
-          ) : (
-            <div className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-              <div className="px-5 py-3 bg-gray-50 border-b border-gray-200">
-                <h2 className="text-sm font-semibold text-gray-900">
-                  Access levels — Custom
-                </h2>
-                <p className="text-xs text-gray-500 mt-0.5">
-                  All: view, edit and delete · View: look only · None: no access
-                </p>
-              </div>
-              <ul className="divide-y divide-gray-100">
-                {ACCESS_MODULES.map((m) => (
-                  <li key={m.key} className="px-5 py-3">
-                    <div className="flex items-start justify-between gap-3">
-                      <div className="min-w-0">
-                        <p className="text-sm font-medium text-gray-800">
-                          {m.label}
-                        </p>
-                        <p className="text-xs text-gray-500">{m.blurb}</p>
-                      </div>
-                      <div
-                        role="group"
-                        aria-label={`${m.label} access`}
-                        className="shrink-0 inline-flex rounded-lg border border-gray-300 overflow-hidden"
-                      >
-                        {choicesFor(m).map((c) => (
-                          <button
-                            key={c.value}
-                            type="button"
-                            aria-pressed={d.levels[m.key] === c.value}
-                            onClick={() =>
-                              setD({
-                                ...d,
-                                levels: {
-                                  ...d.levels,
-                                  [m.key]: c.value as AccessLevel,
-                                },
-                              })
-                            }
-                            className={`px-3 py-1.5 text-xs font-medium border-r last:border-r-0 border-gray-300 ${
-                              d.levels[m.key] === c.value
-                                ? "bg-teal-600 text-white"
-                                : "bg-white text-gray-700 hover:bg-gray-50"
-                            }`}
-                          >
-                            {c.label}
-                          </button>
-                        ))}
-                      </div>
-                    </div>
-                    {!m.enforced && (
-                      <p className="mt-1.5 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-2 py-1">
-                        {m.notYet}
-                      </p>
-                    )}
-                    {m.portfolioWideOnly && (
-                      <p className="mt-1.5 text-xs text-gray-500">
-                        Cannot be limited to selected blocks.
-                      </p>
-                    )}
-                    {m.requires && (
-                      <p className="mt-1.5 text-xs text-gray-500">
-                        {m.requires.why}
-                      </p>
-                    )}
-                  </li>
-                ))}
-              </ul>
-            </div>
+          {warnings.length > 0 && (
+            <ul className="space-y-1 rounded-lg border border-amber-200 px-4 py-3 text-sm text-amber-900">
+              {warnings.map((warning) => (
+                <li key={warning}>{warning}</li>
+              ))}
+            </ul>
           )}
-        </div>
+          {error && (
+            <p role="alert" className="text-sm text-red-700">
+              {error}
+            </p>
+          )}
+          <div className="flex flex-wrap gap-3">
+            <button type="submit" disabled={busy} className={primaryButton}>
+              {busy ? "Saving…" : "Save user"}
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setEditing(null)}
+              className={secondaryButton}
+            >
+              Cancel
+            </button>
+          </div>
+        </form>
       )}
-    </div>
+    </section>
   );
 }

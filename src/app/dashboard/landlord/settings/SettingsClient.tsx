@@ -6,9 +6,11 @@ import { BadgeCheck, Mail } from "lucide-react";
 import { AccountClosureControl } from "@/components/dashboard/AccountClosureControl";
 import { accountDataHref } from "@/lib/account-data/options";
 import type { AccountErasureRequest } from "@/lib/erasure/request-status";
+import type { LegacyOverdueSummaryStatus } from "@/lib/landlord/rent-status";
 import {
   GENERAL_TOGGLES,
   LANDLORD_NOTIFICATIONS,
+  LEGACY_OVERDUE_SUMMARY_KEYS,
   TENANT_NOTIFICATIONS,
   NOTIFICATION_DELIVERY_NOTE,
   type NotifyGroup,
@@ -16,7 +18,7 @@ import {
 import {
   NOTIFICATION_KEYS,
   NOTIFICATION_LABELS,
-  sanitiseSettingsPatch,
+  sanitiseActiveLandlordSettingsPatch,
   verificationLabel,
   type NotificationPreferences,
   type ProfileFieldErrors,
@@ -64,24 +66,32 @@ const notificationChannels = NOTIFICATION_KEYS.filter(
   (key) => NOTIFICATION_LABELS[key].inForce,
 );
 const landlordGroups = activeNotificationGroups(LANDLORD_NOTIFICATIONS);
+const landlordGroupsWithoutSummary = activeNotificationGroups(
+  LANDLORD_NOTIFICATIONS,
+  LEGACY_OVERDUE_SUMMARY_KEYS[0],
+);
 const tenantGroups = activeNotificationGroups(TENANT_NOTIFICATIONS);
 
-function activeNotificationGroups(groups: NotifyGroup[]) {
+function activeNotificationGroups(groups: NotifyGroup[], excludeKey?: string) {
   return groups
     .map((group) => ({
       ...group,
-      items: group.items.filter((item) => item.inForce),
+      items: group.items.filter((item) => item.inForce && item.key !== excludeKey),
     }))
     .filter((group) => group.items.length > 0);
 }
 
-const notificationItems = [...landlordGroups, ...tenantGroups].flatMap(
-  ({ items }) => items,
-);
-
 /** Only rendered fields can be submitted, including schedule inputs. */
-function visibleKeys(form: SettingsForm, draft: Settings) {
+function visibleKeys(
+  form: SettingsForm,
+  draft: Settings,
+  propertyReminderGroups: NotifyGroup[],
+) {
   if (form === "General") return generalToggles.map(({ key }) => key);
+
+  const notificationItems = [...propertyReminderGroups, ...tenantGroups].flatMap(
+    ({ items }) => items,
+  );
 
   return notificationItems.flatMap(({ key, numberKey }) => {
     if (!numberKey || !draft[key]) return [key];
@@ -111,6 +121,30 @@ const FALLBACK: Settings = {
   tenant_notify_lease_expiring: true,
   tenant_lease_expiry_notice_days: 90,
 };
+
+const rentWorkflows = [
+  {
+    title: "Rental income worksheet",
+    description:
+      "Prepare eRITS figures from your rent records. Direct filing requires KRA approval and authorization.",
+    href: "/dashboard/landlord/reports/rental-income",
+    link: "Open rental income worksheet",
+  },
+  {
+    title: "Settlement matching",
+    description:
+      "Review matches between rent payments and settlements. Automatic matching uses a verified collection channel and an approved feed.",
+    href: "/dashboard/landlord/reconcile/settlements",
+    link: "Open settlements",
+  },
+  {
+    title: "Rent updates",
+    description:
+      "Check rent notices and delivery status. External delivery uses configured channels and each renter’s verified contact and delivery choices.",
+    href: "/dashboard/landlord/rent/updates",
+    link: "Open rent updates",
+  },
+];
 
 function NotifyGroupCard({
   group,
@@ -208,6 +242,7 @@ export function SettingsClient({
   payoutDestinations,
   sampleUnit,
   settingsMissing,
+  overdueSummaryStatus,
   showAccountData = false,
 }: {
   profile: SettingsProfile;
@@ -218,6 +253,7 @@ export function SettingsClient({
   payoutDestinations: PayoutDestination[] | null;
   sampleUnit: string | null;
   settingsMissing: boolean;
+  overdueSummaryStatus: LegacyOverdueSummaryStatus;
   showAccountData?: boolean;
 }) {
   const [tab, setTab] = useState<Tab>("General");
@@ -232,8 +268,14 @@ export function SettingsClient({
   const [savingSettings, startSettings] = useTransition();
 
   const activeForm = tab === "General" || tab === "Notifications" ? tab : null;
+  const propertyReminderGroups =
+    overdueSummaryStatus === "available"
+      ? landlordGroups
+      : landlordGroupsWithoutSummary;
   const dirtyKeys = activeForm
-    ? visibleKeys(activeForm, s).filter((key) => s[key] !== saved[key])
+    ? visibleKeys(activeForm, s, propertyReminderGroups).filter(
+        (key) => s[key] !== saved[key],
+      )
     : [];
 
   function set(key: string, value: boolean | number) {
@@ -247,7 +289,7 @@ export function SettingsClient({
     if (!activeForm || dirtyKeys.length === 0 || savingSettings) return;
     setSettingsMsg(null);
     const patch = Object.fromEntries(dirtyKeys.map((key) => [key, s[key]]));
-    const validated = sanitiseSettingsPatch(patch);
+    const validated = sanitiseActiveLandlordSettingsPatch(patch);
     if (!validated || Object.keys(validated).length !== dirtyKeys.length) {
       setSettingsMsg({
         form: activeForm,
@@ -581,7 +623,7 @@ export function SettingsClient({
                         Property emails
                       </h2>
                     </div>
-                    {landlordGroups.map((group) => (
+                    {propertyReminderGroups.map((group) => (
                       <NotifyGroupCard
                         key={group.title}
                         group={group}
@@ -589,6 +631,23 @@ export function SettingsClient({
                         onChange={set}
                       />
                     ))}
+                    {overdueSummaryStatus !== "available" && (
+                      <Card
+                        title="Overdue rent summary"
+                        description={
+                          overdueSummaryStatus === "billing_started"
+                            ? "Automatic rent billing has started. Review overdue balances in Rent overview."
+                            : "We couldn’t check automatic rent billing. Try again later to change the summary."
+                        }
+                      >
+                        <Link
+                          href="/dashboard/landlord/rent"
+                          className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                        >
+                          Open rent overview
+                        </Link>
+                      </Card>
+                    )}
                   </section>
 
                   <section
@@ -646,24 +705,23 @@ export function SettingsClient({
           )}
 
           {tab === "Integrations" && (
-            <Card
-              title="Integrations"
-              description="Accounting integrations are currently unavailable."
-            >
-              <div className="flex flex-wrap gap-x-5">
-                <Link
-                  href="/dashboard/landlord/income"
-                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
-                >
-                  View income
-                </Link>
-                <Link
-                  href="/dashboard/landlord/expenses"
-                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
-                >
-                  View expenses
-                </Link>
-              </div>
+            <Card title="Integrations">
+              <ul className="divide-y divide-gray-100">
+                {rentWorkflows.map(({ title, description, href, link }) => (
+                  <li key={href} className="py-3 first:pt-0 last:pb-0">
+                    <h3 className="text-sm font-semibold text-gray-900">{title}</h3>
+                    <p className="mt-1 text-sm leading-relaxed text-gray-600">
+                      {description}
+                    </p>
+                    <Link
+                      href={href}
+                      className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                    >
+                      {link}
+                    </Link>
+                  </li>
+                ))}
+              </ul>
             </Card>
           )}
         </div>

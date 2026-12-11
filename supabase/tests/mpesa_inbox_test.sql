@@ -39,13 +39,14 @@ DECLARE
   v_txt   text;
   v_ts    timestamptz;
 BEGIN
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
   INSERT INTO auth.users (id,email) VALUES
     (v_ll,'mi-ll@test.invalid'),(v_ll2,'mi-ll2@test.invalid'),
     (v_staff,'mi-st@test.invalid');
-  -- The caretaker's PHONE is what links an invited staff row to an account
-  -- (the staff trigger matches on it, not on email). Without it on the
-  -- profile, every staff assertion below would pass for the wrong reason:
-  -- an unlinked row sees nothing no matter what access it is granted.
+  -- A verified sign-in phone lets the tests exercise an actual staff link.
+  UPDATE auth.users SET phone = '254715550000', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_staff;
   INSERT INTO public.profiles (id,email,full_name,phone) VALUES
     (v_ll,'mi-ll@test.invalid','Landlord',NULL),
     (v_ll2,'mi-ll2@test.invalid','Other Landlord',NULL),

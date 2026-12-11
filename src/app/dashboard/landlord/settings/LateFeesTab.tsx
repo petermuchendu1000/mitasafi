@@ -100,7 +100,7 @@ export function LateFeesTab({
                       {describeLateFeeRule(r)}
                       {!r.enabled && (
                         <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
-                          Inactive
+                          Archived reference
                         </span>
                       )}
                     </p>
