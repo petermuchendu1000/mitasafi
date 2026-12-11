@@ -224,7 +224,7 @@ it.each([
     });
     if (status === "refund-review") {
       expect(
-        screen.getByRole("link", { name: "Refund review" }),
+        screen.getByRole("link", { name: "Booking refunds" }),
       ).toHaveAttribute("aria-current", "page");
       expect(screen.getByText("Oldest first")).toBeVisible();
     }

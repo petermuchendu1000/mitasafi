@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { reviewDispute, saveRefundReview } from "./actions";
+import { reviewDispute, saveRefundOutcome, saveRefundReview } from "./actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/identity/require-admin", () => ({ requireAdmin: jest.fn() }));
@@ -141,3 +141,118 @@ test("a decline ignores amount input and explains conflicts and payment blocks",
     message: expect.stringContaining("confirmed M-Pesa"),
   });
 });
+
+const statement = {
+  refundOutcome: "confirm",
+  refundAmount: "1250.50",
+  refundReceipt: " rk4m2x8c1p ",
+  originalReceipt: "qm8pd5k2f3",
+  destinationLastFour: "0678",
+  confirmedAt: "2026-12-07T11:30",
+  checkedProviderRecord: "on",
+};
+
+function recordOutcome(changes: Partial<typeof statement> = {}) {
+  const form = new FormData();
+  for (const [key, value] of Object.entries({ ...statement, ...changes })) {
+    form.set(key, value);
+  }
+  form.set("p_admin_id", "Untrusted actor");
+  return saveRefundOutcome(
+    disputeId,
+    version,
+    { status: "idle", message: "" },
+    form,
+  );
+}
+
+test("approves the referred refund without accepting evidence or sending payment", async () => {
+  rpc.mockResolvedValueOnce({ data: "approved", error: null });
+  expect(await recordOutcome({ refundOutcome: "approve" })).toEqual({
+    status: "saved",
+    message: "Refund approved. It is awaiting payment confirmation.",
+  });
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("record_booking_dispute_refund_outcome", {
+    p_dispute_id: disputeId,
+    p_admin_id: adminId,
+    p_expected_updated_at: version,
+    p_action: "approve",
+    p_amount: null,
+    p_reference: null,
+    p_original_receipt: null,
+    p_destination_last_four: null,
+    p_confirmed_at: null,
+  });
+});
+
+test("records exactly the checked evidence in Nairobi time through the admin RPC", async () => {
+  rpc.mockResolvedValueOnce({ data: "processed", error: null });
+  expect((await recordOutcome()).status).toBe("saved");
+  expect(rpc).toHaveBeenCalledWith("record_booking_dispute_refund_outcome", {
+    p_dispute_id: disputeId,
+    p_admin_id: adminId,
+    p_expected_updated_at: version,
+    p_action: "confirm",
+    p_amount: 1250.5,
+    p_reference: "RK4M2X8C1P",
+    p_original_receipt: "QM8PD5K2F3",
+    p_destination_last_four: "0678",
+    p_confirmed_at: "2026-12-07T08:30:00.000Z",
+  });
+  expect(revalidatePath).toHaveBeenCalledWith("/admin/audit");
+  expect(revalidatePath).toHaveBeenCalledWith(
+    "/dashboard/bookings/[id]/dispute",
+    "page",
+  );
+  expect(revalidatePath).toHaveBeenCalledWith(
+    "/dashboard/provider/jobs/[id]",
+    "page",
+  );
+});
+
+test.each([
+  ["checkedProviderRecord", ""],
+  ["refundAmount", "0"],
+  ["refundAmount", "1250.501"],
+  ["refundReceipt", "0712345678"],
+  ["refundReceipt", "qm8pd5k2f3"],
+  ["originalReceipt", "missing"],
+  ["destinationLastFour", "678"],
+  ["confirmedAt", "2026-02-30T11:30"],
+  ["refundOutcome", "send"],
+] as const)(
+  "rejects malformed refund proof in %s before using privileges",
+  async (key, value) => {
+    expect((await recordOutcome({ [key]: value })).status).toBe("error");
+    expect(requireAdmin).not.toHaveBeenCalled();
+    expect(createAdminClient).not.toHaveBeenCalled();
+  },
+);
+
+test("requires an active admin session to record proof", async () => {
+  jest
+    .mocked(requireAdmin)
+    .mockResolvedValue({ userId: null, error: "Admin access required." });
+  expect((await recordOutcome()).status).toBe("error");
+  expect(createAdminClient).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["conflict", "stale", "Reload"],
+  ["legacy_review_required", "error", "approval record"],
+  ["payment_review_required", "error", "original payment"],
+  ["amount_mismatch", "error", "approved amount"],
+  ["proof_mismatch", "error", "statement"],
+  ["reference_in_use", "error", "already recorded"],
+] as const)(
+  "explains the %s outcome without claiming completion",
+  async (data, status, clue) => {
+    rpc.mockResolvedValueOnce({ data, error: null });
+    expect(await recordOutcome()).toMatchObject({
+      status,
+      message: expect.stringContaining(clue),
+    });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  },
+);

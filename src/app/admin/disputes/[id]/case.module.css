@@ -231,7 +231,8 @@
   font-weight: 650;
 }
 .message textarea,
-.message .amount {
+.message .amount,
+.proofFields .message input {
   width: 100%;
   max-width: 100%;
   padding: 11px;
@@ -242,6 +243,17 @@
   font: inherit;
   font-size: 1rem;
   font-weight: 450;
+}
+.decision .proofFields {
+  gap: 12px;
+}
+.decision .proofFields .message {
+  display: grid;
+  align-items: stretch;
+}
+.proofFields .message input {
+  min-width: 0;
+  min-height: 44px;
 }
 .message textarea {
   resize: vertical;

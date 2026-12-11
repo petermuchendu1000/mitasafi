@@ -164,7 +164,7 @@ export default async function AdminPaymentsPage({
           className={styles.refundLink}
           href="/admin/disputes?status=refund-review"
         >
-          Refund review <ArrowRight size={15} aria-hidden="true" />
+          Booking refunds <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </header>
 

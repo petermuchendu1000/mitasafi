@@ -26,7 +26,7 @@ it.each([
   ["pending", "Under review", "Proposed refund"],
   ["rejected", "Declined", "Proposed refund"],
   ["approved", "Approved", "Approved amount"],
-  ["processed", "Processed", "Processed amount"],
+  ["processed", "Previously recorded", "Recorded amount"],
 ] as const)(
   "shows a distinct %s state and displays the amount clearly",
   (refundStatus, label, amountLabel) => {
@@ -38,6 +38,68 @@ it.each([
 
     expect(screen.getByText("Refund").parentElement).toHaveTextContent(label);
     expect(screen.getByText(amountLabel + " · KES 2,400")).toBeVisible();
+  },
+);
+
+it("keeps approval separate from payment confirmation", () => {
+  render(
+    <DisputeStatusView
+      dispute={{
+        ...report,
+        refund_status: "approved",
+        refund_confirmed_at: "2026-12-11T22:10:00Z",
+      }}
+    />,
+  );
+
+  expect(screen.getByText("Waiting for payment confirmation.")).toBeVisible();
+  expect(screen.queryByText(/Payment confirmed/)).not.toBeInTheDocument();
+  expect(screen.queryByText("12 Dec 2026")).not.toBeInTheDocument();
+});
+
+it("shows the confirmed refund amount and Nairobi date together", () => {
+  const confirmedAt = "2026-12-11T22:10:00Z";
+  render(
+    <DisputeStatusView
+      dispute={{
+        ...report,
+        refund_status: "processed",
+        refund_amount: 2400.25,
+        refund_confirmed_at: confirmedAt,
+      }}
+    />,
+  );
+
+  expect(screen.getByText("Refund").parentElement).toHaveTextContent(
+    "Payment confirmed",
+  );
+  expect(screen.getByText("Refunded amount · KES 2,400.25")).toBeVisible();
+  expect(screen.getByText("12 Dec 2026")).toHaveAttribute(
+    "datetime",
+    confirmedAt,
+  );
+});
+
+it.each([undefined, "invalid"] as const)(
+  "does not claim delivery when the confirmation date is %s",
+  (refund_confirmed_at) => {
+    render(
+      <DisputeStatusView
+        dispute={{
+          ...report,
+          refund_status: "processed",
+          refund_confirmed_at,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("Refund").parentElement).toHaveTextContent(
+      "Previously recorded",
+    );
+    expect(
+      screen.getByText("Payment confirmation is unavailable for this record."),
+    ).toBeVisible();
+    expect(screen.queryByText(/Payment confirmed/)).not.toBeInTheDocument();
   },
 );
 

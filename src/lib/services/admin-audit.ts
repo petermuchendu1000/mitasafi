@@ -67,6 +67,14 @@ export const adminAuditActions = {
     family: "disputes",
     label: "Refund request declined",
   },
+  booking_dispute_refund_approved: {
+    family: "disputes",
+    label: "Refund approved",
+  },
+  booking_dispute_refund_processed: {
+    family: "disputes",
+    label: "Refund payment confirmed",
+  },
   booking_payment_reconciliation_record_settlement: {
     family: "payments",
     label: "Booking payment recorded",
@@ -252,6 +260,7 @@ const eventState = z
     "suspended",
     "pending",
     "processing",
+    "processed",
     "completed",
     "failed",
     "cancelled",

@@ -13,6 +13,7 @@ import {
   type DisputeQueueParams,
 } from "../queue-view";
 import { DisputeDecision, ReloadDisputeCase } from "./DisputeDecision";
+import { RefundOutcomeForm } from "./RefundOutcomeForm";
 import { RefundReviewForm } from "./RefundReviewForm";
 import styles from "./case.module.css";
 
@@ -39,10 +40,9 @@ const paymentLabels = new Map([
   ["refunded", "Refunded"],
 ]);
 const refundLabels = new Map([
-  ["pending", "Under review"],
-  ["approved", "Approved"],
+  ["pending", "Awaiting approval"],
+  ["approved", "Awaiting payment confirmation"],
   ["rejected", "Declined"],
-  ["processed", "Processed"],
 ]);
 const decisionLabels = new Map([
   ["booking_dispute_investigating", "Review started"],
@@ -50,6 +50,8 @@ const decisionLabels = new Map([
   ["booking_dispute_closed", "Case closed"],
   ["booking_dispute_refund_referred", "Refund referred for review"],
   ["booking_dispute_refund_declined", "Refund request declined"],
+  ["booking_dispute_refund_approved", "Refund approved"],
+  ["booking_dispute_refund_processed", "Confirmed refund recorded"],
 ]);
 
 function DateTime({ value }: { value: string | null }) {
@@ -94,6 +96,9 @@ export default async function AdminDisputeCasePage({
     decisions,
     refundSourceEligible,
     refundCanDecline,
+    refundPaymentId,
+    refundOutcome,
+    refundOutcomeUnavailable,
   } = data;
   const { booking } = report;
   const status = report.status ?? "";
@@ -110,6 +115,8 @@ export default async function AdminDisputeCasePage({
     status === "open" || status === "investigating" ? status : null;
   const refundAwaitingDecision =
     report.refund_status === "pending" || report.refund_status === "approved";
+  const refundConfirmedAt =
+    report.refund_status === "processed" ? report.refund_confirmed_at : null;
   const refundWasRequested =
     report.desired_resolution === "full_refund" ||
     report.desired_resolution === "partial_refund";
@@ -302,20 +309,38 @@ export default async function AdminDisputeCasePage({
           )}
           {report.refund_status && (
             <div className={styles.refund}>
-              <strong>
-                {report.refund_status === "processed"
-                  ? "Refund sent"
-                  : "Refund review"}
-              </strong>
+              <strong>Refund</strong>
               <span>
-                {refundLabels.get(report.refund_status) ??
-                  "Check payment records"}
+                {report.refund_status === "processed"
+                  ? refundConfirmedAt
+                    ? "Payment confirmed"
+                    : "Previously recorded"
+                  : refundLabels.get(report.refund_status) ??
+                    "Check payment records"}
                 {report.refund_amount !== null
-                  ? ` · ${booking?.currency ?? "KES"} ${number.format(report.refund_amount)}${report.refund_status === "pending" || report.refund_status === "rejected" ? " proposed" : ""}`
+                  ? ` · KES ${number.format(report.refund_amount)}${report.refund_status === "pending" || report.refund_status === "rejected" ? " proposed" : ""}`
                   : ""}
               </span>
+              {refundConfirmedAt && (
+                <p>Confirmed <DateTime value={refundConfirmedAt} /></p>
+              )}
+              {refundOutcome?.proof_reference && (
+                <p>Refund receipt <span className={styles.reference}>{refundOutcome.proof_reference}</span></p>
+              )}
+              {report.refund_status === "processed" && !refundConfirmedAt && (
+                <p>Payment confirmation is unavailable for this historical record.</p>
+              )}
               {report.refund_review_reason && (
                 <p className={styles.prose}>{report.refund_review_reason}</p>
+              )}
+              {refundPaymentId && (
+                <Link
+                  className={styles.back}
+                  href={`/admin/payments/${refundPaymentId}?status=all&reference=${report.booking_id}`}
+                  prefetch={false}
+                >
+                  View original payment <ArrowRight size={15} aria-hidden="true" />
+                </Link>
               )}
             </div>
           )}
@@ -349,7 +374,9 @@ export default async function AdminDisputeCasePage({
             </>
           ) : status === "investigating" && refundAwaitingDecision ? (
             <p className={styles.followup}>
-              This case stays open while the refund is pending.
+              {report.refund_status === "approved"
+                ? "The case stays open until finance records payment confirmation."
+                : "Review the proposed amount before approving or declining the refund."}
             </p>
           ) : reviewerAction ? (
             <DisputeDecision
@@ -361,6 +388,21 @@ export default async function AdminDisputeCasePage({
           ) : (
             <p role="status">Reload this case to check its review status.</p>
           )}
+          {status === "investigating" &&
+            report.refund_status === "pending" &&
+            (refundCanDecline && report.refund_amount && report.updated_at ? (
+              <RefundOutcomeForm
+                key={`approve-${report.updated_at}`}
+                id={report.id}
+                version={report.updated_at}
+                amount={report.refund_amount}
+                mode="approve"
+              />
+            ) : (
+              <p className={styles.followup}>
+                Check the referral and original payment before approving.
+              </p>
+            ))}
           {status === "investigating" && refundCanDecline && (
             <RefundReviewForm
               key={report.updated_at}
@@ -369,6 +411,23 @@ export default async function AdminDisputeCasePage({
               mode="decline"
             />
           )}
+          {status === "investigating" &&
+            report.refund_status === "approved" &&
+            (refundOutcome && report.refund_amount && report.updated_at ? (
+              <RefundOutcomeForm
+                key={`confirm-${report.updated_at}`}
+                id={report.id}
+                version={report.updated_at}
+                amount={report.refund_amount}
+                mode="confirm"
+              />
+            ) : (
+              <p className={styles.followup}>
+                {refundOutcomeUnavailable
+                  ? "The approval record is unavailable. Reload to try again."
+                  : "Check the approval history before recording a payment confirmation."}
+              </p>
+            ))}
           {status === "investigating" &&
             report.refund_status === null &&
             (refundSourceEligible ? (

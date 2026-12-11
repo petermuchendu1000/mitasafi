@@ -30,7 +30,7 @@ export const disputeQueueStatuses = [
   },
   {
     status: "refund-review",
-    label: "Refund review",
+    label: "Booking refunds",
     empty: "No refunds awaiting follow-up",
   },
   { status: "all", label: "All", empty: "No disputes yet" },

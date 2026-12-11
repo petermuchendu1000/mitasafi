@@ -503,6 +503,7 @@ export interface BookingDispute {
   refund_amount: number | null;
   refund_status: RefundStatus | null;
   refund_review_reason?: string | null;
+  refund_confirmed_at?: string | null;
   created_at: string;
   updated_at: string;
 }

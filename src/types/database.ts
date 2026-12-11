@@ -433,6 +433,7 @@ export type Database = {
           evidence_urls: Json | null;
           id: string;
           refund_amount: number | null;
+          refund_confirmed_at: string | null;
           refund_payment_id: string | null;
           refund_review_reason: string | null;
           refund_status: string | null;
@@ -457,6 +458,7 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_confirmed_at?: string | null;
           refund_payment_id?: string | null;
           refund_review_reason?: string | null;
           refund_status?: string | null;
@@ -481,6 +483,7 @@ export type Database = {
           evidence_urls?: Json | null;
           id?: string;
           refund_amount?: number | null;
+          refund_confirmed_at?: string | null;
           refund_payment_id?: string | null;
           refund_review_reason?: string | null;
           refund_status?: string | null;
@@ -541,6 +544,72 @@ export type Database = {
             columns: ["resolved_by"];
             isOneToOne: false;
             referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
+      booking_dispute_refund_outcomes: {
+        Row: {
+          amount: number;
+          approval_case_version: string;
+          approved_at: string;
+          approved_by: string;
+          booking_payment_id: string;
+          confirmation_case_version: string | null;
+          confirmed_at: string | null;
+          confirmed_by: string | null;
+          currency: string;
+          destination_last_four: string;
+          dispute_id: string;
+          original_receipt: string;
+          proof_reference: string | null;
+          recorded_at: string | null;
+        };
+        Insert: {
+          amount: number;
+          approval_case_version: string;
+          approved_at: string;
+          approved_by: string;
+          booking_payment_id: string;
+          confirmation_case_version?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          currency?: string;
+          destination_last_four: string;
+          dispute_id: string;
+          original_receipt: string;
+          proof_reference?: string | null;
+          recorded_at?: string | null;
+        };
+        Update: {
+          amount?: number;
+          approval_case_version?: string;
+          approved_at?: string;
+          approved_by?: string;
+          booking_payment_id?: string;
+          confirmation_case_version?: string | null;
+          confirmed_at?: string | null;
+          confirmed_by?: string | null;
+          currency?: string;
+          destination_last_four?: string;
+          dispute_id?: string;
+          original_receipt?: string;
+          proof_reference?: string | null;
+          recorded_at?: string | null;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "booking_dispute_refund_outcomes_booking_payment_id_fkey";
+            columns: ["booking_payment_id"];
+            isOneToOne: false;
+            referencedRelation: "booking_payments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "booking_dispute_refund_outcomes_dispute_id_fkey";
+            columns: ["dispute_id"];
+            isOneToOne: true;
+            referencedRelation: "booking_disputes";
             referencedColumns: ["id"];
           },
         ];
@@ -9059,6 +9128,20 @@ export type Database = {
           p_warning_target?: string;
         };
         Returns: boolean;
+      };
+      record_booking_dispute_refund_outcome: {
+        Args: {
+          p_dispute_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_action: "approve" | "confirm";
+          p_amount: number | null;
+          p_reference: string | null;
+          p_original_receipt: string | null;
+          p_destination_last_four: string | null;
+          p_confirmed_at: string | null;
+        };
+        Returns: string;
       };
       record_dispute_refund_review: {
         Args: {

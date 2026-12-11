@@ -33,14 +33,26 @@ const statuses: Record<
   },
 };
 
-const refundStates: Record<
-  RefundStatus,
-  { label: string; amountLabel: string }
-> = {
+type RefundDisplay = { label: string; amountLabel: string; note?: string };
+
+const refundStates: Record<RefundStatus, RefundDisplay> = {
   pending: { label: "Under review", amountLabel: "Proposed refund" },
-  approved: { label: "Approved", amountLabel: "Approved amount" },
+  approved: {
+    label: "Approved",
+    amountLabel: "Approved amount",
+    note: "Waiting for payment confirmation.",
+  },
   rejected: { label: "Declined", amountLabel: "Proposed refund" },
-  processed: { label: "Processed", amountLabel: "Processed amount" },
+  processed: {
+    label: "Previously recorded",
+    amountLabel: "Recorded amount",
+    note: "Payment confirmation is unavailable for this record.",
+  },
+};
+
+const confirmedRefund: RefundDisplay = {
+  label: "Payment confirmed",
+  amountLabel: "Refunded amount",
 };
 
 const dateFormat = new Intl.DateTimeFormat("en-KE", {
@@ -58,9 +70,17 @@ export function DisputeStatusView({
   const status = statuses[dispute.status] ?? statuses.open;
   const Icon = status.icon;
   const finished = dispute.status === "resolved" || dispute.status === "closed";
-  const refund =
-    dispute.refund_status && Object.hasOwn(refundStates, dispute.refund_status)
-      ? refundStates[dispute.refund_status]
+  const refundStatus = dispute.refund_status;
+  const confirmedAt =
+    refundStatus === "processed" &&
+    dispute.refund_confirmed_at &&
+    Number.isFinite(Date.parse(dispute.refund_confirmed_at))
+      ? dispute.refund_confirmed_at
+      : null;
+  const refund = confirmedAt
+    ? confirmedRefund
+    : refundStatus && Object.hasOwn(refundStates, refundStatus)
+      ? refundStates[refundStatus]
       : null;
   const refundReviewReason = dispute.refund_review_reason?.trim();
   const receivedAt =
@@ -108,6 +128,15 @@ export function DisputeStatusView({
                   {dispute.refund_amount.toLocaleString("en-KE")}
                 </p>
               )}
+              {confirmedAt && (
+                <p>
+                  Confirmed{" "}
+                  <time dateTime={confirmedAt}>
+                    {dateFormat.format(new Date(confirmedAt))}
+                  </time>
+                </p>
+              )}
+              {refund.note && <p>{refund.note}</p>}
               {refundReviewReason && <p>{refundReviewReason}</p>}
             </>
           )}

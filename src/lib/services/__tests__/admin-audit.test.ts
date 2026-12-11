@@ -12,6 +12,7 @@ jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const adminId = "250fd5e5-bc26-4d28-9991-4f12c00e2044";
 const payoutId = "c22ce0fe-d030-4dc3-953b-6da43451a742";
+const disputeId = "757c2cdc-30ce-46d1-9c50-c7de248cc5fa";
 const eventId = "8e09a108-c1f7-4fa0-834c-821c7dcc44e3";
 const time = "2026-12-07T03:30:14.041857+00:00";
 const initialFilters = readAdminAuditFilters({}).filters;
@@ -165,6 +166,71 @@ test("returns only the projected row even when upstream also sends unapproved fi
     },
   ]);
 });
+
+test.each([
+  {
+    action: "booking_dispute_refund_approved",
+    before: "pending",
+    after: "approved",
+  },
+  {
+    action: "booking_dispute_refund_processed",
+    before: "approved",
+    after: "processed",
+  },
+])(
+  "filters and projects $action without private proof fields",
+  async ({ action, before, after }) => {
+    const { filters, issues } = readAdminAuditFilters({
+      family: "disputes",
+      action,
+      reference: disputeId,
+    });
+    expect(issues).toEqual({});
+    const calls = stubPostgrest(
+      Response.json([
+        {
+          ...payoutEvent,
+          family: "disputes",
+          action,
+          subject_type: "booking_dispute",
+          subject_id: disputeId,
+          previous_status: before,
+          new_status: after,
+          amount: 2400.25,
+          details: { receipt: "PRIVATE-RECEIPT", note: "Private finance note" },
+        },
+      ]),
+    );
+
+    const result = await listAdminAuditEvents(filters);
+    expect(calls[0].body).toMatchObject({
+      p_family: "disputes",
+      p_action: action,
+      p_reference_id: disputeId,
+    });
+    expect(result).toEqual({
+      data: [
+        {
+          id: eventId,
+          occurredAt: time,
+          family: "disputes",
+          action,
+          subjectType: "booking_dispute",
+          subjectId: disputeId,
+          actorRole: "admin",
+          actorId: adminId,
+          previousStatus: before,
+          newStatus: after,
+          amount: 2400.25,
+          currency: "KES",
+        },
+      ],
+      next: null,
+      error: null,
+    });
+  },
+);
 
 test("reports invalid and repeated inputs without echoing them", () => {
   const { filters, issues } = readAdminAuditFilters({

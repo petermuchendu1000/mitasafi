@@ -21,7 +21,8 @@ export async function getAdminDisputeDetail(disputeId: string) {
       .select(
         `
       id, booking_id, reported_by_role, dispute_type, severity, description,
-      desired_resolution, status, resolution, resolved_at, refund_amount, refund_status, refund_review_reason, refund_payment_id,
+      desired_resolution, status, resolution, resolved_at, refund_amount, refund_status,
+      refund_review_reason, refund_payment_id, refund_confirmed_at,
       created_at, updated_at, evidence_urls,
       booking:bookings!booking_disputes_booking_id_fkey (
         status, agreed_price, currency, scheduled_start, completed_at,
@@ -44,7 +45,10 @@ export async function getAdminDisputeDetail(disputeId: string) {
       dispute.refund_status === null &&
       !dispute.refund_amount &&
       !dispute.refund_payment_id;
-    const [timeline, payments, decisions, refundSource] = await Promise.all([
+    const hasOutcome =
+      dispute.refund_status === "approved" ||
+      (dispute.refund_status === "processed" && dispute.refund_confirmed_at);
+    const [timeline, payments, decisions, refundSource, refundOutcome] = await Promise.all([
       admin
         .from("booking_status_history")
         .select("id, from_status, to_status, created_at")
@@ -72,6 +76,8 @@ export async function getAdminDisputeDetail(disputeId: string) {
           "booking_dispute_closed",
           "booking_dispute_refund_referred",
           "booking_dispute_refund_declined",
+          "booking_dispute_refund_approved",
+          "booking_dispute_refund_processed",
         ])
         .order("created_at", { ascending: true, nullsFirst: false })
         .order("id"),
@@ -93,13 +99,21 @@ export async function getAdminDisputeDetail(disputeId: string) {
               "manual_reconciliation",
             ])
         : null,
+      hasOutcome
+        ? admin
+            .from("booking_dispute_refund_outcomes")
+            .select("approved_at, proof_reference")
+            .eq("dispute_id", dispute.id)
+            .maybeSingle()
+        : null,
     ]);
 
     if (
       timeline.error ||
       payments.error ||
       decisions.error ||
-      refundSource?.error
+      refundSource?.error ||
+      refundOutcome?.error
     ) {
       console.error(
         "[Admin disputes] Context lookup incomplete",
@@ -107,6 +121,7 @@ export async function getAdminDisputeDetail(disputeId: string) {
         payments.error?.code,
         decisions.error?.code,
         refundSource?.error?.code,
+        refundOutcome?.error?.code,
       );
     }
     const {
@@ -126,6 +141,11 @@ export async function getAdminDisputeDetail(disputeId: string) {
       refundCanDecline:
         dispute.refund_status === "pending" &&
         Boolean(refundPayment && dispute.refund_review_reason?.trim()),
+      refundPaymentId: refundPayment,
+      refundOutcome: refundOutcome?.error
+        ? null
+        : (refundOutcome?.data ?? null),
+      refundOutcomeUnavailable: Boolean(refundOutcome?.error),
     } as const;
   } catch (error) {
     console.error(
