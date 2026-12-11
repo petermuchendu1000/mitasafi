@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowRight, ChevronRight, Search } from "lucide-react";
+import { refundEvidencePath } from "../deposit-refund-evidence/case-view";
 import { refundSourcesPath } from "../deposit-refund-sources/source-view";
 import {
   listAdminPayouts,
@@ -45,9 +46,14 @@ export default async function AdminPayoutsPage({ searchParams }: {
       <header className={styles.header}>
         <h1 id="payouts-title">Provider payouts</h1>
         <p>Track payout requests and record confirmed outcomes.</p>
-        <Link className={styles.inlineLink} href={refundSourcesPath} prefetch={false}>
-          Deposit refund funding <ArrowRight size={16} aria-hidden="true" />
-        </Link>
+        <nav aria-label="Refund operations" className="flex flex-wrap items-center gap-x-6">
+          <Link className={styles.inlineLink} href={refundEvidencePath} prefetch={false}>
+            Deposit refund review <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+          <Link className={styles.inlineLink} href={refundSourcesPath} prefetch={false}>
+            Deposit refund funding <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </nav>
       </header>
 
       <nav className={styles.filters} aria-label="Payout status">

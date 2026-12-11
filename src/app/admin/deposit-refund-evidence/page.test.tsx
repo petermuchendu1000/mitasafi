@@ -286,3 +286,33 @@ test("filters and pages refund cases while preserving the evidence and tracking 
     base,
   );
 });
+
+test("links to payout and funding administration and opens the exception queue by default", async () => {
+  render(await AdminRefundEvidence({ searchParams: Promise.resolve({}) }));
+
+  expect(
+    screen.getByRole("heading", { name: "Refund payment review" }),
+  ).toBeVisible();
+  expect(
+    within(
+      screen.getByRole("region", { name: "Refund exception cases" }),
+    ).getByRole("link", { name: "Open cases" }),
+  ).toHaveAttribute("aria-current", "page");
+  expect(rpc).toHaveBeenCalledTimes(3);
+  expect(rpc).toHaveBeenCalledWith("get_admin_lease_deposit_refund_cases", {
+    p_actor_id: admin,
+    p_state: "open",
+    p_offset: 0,
+  });
+
+  const nav = within(
+    screen.getByRole("navigation", { name: "Refund administration" }),
+  );
+  expect(nav.getByRole("link", { name: "Provider payouts" })).toHaveAttribute(
+    "href",
+    "/admin/payouts",
+  );
+  expect(
+    nav.getByRole("link", { name: "Deposit refund funding" }),
+  ).toHaveAttribute("href", "/admin/deposit-refund-sources");
+});

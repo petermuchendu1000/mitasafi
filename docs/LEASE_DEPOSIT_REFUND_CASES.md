@@ -1,6 +1,6 @@
 # Admin refund exception cases
 
-Open **Payouts → Deposit refund funding → Refund payment review → Refund exception cases**. The queue brings together contradictory payment evidence, unresolved checks and payout requests that need investigation. Each case belongs to one refund authorization and links to that statement’s payment evidence.
+Open **Deposit refund review** in Admin navigation or on **Provider payouts**. **Refund exception cases** opens to the unresolved queue. The queue brings together contradictory payment evidence, unresolved checks and payout requests that need investigation. Each case belongs to one refund authorization and links to that statement’s payment evidence.
 
 Record a follow-up to keep work open. After handing the case to the provider or completing an internal review, choose that outcome and add a short note. The history records the administrator, time and note. Payment status, payout holds and deposit balances continue to follow verified evidence.
 

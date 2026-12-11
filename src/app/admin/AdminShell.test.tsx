@@ -1,0 +1,47 @@
+import { render, screen, within } from "@testing-library/react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { AdminShell } from "./AdminShell";
+
+jest.mock("next/navigation", () => ({ usePathname: jest.fn() }));
+jest.mock("next/link", () => ({
+  __esModule: true,
+  default: jest.fn((props: React.ComponentProps<typeof Link>) => {
+    const ActualLink =
+      jest.requireActual<typeof import("next/link")>("next/link").default;
+    return <ActualLink {...props} />;
+  }),
+}));
+
+const reviewPath = "/admin/deposit-refund-evidence";
+
+it.each([
+  { pathname: "/admin/payouts", current: null },
+  { pathname: reviewPath, current: "page" },
+  {
+    pathname: reviewPath + "/cases/c9788bce-5c10-48f1-98da-cafda29cf48f",
+    current: "location",
+  },
+])(
+  "links directly to refund review from $pathname and marks the current destination",
+  ({ pathname, current }) => {
+    jest.mocked(usePathname).mockReturnValue(pathname);
+    jest.mocked(Link).mockClear();
+    render(
+      <AdminShell adminName="Admin" adminEmail="admin@example.test">
+        <h1>Admin page</h1>
+      </AdminShell>,
+    );
+
+    const nav = within(screen.getByRole("navigation", { name: "Admin" }));
+    const review = nav.getByRole("link", { name: /Deposit refund review/ });
+    expect(review).toHaveAttribute("href", reviewPath);
+    expect(nav.getByRole("link", { name: "Payouts" }).nextElementSibling).toBe(
+      review,
+    );
+    expect(review.getAttribute("aria-current")).toBe(current);
+    expect(jest.mocked(Link).mock.calls.map(([props]) => props)).toContainEqual(
+      expect.objectContaining({ href: reviewPath, prefetch: false }),
+    );
+  },
+);

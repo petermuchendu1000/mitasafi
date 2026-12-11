@@ -9,6 +9,8 @@ import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
 import { moveOutRequestedPage } from "@/lib/landlord/lease-move-out";
 import { createAdminClient } from "@/lib/supabase/admin";
 import styles from "../deposit-refund-sources/refund-sources.module.css";
+import { refundSourcesPath } from "../deposit-refund-sources/source-view";
+import { payoutPath } from "../payouts/payout-view";
 import {
   refundCaseFilter,
   refundCaseHref,
@@ -326,9 +328,17 @@ export default async function AdminRefundEvidence({
   return (
     <section className={styles.workspace}>
       <header className={styles.heading}>
-        <Link href="/admin/deposit-refund-sources" className={styles.link}>
-          <ArrowLeft size={16} aria-hidden="true" /> Deposit refund funding
-        </Link>
+        <nav
+          aria-label="Refund administration"
+          className="flex flex-wrap items-center gap-x-6"
+        >
+          <Link href={payoutPath} className={styles.link} prefetch={false}>
+            <ArrowLeft size={16} aria-hidden="true" /> Provider payouts
+          </Link>
+          <Link href={refundSourcesPath} className={styles.link} prefetch={false}>
+            Deposit refund funding <ArrowRight size={16} aria-hidden="true" />
+          </Link>
+        </nav>
         <h1>Refund payment review</h1>
         <p>Compare flagged payout records with verified provider evidence.</p>
       </header>

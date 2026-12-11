@@ -5,6 +5,7 @@ import { usePathname } from "next/navigation";
 import {
   ChartNoAxesCombined,
   ClipboardCheck,
+  ClipboardList,
   CreditCard,
   FolderTree,
   Flag,
@@ -41,6 +42,13 @@ const navItems = [
   { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
+  {
+    href: "/admin/deposit-refund-evidence",
+    label: "Deposit refund review",
+    short: "Refund review",
+    icon: ClipboardList,
+    prefetch: false,
+  },
   { href: "/admin/audit", label: "Audit log", icon: ScrollText },
   { href: "/admin/analytics", label: "Analytics", icon: ChartNoAxesCombined },
   {
@@ -94,13 +102,14 @@ export function AdminShell({
         </div>
 
         <nav className={styles.navigation} aria-label="Admin">
-          {navItems.map(({ href, label, short, icon: Icon }) => {
+          {navItems.map(({ href, label, short, icon: Icon, prefetch }) => {
             const exact = pathname === href;
             const nested = href !== "/admin" && pathname.startsWith(`${href}/`);
             return (
               <Link
                 key={href}
                 href={href}
+                prefetch={prefetch}
                 aria-current={exact ? "page" : nested ? "location" : undefined}
               >
                 <Icon size={17} aria-hidden="true" />
