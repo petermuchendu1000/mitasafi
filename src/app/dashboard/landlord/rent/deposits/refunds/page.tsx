@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ReceiptText } from "lucide-react";
-import { DepositRefundTracking } from "@/components/dashboard/DepositRefundTracking";
+import {
+  DepositRefundReturned,
+  DepositRefundTracking,
+} from "@/components/dashboard/DepositRefundTracking";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
@@ -193,6 +196,16 @@ function RefundDetails({
               Use this reference to match the payout to this statement.
             </p>
           )}
+          {data.returned_at && (
+            <DepositRefundReturned
+              at={data.returned_at}
+              detail={
+                data.can_authorize
+                  ? "Approve another attempt to create a new refund reference."
+                  : undefined
+              }
+            />
+          )}
           {tracking && (
             <DepositRefundTracking
               tracking={tracking}
@@ -217,6 +230,7 @@ function RefundDetails({
               statement={data.statement_id}
               token={data.authorization_token}
               amount={amount}
+              isNewAttempt={Boolean(data.returned_at)}
             />
           )}
           {data.can_cancel && data.authorization_id && !payoutBeingChecked && (

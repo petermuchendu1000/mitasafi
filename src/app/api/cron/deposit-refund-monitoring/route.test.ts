@@ -3,6 +3,7 @@
 import { applyDepositRefundEvidence } from "@/lib/payments/apply-deposit-refund-evidence";
 import { discoverPalplussDepositRefund } from "@/lib/payments/palpluss-deposit-refund-discovery";
 import { verifyPalplussDepositRefund } from "@/lib/payments/palpluss-deposit-refund-evidence";
+import { verifyPalplussDepositRefundReturn } from "@/lib/payments/palpluss-deposit-refund-return";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { POST } from "./route";
 
@@ -14,6 +15,9 @@ jest.mock("@/lib/payments/palpluss-deposit-refund-discovery", () => ({
 }));
 jest.mock("@/lib/payments/palpluss-deposit-refund-evidence", () => ({
   verifyPalplussDepositRefund: jest.fn(),
+}));
+jest.mock("@/lib/payments/palpluss-deposit-refund-return", () => ({
+  verifyPalplussDepositRefundReturn: jest.fn(),
 }));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
@@ -149,6 +153,7 @@ test("checks reversals by original transaction ID and uses the recorded receipt 
     state: "terminal",
     transactionId,
     status: "REVERSED",
+    returnCandidate: true,
   });
   jest.mocked(verifyPalplussDepositRefund).mockResolvedValue(null);
   await POST(makeRequest(secret));
@@ -174,6 +179,7 @@ test("checks reversals by original transaction ID and uses the recorded receipt 
     expect.objectContaining({ p_outcome: "review" }),
   );
   expect(applyDepositRefundEvidence).not.toHaveBeenCalled();
+  expect(verifyPalplussDepositRefundReturn).not.toHaveBeenCalled();
 });
 
 test("keeps separate merchants moving when another merchant cannot claim records", async () => {
@@ -291,5 +297,115 @@ test("reports a provider outage while keeping the stored pending observation", a
   expect(await response.json()).toMatchObject({
     failedChecks: 1,
     outcomes: { pending: 1, unavailable: 0 },
+  });
+});
+
+const returnedPayout = {
+  state: "terminal",
+  status: "REVERSED",
+  returnCandidate: true,
+  transactionId,
+} as const;
+const returnProof = {
+  merchantId: merchant,
+  authorizationId: authorization,
+  transactionId,
+  reference,
+  amount: check.amount,
+  currency: "KES",
+  phone: "254712345678",
+  debitId: "3c90c3cc-0d44-4b50-8888-8dd25736052a",
+  creditId: "77a4bbd2-9607-416a-8f63-4715f565752e",
+  createdAt: "2026-12-08T04:05:00Z",
+  debitAt: "2026-12-08T04:05:00Z",
+  creditAt: "2026-12-08T04:07:15Z",
+  reversedAt: "2026-12-08T04:07:15Z",
+} as const;
+
+test.each(["closed", "duplicate"] as const)(
+  "counts a verified wallet return after the database reports %s",
+  async (outcome) => {
+    jest
+      .mocked(discoverPalplussDepositRefund)
+      .mockResolvedValue(returnedPayout);
+    jest
+      .mocked(verifyPalplussDepositRefundReturn)
+      .mockResolvedValue(returnProof);
+    db.mockImplementation(async (name: string) =>
+      name === "claim_lease_deposit_refund_checks"
+        ? { error: null, data: { checks: [check] } }
+        : { error: null, data: { outcome } },
+    );
+    const response = await POST(makeRequest(secret));
+    expect(response.status).toBe(200);
+    expect(verifyPalplussDepositRefundReturn).toHaveBeenCalledWith({
+      merchantId: merchant,
+      apiKey,
+      authorizationId: authorization,
+      transactionId,
+      amount: check.amount,
+      reference,
+      authorizedAt: check.authorized_at,
+    });
+    expect(rpc).toHaveBeenLastCalledWith(
+      "close_returned_lease_deposit_refund_attempt",
+      {
+        p_merchant_id: merchant,
+        p_authorization_id: authorization,
+        p_claim_token: check.claim_token,
+        p_transaction_id: transactionId,
+        p_reference: reference,
+        p_amount: check.amount,
+        p_currency: "KES",
+        p_phone: returnProof.phone,
+        p_debit_id: returnProof.debitId,
+        p_credit_id: returnProof.creditId,
+        p_created_at: returnProof.createdAt,
+        p_debit_at: returnProof.debitAt,
+        p_credit_at: returnProof.creditAt,
+        p_reversed_at: returnProof.reversedAt,
+      },
+    );
+    expect(applyDepositRefundEvidence).not.toHaveBeenCalled();
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({
+      outcomes: { returned: 1, reconciled: 0 },
+    });
+    expect(body).not.toContain(returnProof.phone);
+    expect(body).not.toContain(returnProof.debitId);
+  },
+);
+
+test("keeps an incomplete pre-delivery return under review", async () => {
+  jest.mocked(discoverPalplussDepositRefund).mockResolvedValue(returnedPayout);
+  jest.mocked(verifyPalplussDepositRefundReturn).mockResolvedValue(null);
+  const response = await POST(makeRequest(secret));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    outcomes: { review: 1, returned: 0 },
+  });
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(rpc).toHaveBeenLastCalledWith(
+    "finish_lease_deposit_refund_check",
+    expect.objectContaining({
+      p_outcome: "review",
+    }),
+  );
+});
+
+test("holds contradictory return evidence for review without releasing the authorization", async () => {
+  jest.mocked(discoverPalplussDepositRefund).mockResolvedValue(returnedPayout);
+  jest.mocked(verifyPalplussDepositRefundReturn).mockResolvedValue(returnProof);
+  db.mockImplementation(async (name: string, args) => {
+    if (name === "claim_lease_deposit_refund_checks")
+      return { error: null, data: { checks: [check] } };
+    if (name === "close_returned_lease_deposit_refund_attempt")
+      return { error: null, data: { outcome: "review" } };
+    return finish(args);
+  });
+  const response = await POST(makeRequest(secret));
+  expect(response.status).toBe(200);
+  expect(await response.json()).toMatchObject({
+    outcomes: { review: 1, returned: 0 },
   });
 });

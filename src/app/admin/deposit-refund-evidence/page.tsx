@@ -53,6 +53,24 @@ const report = z.object({
     )
     .max(pageSize),
 });
+const monitoringReport = z.object({
+  count: z.number().int().nonnegative(),
+  rows: z
+    .array(
+      z
+        .object({
+          authorization_id: depositRefundId,
+          statement_id: depositRefundId,
+          state: z.enum(["review", "returned"]),
+          observed_at: z.string().datetime({ offset: true }),
+          amount: z.number().finite().min(10),
+          currency: z.literal("KES"),
+          reference: z.string().max(39),
+        })
+        .refine((row) => row.reference === `DF-${row.authorization_id}`),
+    )
+    .max(pageSize),
+});
 
 async function read(
   actor: string,
@@ -79,12 +97,137 @@ async function read(
   }
 }
 
+async function readMonitoring(
+  actor: string,
+  statementId: string | undefined,
+  page: number,
+) {
+  try {
+    const response = await createAdminClient()
+      .rpc("get_admin_lease_deposit_refund_monitoring", {
+        p_actor_id: actor,
+        p_offset: (page - 1) * pageSize,
+        ...(statementId && { p_statement_id: statementId }),
+      })
+      .abortSignal(AbortSignal.timeout(8_000));
+    const data = monitoringReport.safeParse(response.data);
+    return !response.error &&
+      data.success &&
+      (!statementId ||
+        data.data.rows.every((row) => row.statement_id === statementId))
+      ? data.data
+      : null;
+  } catch {
+    return null;
+  }
+}
+
+function RefundMonitoring({
+  report,
+  page,
+  href,
+}: {
+  report: z.infer<typeof monitoringReport> | null;
+  page: number;
+  href: (page: number) => string;
+}) {
+  const next = report && page * pageSize < report.count && page < 40_001;
+  return (
+    <section
+      className={styles.section}
+      aria-labelledby="refund-monitoring-title"
+    >
+      <h2 id="refund-monitoring-title">Automatic tracking</h2>
+      {!report ? (
+        <div>
+          <p>Couldn’t load automatic tracking.</p>
+          <a className={styles.link} href={href(page)}>
+            Try tracking again
+          </a>
+        </div>
+      ) : (
+        <>
+          {report.rows.length ? (
+            <ul className={evidenceStyles.list}>
+              {report.rows.map((row) => (
+                <li
+                  key={row.authorization_id}
+                  className={evidenceStyles.record}
+                >
+                  <div className={evidenceStyles.top}>
+                    <h3>
+                      {row.state === "returned"
+                        ? "Funds returned to funding wallet"
+                        : "Needs review"}
+                    </h3>
+                    <strong>
+                      <span className="sr-only">Authorized amount </span>
+                      {formatLeaseDepositAmount(row.amount, row.currency)}
+                    </strong>
+                  </div>
+                  <dl className={evidenceStyles.details}>
+                    <div>
+                      <dt>Refund reference</dt>
+                      <dd>{row.reference}</dd>
+                    </div>
+                    <div>
+                      <dt>Statement ID</dt>
+                      <dd>{row.statement_id}</dd>
+                    </div>
+                    <div>
+                      <dt>
+                        {row.state === "returned"
+                          ? "Return recorded"
+                          : "Last checked"}
+                      </dt>
+                      <dd>
+                        <time dateTime={row.observed_at}>
+                          {local.format(new Date(row.observed_at))}
+                        </time>
+                      </dd>
+                    </div>
+                  </dl>
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p>
+              {page === 1
+                ? "No returned funds or checks needing review."
+                : "No tracking results on this page."}
+            </p>
+          )}
+          {(page > 1 || next) && (
+            <nav
+              aria-label="Automatic tracking pages"
+              className={evidenceStyles.pager}
+            >
+              {page > 1 && (
+                <Link className={styles.link} href={href(page - 1)}>
+                  <ArrowLeft size={15} aria-hidden="true" /> Previous
+                </Link>
+              )}
+              <span>Page {page}</span>
+              {next && (
+                <Link className={styles.link} href={href(page + 1)}>
+                  Next <ArrowRight size={15} aria-hidden="true" />
+                </Link>
+              )}
+            </nav>
+          )}
+        </>
+      )}
+    </section>
+  );
+}
+
 export default async function AdminRefundEvidence({
   searchParams,
 }: {
   searchParams?: Promise<{
     statement?: string | string[];
     page?: string | string[];
+    monitoringPage?: string | string[];
   }>;
 } = {}) {
   const admin = await requireAdmin();
@@ -94,14 +237,21 @@ export default async function AdminRefundEvidence({
   const invalid = query?.statement !== undefined && !statement.success;
   const id = statement.success ? statement.data : undefined;
   const page = moveOutRequestedPage(query?.page);
-  const href = (number: number) => {
+  const monitoringPage = moveOutRequestedPage(query?.monitoringPage);
+  const href = (number: number, trackPage = monitoringPage) => {
     const params = new URLSearchParams({
       ...(id && { statement: id }),
       ...(number > 1 && { page: String(number) }),
+      ...(trackPage > 1 && { monitoringPage: String(trackPage) }),
     }).toString();
     return params ? `${base}?${params}` : base;
   };
-  const data = invalid ? null : await read(admin.userId, id, page);
+  const [data, monitoring] = invalid
+    ? [null, null]
+    : await Promise.all([
+        read(admin.userId, id, page),
+        readMonitoring(admin.userId, id, monitoringPage),
+      ]);
   const next = data && page * pageSize < data.count && page < 40_001;
   return (
     <section className={styles.workspace}>
@@ -222,6 +372,13 @@ export default async function AdminRefundEvidence({
             </nav>
           )}
         </section>
+      )}
+      {!invalid && (
+        <RefundMonitoring
+          report={monitoring}
+          page={monitoringPage}
+          href={(trackPage) => href(page, trackPage)}
+        />
       )}
     </section>
   );

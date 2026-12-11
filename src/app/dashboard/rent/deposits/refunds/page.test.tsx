@@ -347,3 +347,40 @@ test("shows only actual provider observations and never reports pending as paid"
     `/dashboard/rent/deposits/refunds?statement=${statement}`,
   );
 });
+
+test("explains an independently verified returned transfer while the refund is still due", async () => {
+  const returned = "2026-12-09T10:06:00+03:00";
+  refund({
+    status: "ready",
+    recipient: "confirmed",
+    source: "verified",
+    can_confirm: false,
+    returned_at: returned,
+  });
+  const view = render(await page());
+  const history = screen.getByRole("group", { name: "Previous transfer" });
+  expect(history).toHaveTextContent("Previous transfer returned");
+  expect(history).toHaveTextContent(
+    "Your refund is still due. Your landlord can approve another attempt.",
+  );
+  expect(history.querySelector("time")).toHaveAttribute("datetime", returned);
+  expect(screen.queryByRole("link", { name: /receipt/ })).toBeNull();
+  expect(screen.queryByText("Refund sent")).toBeNull();
+  expect(readDepositRefundMonitoring).not.toHaveBeenCalled();
+
+  refund({
+    status: "authorized",
+    recipient: "confirmed",
+    source: "verified",
+    can_confirm: false,
+    authorization_id: authorization,
+    returned_at: returned,
+  });
+  view.rerender(await page());
+  expect(screen.getByText("Refund authorized")).toBeVisible();
+  expect(
+    screen.getByRole("group", { name: "Previous transfer" }),
+  ).toBeVisible();
+  expect(screen.getByRole("group", { name: "Refund tracking" })).toBeVisible();
+  expect(screen.queryByText(/can approve another attempt/)).toBeNull();
+});

@@ -90,3 +90,7 @@ MitaSafi can reconcile an existing Palpluss payout against its wallet debit and 
 ### Phase 14 automatic refund tracking
 
 The scheduled monitor finds already-started Palpluss payouts by the saved authorization reference. It shows pending payouts separately from verified payments and checks recently confirmed transfers for reversals. See [account configuration, statuses and rollout checks](LEASE_DEPOSIT_REFUND_MONITORING.md).
+
+### Phase 15 verified returns before delivery
+
+When Palpluss shows that a refund was returned to the landlord's B2C wallet before delivery, the monitor can retire the old reference after matching both wallet entries. The refund stays due and a fresh attempt needs explicit landlord approval. See [evidence, user states and rollout checks](LEASE_DEPOSIT_REFUND_RETURNS.md).

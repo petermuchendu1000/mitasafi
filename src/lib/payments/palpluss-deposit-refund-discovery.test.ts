@@ -158,6 +158,34 @@ test("returns not found only once the last provider page and live read key are c
   expect(await run()).toEqual({ state: "not_found" });
 });
 
+test.each<{ receipt: Record<string, string | null>; candidate: boolean }>([
+  { receipt: { mpesaReceipt: null }, candidate: true },
+  { receipt: { mpesa_receipt: null }, candidate: true },
+  {
+    receipt: { mpesaReceipt: null, mpesa_receipt: "RF3456789Z" },
+    candidate: false,
+  },
+  { receipt: {}, candidate: false },
+])(
+  "flags a return candidate only for an explicitly null receipt ($receipt)",
+  async ({ receipt, candidate }) => {
+    fetcher
+      .mockResolvedValueOnce(envelope(readerKey))
+      .mockResolvedValueOnce(
+        envelope({ ...detail, ...receipt, status: "REVERSED" }),
+      )
+      .mockResolvedValueOnce(envelope(readerKey));
+
+    const discovered = await run({ transactionId: id });
+    expect(discovered).toEqual({
+      state: "terminal",
+      transactionId: id,
+      status: "REVERSED",
+      ...(candidate && { returnCandidate: true }),
+    });
+  },
+);
+
 test("does not hide duplicate reference transactions with an amount filter", async () => {
   fetcher
     .mockResolvedValueOnce(envelope(readerKey))

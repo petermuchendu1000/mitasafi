@@ -241,3 +241,47 @@ test("protects an authorization when the provider reported a matching or ambiguo
   expect(screen.queryByText("Refund sent")).toBeNull();
   expect(cancelDepositRefund).not.toHaveBeenCalled();
 });
+
+test("offers a separate reviewed authorization after a verified return with current setup", async () => {
+  const returned = "2026-12-09T10:06:00+03:00";
+  const state = jest.mocked(readDepositRefundReadiness);
+  state.mockResolvedValue({
+    state: "ready",
+    data: { ...ready, returned_at: returned },
+  });
+  const view = render(await open());
+  const history = screen.getByRole("group", { name: "Previous transfer" });
+  expect(history).toHaveTextContent("Previous transfer returned");
+  expect(history).toHaveTextContent(
+    "Approve another attempt to create a new refund reference.",
+  );
+  expect(history.querySelector("time")).toHaveAttribute("datetime", returned);
+  expect(authorizeDepositRefund).not.toHaveBeenCalled();
+  expect(readDepositRefundMonitoring).not.toHaveBeenCalled();
+  fireEvent.click(
+    screen.getByRole("button", { name: "Review another attempt" }),
+  );
+  expect(
+    screen.getByRole("button", { name: "Save authorization" }),
+  ).toBeVisible();
+  expect(authorizeDepositRefund).not.toHaveBeenCalled();
+  expect(screen.queryByRole("link", { name: /receipt/ })).toBeNull();
+
+  state.mockResolvedValue({
+    state: "ready",
+    data: {
+      ...ready,
+      returned_at: returned,
+      status: "review",
+      can_authorize: false,
+    },
+  });
+  view.rerender(await open());
+  expect(
+    screen.getByRole("group", { name: "Previous transfer" }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Review another attempt" }),
+  ).toBeNull();
+  expect(screen.queryByText(/create a new refund reference/)).toBeNull();
+});

@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { Clock3 } from "lucide-react";
+import { Clock3, Undo2 } from "lucide-react";
 import type {
   DepositRefundMonitoring,
   DepositRefundMonitoringResult,
@@ -11,6 +11,32 @@ const checkTime = new Intl.DateTimeFormat("en-KE", {
   timeStyle: "short",
   timeZone: "Africa/Nairobi",
 });
+
+export function DepositRefundReturned({
+  at,
+  detail,
+}: {
+  at: string;
+  detail?: string;
+}) {
+  return (
+    <div
+      className={styles.tracking}
+      role="group"
+      aria-label="Previous transfer"
+    >
+      <Undo2 size={16} aria-hidden="true" className={styles.icon} />
+      <div className={styles.content}>
+        <p className={styles.title}>Previous transfer returned</p>
+        <p className={styles.detail}>
+          Returned on{" "}
+          <time dateTime={at}>{checkTime.format(new Date(at))}</time>
+        </p>
+        {detail && <p className={styles.detail}>{detail}</p>}
+      </div>
+    </div>
+  );
+}
 
 const observations = {
   not_found: {

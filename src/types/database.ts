@@ -8444,12 +8444,35 @@ export type Database = {
         Args: { p_merchant_id: string; p_authorization_id: string; p_claim_token: string; p_outcome: string };
         Returns: Json;
       };
+      close_returned_lease_deposit_refund_attempt: {
+        Args: {
+          p_merchant_id: string;
+          p_authorization_id: string;
+          p_claim_token: string;
+          p_transaction_id: string;
+          p_reference: string;
+          p_amount: number;
+          p_currency: string;
+          p_phone: string;
+          p_debit_id: string;
+          p_debit_at: string;
+          p_credit_id: string;
+          p_credit_at: string;
+          p_reversed_at: string;
+          p_created_at: string;
+        };
+        Returns: Json;
+      };
       get_admin_lease_deposit_refund_evidence: {
         Args: {
           p_actor_id: string;
           p_statement_id?: string;
           p_offset?: number;
         };
+        Returns: Json;
+      };
+      get_admin_lease_deposit_refund_monitoring: {
+        Args: { p_actor_id: string; p_statement_id?: string; p_offset?: number };
         Returns: Json;
       };
       confirm_lease_deposit_refund_recipient: {

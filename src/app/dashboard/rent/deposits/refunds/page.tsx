@@ -2,7 +2,10 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
-import { DepositRefundTracking } from "@/components/dashboard/DepositRefundTracking";
+import {
+  DepositRefundReturned,
+  DepositRefundTracking,
+} from "@/components/dashboard/DepositRefundTracking";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
 import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
@@ -43,6 +46,14 @@ const recipientCopy = {
   confirmed: "You confirmed this number for this refund.",
   changed: "Your verified number changed after your earlier confirmation.",
 } satisfies Record<DepositRefundReadiness["recipient"], string>;
+
+const returnedCopy: Partial<Record<DepositRefundReadiness["status"], string>> =
+  {
+    ready:
+      "Your refund is still due. Your landlord can approve another attempt.",
+    waiting_for_setup: "Your refund is still due.",
+    review: "The previous transfer did not reach your M-Pesa account.",
+  };
 
 function PaymentDetails({ payment }: { payment: DepositRefundPayment }) {
   const confirmed = payment.status === "confirmed";
@@ -115,6 +126,7 @@ function RefundDetails({
     recipient_token: token,
     authorization_id: authorization,
     authorized_at: authorizedAt,
+    returned_at: returnedAt,
   } = refund;
   const canConfirm = refund.can_confirm && token && maskedPhone;
   const showRecipient = status !== "unsupported" && status !== "no_refund";
@@ -156,7 +168,13 @@ function RefundDetails({
             owner={false}
           />
         )}
-        {status === "ready" && (
+        {returnedAt && (
+          <DepositRefundReturned
+            at={returnedAt}
+            detail={returnedCopy[status]}
+          />
+        )}
+        {status === "ready" && !returnedAt && (
           <p className={controls.muted}>
             Your landlord can review and authorize the refund.
           </p>

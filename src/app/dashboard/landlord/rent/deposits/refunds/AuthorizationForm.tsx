@@ -9,10 +9,12 @@ export function AuthorizationForm({
   statement,
   token,
   amount,
+  isNewAttempt = false,
 }: {
   statement: string;
   token: string;
   amount: string;
+  isNewAttempt?: boolean;
 }) {
   const [show, setShow] = useState(false);
   const [state, action, pending] = useActionState(
@@ -27,7 +29,7 @@ export function AuthorizationForm({
         type="button"
         onClick={() => setShow(true)}
       >
-        Review authorization
+        {isNewAttempt ? "Review another attempt" : "Review authorization"}
       </button>
     );
   return (

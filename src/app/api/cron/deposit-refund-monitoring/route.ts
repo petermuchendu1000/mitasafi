@@ -8,6 +8,7 @@ import {
 import { getDepositRefundMonitoringAccounts } from "@/lib/payments/deposit-refund-monitoring-config";
 import { discoverPalplussDepositRefund } from "@/lib/payments/palpluss-deposit-refund-discovery";
 import { verifyPalplussDepositRefund } from "@/lib/payments/palpluss-deposit-refund-evidence";
+import { verifyPalplussDepositRefundReturn } from "@/lib/payments/palpluss-deposit-refund-return";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -41,21 +42,28 @@ type Check = z.infer<typeof claims>["checks"][number];
 type Account = NonNullable<
   ReturnType<typeof getDepositRefundMonitoringAccounts>
 >[number];
-const observationSchema = z.enum([
+const scheduledObservation = z.enum([
   "not_found",
   "pending",
   "reconciled",
   "review",
   "unavailable",
 ]);
-type Observation = z.infer<typeof observationSchema>;
+type Observation = z.infer<typeof scheduledObservation> | "returned";
 type CheckResult = { observation: Observation; failed: boolean };
 const finished = z.object({
   outcome: z.literal("finished"),
-  provider_observation: observationSchema,
+  provider_observation: scheduledObservation,
+});
+const returnClosure = z.object({
+  outcome: z.enum(["closed", "duplicate", "review"]),
 });
 
-async function inspect(account: Account, check: Check): Promise<Observation> {
+async function inspect(
+  admin: ReturnType<typeof createAdminClient>,
+  account: Account,
+  check: Check,
+): Promise<Observation> {
   const discovered = await discoverPalplussDepositRefund({
     ...account,
     reference: check.reference,
@@ -65,6 +73,43 @@ async function inspect(account: Account, check: Check): Promise<Observation> {
   if (discovered.state !== "terminal") return discovered.state;
   if (discovered.status === "SUCCESS" && check.original_receipt)
     return "reconciled";
+  if (
+    discovered.status === "REVERSED" &&
+    discovered.returnCandidate &&
+    !check.original_receipt
+  ) {
+    const proof = await verifyPalplussDepositRefundReturn({
+      ...account,
+      authorizationId: check.authorization_id,
+      transactionId: discovered.transactionId,
+      reference: check.reference,
+      amount: check.amount,
+      authorizedAt: check.authorized_at,
+    });
+    if (!proof) return "review";
+
+    const response = await admin
+      .rpc("close_returned_lease_deposit_refund_attempt", {
+        p_merchant_id: proof.merchantId,
+        p_authorization_id: proof.authorizationId,
+        p_claim_token: check.claim_token,
+        p_transaction_id: proof.transactionId,
+        p_reference: proof.reference,
+        p_amount: proof.amount,
+        p_currency: proof.currency,
+        p_phone: proof.phone,
+        p_debit_id: proof.debitId,
+        p_debit_at: proof.debitAt,
+        p_credit_id: proof.creditId,
+        p_credit_at: proof.creditAt,
+        p_reversed_at: proof.reversedAt,
+        p_created_at: proof.createdAt,
+      })
+      .abortSignal(AbortSignal.timeout(5_000));
+    const closure = returnClosure.safeParse(response.data);
+    if (response.error || !closure.success) return "unavailable";
+    return closure.data.outcome === "review" ? "review" : "returned";
+  }
   // A terminal provider result alone cannot update a ledger. Treat it as a
   // live observation until the separate merchant principal entry is present.
   const evidence = await verifyPalplussDepositRefund({
@@ -103,10 +148,12 @@ async function checkMerchant(account: Account) {
     batch.data.checks.map(async (check): Promise<CheckResult> => {
       let observation: Observation;
       try {
-        observation = await inspect(account, check);
+        observation = await inspect(admin, account, check);
       } catch {
         observation = "unavailable";
       }
+      // The return procedure stores its proof and ends this claim atomically.
+      if (observation === "returned") return { observation, failed: false };
       try {
         const saved = await admin
           .rpc("finish_lease_deposit_refund_check", {
@@ -150,6 +197,7 @@ export async function POST(request: Request) {
     reconciled: 0,
     review: 0,
     unavailable: 0,
+    returned: 0,
   };
   let failedAccounts = 0;
   let failedChecks = 0;

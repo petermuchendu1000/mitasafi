@@ -1,4 +1,4 @@
-import { render, screen } from "@testing-library/react";
+import { render, screen, within } from "@testing-library/react";
 import { requireAdmin } from "@/lib/identity/require-admin";
 import { createAdminClient } from "@/lib/supabase/admin";
 import AdminRefundEvidence from "./page";
@@ -16,6 +16,15 @@ const statement = "5c53e653-679b-4bf9-8f79-3dcfba709f4e";
 const authorization = "c9788bce-5c10-48f1-98da-cafda29cf48f";
 const rpc = jest.fn();
 const response = jest.fn();
+const trackingRow = {
+  authorization_id: authorization,
+  statement_id: statement,
+  state: "returned",
+  observed_at: "2026-12-08T08:00:00Z",
+  amount: 10000,
+  currency: "KES",
+  reference: `DF-${authorization}`,
+};
 
 beforeAll(() => {
   if (!AbortSignal.timeout)
@@ -34,6 +43,134 @@ beforeEach(() => {
       typeof createAdminClient
     >);
   rpc.mockReturnValue({ abortSignal: response });
+  response.mockResolvedValue({ data: { count: 0, rows: [] }, error: null });
+});
+
+test("shows returned money and unresolved checks without exposing connector data", async () => {
+  response.mockResolvedValueOnce({ data: { count: 0, rows: [] }, error: null });
+  response.mockResolvedValueOnce({
+    data: {
+      count: 2,
+      rows: [
+        {
+          ...trackingRow,
+          phone: "254700311920",
+          merchant_id: "merchant-private",
+          transaction_id: "txn-private",
+          credit_id: "credit-private",
+          recipient_mac: "hmac-private",
+        },
+        {
+          ...trackingRow,
+          state: "review",
+          authorization_id: admin,
+          reference: `DF-${admin}`,
+        },
+      ],
+    },
+    error: null,
+  });
+  render(
+    await AdminRefundEvidence({ searchParams: Promise.resolve({ statement }) }),
+  );
+
+  expect(rpc).toHaveBeenCalledWith(
+    "get_admin_lease_deposit_refund_monitoring",
+    {
+      p_actor_id: admin,
+      p_statement_id: statement,
+      p_offset: 0,
+    },
+  );
+  const tracking = within(
+    screen.getByRole("region", { name: "Automatic tracking" }),
+  );
+  expect(
+    tracking.getByRole("heading", { name: "Funds returned to funding wallet" }),
+  ).toBeVisible();
+  expect(tracking.getByRole("heading", { name: "Needs review" })).toBeVisible();
+  expect(tracking.getByText(`DF-${authorization}`)).toBeVisible();
+  expect(tracking.getByText("Return recorded")).toBeVisible();
+  expect(tracking.getByText("Last checked")).toBeVisible();
+  expect(
+    tracking.queryByText(
+      /254700311920|merchant-private|txn-private|credit-private|hmac-private/,
+    ),
+  ).not.toBeInTheDocument();
+  expect(tracking.queryByRole("button")).not.toBeInTheDocument();
+});
+
+test("keeps independent paging and the exact statement filter in both sections", async () => {
+  response.mockResolvedValueOnce({
+    data: { count: 100, rows: [] },
+    error: null,
+  });
+  response.mockResolvedValueOnce({
+    data: { count: 100, rows: [trackingRow] },
+    error: null,
+  });
+  render(
+    await AdminRefundEvidence({
+      searchParams: Promise.resolve({
+        statement,
+        page: "2",
+        monitoringPage: "3",
+      }),
+    }),
+  );
+
+  expect(rpc).toHaveBeenCalledWith("get_admin_lease_deposit_refund_evidence", {
+    p_actor_id: admin,
+    p_statement_id: statement,
+    p_offset: 25,
+  });
+  expect(rpc).toHaveBeenCalledWith(
+    "get_admin_lease_deposit_refund_monitoring",
+    { p_actor_id: admin, p_statement_id: statement, p_offset: 50 },
+  );
+  const flagged = within(
+    screen.getByRole("navigation", { name: "Flagged payment pages" }),
+  );
+  const tracking = within(
+    screen.getByRole("navigation", { name: "Automatic tracking pages" }),
+  );
+  const base = `/admin/deposit-refund-evidence?statement=${statement}`;
+  expect(flagged.getByRole("link", { name: "Next" })).toHaveAttribute(
+    "href",
+    `${base}&page=3&monitoringPage=3`,
+  );
+  expect(tracking.getByRole("link", { name: "Previous" })).toHaveAttribute(
+    "href",
+    `${base}&page=2&monitoringPage=2`,
+  );
+});
+
+test("handles independent read failures and discards a result outside the statement filter", async () => {
+  response.mockRejectedValueOnce(new Error("private error"));
+  response.mockResolvedValueOnce({
+    data: { count: 1, rows: [trackingRow] },
+    error: null,
+  });
+  const view = render(
+    await AdminRefundEvidence({ searchParams: Promise.resolve({ statement }) }),
+  );
+  expect(screen.getByText("Couldn’t load flagged payouts.")).toBeVisible();
+  expect(
+    screen.getByRole("heading", { name: "Funds returned to funding wallet" }),
+  ).toBeVisible();
+  expect(screen.queryByText("private error")).not.toBeInTheDocument();
+
+  response.mockResolvedValueOnce({ data: { count: 0, rows: [] }, error: null });
+  response.mockResolvedValueOnce({
+    data: { count: 1, rows: [{ ...trackingRow, statement_id: admin }] },
+    error: null,
+  });
+  view.rerender(
+    await AdminRefundEvidence({ searchParams: Promise.resolve({ statement }) }),
+  );
+  expect(screen.getByText("No flagged payouts found.")).toBeVisible();
+  expect(screen.getByText("Couldn’t load automatic tracking.")).toBeVisible();
+  expect(screen.queryByText(admin)).not.toBeInTheDocument();
 });
 
 test("shows the accounting effect of a flagged reversal and keeps connector fields private", async () => {

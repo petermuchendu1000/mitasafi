@@ -7,6 +7,7 @@ import {
   openPalplussDepositRefundRead,
   palplussRefundField,
 } from "./palpluss-deposit-refund-read";
+import { palplussRefundHasExplicitNullReceipt } from "./palpluss-deposit-refund-return";
 
 const pageLimit = 5;
 const pageSize = 100;
@@ -36,6 +37,8 @@ const listPage = z.object({
 });
 const detail = listRow.extend({
   status: z.string().min(1).max(30),
+  mpesaReceipt: z.unknown().optional(),
+  mpesa_receipt: z.unknown().optional(),
 });
 
 type Row = z.infer<typeof listRow>;
@@ -62,6 +65,7 @@ export type PalplussDepositRefundDiscovery =
       state: "terminal";
       transactionId: string;
       status: "SUCCESS" | "REVERSED";
+      returnCandidate?: true;
     };
 
 async function scanRefundReference(
@@ -180,6 +184,10 @@ export async function discoverPalplussDepositRefund({
         state: "terminal",
         transactionId: match.transactionId,
         status: row.status,
+        ...(row.status === "REVERSED" &&
+          palplussRefundHasExplicitNullReceipt(row) && {
+            returnCandidate: true as const,
+          }),
       };
     case "PENDING":
     case "PROCESSING":

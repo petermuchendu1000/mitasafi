@@ -61,6 +61,7 @@ export const depositRefundReadiness = z.object({
   authorization_token: depositRefundToken.nullish(),
   authorization_id: depositRefundId.nullable(),
   authorized_at: z.string().datetime({ offset: true }).nullable(),
+  returned_at: z.string().datetime({ offset: true }).nullish(),
   can_confirm: z.boolean(),
   can_authorize: z.boolean(),
   can_cancel: z.boolean(),
