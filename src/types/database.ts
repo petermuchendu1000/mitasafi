@@ -2738,6 +2738,7 @@ export type Database = {
         Row: {
           created_at: string | null;
           deposit_amount: number | null;
+          deposit_deducted: number;
           deposit_deductions: Json | null;
           deposit_refunded: number | null;
           deposit_status: string | null;
@@ -2776,6 +2777,7 @@ export type Database = {
         Insert: {
           created_at?: string | null;
           deposit_amount?: number | null;
+          deposit_deducted?: number;
           deposit_deductions?: Json | null;
           deposit_refunded?: number | null;
           deposit_status?: string | null;
@@ -2814,6 +2816,7 @@ export type Database = {
         Update: {
           created_at?: string | null;
           deposit_amount?: number | null;
+          deposit_deducted?: number;
           deposit_deductions?: Json | null;
           deposit_refunded?: number | null;
           deposit_status?: string | null;
@@ -8388,6 +8391,10 @@ export type Database = {
         };
         Returns: Json;
       };
+      post_lease_deposit_deductions: {
+        Args: { p_actor_id: string; p_statement_id: string };
+        Returns: Json;
+      };
       publish_lease_move_out_settlement: {
         Args: {
           p_actor_id: string;
@@ -8473,6 +8480,65 @@ export type Database = {
       };
       get_admin_lease_deposit_refund_monitoring: {
         Args: { p_actor_id: string; p_statement_id?: string; p_offset?: number };
+        Returns: Json;
+      };
+      get_admin_lease_deposit_refund_cases: {
+        Args: { p_actor_id: string; p_statement_id?: string; p_state?: string; p_offset?: number };
+        Returns: Json;
+      };
+      get_admin_lease_deposit_refund_case: {
+        Args: { p_actor_id: string; p_authorization_id: string; p_offset?: number };
+        Returns: Json;
+      };
+      record_admin_lease_deposit_refund_case_action: {
+        Args: {
+          p_actor_id: string;
+          p_authorization_id: string;
+          p_statement_id: string;
+          p_expected_revision: string;
+          p_expected_action_id?: string;
+          p_request_id: string;
+          p_action: string;
+          p_note: string;
+        };
+        Returns: Json;
+      };
+      get_lease_deposit_refund_dispatch: {
+        Args: { p_actor_id: string; p_side: string; p_statement_id: string };
+        Returns: Json;
+      };
+      queue_lease_deposit_refund_dispatch: {
+        Args: {
+          p_actor_id: string;
+          p_authorization_id: string;
+          p_authorization_token: string;
+          p_merchant_id: string;
+          p_provider_key_id: string;
+        };
+        Returns: Json;
+      };
+      claim_lease_deposit_refund_dispatch: {
+        Args: { p_merchant_id: string; p_provider_key_id: string; p_limit: number };
+        Returns: Json;
+      };
+      begin_lease_deposit_refund_dispatch: {
+        Args: {
+          p_merchant_id: string;
+          p_provider_key_id: string;
+          p_authorization_id: string;
+          p_claim_token: string;
+        };
+        Returns: Json;
+      };
+      finish_lease_deposit_refund_dispatch: {
+        Args: {
+          p_merchant_id: string;
+          p_provider_key_id: string;
+          p_authorization_id: string;
+          p_claim_token: string;
+          p_outcome: string;
+          p_provider_id?: string;
+        };
         Returns: Json;
       };
       confirm_lease_deposit_refund_recipient: {

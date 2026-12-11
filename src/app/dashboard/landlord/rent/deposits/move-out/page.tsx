@@ -30,7 +30,11 @@ import {
   type MoveOutStatement,
 } from "@/lib/landlord/lease-move-out";
 import { formatRentDate } from "../../../../rent/rent-display";
-import { MoveOutAmounts, MoveOutForm } from "./MoveOutForm";
+import {
+  MoveOutAmounts,
+  MoveOutForm,
+  RecordMoveOutDeductions,
+} from "./MoveOutForm";
 import styles from "./move-out.module.css";
 
 export const metadata: Metadata = {
@@ -253,9 +257,11 @@ function LeaseMoveOut({
             <strong>{formatLeaseDepositAmount(held, currency)}</strong>
           </p>
         )}
-        {!canPublish && blocked && (
-          <p className={styles.muted}>{blockedText[blocked]}</p>
-        )}
+        {!canPublish &&
+          blocked &&
+          (blocked !== "no_held_balance" || !record.deductions_posted_at) && (
+            <p className={styles.muted}>{blockedText[blocked]}</p>
+          )}
       </section>
       {latest && (
         <section className={styles.panel} aria-labelledby="latest-move-out">
@@ -282,6 +288,29 @@ function LeaseMoveOut({
             }
             paymentState={paymentState}
           />
+          {record.deductions_posted_at ? (
+            <p className={styles.muted}>
+              Agreed deductions recorded on{" "}
+              <time dateTime={record.deductions_posted_at}>
+                {formatRentDate(record.deductions_posted_at)}
+              </time>
+              .{" "}
+              {held === 0
+                ? "Deposit settled."
+                : `${formatLeaseDepositAmount(held, latest.currency)} still held.`}
+            </p>
+          ) : record.can_post_deductions ? (
+            <RecordMoveOutDeductions
+              statement={latest.id}
+              amount={latest.deductions}
+              currency={latest.currency}
+            />
+          ) : latest.status === "agreed" && latest.deductions > 0 ? (
+            <p className={styles.muted}>
+              Review the deposit and payment records before recording the
+              deductions.
+            </p>
+          ) : null}
         </section>
       )}
       {canPublish &&
@@ -322,11 +351,11 @@ function LeaseMoveOut({
 export default async function LandlordMoveOutPage({
   searchParams,
 }: {
-  searchParams?: Promise<{
+  searchParams: Promise<{
     lease?: string | string[];
     page?: string | string[];
   }>;
-} = {}) {
+}) {
   const [session, roles, query] = await Promise.all([
     getCachedUser(),
     getCachedRoles(),

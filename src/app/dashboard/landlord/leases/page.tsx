@@ -50,7 +50,7 @@ export default async function LeasesPage() {
       .from("leases")
       // prettier-ignore
       .select(
-        "id, unit_id, tenant_id, status, lease_type, start_date, end_date, monthly_rent, deposit_amount, deposit_status, rent_due_day, lease_document_url, other_documents",
+        "id, unit_id, tenant_id, status, lease_type, start_date, end_date, monthly_rent, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, rent_due_day, lease_document_url, other_documents",
       )
       .eq("landlord_id", landlordId)
       .limit(2000),
@@ -91,6 +91,8 @@ export default async function LeasesPage() {
       monthly_rent: num(l.monthly_rent),
       deposit_amount: l.deposit_amount === null ? null : num(l.deposit_amount),
       deposit_status: l.deposit_status,
+      deposit_refunded: num(l.deposit_refunded),
+      deposit_deducted: num(l.deposit_deducted),
       rent_due_day: l.rent_due_day,
       lease_document_url: l.lease_document_url,
       other_documents: l.other_documents,

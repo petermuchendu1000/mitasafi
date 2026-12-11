@@ -13,7 +13,7 @@ import {
   moveOutNoteMaxLength,
   type MoveOutStatement,
 } from "@/lib/landlord/lease-move-out";
-import { publishMoveOutStatement } from "./actions";
+import { postMoveOutDeductions, publishMoveOutStatement } from "./actions";
 import styles from "./move-out.module.css";
 
 type DraftItem = {
@@ -330,6 +330,40 @@ export function MoveOutForm({
         </button>
       </form>
     </section>
+  );
+}
+
+export function RecordMoveOutDeductions({
+  statement,
+  amount,
+  currency,
+}: {
+  statement: string;
+  amount: number;
+  currency: string;
+}) {
+  const [result, submit, pending] = useActionState(postMoveOutDeductions, {});
+  return (
+    <form action={submit} className={styles.editor}>
+      <input type="hidden" name="statement" value={statement} />
+      <p className={styles.muted}>
+        Apply {formatLeaseDepositAmount(amount, currency)} in agreed deductions
+        to the held deposit.
+      </p>
+      <button
+        type="submit"
+        className={styles.primary}
+        disabled={pending || result.success}
+      >
+        {pending ? "Recording…" : "Record agreed deductions"}
+      </button>
+      {result.error && (
+        <p role="alert" className={styles.error}>
+          {result.error}
+        </p>
+      )}
+      {result.success && <p role="status">Deductions recorded.</p>}
+    </form>
   );
 }
 

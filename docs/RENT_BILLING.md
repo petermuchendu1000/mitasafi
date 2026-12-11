@@ -94,3 +94,13 @@ The scheduled monitor finds already-started Palpluss payouts by the saved author
 ### Phase 15 verified returns before delivery
 
 When Palpluss shows that a refund was returned to the landlord's B2C wallet before delivery, the monitor can retire the old reference after matching both wallet entries. The refund stays due and a fresh attempt needs explicit landlord approval. See [evidence, user states and rollout checks](LEASE_DEPOSIT_REFUND_RETURNS.md).
+
+### Phase 16 alerts for verified refund returns
+
+The landlord and renter receive an in-app alert when a verified return closes a refund attempt. Each alert opens the recipient's private refund page. A renter sees that the refund is still due, and a landlord can review the next step there. See [refund return alerts and rollout](LEASE_DEPOSIT_REFUND_RETURN_NOTICES.md).
+
+### Payout requests, deductions and refund exceptions
+
+- An enabled landlord can request the exact authorized payout from the refund page. Palpluss approval and verified settlement each have their own status. See [payout dispatch and rollout](LEASE_DEPOSIT_REFUND_DISPATCH.md).
+- The landlord can record agreed deductions from the move-out statement. Both parties can see the posting, with cash refunds and held balances tracked separately. See [deposit deduction accounting](LEASE_DEPOSIT_DEDUCTIONS.md).
+- Admins can record follow-up and close a review case against the evidence seen at that time. New conflicting evidence reopens the case. See [refund exception handling](LEASE_DEPOSIT_REFUND_CASES.md).

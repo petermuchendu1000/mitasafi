@@ -111,6 +111,32 @@ describe("deposits", () => {
     expect(r.leases[0].depositAmount).toBe(0);
     expect(r.leases[0].depositHeld).toBe(false);
   });
+
+  it("shows settled deductions and sums only funds that remain held", () => {
+    const result = build([
+      { deposit_status: "held", deposit_amount: 1000, deposit_deducted: 1000 },
+      {
+        deposit_status: "partially_refunded",
+        deposit_amount: 1000,
+        deposit_refunded: 400,
+        deposit_deducted: 99.75,
+      },
+    ]);
+    expect(result.leases).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({
+          depositStatus: "settled",
+          depositAmount: 1000,
+          depositHeld: false,
+        }),
+        expect.objectContaining({
+          depositStatus: "partially_refunded",
+          depositHeld: true,
+        }),
+      ]),
+    );
+    expect(result.stats.depositsHeld).toBe(500.25);
+  });
 });
 
 describe("documents", () => {

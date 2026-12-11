@@ -68,11 +68,9 @@ export type PalplussDepositRefundDiscovery =
       returnCandidate?: true;
     };
 
-async function scanRefundReference(
-  get: NonNullable<
-    Awaited<ReturnType<typeof openPalplussDepositRefundRead>>
-  >["get"],
-  wanted: z.infer<typeof input>,
+export async function scanPalplussRefundReference(
+  get: (path: `/transactions?${string}`) => Promise<unknown>,
+  wanted: Pick<z.infer<typeof input>, "reference" | "merchantId" | "amount">,
 ): Promise<
   | { state: "found"; transactionId: string }
   | { state: "not_found" | "review" | "unavailable" }
@@ -155,7 +153,7 @@ export async function discoverPalplussDepositRefund({
   // rule out a second payout with the same reference, including the wrong amount.
   const match = wanted.transactionId
     ? { state: "found" as const, transactionId: wanted.transactionId }
-    : await scanRefundReference(reader.get, wanted);
+    : await scanPalplussRefundReference(reader.get, wanted);
   if (match.state !== "found") {
     if (match.state === "not_found" && !(await reader.stillReadOnly()))
       return { state: "unavailable" };

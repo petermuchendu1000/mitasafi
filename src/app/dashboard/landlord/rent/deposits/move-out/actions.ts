@@ -5,6 +5,10 @@ import { z } from "zod";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
 import {
+  landlordDepositsPath,
+  tenantDepositsPath,
+} from "@/lib/landlord/lease-deposits";
+import {
   landlordMoveOutPath,
   moveOutDraftScope,
   moveOutId,
@@ -119,6 +123,64 @@ export async function publishMoveOutStatement(
         revalidatePath(tenantMoveOutPath);
         return { success: true };
     }
+  } catch {
+    return uncertain;
+  }
+}
+
+const deductionsResult = z.object({
+  outcome: z.enum(["posted", "duplicate", "changed", "unavailable"]),
+  statement_id: moveOutId.optional(),
+});
+
+export async function postMoveOutDeductions(
+  _state: MoveOutPublishState,
+  form: FormData,
+): Promise<MoveOutPublishState> {
+  const statements = form.getAll("statement");
+  const statement = moveOutId.safeParse(statements[0]);
+  if (statements.length !== 1 || !statement.success)
+    return { error: "Refresh the agreed statement and try again." };
+
+  const uncertain = {
+    error:
+      "Couldn’t confirm the deduction. Refresh to check the deposit ledger.",
+  };
+  try {
+    const [session, roles] = await Promise.all([
+      getCachedUser(),
+      getCachedRoles(),
+    ]);
+    if (
+      session.error ||
+      !session.user ||
+      roles.error ||
+      !hasRole(roles.roles, "landlord")
+    )
+      return { error: "Sign in as the landlord to record these deductions." };
+
+    const response = await createAdminClient()
+      .rpc("post_lease_deposit_deductions", {
+        p_actor_id: session.user.id,
+        p_statement_id: statement.data,
+      })
+      .abortSignal(AbortSignal.timeout(10_000));
+    const mutation = deductionsResult.safeParse(response.data);
+    if (response.error || !mutation.success) return uncertain;
+    if (mutation.data.outcome === "changed")
+      return {
+        error:
+          "Review the current deposit and payment records before recording the deductions.",
+      };
+    if (mutation.data.outcome === "unavailable")
+      return { error: "This move-out statement is unavailable." };
+    if (mutation.data.statement_id !== statement.data) return uncertain;
+
+    revalidatePath(landlordMoveOutPath);
+    revalidatePath(tenantMoveOutPath);
+    revalidatePath(landlordDepositsPath);
+    revalidatePath(tenantDepositsPath);
+    return { success: true };
   } catch {
     return uncertain;
   }

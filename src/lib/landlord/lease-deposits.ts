@@ -18,6 +18,7 @@ const leaseDepositStatus = z.enum([
   "held",
   "partially_refunded",
   "refunded",
+  "settled",
 ]);
 
 const leaseDeposit = z.object({
@@ -30,6 +31,7 @@ const leaseDeposit = z.object({
   status: leaseDepositStatus,
   held: balance,
   refunded: balance,
+  deducted: balance.optional(),
   receipt: z
     .string()
     .regex(/^(?=.*[A-Z])[A-Z0-9]{10}$/)
@@ -54,6 +56,7 @@ export const leaseDepositStatusLabel = {
   held: "Held by landlord",
   partially_refunded: "Partly refunded",
   refunded: "Refunded",
+  settled: "Deposit settled",
 } satisfies Record<LeaseDeposit["status"], string>;
 
 export function formatLeaseDepositAmount(

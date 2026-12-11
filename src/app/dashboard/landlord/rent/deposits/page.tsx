@@ -38,8 +38,16 @@ function depositHref(leaseId: string | null, page = 1) {
 }
 
 function DepositRow({ row }: { row: LeaseDeposit }) {
-  const { currency, amount, held, refunded, receipt, paid_on: paidOn } = row;
-  const recordedByLandlord = !receipt && held + refunded > 0;
+  const {
+    currency,
+    amount,
+    held,
+    refunded,
+    deducted = 0,
+    receipt,
+    paid_on: paidOn,
+  } = row;
+  const recordedByLandlord = !receipt && held + refunded + deducted > 0;
   const needsReview = row.status === "review" || row.needs_review;
 
   return (
@@ -75,9 +83,12 @@ function DepositRow({ row }: { row: LeaseDeposit }) {
           )}
         </div>
       </div>
-      {(refunded > 0 || (held > 0 && held !== amount) || paidOn) && (
+      {(deducted > 0 ||
+        refunded > 0 ||
+        (held > 0 && held !== amount) ||
+        paidOn) && (
         <dl className={styles.details}>
-          {(refunded > 0 || (held > 0 && held !== amount)) && (
+          {(deducted > 0 || refunded > 0 || (held > 0 && held !== amount)) && (
             <div>
               <dt>Still held</dt>
               <dd>{formatLeaseDepositAmount(held, currency)}</dd>
@@ -87,6 +98,12 @@ function DepositRow({ row }: { row: LeaseDeposit }) {
             <div>
               <dt>Previously refunded</dt>
               <dd>{formatLeaseDepositAmount(refunded, currency)}</dd>
+            </div>
+          )}
+          {deducted > 0 && (
+            <div>
+              <dt>Agreed deductions recorded</dt>
+              <dd>{formatLeaseDepositAmount(deducted, currency)}</dd>
             </div>
           )}
           {paidOn && (
@@ -115,7 +132,10 @@ function DepositRow({ row }: { row: LeaseDeposit }) {
           <span className="sr-only"> for {row.unit_label}</span>
         </a>
       )}
-      {(held > 0 || refunded > 0 || row.status === "refunded") && (
+      {(held > 0 ||
+        refunded > 0 ||
+        deducted > 0 ||
+        row.status === "refunded") && (
         <Link
           className={styles.link}
           href={moveOutHref(landlordMoveOutPath, row.lease_id)}
@@ -142,11 +162,11 @@ function DepositRow({ row }: { row: LeaseDeposit }) {
 export default async function LandlordSecurityDeposits({
   searchParams,
 }: {
-  searchParams?: Promise<{
+  searchParams: Promise<{
     lease?: string | string[];
     page?: string | string[];
   }>;
-} = {}) {
+}) {
   const [session, roles, query] = await Promise.all([
     getCachedUser(),
     getCachedRoles(),

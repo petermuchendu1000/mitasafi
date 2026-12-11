@@ -27,7 +27,10 @@ jest.mock("@/lib/landlord/lease-move-out-report", () => ({
 jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
   readDepositRefundPayment: jest.fn(),
 }));
-jest.mock("./actions", () => ({ publishMoveOutStatement: jest.fn() }));
+jest.mock("./actions", () => ({
+  postMoveOutDeductions: jest.fn(),
+  publishMoveOutStatement: jest.fn(),
+}));
 
 const actor = "30000000-0000-4000-8000-000000000001";
 const lease = "30000000-0000-4000-8000-00000000000a";
@@ -86,6 +89,41 @@ function read(rows: MoveOutRecord[], history: MoveOutStatement[] = []) {
 
 const page = (query: { lease?: string; page?: string } = { lease }) =>
   LandlordMoveOutPage({ searchParams: Promise.resolve(query) });
+
+test("shows a landlord posting control for eligible agreed deductions and the posted audit status after settlement", async () => {
+  const latest: MoveOutStatement = {
+    ...first,
+    status: "agreed",
+    decided_at: "2026-12-02T10:00:00+00:00",
+  };
+  read([{ ...base, latest, can_publish: false, can_post_deductions: true }]);
+  const view = render(await page());
+  expect(
+    screen.getByRole("button", { name: "Record agreed deductions" }),
+  ).toBeVisible();
+  expect(
+    screen.getByText(
+      "Apply KES 100.50 in agreed deductions to the held deposit.",
+    ),
+  ).toBeVisible();
+
+  read([
+    {
+      ...base,
+      latest,
+      can_publish: false,
+      held: 0,
+      deductions_posted_at: "2026-12-02T14:00:00+00:00",
+    },
+  ]);
+  view.rerender(await page());
+  expect(
+    screen.queryByRole("button", { name: "Record agreed deductions" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByText(/Agreed deductions recorded on/)).toHaveTextContent(
+    "Deposit settled.",
+  );
+});
 
 beforeEach(() => {
   jest.resetAllMocks();

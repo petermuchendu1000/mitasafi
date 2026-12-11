@@ -113,6 +113,8 @@ const moveOutRecord = z
     can_publish: z.boolean(),
     draft_scope: moveOutDraftScope.nullish(),
     refund_needs_review: z.boolean().optional(),
+    deductions_posted_at: timestamp.nullish(),
+    can_post_deductions: z.boolean().optional(),
     blocked_reason: z
       .enum([
         "lease_open",
@@ -123,9 +125,17 @@ const moveOutRecord = z
       .nullish(),
     latest: moveOutStatement.nullable(),
   })
-  .refine(
-    (record) => !record.latest || record.latest.lease_id === record.lease_id,
-  );
+  .refine((record) => {
+    if (record.latest && record.latest.lease_id !== record.lease_id)
+      return false;
+    if (!record.deductions_posted_at && !record.can_post_deductions)
+      return true;
+    return Boolean(
+      record.latest?.status === "agreed" &&
+      record.latest.deductions > 0 &&
+      !(record.deductions_posted_at && record.can_post_deductions),
+    );
+  });
 
 export const moveOutSettlementList = z.object({
   count: z.number().int().nonnegative(),

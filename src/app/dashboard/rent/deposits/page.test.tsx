@@ -180,7 +180,7 @@ test("preserves old balances and exposes a receipt only for verified evidence", 
     },
     error: null,
   });
-  render(await TenantDeposits());
+  render(await TenantDeposits({ searchParams: Promise.resolve({}) }));
 
   const records = screen.getAllByRole("listitem");
   expect(

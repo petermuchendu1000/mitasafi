@@ -117,7 +117,7 @@ export default async function RentPage({
     const query = supabase
       .from("leases")
       .select(
-        "id, tenant_id, unit_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, notice_period_months, lease_document_url",
+        "id, tenant_id, unit_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, notice_period_months, lease_document_url",
       )
       .in("tenant_id", [...tenants.keys()])
       .order("id")
@@ -261,9 +261,11 @@ export default async function RentPage({
     deposit_amount: Number(lease.deposit_amount ?? 0),
     deposit_status: lease.deposit_status,
     deposit_refunded: Number(lease.deposit_refunded ?? 0),
+    deposit_deducted: Number(lease.deposit_deducted ?? 0),
   } satisfies StatementLease & {
     deposit_status: string | null;
     deposit_refunded: number;
+    deposit_deducted: number;
   };
   const shapedPayments = payments
     .sort(

@@ -2,7 +2,7 @@
 import { revalidatePath } from "next/cache";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { publishMoveOutStatement } from "./actions";
+import { postMoveOutDeductions, publishMoveOutStatement } from "./actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/cache/queries", () => ({
@@ -100,6 +100,44 @@ test("offers a refresh when held funds change and fails closed for foreign roles
   ).toMatch(/Check the deductions/);
   jest.mocked(getCachedRoles).mockResolvedValue({ roles: [], error: null });
   expect((await submit()).error).toMatch(/Sign in as the landlord/);
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+test.each(["posted", "duplicate"])(
+  "records only the immutable statement for the current landlord on %s",
+  async (outcome) => {
+    respond.mockResolvedValue({
+      data: { outcome, statement_id: id },
+      error: null,
+    });
+    const form = new FormData();
+    form.set("statement", id);
+    form.set("amount", "8000");
+    expect(await postMoveOutDeductions({}, form)).toEqual({ success: true });
+    expect(rpc).toHaveBeenCalledWith("post_lease_deposit_deductions", {
+      p_actor_id: owner,
+      p_statement_id: id,
+    });
+    expect(revalidatePath).toHaveBeenCalledTimes(4);
+  },
+);
+
+test("reports stale data and declines an ambiguous statement or non-landlord action", async () => {
+  respond.mockResolvedValue({ data: { outcome: "changed" }, error: null });
+  const form = new FormData();
+  form.set("statement", id);
+  expect((await postMoveOutDeductions({}, form)).error).toMatch(
+    /current deposit and payment/,
+  );
+  jest.mocked(getCachedRoles).mockResolvedValue({ roles: [], error: null });
+  expect((await postMoveOutDeductions({}, form)).error).toMatch(
+    /Sign in as the landlord/,
+  );
+  form.append("statement", prior);
+  expect((await postMoveOutDeductions({}, form)).error).toMatch(
+    /Refresh the agreed statement/,
+  );
   expect(rpc).toHaveBeenCalledTimes(1);
   expect(revalidatePath).not.toHaveBeenCalled();
 });

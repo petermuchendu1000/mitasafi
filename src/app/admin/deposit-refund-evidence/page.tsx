@@ -9,7 +9,16 @@ import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
 import { moveOutRequestedPage } from "@/lib/landlord/lease-move-out";
 import { createAdminClient } from "@/lib/supabase/admin";
 import styles from "../deposit-refund-sources/refund-sources.module.css";
+import {
+  refundCaseFilter,
+  refundCaseHref,
+  refundCaseList,
+  refundCasePageSize,
+  refundEvidencePath,
+  type RefundCaseFilter,
+} from "./case-view";
 import evidenceStyles from "./evidence.module.css";
+import RefundCases from "./RefundCases";
 
 export const metadata: Metadata = {
   title: "Refund payment review | MitaSafi",
@@ -17,7 +26,7 @@ export const metadata: Metadata = {
 };
 export const dynamic = "force-dynamic";
 
-const base = "/admin/deposit-refund-evidence";
+const base = refundEvidencePath;
 const pageSize = 25;
 const local = new Intl.DateTimeFormat("en-KE", {
   dateStyle: "medium",
@@ -48,7 +57,14 @@ const report = z.object({
         reversal_applied: z.boolean(),
         amount: z.number().finite().min(10),
         currency: z.literal("KES"),
-        reference: z.string().max(40),
+        reference: z
+          .string()
+          .max(39)
+          .refine(
+            (value) =>
+              value.startsWith("DF-") &&
+              depositRefundId.safeParse(value.slice(3)).success,
+          ),
       }),
     )
     .max(pageSize),
@@ -122,6 +138,37 @@ async function readMonitoring(
   }
 }
 
+async function readCases(
+  actor: string,
+  statementId: string | undefined,
+  filter: RefundCaseFilter,
+  page: number,
+) {
+  try {
+    const response = await createAdminClient()
+      .rpc("get_admin_lease_deposit_refund_cases", {
+        p_actor_id: actor,
+        p_state: filter,
+        p_offset: (page - 1) * refundCasePageSize,
+        ...(statementId && { p_statement_id: statementId }),
+      })
+      .abortSignal(AbortSignal.timeout(8_000));
+    const data = refundCaseList.safeParse(response.data);
+    return !response.error &&
+      data.success &&
+      data.data.rows.every(
+        (row) =>
+          (!statementId || row.statement_id === statementId) &&
+          (filter === "all" ||
+            (filter === "closed") === (row.state === "closed")),
+      )
+      ? data.data
+      : null;
+  } catch {
+    return null;
+  }
+}
+
 function RefundMonitoring({
   report,
   page,
@@ -187,6 +234,16 @@ function RefundMonitoring({
                       </dd>
                     </div>
                   </dl>
+                  {row.state === "review" && (
+                    <Link
+                      className={styles.link}
+                      href={refundCaseHref(row.authorization_id)}
+                      aria-label={`Open review case for ${row.reference}`}
+                    >
+                      Open review case{" "}
+                      <ArrowRight size={15} aria-hidden="true" />
+                    </Link>
+                  )}
                 </li>
               ))}
             </ul>
@@ -224,12 +281,14 @@ function RefundMonitoring({
 export default async function AdminRefundEvidence({
   searchParams,
 }: {
-  searchParams?: Promise<{
+  searchParams: Promise<{
     statement?: string | string[];
     page?: string | string[];
     monitoringPage?: string | string[];
+    casePage?: string | string[];
+    cases?: string | string[];
   }>;
-} = {}) {
+}) {
   const admin = await requireAdmin();
   if (admin.error || !admin.userId) notFound();
   const query = await searchParams;
@@ -238,19 +297,30 @@ export default async function AdminRefundEvidence({
   const id = statement.success ? statement.data : undefined;
   const page = moveOutRequestedPage(query?.page);
   const monitoringPage = moveOutRequestedPage(query?.monitoringPage);
-  const href = (number: number, trackPage = monitoringPage) => {
+  const casePage = moveOutRequestedPage(query?.casePage);
+  const caseFilter = refundCaseFilter.safeParse(query?.cases);
+  const filter = caseFilter.success ? caseFilter.data : "open";
+  const href = (
+    number: number,
+    trackPage = monitoringPage,
+    refundPage = casePage,
+    refundFilter = filter,
+  ) => {
     const params = new URLSearchParams({
       ...(id && { statement: id }),
       ...(number > 1 && { page: String(number) }),
       ...(trackPage > 1 && { monitoringPage: String(trackPage) }),
+      ...(refundPage > 1 && { casePage: String(refundPage) }),
+      ...(refundFilter !== "open" && { cases: refundFilter }),
     }).toString();
     return params ? `${base}?${params}` : base;
   };
-  const [data, monitoring] = invalid
-    ? [null, null]
+  const [data, monitoring, cases] = invalid
+    ? [null, null, null]
     : await Promise.all([
         read(admin.userId, id, page),
         readMonitoring(admin.userId, id, monitoringPage),
+        readCases(admin.userId, id, filter, casePage),
       ]);
   const next = data && page * pageSize < data.count && page < 40_001;
   return (
@@ -284,6 +354,16 @@ export default async function AdminRefundEvidence({
           </Link>
         )}
       </form>
+      {!invalid && (
+        <RefundCases
+          report={cases}
+          filter={filter}
+          page={casePage}
+          href={(refundPage, refundFilter) =>
+            href(page, monitoringPage, refundPage, refundFilter)
+          }
+        />
+      )}
       {invalid ? (
         <p role="alert">Enter one complete statement ID.</p>
       ) : !data ? (
@@ -343,6 +423,13 @@ export default async function AdminRefundEvidence({
                       </dd>
                     </div>
                   </dl>
+                  <Link
+                    className={styles.link}
+                    href={refundCaseHref(row.reference.slice(3))}
+                    aria-label={`Open review case for ${row.reference}`}
+                  >
+                    Open review case <ArrowRight size={15} aria-hidden="true" />
+                  </Link>
                 </li>
               ))}
             </ul>

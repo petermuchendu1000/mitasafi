@@ -220,7 +220,9 @@ test("requires an admin before calling the database and treats invalid UUIDs as 
   jest
     .mocked(requireAdmin)
     .mockResolvedValueOnce({ userId: null, error: "Admin access required." });
-  await expect(AdminRefundEvidence()).rejects.toThrow("not found");
+  await expect(
+    AdminRefundEvidence({ searchParams: Promise.resolve({}) }),
+  ).rejects.toThrow("not found");
   expect(rpc).not.toHaveBeenCalled();
   render(
     await AdminRefundEvidence({
@@ -231,4 +233,56 @@ test("requires an admin before calling the database and treats invalid UUIDs as 
     "Enter one complete statement ID.",
   );
   expect(rpc).not.toHaveBeenCalled();
+});
+
+test("filters and pages refund cases while preserving the evidence and tracking views", async () => {
+  response.mockResolvedValueOnce({
+    data: { count: 100, rows: [] },
+    error: null,
+  });
+  response.mockResolvedValueOnce({
+    data: { count: 100, rows: [] },
+    error: null,
+  });
+  response.mockResolvedValueOnce({
+    data: { count: 55, rows: [{ ...trackingRow, state: "closed" }] },
+    error: null,
+  });
+  render(
+    await AdminRefundEvidence({
+      searchParams: Promise.resolve({
+        statement,
+        cases: "closed",
+        casePage: "2",
+        page: "2",
+        monitoringPage: "3",
+      }),
+    }),
+  );
+  expect(rpc).toHaveBeenCalledWith("get_admin_lease_deposit_refund_cases", {
+    p_actor_id: admin,
+    p_statement_id: statement,
+    p_state: "closed",
+    p_offset: 25,
+  });
+  const cases = within(
+    screen.getByRole("region", { name: "Refund exception cases" }),
+  );
+  expect(cases.getByRole("link", { name: "Closed cases" })).toHaveAttribute(
+    "aria-current",
+    "page",
+  );
+  expect(cases.getByRole("link", { name: /DF-/ })).toHaveAttribute(
+    "href",
+    `/admin/deposit-refund-evidence/cases/${authorization}`,
+  );
+  const base = `/admin/deposit-refund-evidence?statement=${statement}&page=2&monitoringPage=3`;
+  expect(cases.getByRole("link", { name: "Next" })).toHaveAttribute(
+    "href",
+    `${base}&casePage=3&cases=closed`,
+  );
+  expect(cases.getByRole("link", { name: "Open cases" })).toHaveAttribute(
+    "href",
+    base,
+  );
 });

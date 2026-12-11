@@ -46,6 +46,7 @@ function depositLabel(status: string | null) {
     case "held":
     case "partially_refunded":
     case "refunded":
+    case "settled":
       return leaseDepositStatusLabel[status];
     default:
       return "View record";

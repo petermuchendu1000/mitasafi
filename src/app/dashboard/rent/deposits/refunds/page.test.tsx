@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 import { fireEvent, render, screen } from "@testing-library/react";
+import { readDepositRefundDispatch } from "@/lib/landlord/lease-deposit-refund-dispatch";
 import { readDepositRefundMonitoring } from "@/lib/landlord/lease-deposit-refund-monitoring";
 import {
   readDepositRefundPayment,
@@ -32,6 +33,9 @@ jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
 }));
 jest.mock("@/lib/landlord/lease-deposit-refund-monitoring", () => ({
   readDepositRefundMonitoring: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-dispatch", () => ({
+  readDepositRefundDispatch: jest.fn(),
 }));
 jest.mock("@/lib/services/dashboard", () => ({
   getCustomerUnreadMessageCount: async () => 0,
@@ -83,6 +87,7 @@ const refund = (overrides: Partial<DepositRefundReadiness> = {}) =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundDispatch).mockResolvedValue(null);
   jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest
     .mocked(readDepositRefundMonitoring)
@@ -97,6 +102,28 @@ beforeEach(() => {
       }),
     }),
   } as unknown as Awaited<ReturnType<typeof createClient>>);
+});
+
+test("shows a pending payout request without an approval link or refund receipt", async () => {
+  refund({
+    status: "authorized",
+    authorization_id: authorization,
+    can_confirm: false,
+    recipient_token: null,
+  });
+  jest.mocked(readDepositRefundDispatch).mockResolvedValue({
+    state: "pending_approval",
+    requested_at: "2026-12-11T09:00:00Z",
+    merchant_id: null,
+  });
+  render(await page());
+  expect(screen.getByText("Awaiting Palpluss approval")).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Review in Palpluss" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("link", { name: "View refund receipt" }),
+  ).not.toBeInTheDocument();
 });
 
 test("uses verified payment instead of the previous authorization and keeps the receipt scoped", async () => {

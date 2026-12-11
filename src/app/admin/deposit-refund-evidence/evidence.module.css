@@ -44,6 +44,51 @@
   gap: 0.75rem;
   margin-top: 1rem;
 }
+.caseFilters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem 1rem;
+}
+.caseFilters [aria-current] {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
+}
+.caseForm {
+  display: grid;
+  gap: 0.5rem;
+  max-width: 36rem;
+}
+.caseForm label {
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+.caseForm :is(select, textarea) {
+  min-height: 44px;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--control-line, var(--line));
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  padding: 8px 11px;
+  font: inherit;
+}
+.caseForm textarea {
+  resize: vertical;
+}
+.caseForm :is(select, textarea):focus-visible {
+  outline: 2px solid var(--brand-focus);
+  outline-offset: 2px;
+}
+.caseForm button {
+  margin-top: 0.4rem;
+}
+.caseForm [role="alert"] {
+  color: #922d28;
+}
+.caseNote {
+  white-space: pre-wrap;
+}
 @media (min-width: 620px) {
   .details {
     grid-template-columns: repeat(2, minmax(0, 1fr));

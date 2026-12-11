@@ -49,6 +49,7 @@ export function tenancySummary(
   lease: StatementLease & {
     deposit_status: string | null;
     deposit_refunded: number;
+    deposit_deducted?: number;
   },
   payments: StatementPayment[],
   today: CivilDate,
@@ -94,7 +95,8 @@ export function tenancySummary(
         ? Math.max(
             0,
             Math.round(lease.deposit_amount * 100) -
-              Math.round(lease.deposit_refunded * 100),
+              Math.round(lease.deposit_refunded * 100) -
+              Math.round((lease.deposit_deducted ?? 0) * 100),
           ) / 100
         : 0,
     // Lifetime includes rent with no period recorded: the tenant paid it,

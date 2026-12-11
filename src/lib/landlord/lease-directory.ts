@@ -40,6 +40,8 @@ export interface LeaseRowInput {
   monthly_rent: number;
   deposit_amount: number | null;
   deposit_status: string | null;
+  deposit_refunded?: number;
+  deposit_deducted?: number;
   rent_due_day: number | null;
   lease_document_url: string | null;
   other_documents: string[] | null;
@@ -131,7 +133,8 @@ export function buildLeaseDirectory(
   const unitById = new Map(input.units.map((u) => [u.id, u]));
   const buildingById = new Map(input.buildings.map((b) => [b.id, b.name]));
 
-  const leases: DirectoryLease[] = input.leases.map((l) => {
+  type LeaseWithHeldAmount = DirectoryLease & { heldAmount: number };
+  const leases: LeaseWithHeldAmount[] = input.leases.map((l) => {
     const status = l.status ?? "draft";
     const live = LIVE_LEASE_STATUSES.includes(status);
     const expiring =
@@ -142,6 +145,15 @@ export function buildLeaseDirectory(
     const buildingId = unit?.building_id ?? null;
 
     const depositAmount = Math.max(0, l.deposit_amount ?? 0);
+    const heldAmount =
+      l.deposit_status === "held" || l.deposit_status === "partially_refunded"
+        ? Math.max(
+            0,
+            Math.round(depositAmount * 100) -
+              Math.round((l.deposit_refunded ?? 0) * 100) -
+              Math.round((l.deposit_deducted ?? 0) * 100),
+          ) / 100
+        : 0;
     const unitCurrency = unit?.currency?.trim().toUpperCase();
 
     return {
@@ -164,9 +176,12 @@ export function buildLeaseDirectory(
       endDate: l.end_date,
       monthlyRent: Math.max(0, l.monthly_rent),
       depositAmount,
-      depositCurrency: unitCurrency && /^[A-Z]{3}$/.test(unitCurrency) ? unitCurrency : null,
-      depositStatus: l.deposit_status,
-      depositHeld: l.deposit_status === "held",
+      depositCurrency:
+        unitCurrency && /^[A-Z]{3}$/.test(unitCurrency) ? unitCurrency : null,
+      depositStatus:
+        l.deposit_deducted && heldAmount === 0 ? "settled" : l.deposit_status,
+      depositHeld: heldAmount > 0,
+      heldAmount,
       documentCount:
         (l.lease_document_url ? 1 : 0) + (l.other_documents?.length ?? 0),
       state: expiring ? "expiring" : live ? "live" : "ended",
@@ -184,9 +199,7 @@ export function buildLeaseDirectory(
     ended: leases.filter((l) => l.state === "ended").length,
     // Live only: billing an ended lease would overstate the rent roll.
     monthlyRentRoll: liveLeases.reduce((sum, l) => sum + l.monthlyRent, 0),
-    depositsHeld: leases
-      .filter((l) => l.depositHeld)
-      .reduce((sum, l) => sum + l.depositAmount, 0),
+    depositsHeld: leases.reduce((sum, l) => sum + l.heldAmount, 0),
     withoutDocument: liveLeases.filter((l) => l.documentCount === 0).length,
   };
 

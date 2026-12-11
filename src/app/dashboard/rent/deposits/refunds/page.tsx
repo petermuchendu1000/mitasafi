@@ -2,12 +2,17 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
+import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
 import {
   DepositRefundReturned,
   DepositRefundTracking,
 } from "@/components/dashboard/DepositRefundTracking";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
+import {
+  readDepositRefundDispatch,
+  type DepositRefundDispatch,
+} from "@/lib/landlord/lease-deposit-refund-dispatch";
 import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
 import {
   readDepositRefundMonitoring,
@@ -112,10 +117,12 @@ function RefundDetails({
   refund,
   href,
   tracking,
+  dispatch,
 }: {
   refund: DepositRefundReadiness;
   href: string;
   tracking?: DepositRefundMonitoringResult;
+  dispatch: DepositRefundDispatch | null;
 }) {
   const {
     amount,
@@ -161,13 +168,24 @@ function RefundDetails({
             . There’s no refund payment recorded here yet.
           </p>
         )}
-        {tracking && (
-          <DepositRefundTracking
-            tracking={tracking}
-            refreshHref={href}
+        {dispatch?.state && (
+          <DepositRefundDispatchStatus
+            dispatch={dispatch}
             owner={false}
+            refreshHref={href}
           />
         )}
+        {tracking &&
+          (!dispatch?.state ||
+            (dispatch.state === "submitted" &&
+              tracking.state === "ready" &&
+              tracking.data.provider_observation !== "not_found")) && (
+            <DepositRefundTracking
+              tracking={tracking}
+              refreshHref={href}
+              owner={false}
+            />
+          )}
         {returnedAt && (
           <DepositRefundReturned
             at={returnedAt}
@@ -283,18 +301,25 @@ export default async function TenantDepositRefund({
           (payment.data.amount !== refund.amount ||
             payment.data.currency !== refund.currency ||
             payment.data.lease_id !== refund.lease_id))));
-  const tracking =
+  const [tracking, dispatch] =
     refund?.status === "authorized" &&
     refund.authorization_id &&
     statement &&
     payment.state === "missing" &&
     !unavailable
-      ? await readDepositRefundMonitoring({
-          actor: user.id,
-          side: "tenant",
-          statementId: statement,
-        })
-      : undefined;
+      ? await Promise.all([
+          readDepositRefundMonitoring({
+            actor: user.id,
+            side: "tenant",
+            statementId: statement,
+          }),
+          readDepositRefundDispatch({
+            actor: user.id,
+            side: "tenant",
+            statementId: statement,
+          }),
+        ])
+      : [undefined, null];
   return (
     <CustomerDashboardShell
       profile={{
@@ -319,7 +344,12 @@ export default async function TenantDepositRefund({
           payment.state === "ready" ? (
             <PaymentDetails payment={payment.data} />
           ) : (
-            <RefundDetails refund={refund} href={href} tracking={tracking} />
+            <RefundDetails
+              refund={refund}
+              href={href}
+              tracking={tracking}
+              dispatch={dispatch}
+            />
           )
         ) : (
           <section

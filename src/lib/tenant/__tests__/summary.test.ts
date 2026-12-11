@@ -130,6 +130,22 @@ describe("this month's position", () => {
         .depositHeld,
     ).toBe(0);
   });
+
+  it("subtracts recorded deductions independently of a cash refund", () => {
+    expect(
+      tenancySummary(
+        {
+          ...lease({
+            deposit_status: "partially_refunded",
+            deposit_refunded: 5000.25,
+          }),
+          deposit_deducted: 1234.5,
+        },
+        [],
+        TODAY,
+      ).depositHeld,
+    ).toBe(53765.25);
+  });
 });
 
 describe("the rest of the tenancy", () => {

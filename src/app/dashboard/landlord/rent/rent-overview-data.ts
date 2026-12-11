@@ -30,7 +30,7 @@ const pageSize = 200;
 const batchSize = 40;
 const signedStatuses = ["active", "expired", "terminated", "renewed"];
 const leaseColumns =
-  "id, unit_id, tenant_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, rent_billing_active_from";
+  "id, unit_id, tenant_id, status, start_date, end_date, terminated_at, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, rent_billing_active_from";
 const rowPriority: Record<RentRowStatus, number> = {
   late: 0,
   due: 1,
@@ -231,7 +231,9 @@ export async function loadRentOverview(
           lease.deposit_status === "partially_refunded")
           ? Math.max(
               0,
-              cents(lease.deposit_amount) - cents(lease.deposit_refunded),
+              cents(lease.deposit_amount) -
+                cents(lease.deposit_refunded) -
+                cents(lease.deposit_deducted),
             )
           : 0;
       return { ...lease, end, covered, deposit };

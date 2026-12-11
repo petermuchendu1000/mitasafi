@@ -89,22 +89,51 @@ beforeEach(() => {
   } as unknown as Awaited<ReturnType<typeof createClient>>);
 });
 
+test("shows the tenant posted deductions and the remaining held balance", async () => {
+  const latest = {
+    ...published,
+    status: "agreed" as const,
+    decided_at: "2026-12-08T11:00:00+03:00",
+  };
+  jest.mocked(readMoveOutSettlements).mockResolvedValue({
+    state: "ready",
+    data: {
+      count: 1,
+      rows: [
+        {
+          ...record,
+          latest,
+          held: 15675,
+          refund_needs_review: false,
+          deductions_posted_at: "2026-12-08T12:00:00+03:00",
+        },
+      ],
+      history: [latest],
+    },
+  });
+  render(await TenantMoveOut({ searchParams: Promise.resolve({ lease }) }));
+  expect(screen.getByText(/Agreed deductions recorded on/)).toHaveTextContent(
+    "KES 15,675 still held.",
+  );
+  expect(
+    screen.queryByRole("button", { name: "Record agreed deductions" }),
+  ).not.toBeInTheDocument();
+});
+
 test("checks scoped agreed payment evidence before claiming a refund is due", async () => {
   const agreed = {
     ...published,
     status: "agreed" as const,
     decided_at: "2026-12-08T11:00:00+03:00",
   };
-  jest
-    .mocked(readMoveOutSettlements)
-    .mockResolvedValue({
-      state: "ready",
-      data: {
-        count: 1,
-        rows: [{ ...record, latest: agreed }],
-        history: [agreed],
-      },
-    });
+  jest.mocked(readMoveOutSettlements).mockResolvedValue({
+    state: "ready",
+    data: {
+      count: 1,
+      rows: [{ ...record, latest: agreed }],
+      history: [agreed],
+    },
+  });
   const data = {
     statement_id: statementId,
     lease_id: lease,

@@ -107,7 +107,7 @@ export default async function TenantDetailPage({
     .from("leases")
     // prettier-ignore
     .select(
-      "id, unit_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, payment_method, terminated_at, termination_reason, terminated_by",
+      "id, unit_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, payment_method, terminated_at, termination_reason, terminated_by",
     )
     .eq("tenant_id", id)
     .eq("landlord_id", landlordId)
@@ -297,7 +297,13 @@ export default async function TenantDetailPage({
         monthlyRent: num(l.monthly_rent),
         rentDueDay: l.rent_due_day ?? 5,
         depositAmount: l.deposit_amount === null ? null : num(l.deposit_amount),
-        depositStatus: l.deposit_status,
+        depositStatus:
+          l.deposit_deducted > 0 &&
+          Math.round(l.deposit_deducted * 100) +
+            Math.round(num(l.deposit_refunded) * 100) ===
+            Math.round(num(l.deposit_amount) * 100)
+            ? "settled"
+            : l.deposit_status,
         depositRefunded:
           l.deposit_refunded === null ? null : num(l.deposit_refunded),
         paymentMethod: l.payment_method,
@@ -360,7 +366,12 @@ export default async function TenantDetailPage({
         s +
         (l.deposit_status === "held" ||
         l.deposit_status === "partially_refunded"
-          ? Math.max(0, num(l.deposit_amount) - num(l.deposit_refunded))
+          ? Math.max(
+              0,
+              num(l.deposit_amount) -
+                num(l.deposit_refunded) -
+                num(l.deposit_deducted),
+            )
           : 0),
       0,
     ),

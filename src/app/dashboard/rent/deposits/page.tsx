@@ -5,7 +5,7 @@ import { ArrowLeft, ArrowRight, ReceiptText } from "lucide-react";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { homeFont } from "@/components/landing/home-font";
 import { readLeaseDeposits } from "@/lib/landlord/lease-deposit-report";
-import { tenantMoveOutPath } from "@/lib/landlord/lease-move-out";
+import { moveOutHref, tenantMoveOutPath } from "@/lib/landlord/lease-move-out";
 import {
   formatLeaseDepositAmount,
   leaseDepositId,
@@ -36,13 +36,15 @@ function DepositCard({ deposit }: { deposit: LeaseDeposit }) {
     status,
     held,
     refunded,
+    deducted = 0,
     receipt,
     paid_on: paidOn,
   } = deposit;
   const isHeld = status === "held" || status === "partially_refunded";
   const showCheckout =
     deposit.can_pay || (deposit.can_check ?? status === "processing");
-  const legacy = !receipt && (isHeld || status === "refunded");
+  const legacy =
+    !receipt && (isHeld || status === "refunded" || status === "settled");
   return (
     <li className={styles.card}>
       <div className={styles.cardHeader}>
@@ -69,17 +71,31 @@ function DepositCard({ deposit }: { deposit: LeaseDeposit }) {
       {deposit.needs_review && status !== "review" && (
         <p className={styles.muted}>A payment update needs review.</p>
       )}
-      {refunded > 0 && (
+      {(deducted > 0 || refunded > 0) && (
         <dl className={styles.details}>
-          <div>
-            <dt>Recorded refund</dt>
-            <dd>{formatLeaseDepositAmount(refunded, currency)}</dd>
-          </div>
+          {refunded > 0 && (
+            <div>
+              <dt>Recorded refund</dt>
+              <dd>{formatLeaseDepositAmount(refunded, currency)}</dd>
+            </div>
+          )}
+          {deducted > 0 && (
+            <div>
+              <dt>Agreed deductions recorded</dt>
+              <dd>{formatLeaseDepositAmount(deducted, currency)}</dd>
+            </div>
+          )}
           <div>
             <dt>Currently held</dt>
             <dd>{formatLeaseDepositAmount(held, currency)}</dd>
           </div>
         </dl>
+      )}
+      {deducted > 0 && (
+        <Link className={styles.link} href={moveOutHref(tenantMoveOutPath, id)}>
+          Move-out statement <ArrowRight size={16} aria-hidden="true" />
+          <span className="sr-only"> for {deposit.unit_label}</span>
+        </Link>
       )}
       {receipt && paidOn && (
         <>
@@ -117,11 +133,11 @@ function DepositCard({ deposit }: { deposit: LeaseDeposit }) {
 export default async function TenantDeposits({
   searchParams,
 }: {
-  searchParams?: Promise<{
+  searchParams: Promise<{
     lease?: string | string[];
     page?: string | string[];
   }>;
-} = {}) {
+}) {
   const query = await searchParams;
   const requested =
     typeof query?.page === "string" && /^[1-9]\d{0,4}$/.test(query.page)

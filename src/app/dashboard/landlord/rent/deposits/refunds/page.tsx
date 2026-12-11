@@ -2,6 +2,7 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ReceiptText } from "lucide-react";
+import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
 import {
   DepositRefundReturned,
   DepositRefundTracking,
@@ -9,6 +10,10 @@ import {
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
+import {
+  readDepositRefundDispatch,
+  type DepositRefundDispatch,
+} from "@/lib/landlord/lease-deposit-refund-dispatch";
 import {
   readDepositRefundMonitoring,
   type DepositRefundMonitoringResult,
@@ -32,8 +37,10 @@ import {
   landlordMoveOutPath,
   moveOutHref,
 } from "@/lib/landlord/lease-move-out";
+import { getDepositRefundDispatchAccounts } from "@/lib/payments/deposit-refund-dispatch-config";
 import controls from "../../../../rent/utilities/utilities.module.css";
 import { AuthorizationForm, CancelAuthorization } from "./AuthorizationForm";
+import { DispatchForm } from "./DispatchForm";
 import styles from "./refunds.module.css";
 
 export const metadata: Metadata = {
@@ -64,11 +71,15 @@ function RefundDetails({
   data,
   payment,
   tracking,
+  dispatch,
+  enabledForAccount,
   refreshHref,
 }: {
   data: DepositRefundReadiness;
   payment?: DepositRefundPayment;
   tracking?: DepositRefundMonitoringResult;
+  dispatch: DepositRefundDispatch | null;
+  enabledForAccount: boolean;
   refreshHref: string;
 }) {
   const amount = formatLeaseDepositAmount(data.amount, data.currency);
@@ -81,6 +92,11 @@ function RefundDetails({
     (data.status === "authorized" &&
       data.authorization_id !== null &&
       !data.can_cancel);
+  const showDispatchForm =
+    enabledForAccount &&
+    data.status === "authorized" &&
+    !dispatch?.state &&
+    !payoutBeingChecked;
   return (
     <section className={controls.card} aria-labelledby="refund-unit">
       <div className={controls.cardHeader}>
@@ -191,11 +207,13 @@ function RefundDetails({
             Authorization records your approval. No refund payment is recorded
             here.
           </p>
-          {data.status === "authorized" && (
-            <p className={controls.muted}>
-              Use this reference to match the payout to this statement.
-            </p>
-          )}
+          {data.status === "authorized" &&
+            !enabledForAccount &&
+            !dispatch?.state && (
+              <p className={controls.muted}>
+                Use this reference to match the payout to this statement.
+              </p>
+            )}
           {data.returned_at && (
             <DepositRefundReturned
               at={data.returned_at}
@@ -206,14 +224,25 @@ function RefundDetails({
               }
             />
           )}
-          {tracking && (
-            <DepositRefundTracking
-              tracking={tracking}
-              refreshHref={refreshHref}
+          {dispatch?.state && (
+            <DepositRefundDispatchStatus
+              dispatch={dispatch}
               owner
+              refreshHref={refreshHref}
             />
           )}
-          {payoutBeingChecked && (
+          {tracking &&
+            (!dispatch?.state ||
+              (dispatch.state === "submitted" &&
+                observation &&
+                observation !== "not_found")) && (
+              <DepositRefundTracking
+                tracking={tracking}
+                refreshHref={refreshHref}
+                owner
+              />
+            )}
+          {payoutBeingChecked && !dispatch?.state && (
             <p className={controls.muted}>
               A payout is being checked. You can’t cancel the authorization
               during this check.
@@ -233,6 +262,16 @@ function RefundDetails({
               isNewAttempt={Boolean(data.returned_at)}
             />
           )}
+          {showDispatchForm &&
+            data.authorization_id &&
+            data.authorization_token && (
+              <DispatchForm
+                statement={data.statement_id}
+                authorization={data.authorization_id}
+                token={data.authorization_token}
+                amount={amount}
+              />
+            )}
           {data.can_cancel && data.authorization_id && !payoutBeingChecked && (
             <CancelAuthorization
               key={data.authorization_id}
@@ -284,14 +323,23 @@ export default async function LandlordDepositRefund({
         payment.currency === result.data.currency &&
         payment.lease_id === result.data.lease_id
       : result.data.status !== "paid");
-  const tracking =
+  const [tracking, dispatch] =
     scope &&
     reliable &&
     result.data.status === "authorized" &&
     result.data.authorization_id &&
     evidence.state === "missing"
-      ? await readDepositRefundMonitoring(scope)
-      : undefined;
+      ? await Promise.all([
+          readDepositRefundMonitoring(scope),
+          readDepositRefundDispatch(scope),
+        ])
+      : [undefined, null];
+  const enabledForAccount = Boolean(
+    dispatch?.merchant_id &&
+    getDepositRefundDispatchAccounts().some(
+      (entry) => entry.merchantId === dispatch.merchant_id,
+    ),
+  );
   const back =
     result.state === "ready"
       ? moveOutHref(landlordMoveOutPath, result.data.lease_id)
@@ -309,6 +357,8 @@ export default async function LandlordDepositRefund({
           data={result.data}
           payment={payment}
           tracking={tracking}
+          dispatch={dispatch}
+          enabledForAccount={enabledForAccount}
           refreshHref={self}
         />
       ) : (

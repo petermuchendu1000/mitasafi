@@ -178,6 +178,18 @@ function Record({
             </time>
           </p>
           <StatementBody statement={statement} liveRefund={refundDue} />
+          {record.deductions_posted_at && (
+            <p className={controls.muted}>
+              Agreed deductions recorded on{" "}
+              <time dateTime={record.deductions_posted_at}>
+                {formatRentDate(record.deductions_posted_at)}
+              </time>
+              .{" "}
+              {record.held === 0
+                ? "Deposit settled."
+                : `${formatLeaseDepositAmount(record.held, statement.currency)} still held.`}
+            </p>
+          )}
           {paymentState === "review" ? (
             <p className={controls.muted}>The payment record needs review.</p>
           ) : refundNeedsReview ? (
@@ -235,11 +247,11 @@ function Record({
 export default async function TenantMoveOut({
   searchParams,
 }: {
-  searchParams?: Promise<{
+  searchParams: Promise<{
     lease?: string | string[];
     page?: string | string[];
   }>;
-} = {}) {
+}) {
   const query = await searchParams;
   const parsed = moveOutId.safeParse(query?.lease);
   const lease = parsed.success ? parsed.data : undefined;

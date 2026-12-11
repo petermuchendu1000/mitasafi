@@ -1,9 +1,11 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { readDepositRefundDispatch } from "@/lib/landlord/lease-deposit-refund-dispatch";
 import { readDepositRefundMonitoring } from "@/lib/landlord/lease-deposit-refund-monitoring";
 import { readDepositRefundPayment } from "@/lib/landlord/lease-deposit-refund-payment";
 import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-report";
 import { type DepositRefundReadiness } from "@/lib/landlord/lease-deposit-refunds";
+import { getDepositRefundDispatchAccounts } from "@/lib/payments/deposit-refund-dispatch-config";
 import { authorizeDepositRefund, cancelDepositRefund } from "./actions";
 import LandlordDepositRefund from "./page";
 
@@ -12,6 +14,12 @@ jest.mock("@/lib/landlord/lease-deposit-refund-payment", () => ({
 }));
 jest.mock("@/lib/landlord/lease-deposit-refund-monitoring", () => ({
   readDepositRefundMonitoring: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-deposit-refund-dispatch", () => ({
+  readDepositRefundDispatch: jest.fn(),
+}));
+jest.mock("@/lib/payments/deposit-refund-dispatch-config", () => ({
+  getDepositRefundDispatchAccounts: jest.fn(),
 }));
 
 jest.mock("next/navigation", () => ({
@@ -32,6 +40,7 @@ jest.mock("@/lib/landlord/lease-deposit-refund-report", () => ({
 jest.mock("./actions", () => ({
   authorizeDepositRefund: jest.fn(),
   cancelDepositRefund: jest.fn(),
+  requestDepositRefundPayout: jest.fn(),
 }));
 
 const landlord = "436f8883-b046-406e-ae60-4094acaeec6b";
@@ -61,6 +70,8 @@ const open = () =>
 
 beforeEach(() => {
   jest.resetAllMocks();
+  jest.mocked(readDepositRefundDispatch).mockResolvedValue(null);
+  jest.mocked(getDepositRefundDispatchAccounts).mockReturnValue([]);
   jest.mocked(readDepositRefundPayment).mockResolvedValue({ state: "missing" });
   jest
     .mocked(readDepositRefundMonitoring)
@@ -74,6 +85,67 @@ beforeEach(() => {
     roles: [{ role: "landlord", isVerified: true }],
     error: null,
   });
+});
+
+test("offers a payout only for a configured owner and replaces it with the exact approval link", async () => {
+  const merchant = "81206b54-b9c0-41ce-9a81-4b1e4cc5f3ed";
+  jest.mocked(readDepositRefundReadiness).mockResolvedValue({
+    state: "ready",
+    data: {
+      ...ready,
+      status: "authorized",
+      can_authorize: false,
+      can_cancel: true,
+      authorization_id: authorization,
+    },
+  });
+  jest.mocked(readDepositRefundDispatch).mockResolvedValue({
+    state: null,
+    requested_at: null,
+    merchant_id: merchant,
+  });
+  jest
+    .mocked(getDepositRefundDispatchAccounts)
+    .mockReturnValue([
+      {
+        merchantId: merchant,
+        channelId: statement,
+        keyId: authorization,
+        apiKey: "fixture",
+      },
+    ]);
+  const { rerender } = render(await open());
+  expect(screen.getByRole("button", { name: "Request payout" })).toBeVisible();
+
+  jest.mocked(readDepositRefundReadiness).mockResolvedValue({
+    state: "ready",
+    data: {
+      ...ready,
+      status: "authorized",
+      can_authorize: false,
+      can_cancel: false,
+      authorization_id: authorization,
+    },
+  });
+  jest.mocked(readDepositRefundDispatch).mockResolvedValue({
+    state: "pending_approval",
+    requested_at: "2026-12-11T09:00:00Z",
+    merchant_id: merchant,
+    approval_id: authorization,
+  });
+  rerender(await open());
+  expect(
+    screen.getByRole("link", { name: "Review in Palpluss" }),
+  ).toHaveAttribute(
+    "href",
+    `https://console.palpluss.com/approvals?request=${authorization}`,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Request payout" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Cancel authorization" }),
+  ).not.toBeInTheDocument();
 });
 
 test("shows a verified receipt and removes authorization controls after a confirmed payment", async () => {
