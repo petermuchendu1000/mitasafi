@@ -1,20 +1,9 @@
 /**
  * The provider dashboard, on a phone.
  *
- * WHY THIS ONE IS DIFFERENT FROM THE OTHER MOBILE SUITES
- *   It is the only page set in the product that has NEVER been measured
- *   in a browser. No provider account exists on the project: querying
- *   profiles for primary_role 'provider' returns nothing, and signing in
- *   as either test account and asking for /dashboard/provider lands on
- *   /dashboard/landlord, because the route redirects a non-provider.
- *   Creating an account would write rows to production.
- *
- *   So the rules applied here are the ones the measured passes
- *   established: py-2.5 renders 40px, py-2 renders 36px, p-2 around a
- *   20px icon renders 36px, py-3 renders 44px. Those came from Chromium
- *   on roughly thirty pages. This suite enforces them over the provider
- *   tree, which makes the pass reproducible, and it is the best that can
- *   be said until somebody can sign in as a provider.
+ * This source check guards 44px touch targets across provider pages. The
+ * provider navigation behavior tests and a local browser fixture cover
+ * the dashboard shell's interactive states.
  *
  * WHY IT PARSES INSTEAD OF GREPPING
  *   The scan in the landlord suite anchors on `focus:ring`, which is

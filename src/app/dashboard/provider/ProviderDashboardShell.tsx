@@ -7,8 +7,18 @@
 
 "use client";
 
-import { useState, useCallback, useRef, useEffect, useTransition } from "react";
+import {
+  useState,
+  useCallback,
+  useRef,
+  useEffect,
+  useLayoutEffect,
+  useId,
+  useTransition,
+  type Ref,
+} from "react";
 import Link from "next/link";
+import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
@@ -99,18 +109,19 @@ const navItems = [
   },
 ];
 
-// Profile, Settings, and Sign out are now in the profile dropdown menu
-// No need for separate bottomNavItems
+const PROVIDER_DESKTOP = "(min-width: 768px)";
 
 export function ProviderDashboardShell({
   children,
   profile,
 }: ProviderDashboardShellProps) {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
-  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const pathname = usePathname();
   const router = useRouter();
-  const profileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileMenu = useRef<HTMLDialogElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const menuClose = useRef<HTMLButtonElement>(null);
+  const desktopSidebar = useRef<HTMLElement>(null);
 
   function refreshBookingView({ type }: Notification) {
     if (
@@ -129,216 +140,134 @@ export function ProviderDashboardShell({
     }
   }
 
-  const handleMobileMenuToggle = useCallback(() => {
-    setIsMobileMenuOpen((prev) => !prev);
-  }, []);
-
   const closeMobileMenu = useCallback(() => {
-    setIsMobileMenuOpen(false);
+    if (mobileMenu.current?.open) mobileMenu.current.close();
   }, []);
 
-  // Close profile menu when clicking outside
+  // A layout can survive a client navigation, including browser Back and Forward.
   useEffect(() => {
-    function handleClickOutside(event: MouseEvent) {
-      if (
-        profileMenuRef.current &&
-        !profileMenuRef.current.contains(event.target as Node)
+    closeMobileMenu();
+  }, [closeMobileMenu, pathname]);
+
+  useLayoutEffect(() => {
+    const menu = mobileMenu.current;
+    if (!isMobileMenuOpen || !menu) return;
+
+    menu.showModal();
+    menuClose.current?.focus({ preventScroll: true });
+
+    const rootStyle = document.documentElement.style;
+    const previousOverflow = rootStyle.overflow;
+    rootStyle.overflow = "hidden";
+
+    return () => {
+      if (menu.open) menu.close();
+      rootStyle.overflow = previousOverflow;
+    };
+  }, [isMobileMenuOpen]);
+
+  useEffect(() => {
+    const viewport = window.matchMedia(PROVIDER_DESKTOP);
+    function handleViewportChange(event: MediaQueryListEvent) {
+      if (event.matches && mobileMenu.current?.open) {
+        closeMobileMenu();
+        const sidebar = desktopSidebar.current;
+        const activeLink =
+          sidebar?.querySelector<HTMLAnchorElement>("[aria-current]");
+        (activeLink ?? sidebar?.querySelector("a"))?.focus({
+          preventScroll: true,
+        });
+      } else if (
+        !event.matches &&
+        desktopSidebar.current?.contains(document.activeElement)
       ) {
-        setIsProfileMenuOpen(false);
+        menuTrigger.current?.focus({ preventScroll: true });
       }
     }
-    document.addEventListener("mousedown", handleClickOutside);
-    return () => document.removeEventListener("mousedown", handleClickOutside);
-  }, []);
+    viewport.addEventListener("change", handleViewportChange);
+    return () => viewport.removeEventListener("change", handleViewportChange);
+  }, [closeMobileMenu]);
 
   return (
     <ToastProvider>
       <div className="min-h-screen bg-gray-50">
-        {/* Mobile menu overlay */}
-        {isMobileMenuOpen && (
-          <div
-            className="fixed inset-0 bg-black/50 z-40 md:hidden"
-            onClick={closeMobileMenu}
-          />
-        )}
-
-        {/* Sidebar */}
         <aside
-          className={cn(
-            "fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-300 ease-in-out",
-            "md:translate-x-0",
-            isMobileMenuOpen ? "translate-x-0" : "-translate-x-full",
-          )}
+          ref={desktopSidebar}
+          className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-gray-200 bg-white md:flex"
         >
-          {/* Logo */}
-          <div className="h-16 flex items-center justify-between px-4 border-b border-gray-100">
-            <Link
-              href="/dashboard/provider"
-              onClick={closeMobileMenu}
-              aria-label="MitaSafi provider dashboard"
-              className="inline-flex items-center min-h-[44px]"
-            >
-              <Logo variant="full" color="teal" size="sm" />
-            </Link>
-            <button
-              onClick={closeMobileMenu}
-              aria-label="Close menu"
-              className="md:hidden min-w-[44px] min-h-[44px] grid place-items-center text-gray-500 hover:text-gray-700"
-            >
-              <X className="w-5 h-5" />
-            </button>
-          </div>
-
-          {/* Navigation */}
-          <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
-            {navItems.map((item) => {
-              const isActive =
-                pathname === item.href ||
-                (item.href !== "/dashboard/provider" &&
-                  pathname.startsWith(item.href));
-
-              // Resolve badge count from profile
-              const badgeCount = item.badgeKey
-                ? (((profile as unknown as Record<string, unknown>)[
-                    item.badgeKey
-                  ] as number) ?? 0)
-                : 0;
-
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  onClick={closeMobileMenu}
-                  className={cn(
-                    "flex items-center justify-between px-3 min-h-[44px] rounded-lg text-sm font-medium transition-colors",
-                    isActive
-                      ? "bg-brand-50 text-brand-700"
-                      : "text-gray-600 hover:bg-gray-100 hover:text-gray-900",
-                  )}
-                >
-                  <div className="flex items-center gap-3">
-                    <item.icon
-                      className={cn(
-                        "w-5 h-5",
-                        isActive ? "text-brand-600" : "text-gray-400",
-                      )}
-                    />
-                    {item.label}
-                  </div>
-                  {badgeCount > 0 && (
-                    <span className="inline-flex items-center justify-center min-w-[20px] h-5 px-1.5 text-[10px] font-bold text-white bg-red-500 rounded-full">
-                      {badgeCount > 99 ? "99+" : badgeCount}
-                    </span>
-                  )}
-                </Link>
-              );
-            })}
-          </nav>
-
-          {/* User section with dropdown */}
-          <div
-            className="p-4 border-t border-gray-200 relative"
-            ref={profileMenuRef}
-          >
-            <button
-              onClick={() => setIsProfileMenuOpen(!isProfileMenuOpen)}
-              className="w-full flex items-center gap-3 p-2 rounded-lg hover:bg-gray-50 transition-colors min-h-[44px]"
-            >
-              <div className="relative w-10 h-10 bg-brand-100 rounded-full flex items-center justify-center flex-shrink-0">
-                {profile.avatarUrl ? (
-                  <img
-                    src={profile.avatarUrl}
-                    alt={profile.name}
-                    className="w-10 h-10 rounded-full object-cover"
-                  />
-                ) : (
-                  <span className="text-brand-700 font-semibold text-sm">
-                    {profile.name.charAt(0).toUpperCase()}
-                  </span>
-                )}
-                {profile.isVerified && (
-                  <div className="absolute -bottom-0.5 -right-0.5 w-4.5 h-4.5 bg-white rounded-full flex items-center justify-center">
-                    <BadgeCheck className="w-4 h-4 text-green-500" />
-                  </div>
-                )}
-              </div>
-              <div className="flex-1 min-w-0 text-left">
-                <p className="text-sm font-medium text-gray-900 truncate">
-                  {profile.name}
-                </p>
-                <p className="text-xs text-gray-500 truncate">
-                  {profile.isVerified
-                    ? "Verified Provider"
-                    : "Service Provider"}
-                </p>
-              </div>
-              <ChevronDown
-                className={cn(
-                  "w-4 h-4 text-gray-400 transition-transform",
-                  isProfileMenuOpen && "rotate-180",
-                )}
-              />
-            </button>
-
-            {/* Profile Dropdown Menu */}
-            {isProfileMenuOpen && (
-              <div className="absolute top-full left-4 right-4 mt-2 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-50">
-                <Link
-                  href={`/services/provider/${profile.providerId}`}
-                  onClick={() => setIsProfileMenuOpen(false)}
-                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 min-h-[44px]"
-                >
-                  <Eye className="w-4 h-4 text-gray-400" />
-                  View Profile
-                </Link>
-                <Link
-                  href="/dashboard/provider/profile"
-                  onClick={() => setIsProfileMenuOpen(false)}
-                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 min-h-[44px]"
-                >
-                  <User className="w-4 h-4 text-gray-400" />
-                  Edit Profile
-                </Link>
-                <Link
-                  href="/dashboard/provider/settings"
-                  onClick={() => setIsProfileMenuOpen(false)}
-                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-gray-700 hover:bg-gray-50 min-h-[44px]"
-                >
-                  <Settings className="w-4 h-4 text-gray-400" />
-                  Account Settings
-                </Link>
-                <div className="border-t border-gray-100 my-1" />
-                <Link
-                  href="/auth/signout"
-                  className="flex items-center gap-3 px-4 py-2.5 text-sm text-red-600 hover:bg-red-50 min-h-[44px]"
-                >
-                  <LogOut className="w-4 h-4" />
-                  Sign out
-                </Link>
-              </div>
-            )}
-          </div>
+          <ProviderNavigation
+            key={pathname}
+            pathname={pathname}
+            profile={profile}
+          />
         </aside>
+
+        <dialog
+          id="provider-menu"
+          ref={mobileMenu}
+          aria-label="Provider menu"
+          onClose={(event) => {
+            if (event.currentTarget.open) return;
+            setIsMobileMenuOpen(false);
+            if (!window.matchMedia(PROVIDER_DESKTOP).matches) {
+              menuTrigger.current?.focus({ preventScroll: true });
+            }
+          }}
+          onCancel={(event) => {
+            event.preventDefault();
+            closeMobileMenu();
+          }}
+          onClick={(event) => {
+            if (event.target === event.currentTarget) closeMobileMenu();
+          }}
+          className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[calc(100%-2rem)] overflow-hidden rounded-r-xl bg-white p-0 text-gray-900 backdrop:bg-black/45 open:flex open:flex-col motion-safe:animate-fade-in md:open:hidden"
+        >
+          {isMobileMenuOpen && (
+            <ProviderNavigation
+              key={pathname}
+              pathname={pathname}
+              profile={profile}
+              closeMenu={closeMobileMenu}
+              closeButton={menuClose}
+            />
+          )}
+        </dialog>
 
         {/* Main content area */}
         <div className="md:ml-64">
           {/* Header */}
           <header className="sticky top-0 z-30 h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 lg:px-6">
-            <div className="flex items-center gap-4">
+            <div className="flex min-w-0 items-center gap-1.5">
               <button
-                onClick={handleMobileMenuToggle}
+                type="button"
+                ref={menuTrigger}
+                onClick={() => setIsMobileMenuOpen(true)}
                 aria-label="Open menu"
                 aria-expanded={isMobileMenuOpen}
-                className="md:hidden min-w-[44px] min-h-[44px] grid place-items-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg"
+                aria-haspopup="dialog"
+                aria-controls="provider-menu"
+                className="grid min-h-[44px] min-w-[44px] shrink-0 place-items-center rounded-lg text-gray-600 hover:bg-gray-100 md:hidden"
               >
-                <Menu className="w-5 h-5" />
+                <Menu className="h-5 w-5" aria-hidden="true" />
               </button>
+              <Link
+                href="/dashboard/provider"
+                aria-label="MitaSafi provider dashboard"
+                className="inline-flex min-h-[44px] items-center rounded-md md:hidden"
+              >
+                <Logo
+                  variant="full"
+                  color="teal"
+                  size="sm"
+                  className="max-w-full"
+                />
+              </Link>
               <div className="flex items-center gap-2">
-                <h1 className="text-lg font-semibold text-gray-900 hidden sm:block">
+                <h1 className="hidden text-lg font-semibold text-gray-900 md:block">
                   Provider Dashboard
                 </h1>
                 {profile.isVerified && (
-                  <span className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 bg-green-50 text-green-700 text-xs font-medium rounded-full border border-green-200">
+                  <span className="hidden items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 md:inline-flex">
                     <BadgeCheck className="w-3.5 h-3.5" />
                     Verified
                   </span>
@@ -349,12 +278,19 @@ export function ProviderDashboardShell({
             <div className="flex items-center gap-2">
               <Link
                 href="/dashboard/provider/messages"
-                aria-label={profile.unreadMessageCount > 0 ? `Messages, ${profile.unreadMessageCount} unread` : "Messages"}
+                aria-label={
+                  profile.unreadMessageCount > 0
+                    ? `Messages, ${profile.unreadMessageCount} unread`
+                    : "Messages"
+                }
                 className="p-2 text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg relative inline-flex items-center min-h-[44px]"
               >
                 <MessageSquare className="w-5 h-5" aria-hidden="true" />
                 {profile.unreadMessageCount > 0 && (
-                  <span aria-hidden="true" className="absolute top-1 right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold text-white bg-red-500 rounded-full">
+                  <span
+                    aria-hidden="true"
+                    className="absolute top-1 right-1 min-w-[16px] h-4 px-1 flex items-center justify-center text-[9px] font-bold text-white bg-red-500 rounded-full"
+                  >
                     {profile.unreadMessageCount > 99
                       ? "99+"
                       : profile.unreadMessageCount}
@@ -366,15 +302,232 @@ export function ProviderDashboardShell({
           </header>
 
           {/* Settings shows its own profile visibility controls. */}
-          {profile.isProfilePaused && pathname !== "/dashboard/provider/settings" && (
-            <DeactivationBanner router={router} />
-          )}
+          {profile.isProfilePaused &&
+            pathname !== "/dashboard/provider/settings" && (
+              <DeactivationBanner router={router} />
+            )}
 
           {/* Page content */}
           <main className="p-4 lg:p-6">{children}</main>
         </div>
       </div>
     </ToastProvider>
+  );
+}
+
+function ProviderNavigation({
+  pathname,
+  profile,
+  closeMenu,
+  closeButton,
+}: {
+  pathname: string;
+  profile: ProviderSidebarProfile;
+  closeMenu?: () => void;
+  closeButton?: Ref<HTMLButtonElement>;
+}) {
+  const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
+  const accountActionsId = useId();
+  const accountMenu = useRef<HTMLDivElement>(null);
+  const accountTrigger = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    if (!isProfileMenuOpen) return;
+    function handleOutsideClick(event: PointerEvent) {
+      if (!accountMenu.current?.contains(event.target as Node)) {
+        setIsProfileMenuOpen(false);
+      }
+    }
+    document.addEventListener("pointerdown", handleOutsideClick);
+    return () =>
+      document.removeEventListener("pointerdown", handleOutsideClick);
+  }, [isProfileMenuOpen]);
+
+  function followAccountLink() {
+    setIsProfileMenuOpen(false);
+    closeMenu?.();
+  }
+
+  return (
+    <>
+      <div className="flex h-16 shrink-0 items-center justify-between border-b border-gray-200 px-4">
+        <Link
+          href="/dashboard/provider"
+          onNavigate={closeMenu}
+          aria-label="MitaSafi provider dashboard"
+          className="inline-flex min-h-[44px] items-center rounded-md"
+        >
+          <Logo variant="full" color="teal" size="sm" />
+        </Link>
+        {closeMenu && (
+          <button
+            type="button"
+            ref={closeButton}
+            onClick={closeMenu}
+            aria-label="Close menu"
+            className="grid min-h-[44px] min-w-[44px] place-items-center rounded-lg text-gray-600 hover:bg-gray-100"
+          >
+            <X className="h-5 w-5" aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      <div className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-3">
+        <nav
+          aria-label="Provider navigation"
+          className="shrink-0 space-y-1 py-4"
+        >
+          {navItems.map(({ label, href, icon: Icon, badgeKey }) => {
+            const current =
+              pathname === href
+                ? "page"
+                : href !== "/dashboard/provider" &&
+                    pathname.startsWith(`${href}/`)
+                  ? "location"
+                  : undefined;
+            const unread = badgeKey ? profile[badgeKey] : 0;
+
+            return (
+              <Link
+                key={href}
+                href={href}
+                onNavigate={closeMenu}
+                aria-current={current}
+                className={cn(
+                  "flex items-center justify-between px-3 min-h-[44px] rounded-lg text-sm font-medium transition-colors motion-reduce:transition-none",
+                  current
+                    ? "bg-brand-50 text-brand-700"
+                    : "text-gray-700 hover:bg-gray-100 hover:text-gray-900",
+                )}
+              >
+                <span className="flex items-center gap-3">
+                  <Icon
+                    aria-hidden="true"
+                    className={cn(
+                      "h-5 w-5 shrink-0",
+                      current ? "text-brand-600" : "text-gray-500",
+                    )}
+                  />
+                  {label}
+                </span>
+                {unread > 0 && (
+                  <>
+                    <span className="sr-only">, {unread} unread</span>
+                    <span
+                      aria-hidden="true"
+                      className="inline-flex h-5 min-w-5 items-center justify-center rounded-full bg-red-600 px-1.5 text-[10px] font-bold text-white"
+                    >
+                      {unread > 99 ? "99+" : unread}
+                    </span>
+                  </>
+                )}
+              </Link>
+            );
+          })}
+        </nav>
+
+        <div
+          ref={accountMenu}
+          className="mt-auto shrink-0 border-t border-gray-200 py-3"
+          onKeyDown={(event) => {
+            if (event.key === "Escape" && isProfileMenuOpen) {
+              event.preventDefault();
+              setIsProfileMenuOpen(false);
+              accountTrigger.current?.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <button
+            type="button"
+            ref={accountTrigger}
+            onClick={() => setIsProfileMenuOpen((open) => !open)}
+            aria-expanded={isProfileMenuOpen}
+            aria-controls={accountActionsId}
+            className="flex min-h-[44px] w-full items-center gap-3 rounded-lg p-2 hover:bg-gray-100"
+          >
+            <span className="relative flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-brand-100">
+              {profile.avatarUrl ? (
+                <Image
+                  src={profile.avatarUrl}
+                  alt=""
+                  width={40}
+                  height={40}
+                  unoptimized
+                  className="h-10 w-10 rounded-full object-cover"
+                />
+              ) : (
+                <span
+                  aria-hidden="true"
+                  className="text-sm font-semibold text-brand-700"
+                >
+                  {profile.name.charAt(0).toUpperCase()}
+                </span>
+              )}
+              {profile.isVerified && (
+                <span
+                  aria-hidden="true"
+                  className="absolute -bottom-0.5 -right-0.5 grid h-5 w-5 place-items-center rounded-full bg-white"
+                >
+                  <BadgeCheck className="h-4 w-4 text-green-600" />
+                </span>
+              )}
+            </span>
+            <span className="min-w-0 flex-1 text-left">
+              <span className="block truncate text-sm font-medium text-gray-900">
+                {profile.name}
+              </span>
+              <span className="block truncate text-xs text-gray-600">
+                {profile.isVerified ? "Verified provider" : "Service provider"}
+              </span>
+            </span>
+            <ChevronDown
+              aria-hidden="true"
+              className={cn(
+                "h-4 w-4 shrink-0 text-gray-500 transition-transform motion-reduce:transition-none",
+                isProfileMenuOpen && "rotate-180",
+              )}
+            />
+          </button>
+          <div
+            id={accountActionsId}
+            hidden={!isProfileMenuOpen}
+            className="mt-1"
+          >
+            {[
+              {
+                label: "View Profile",
+                href: `/services/provider/${profile.providerId}`,
+                icon: Eye,
+              },
+              {
+                label: "Edit Profile",
+                href: "/dashboard/provider/profile",
+                icon: User,
+              },
+              {
+                label: "Account Settings",
+                href: "/dashboard/provider/settings",
+                icon: Settings,
+              },
+              { label: "Sign out", href: "/auth/signout", icon: LogOut },
+            ].map(({ label, href, icon: Icon }) => (
+              <Link
+                key={href}
+                href={href}
+                onNavigate={followAccountLink}
+                className={cn(
+                  "flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm hover:bg-gray-100",
+                  href === "/auth/signout" ? "text-red-700" : "text-gray-700",
+                )}
+              >
+                <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
+                {label}
+              </Link>
+            ))}
+          </div>
+        </div>
+      </div>
+    </>
   );
 }
 
