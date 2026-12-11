@@ -40,6 +40,7 @@ interface CustomerSettingsClientProps {
   initialPreferences: NotificationPreferences;
   closureRequest: AccountErasureRequest | null;
   showAccountData?: boolean;
+  signInMethods: { google: boolean; phoneLastFour: string | null };
 }
 
 // =============================================================================
@@ -50,6 +51,7 @@ export function CustomerSettingsClient({
   initialPreferences,
   closureRequest,
   showAccountData = false,
+  signInMethods,
 }: CustomerSettingsClientProps) {
   const { success: showSuccess, error: showError } = useToast();
   const [preferences, setPreferences] = useState(initialPreferences);
@@ -127,26 +129,48 @@ export function CustomerSettingsClient({
         </div>
       </section>
 
-      {/* ── Security Section ─────────────────────────────────────────────── */}
-      <section className="mb-8">
+      <section className="mb-8" aria-labelledby="sign-in-methods-heading">
         <div className="flex items-center gap-2 mb-4">
-          <Lock className="w-5 h-5 text-brand-600" />
-          <h2 className="text-lg font-semibold text-gray-900">Security</h2>
+          <Lock className="w-5 h-5 text-brand-600" aria-hidden="true" />
+          <h2
+            id="sign-in-methods-heading"
+            className="text-lg font-semibold text-gray-900"
+          >
+            Sign-in methods
+          </h2>
         </div>
         <div className="bg-white rounded-xl border border-gray-200 divide-y divide-gray-100">
+          {signInMethods.google || signInMethods.phoneLastFour ? (
+            <dl className="divide-y divide-gray-100">
+              {signInMethods.google && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4">
+                  <dt className="text-sm font-medium text-gray-900">Google</dt>
+                  <dd className="text-sm text-gray-600">Connected</dd>
+                </div>
+              )}
+              {signInMethods.phoneLastFour && (
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 p-4">
+                  <dt className="text-sm font-medium text-gray-900">
+                    Text message
+                  </dt>
+                  <dd className="text-sm text-gray-600">
+                    Number ending in {signInMethods.phoneLastFour}
+                  </dd>
+                </div>
+              )}
+            </dl>
+          ) : (
+            <p className="p-4 text-sm text-gray-600">
+              No Google account or verified mobile number is linked.
+            </p>
+          )}
           <Link
-            href="/auth/reset-password"
-            className="flex items-center justify-between p-4 hover:bg-gray-50 transition-colors"
+            href="/contact?topic=support&issue=sign-in-methods"
+            prefetch={false}
+            className="flex min-h-[44px] items-center justify-between gap-3 p-4 text-sm font-medium text-brand-700 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
           >
-            <div>
-              <p className="text-sm font-medium text-gray-900">
-                Change password
-              </p>
-              <p className="text-xs text-gray-500 mt-0.5">
-                Update your account password
-              </p>
-            </div>
-            <ChevronRight className="w-5 h-5 text-gray-400" />
+            Get help updating a sign-in method
+            <ChevronRight size={17} className="shrink-0" aria-hidden="true" />
           </Link>
         </div>
       </section>

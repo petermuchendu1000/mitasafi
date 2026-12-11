@@ -24,6 +24,26 @@ import {
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import { SITE_URL } from "@/lib/site/urls";
 
+function loginPath(
+  redirectTo: string,
+  error?: "auth_failed" | "provisioning_failed",
+): string {
+  const params = new URLSearchParams();
+  if (error) params.set("error", error);
+  if (redirectTo !== "/dashboard") params.set("redirectTo", redirectTo);
+  const query = params.toString();
+  return query ? `/login?${query}` : "/login";
+}
+
+function readPendingRedirect(value: string | undefined, fallback: string) {
+  if (!value) return fallback;
+  try {
+    return sanitizeRedirectUrl(decodeURIComponent(value), fallback);
+  } catch {
+    return fallback;
+  }
+}
+
 // Helper function to get redirect URL based on role and intent
 function getIntentBasedRedirect(
   role: UserRole,
@@ -83,16 +103,20 @@ export async function GET(request: Request) {
     const supabase = await createClient();
 
     // Exchange the code for a session
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.exchangeCodeForSession(code);
-
-    if (error) {
-      console.error("Auth callback error:", error);
-      return NextResponse.redirect(`${origin}/login?error=auth_failed`);
+    const exchange = await supabase.auth
+      .exchangeCodeForSession(code)
+      .catch(() => null);
+    if (!exchange || exchange.error) {
+      console.error(
+        "Auth callback error:",
+        exchange?.error?.code ?? "exchange_failed",
+      );
+      return NextResponse.redirect(
+        `${origin}${loginPath(redirectTo, "auth_failed")}`,
+      );
     }
 
+    const { user } = exchange.data;
     if (user) {
       // Check if user has a profile
       const { data: profileData } = await supabase
@@ -122,16 +146,10 @@ export async function GET(request: Request) {
       // Check for pending redirect URL from signup flow
       // SECURITY: Sanitize cookie-based redirects too - users can modify cookies
       const pendingRedirectCookie = cookieStore.get("pendingRedirect");
-      const pendingRedirectRaw = pendingRedirectCookie?.value
-        ? decodeURIComponent(pendingRedirectCookie.value)
-        : null;
-      const pendingRedirect = sanitizeRedirectUrl(
-        pendingRedirectRaw,
-        "/dashboard",
+      const finalRedirect = readPendingRedirect(
+        pendingRedirectCookie?.value,
+        redirectTo,
       );
-
-      // Final redirect destination - prioritize pendingRedirect cookie, then URL param, then dashboard
-      const finalRedirect = pendingRedirectRaw ? pendingRedirect : redirectTo;
 
       // pendingRole comes from a COOKIE the user can edit, and from a query
       // parameter. The previous code cast it straight to UserRole with
@@ -182,9 +200,10 @@ export async function GET(request: Request) {
         );
 
         if (provisionError) {
-          console.error("Error provisioning identity:", provisionError);
+          console.error("Error provisioning identity:", provisionError.code);
+          await supabase.auth.signOut({ scope: "local" }).catch(() => null);
           const response = NextResponse.redirect(
-            `${origin}/login?error=provisioning_failed`,
+            `${origin}${loginPath(finalRedirect, "provisioning_failed")}`,
           );
           response.cookies.delete("pendingRole");
           response.cookies.delete("pendingRedirect");
@@ -318,6 +337,11 @@ export async function GET(request: Request) {
     }
   }
 
-  // No code present - redirect to login
-  return NextResponse.redirect(`${origin}/login`);
+  const providerFailed =
+    Boolean(code) ||
+    requestUrl.searchParams.has("error") ||
+    requestUrl.searchParams.has("error_code");
+  return NextResponse.redirect(
+    `${origin}${loginPath(redirectTo, providerFailed ? "auth_failed" : undefined)}`,
+  );
 }

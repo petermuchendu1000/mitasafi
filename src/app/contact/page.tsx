@@ -3,9 +3,9 @@ import Link from "next/link";
 import { ArrowUpRight, Mail } from "lucide-react";
 import { Footer, Navbar } from "@/components/landing";
 import { Container } from "@/components/ui";
-import { CONTACT_EMAIL } from "@/lib/site/urls";
+import { CONTACT_EMAIL, SUPPORT_EMAIL } from "@/lib/site/urls";
 import { ContactForm } from "./ContactForm";
-import { parseContactTopic } from "./topics";
+import { parseContactContext } from "./topics";
 
 export const metadata: Metadata = {
   title: "Contact MitaSafi",
@@ -20,10 +20,19 @@ const contactLink =
 export default async function ContactPage({
   searchParams,
 }: {
-  searchParams: Promise<{ type?: string | string[] }>;
+  searchParams: Promise<Parameters<typeof parseContactContext>[0]>;
 }) {
-  const { type } = await searchParams;
-  const topic = parseContactTopic(type);
+  const { topic, accessIssue } = parseContactContext(await searchParams);
+  const email = topic === "support" ? SUPPORT_EMAIL : CONTACT_EMAIL;
+  const title =
+    accessIssue === "sign-in"
+      ? "Get help with sign-in"
+      : accessIssue === "sign-in-methods"
+        ? "Update a sign-in method"
+        : "Contact MitaSafi";
+  const description = accessIssue
+    ? "Tell us what happened. Use an email address you can access so support can reply."
+    : "Get help with a rental or service, or talk to us about working together.";
 
   return (
     <>
@@ -32,15 +41,18 @@ export default async function ContactPage({
         <Container size="default">
           <header className="max-w-2xl border-b border-gray-200 pb-6 sm:pb-8">
             <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-5xl">
-              Contact MitaSafi
+              {title}
             </h1>
             <p className="mt-3 max-w-lg text-base leading-relaxed text-gray-600 sm:text-lg">
-              Get help with a rental or service, or talk to us about working
-              together.
+              {description}
             </p>
           </header>
           <div className="mt-7 grid items-start gap-8 sm:mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)] lg:gap-12">
-            <ContactForm key={topic} initialTopic={topic} />
+            <ContactForm
+              key={accessIssue ?? topic}
+              initialTopic={topic}
+              accessIssue={accessIssue}
+            />
             <aside
               aria-label="Other ways to get help"
               className="space-y-5 border-t border-gray-200 pt-5 lg:border-t-0 lg:pt-0"
@@ -52,9 +64,9 @@ export default async function ContactPage({
                 >
                   Email us directly
                 </h2>
-                <a href={`mailto:${CONTACT_EMAIL}`} className={contactLink}>
+                <a href={`mailto:${email}`} className={contactLink}>
                   <Mail aria-hidden="true" className="h-4 w-4 shrink-0" />
-                  <span className="break-all">{CONTACT_EMAIL}</span>
+                  <span className="break-all">{email}</span>
                 </a>
               </section>
               <section
@@ -67,8 +79,11 @@ export default async function ContactPage({
                 >
                   Quick answers
                 </h2>
-                <Link href="/#faq" className={contactLink}>
-                  Frequently asked questions{" "}
+                <Link
+                  href={accessIssue === "sign-in" ? "/help/sign-in" : "/help"}
+                  className={contactLink}
+                >
+                  {accessIssue === "sign-in" ? "Sign-in help" : "Help centre"}{" "}
                   <ArrowUpRight
                     aria-hidden="true"
                     className="h-4 w-4 shrink-0"

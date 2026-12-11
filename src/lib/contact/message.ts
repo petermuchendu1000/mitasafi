@@ -15,6 +15,15 @@ export const contactTopicLabels: Record<ContactTopic, string> = {
   press: "Press and media",
 };
 
+export const contactAccessIssues = ["sign-in", "sign-in-methods"] as const;
+export type ContactAccessIssue = (typeof contactAccessIssues)[number];
+
+export function contactAccessPrefix(issue: ContactAccessIssue): string {
+  return issue === "sign-in"
+    ? "Account access request\n\n"
+    : "Sign-in method change request\n\n";
+}
+
 export const contactNameLimit = 120;
 export const contactEmailLimit = 254;
 export const contactMessageMin = 20;

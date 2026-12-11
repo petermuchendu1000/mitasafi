@@ -18,7 +18,10 @@ import {
 // stronger: it also blocks double-encoding, refuses /api/ and the auth routes,
 // filters query parameters, and allows /service-providers and /onboarding.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
-import { SUPPORT_EMAIL } from "@/lib/site/urls";
+import {
+  isPublicRoute,
+  isRoleIndependentAccountRoute,
+} from "@/lib/security/route-access";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
 import { trackAuthFailure, useOnboardingView } from "../onboarding-measurement";
 import {
@@ -29,6 +32,21 @@ import {
   validateKenyanPhone,
 } from "../AuthMethods";
 import styles from "../auth.module.css";
+
+type SignInFailure = {
+  issue: "google" | "callback" | "phone" | "code";
+  message: string;
+};
+
+function smsFailure(status?: number): SignInFailure {
+  return {
+    issue: "phone",
+    message:
+      status === 429
+        ? "Too many code requests. Wait a few minutes before trying again."
+        : "We couldn’t send a code. Check the number and try again.",
+  };
+}
 
 export default function LoginPage() {
   return (
@@ -53,7 +71,17 @@ function LoginPageContent() {
   const [phoneNumber, setPhoneNumber] = useState("");
   const [isLoading, setIsLoading] = useState(false);
   const [touched, setTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [failure, setFailure] = useState<SignInFailure | null>(() => {
+    const returnedError = searchParams.get("error");
+    return returnedError === "auth_failed" ||
+      returnedError === "provisioning_failed"
+      ? {
+          issue: "callback",
+          message:
+            "We couldn’t finish signing you in. Try again from this page.",
+        }
+      : null;
+  });
   const [otpSent, setOtpSent] = useState(false);
   const [otp, setOtp] = useState("");
   const [codeStatus, setCodeStatus] = useState("");
@@ -69,23 +97,17 @@ function LoginPageContent() {
   const handlePhoneChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const formatted = formatPhoneNumber(e.target.value);
     setPhoneNumber(formatted);
-    setError(null);
+    setFailure(null);
   };
 
   const handleGoogleLogin = async () => {
     if (isLoading) return;
     trackGrowth("onboarding", "signin_submit");
     setIsLoading(true);
-    setError(null);
+    setFailure(null);
 
     try {
       await measureAsync("google-oauth", async () => {
-        // Replace current history entry with the final destination
-        // This way, after OAuth, back button won't return to login page
-        if (redirectTo !== "/dashboard") {
-          window.history.replaceState({}, "", redirectTo);
-        }
-
         const { data, error } = await supabase.auth.signInWithOAuth({
           provider: "google",
           options: {
@@ -93,18 +115,27 @@ function LoginPageContent() {
           },
         });
 
-        if (error) {
-          trackAuthFailure("signin", error);
-          setError(error.message);
+        if (error || !data?.url) {
+          if (error) trackAuthFailure("signin", error);
+          else trackGrowth("onboarding", "signin_unavailable");
+          setFailure({
+            issue: "google",
+            message:
+              "We couldn’t connect to Google. Try again or use your mobile number.",
+          });
           setIsLoading(false);
-        } else if (data.url) {
+        } else {
           trackGrowth("onboarding", "signin_google_handoff");
         }
       });
       // If no error, user will be redirected to Google
     } catch {
       trackGrowth("onboarding", "signin_unavailable");
-      setError("Failed to connect to Google. Please try again.");
+      setFailure({
+        issue: "google",
+        message:
+          "We couldn’t connect to Google. Try again or use your mobile number.",
+      });
       setIsLoading(false);
     }
   };
@@ -114,7 +145,7 @@ function LoginPageContent() {
     if (isLoading) return;
     trackGrowth("onboarding", "signin_submit");
     setTouched(true);
-    setError(null);
+    setFailure(null);
 
     if (phoneValidation) {
       trackGrowth("onboarding", "signin_validation_failed");
@@ -128,18 +159,19 @@ function LoginPageContent() {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         phone: fullPhone,
+        options: { shouldCreateUser: false },
       });
 
       if (error) {
         trackAuthFailure("signin", error);
-        setError(error.message);
+        setFailure(smsFailure(error.status));
       } else {
         trackGrowth("onboarding", "signin_code_sent");
         setOtpSent(true);
       }
     } catch {
       trackGrowth("onboarding", "signin_unavailable");
-      setError("We couldn’t send a code. Please try again.");
+      setFailure(smsFailure());
     } finally {
       setIsLoading(false);
     }
@@ -150,11 +182,14 @@ function LoginPageContent() {
     if (isLoading) return;
     trackGrowth("onboarding", "signin_submit");
     setCodeStatus("");
-    setError(null);
+    setFailure(null);
 
     if (otp.length !== 6) {
       trackGrowth("onboarding", "signin_validation_failed");
-      setError("Enter the 6-digit code from your text message.");
+      setFailure({
+        issue: "code",
+        message: "Enter the 6-digit code from your text message.",
+      });
       return;
     }
 
@@ -172,7 +207,13 @@ function LoginPageContent() {
 
         if (error) {
           trackAuthFailure("signin", error);
-          setError(error.message);
+          setFailure({
+            issue: "code",
+            message:
+              error.code === "otp_expired"
+                ? "That code has expired. Request a new code."
+                : "That code didn’t work. Check the latest text or request a new code.",
+          });
         } else if (data.user) {
           // One shared read. A user with no roles is a normal state -- they
           // are browsing and saving listings -- so an empty list is not an
@@ -191,20 +232,31 @@ function LoginPageContent() {
               .single();
 
             if (!profile) {
-              // No account exists - show "no account found" message
-              // Sign out the user since they don't have an account
-              await supabase.auth.signOut();
-              trackGrowth(
-                "onboarding",
-                rolesError || (profileError && profileError.code !== "PGRST116")
-                  ? "signin_unavailable"
-                  : "signin_validation_failed",
-              );
-              setNoAccountFound(true);
+              await supabase.auth.signOut({ scope: "local" });
+              if (
+                rolesError ||
+                (profileError && profileError.code !== "PGRST116")
+              ) {
+                trackGrowth("onboarding", "signin_unavailable");
+                setFailure({
+                  issue: "callback",
+                  message:
+                    "We couldn’t open your account. Try signing in again.",
+                });
+              } else {
+                trackGrowth("onboarding", "signin_validation_failed");
+                setNoAccountFound(true);
+              }
               setOtpSent(false);
               setOtp("");
             } else {
-              // Account exists but no roles yet - go to signup to select role
+              // An existing account can finish a role-independent journey.
+              // The default destination and role-based pages still go through setup.
+              const [destination] = redirectTo.split("?", 1);
+              const canContinue =
+                isPublicRoute(destination) ||
+                isRoleIndependentAccountRoute(destination) ||
+                destination === "/saved";
               const signupUrl =
                 redirectTo !== "/dashboard"
                   ? `/signup?redirectTo=${encodeURIComponent(redirectTo)}`
@@ -213,7 +265,7 @@ function LoginPageContent() {
                 "onboarding",
                 rolesError ? "signin_unavailable" : "signin_success",
               );
-              router.push(signupUrl);
+              router.push(canContinue ? redirectTo : signupUrl);
             }
           } else {
             // Has roles - go to intended destination
@@ -222,11 +274,18 @@ function LoginPageContent() {
           }
         } else {
           trackGrowth("onboarding", "signin_unavailable");
+          setFailure({
+            issue: "code",
+            message: "Verification failed. Please try again.",
+          });
         }
       });
     } catch {
       trackGrowth("onboarding", "signin_unavailable");
-      setError("Verification failed. Please try again.");
+      setFailure({
+        issue: "code",
+        message: "Verification failed. Please try again.",
+      });
     } finally {
       setIsLoading(false);
     }
@@ -236,7 +295,7 @@ function LoginPageContent() {
     if (isLoading) return;
     trackGrowth("onboarding", "signin_submit");
     setCodeStatus("");
-    setError(null);
+    setFailure(null);
     setIsLoading(true);
 
     const cleanedPhone = phoneNumber.replace(/\D/g, "");
@@ -245,11 +304,12 @@ function LoginPageContent() {
     try {
       const { error } = await supabase.auth.signInWithOtp({
         phone: fullPhone,
+        options: { shouldCreateUser: false },
       });
 
       if (error) {
         trackAuthFailure("signin", error);
-        setError(error.message);
+        setFailure(smsFailure(error.status));
       } else {
         trackGrowth("onboarding", "signin_code_sent");
         setOtp("");
@@ -257,7 +317,7 @@ function LoginPageContent() {
       }
     } catch {
       trackGrowth("onboarding", "signin_unavailable");
-      setError("We couldn’t resend the code. Please try again.");
+      setFailure(smsFailure());
     } finally {
       setIsLoading(false);
     }
@@ -267,12 +327,20 @@ function LoginPageContent() {
     redirectTo === "/dashboard"
       ? "/signup"
       : `/signup?redirectTo=${encodeURIComponent(redirectTo)}`;
+  const helpIssue =
+    failure?.issue ??
+    (otpSent ? "phone" : noAccountFound ? "lost-phone" : null);
+  const helpParams = new URLSearchParams();
+  if (helpIssue) helpParams.set("issue", helpIssue);
+  if (redirectTo !== "/dashboard") helpParams.set("redirectTo", redirectTo);
+  const helpQuery = helpParams.toString();
+  const helpHref = helpQuery ? `/help/sign-in?${helpQuery}` : "/help/sign-in";
   const changeNumber = () => {
     setRestorePhoneFocus(true);
     setOtpSent(false);
     setOtp("");
     setCodeStatus("");
-    setError(null);
+    setFailure(null);
   };
 
   return (
@@ -310,16 +378,22 @@ function LoginPageContent() {
               Enter the 6-digit code sent to <strong>+254 {phoneNumber}</strong>
               .
             </AuthHeading>
-            {error && <AuthError id="verification-error">{error}</AuthError>}
+            {failure && (
+              <AuthError
+                id={failure.issue === "code" ? "verification-error" : undefined}
+              >
+                {failure.message}
+              </AuthError>
+            )}
             <AuthCode
               code={otp}
               busy={isLoading}
               verifyLabel="Verify and log in"
               status={codeStatus}
-              invalid={Boolean(error)}
+              invalid={failure?.issue === "code"}
               onCode={(value) => {
                 setOtp(value);
-                setError(null);
+                setFailure(null);
               }}
               onChangeNumber={changeNumber}
               onResend={handleResendOtp}
@@ -331,7 +405,7 @@ function LoginPageContent() {
             <AuthHeading title="Welcome back">
               Log in with Google or a code sent to your phone.
             </AuthHeading>
-            {error && <AuthError>{error}</AuthError>}
+            {failure && <AuthError>{failure.message}</AuthError>}
             <AuthMethods
               phone={phoneNumber}
               phoneError={phoneError}
@@ -351,12 +425,7 @@ function LoginPageContent() {
             </p>
           )}
           <p>
-            Trouble signing in?{" "}
-            <a
-              href={`mailto:${SUPPORT_EMAIL}?subject=MitaSafi%20sign-in%20help`}
-            >
-              Email support
-            </a>
+            <Link href={helpHref}>Get help signing in</Link>
           </p>
         </footer>
       </section>

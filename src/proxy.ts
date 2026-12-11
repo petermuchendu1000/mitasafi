@@ -30,7 +30,7 @@ import {
   isProtectedRoute,
   isAuthRoute,
   isAdminRoute,
-  isTenantHomeRoute,
+  isRoleIndependentAccountRoute,
 } from "@/lib/security/route-access";
 
 // =============================================================================
@@ -320,12 +320,14 @@ export async function proxy(request: NextRequest) {
   }
 
   // Check role status for authenticated users on protected routes
-  // Rent, notifications, admin and account data check access at their own
+  // Role-independent account pages and admin check access at their own
   // boundaries. Dashboard home also resolves homes for roleless renters.
   if (
-    isProtected && user && pathname !== "/dashboard" &&
-    pathname !== "/dashboard/notifications" && pathname !== "/dashboard/searches" && !isAdminRoute(pathname) &&
-    !isAccountData && !isTenantHomeRoute(pathname)
+    isProtected &&
+    user &&
+    pathname !== "/dashboard" &&
+    !isAdminRoute(pathname) &&
+    !isRoleIndependentAccountRoute(pathname)
   ) {
     perf.start("protected-route-role-check");
     // PERFORMANCE: Reuse cached roles if already fetched, otherwise fetch

@@ -189,7 +189,7 @@ export default function PrivacyPage() {
         </p>
       </LegalSection>
 
-      <LegalSection heading="8. Cookies">
+      <LegalSection heading="8. Cookies" id="cookies">
         <p>
           Cookies keep you signed in and remember your analytics preference in
           this browser. Public activity counts use the day and hour, page group,

@@ -54,13 +54,15 @@ export function LegalPage({
 /** One numbered section of a legal document. */
 export function LegalSection({
   heading,
+  id,
   children,
 }: {
   heading: string;
+  id?: string;
   children: React.ReactNode;
 }) {
   return (
-    <div className="space-y-3">
+    <div id={id} className="scroll-mt-24 space-y-3">
       <h2 className="text-xl lg:text-2xl font-bold text-gray-900">{heading}</h2>
       {children}
     </div>

@@ -4,12 +4,14 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, LoaderCircle } from "lucide-react";
 import { buttonVariants } from "@/components/ui/Button";
 import {
+  contactAccessPrefix,
   contactEmailLimit,
   contactMessageLimit,
   contactMessageMin,
   contactNameLimit,
   contactTopicLabels,
   contactTopics,
+  type ContactAccessIssue,
   type ContactTopic,
 } from "@/lib/contact/message";
 import { parseContactTopic } from "./topics";
@@ -43,7 +45,13 @@ function responseError(status: number): string {
   }
 }
 
-export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
+export function ContactForm({
+  initialTopic,
+  accessIssue,
+}: {
+  initialTopic: ContactTopic;
+  accessIssue?: ContactAccessIssue;
+}) {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<FormResult | null>(null);
   const previous = useRef<{ payload: string; requestId: string } | null>(null);
@@ -79,7 +87,9 @@ export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
     const email = String(form.get("email") ?? "")
       .trim()
       .toLowerCase();
-    const topic = parseContactTopic(form.get("topic"));
+    const topic = accessIssue
+      ? "support"
+      : parseContactTopic(form.get("topic"));
     const message = String(form.get("message") ?? "").trim();
     const website = String(form.get("website") ?? "");
     if (!name) {
@@ -96,7 +106,14 @@ export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
 
     // Keep the request ID after an uncertain result. A retry of the same
     // normalized message can pick up a receipt even if the first reply was lost.
-    const fields = { name, email, topic, message, ...(website && { website }) };
+    const fields = {
+      name,
+      email,
+      topic,
+      message,
+      ...(accessIssue && { issue: accessIssue }),
+      ...(website && { website }),
+    };
     const payload = JSON.stringify(fields);
     const controller = new AbortController();
     active.current = controller;
@@ -194,7 +211,7 @@ export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
       onSubmit={submit}
     >
       <h2 id="contact-form-heading" className="text-xl font-bold text-gray-950">
-        Send us a message
+        {accessIssue ? "Send a support request" : "Send us a message"}
       </h2>
       <fieldset disabled={pending} className="mt-6 min-w-0 space-y-5">
         <div className="grid min-w-0 gap-5 sm:grid-cols-2">
@@ -228,37 +245,48 @@ export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
             />
           </div>
         </div>
-        <div>
-          <label htmlFor="contact-topic" className={labelClass}>
-            Topic
-          </label>
-          <select
-            id="contact-topic"
-            name="topic"
-            defaultValue={initialTopic}
-            required
-            className={fieldClass}
-          >
-            {contactTopics.map((topic) => (
-              <option key={topic} value={topic}>
-                {contactTopicLabels[topic]}
-              </option>
-            ))}
-          </select>
-        </div>
+        {!accessIssue && (
+          <div>
+            <label htmlFor="contact-topic" className={labelClass}>
+              Topic
+            </label>
+            <select
+              id="contact-topic"
+              name="topic"
+              defaultValue={initialTopic}
+              required
+              className={fieldClass}
+            >
+              {contactTopics.map((topic) => (
+                <option key={topic} value={topic}>
+                  {contactTopicLabels[topic]}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
         <div>
           <label htmlFor="contact-message" className={labelClass}>
-            Message
+            {accessIssue ? "How can we help?" : "Message"}
           </label>
           <textarea
             id="contact-message"
             name="message"
             rows={6}
             minLength={contactMessageMin}
-            maxLength={contactMessageLimit}
+            maxLength={
+              contactMessageLimit -
+              (accessIssue ? contactAccessPrefix(accessIssue).length : 0)
+            }
+            aria-describedby={accessIssue ? "contact-access-note" : undefined}
             required
             className={`${fieldClass} resize-y`}
           />
+          {accessIssue && (
+            <p id="contact-access-note" className="mt-2 text-sm text-gray-600">
+              Leave out passwords and verification codes.
+            </p>
+          )}
         </div>
         <div
           className="pointer-events-none absolute h-px w-px overflow-hidden opacity-0"
@@ -292,7 +320,7 @@ export function ContactForm({ initialTopic }: { initialTopic: ContactTopic }) {
               className="h-5 w-5 motion-safe:animate-spin"
             />
           )}
-          {pending ? "Sending…" : "Send message"}
+          {pending ? "Sending…" : accessIssue ? "Send request" : "Send message"}
         </button>
       </fieldset>
     </form>

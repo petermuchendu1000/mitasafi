@@ -50,6 +50,17 @@ export default async function CustomerSettingsPage() {
   ]);
 
   const profile = profileResult.profile;
+  const google =
+    user.identities?.some((identity) => identity.provider === "google") ??
+    (user.app_metadata.provider === "google" ||
+      (Array.isArray(user.app_metadata.providers) &&
+        user.app_metadata.providers.includes("google")));
+  const verifiedPhone =
+    user.phone_confirmed_at &&
+    user.phone &&
+    /^\+?254[17]\d{8}$/.test(user.phone)
+      ? user.phone.slice(-4)
+      : null;
 
   // Build shell profile
   const shellProfile: CustomerShellProfile = {
@@ -64,6 +75,7 @@ export default async function CustomerSettingsPage() {
   return (
     <CustomerDashboardShell profile={shellProfile}>
       <CustomerSettingsClient
+        signInMethods={{ google, phoneLastFour: verifiedPhone }}
         closureRequest={closureRequest}
         showAccountData={showAccountData}
         initialPreferences={{

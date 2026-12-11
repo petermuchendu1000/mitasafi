@@ -44,6 +44,11 @@ const INTERNAL_URL = "http://0.0.0.0:3000/auth/callback";
 /** A configured origin that is deliberately not this project's domain. */
 const NEUTRAL_ORIGIN = "https://example.test";
 
+const exchangeCodeForSession = jest.fn();
+jest.mock("@/lib/supabase/server", () => ({
+  createClient: async () => ({ auth: { exchangeCodeForSession } }),
+}));
+
 /**
  * Call the route with NEXT_PUBLIC_APP_URL set to `appUrl`, and return both the
  * Location it produced and the SITE_URL that the same module graph resolved —
@@ -52,6 +57,7 @@ const NEUTRAL_ORIGIN = "https://example.test";
 async function callWith(
   appUrl: string | undefined,
   init?: RequestInit,
+  query?: URLSearchParams,
 ): Promise<{ location: string; siteUrl: string }> {
   const previous = process.env.NEXT_PUBLIC_APP_URL;
   if (appUrl === undefined) delete process.env.NEXT_PUBLIC_APP_URL;
@@ -62,7 +68,8 @@ async function callWith(
   await jest.isolateModulesAsync(async () => {
     const { GET } = await import("@/app/auth/callback/route");
     ({ SITE_URL: siteUrl } = await import("@/lib/site/urls"));
-    const response = await GET(new Request(INTERNAL_URL, init));
+    const url = query ? `${INTERNAL_URL}?${query}` : INTERNAL_URL;
+    const response = await GET(new Request(url, init));
     location = response.headers.get("location") ?? "";
   });
 
@@ -104,5 +111,49 @@ describe("auth callback redirects to the public origin", () => {
     });
     expect(location).not.toContain("evil.example");
     expect(location).toBe(`${NEUTRAL_ORIGIN}/login`);
+  });
+
+  it("preserves the safe destination and redacts provider cancellation details", async () => {
+    const { location } = await callWith(
+      NEUTRAL_ORIGIN,
+      undefined,
+      new URLSearchParams({
+        error: "access_denied",
+        error_description: "private diagnostic",
+        redirectTo: "/properties?location=juja",
+      }),
+    );
+    const destination = new URL(location);
+    expect(destination.origin).toBe(NEUTRAL_ORIGIN);
+    expect(destination.pathname).toBe("/login");
+    expect(Object.fromEntries(destination.searchParams)).toEqual({
+      error: "auth_failed",
+      redirectTo: "/properties?location=juja",
+    });
+  });
+
+  it("preserves the safe destination after a session exchange fails", async () => {
+    const log = jest.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      exchangeCodeForSession.mockRejectedValueOnce(
+        new Error("private diagnostic"),
+      );
+      const { location } = await callWith(
+        NEUTRAL_ORIGIN,
+        undefined,
+        new URLSearchParams({
+          code: "short-lived-code",
+          redirectTo: "/dashboard/searches",
+        }),
+      );
+      const destination = new URL(location);
+      expect(destination.pathname).toBe("/login");
+      expect(Object.fromEntries(destination.searchParams)).toEqual({
+        error: "auth_failed",
+        redirectTo: "/dashboard/searches",
+      });
+    } finally {
+      log.mockRestore();
+    }
   });
 });

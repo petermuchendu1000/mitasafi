@@ -49,6 +49,21 @@ describe('isPublicRoute', () => {
   });
 });
 
+describe('public help routes', () => {
+  it.each(['/help', '/help/sign-in', '/help/listing-tips', '/safety', '/tenant-rights', '/auth/reset-password'])(
+    'is reachable before signing in at %s',
+    (pathname) => {
+      expect(isPublicRoute(pathname)).toBe(true);
+      expect(isProtectedRoute(pathname)).toBe(false);
+    },
+  );
+
+  it.each(['/helpdesk', '/safety-check', '/auth/reset-password-extra'])(
+    'does not match adjacent path %s',
+    (pathname) => expect(isPublicRoute(pathname)).toBe(false),
+  );
+});
+
 describe('isProtectedRoute', () => {
   it('covers every authenticated area', () => {
     expect(protectedRoutes).toContain('/dashboard');

@@ -18,28 +18,16 @@ const footerLinks = {
       { label: "Home Services", href: "/services" },
       { label: "For Landlords", href: "/landlords" },
       { label: "For Service Providers", href: "/service-providers" },
-      { label: "Pricing", href: "/#pricing" },
-      { label: "Mobile App", href: "/app" },
-    ],
-  },
-  company: {
-    title: "Company",
-    links: [
-      { label: "About Us", href: "/about" },
-      { label: "Careers", href: "/careers" },
-      { label: "Blog", href: "/blog" },
-      { label: "Press", href: "/press" },
-      { label: "Contact", href: "/contact" },
     ],
   },
   resources: {
-    title: "Resources",
+    title: "Support",
     links: [
       { label: "Help Center", href: "/help" },
       { label: "Tenant Guide", href: "/guides/tenants" },
-      { label: "Landlord Guide", href: "/guides/landlords" },
+      { label: "Listing Tips", href: "/help/listing-tips" },
       { label: "Safety Tips", href: "/safety" },
-      { label: "API Documentation", href: "/developers" },
+      { label: "Contact", href: "/contact" },
     ],
   },
   legal: {
@@ -48,7 +36,7 @@ const footerLinks = {
       { label: "Privacy Policy", href: "/privacy" },
       { label: "Analytics preference", href: "/privacy#measurement" },
       { label: "Terms of Service", href: "/terms" },
-      { label: "Cookie Policy", href: "/cookies" },
+      { label: "Cookies", href: "/privacy#cookies" },
       { label: "Tenant Rights", href: "/tenant-rights" },
     ],
   },
@@ -82,7 +70,7 @@ export function Footer() {
     <footer className="bg-gray-900 text-white">
       {/* Main Footer */}
       <Container className="py-16 lg:py-20">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-8 lg:gap-12">
+        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 lg:gap-12">
           {/* Brand Column */}
           <div className="col-span-2 md:col-span-3 lg:col-span-2">
             <Logo variant="full" color="white" size="sm" />

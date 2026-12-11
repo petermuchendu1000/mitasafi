@@ -15,9 +15,8 @@
  *   most of the broken ones lived. This scans BOTH, because missing one form
  *   is the mistake that made the audit wrong the first time.
  *
- * KNOWN_MISSING is a budget, not a suppression list. It fails in both
- * directions: a new broken link fails the build, and a link that has since
- * been fixed but is still listed also fails, so the list cannot rot.
+ * All formerly missing destinations have either been built or removed from
+ * navigation. Every linked path now needs a real route.
  */
 
 import fs from "fs";
@@ -25,27 +24,6 @@ import path from "path";
 
 const root = process.cwd();
 const APP = "src/app";
-
-/**
- * Routes still linked but not yet built, as of the commit that added this
- * test. Remove an entry when you add the page. Do not add to this list to
- * silence a failure — build the page, or remove the link.
- */
-const KNOWN_MISSING: ReadonlyArray<string> = [
-  "/about",
-  "/app",
-  "/auth/reset-password",
-  "/blog",
-  "/careers",
-  "/cookies",
-  "/developers",
-  "/guides/landlords",
-  "/help",
-  "/help/listing-tips",
-  "/press",
-  "/safety",
-  "/tenant-rights",
-];
 
 /** Every route the app serves: pages and route handlers alike. */
 function existingRoutes(dir = APP, acc: string[] = []): string[] {
@@ -145,26 +123,26 @@ describe("internal links resolve to real routes", () => {
     }
   });
 
-  it("no internal link is broken outside the known-missing budget", () => {
-    const known = new Set(KNOWN_MISSING);
-    const unexpected: string[] = [];
-    for (const [href, files] of links) {
-      if (matches(href) || known.has(href)) continue;
-      unexpected.push(`${href}  <- ${[...new Set(files)].join(", ")}`);
+  it("has real destinations for account access, support, and safety", () => {
+    for (const route of [
+      "/auth/reset-password",
+      "/help",
+      "/help/listing-tips",
+      "/help/sign-in",
+      "/safety",
+      "/tenant-rights",
+    ]) {
+      expect({ route, exists: matches(route) }).toEqual({
+        route,
+        exists: true,
+      });
     }
-    expect(unexpected).toEqual([]);
   });
 
-  it("the known-missing list has no stale entries", () => {
-    // A route that now exists must be removed from the budget, or the list
-    // stops being evidence of anything.
-    const stale = KNOWN_MISSING.filter((r) => matches(r));
-    expect(stale).toEqual([]);
-  });
-
-  it("every known-missing entry is actually still linked somewhere", () => {
-    // If nothing links to it any more, the entry is dead weight.
-    const orphaned = KNOWN_MISSING.filter((r) => !links.has(r));
-    expect(orphaned).toEqual([]);
+  it("resolves every internal route linked in source", () => {
+    const unresolved = [...links]
+      .filter(([href]) => !matches(href))
+      .map(([href, files]) => href + " <- " + [...new Set(files)].join(", "));
+    expect(unresolved).toEqual([]);
   });
 });

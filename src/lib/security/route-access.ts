@@ -7,10 +7,11 @@
  * matched with startsWith(), so every pathname matched, every route was
  * treated as public, and the proxy's protected-route branch was unreachable.
  *
- * '/' MUST be compared exactly. Every other entry is a path prefix.
+ * '/' MUST be compared exactly. Every other entry matches at a path boundary.
  */
 
 import { tenantHomePath } from "@/lib/tenant/account-link";
+import { accountDataPath } from "@/lib/account-data/options";
 
 /** Routes requiring an authenticated session. */
 export const protectedRoutes = ['/dashboard', '/settings', '/admin'] as const;
@@ -20,7 +21,7 @@ export const authRoutes = ['/login', '/signup'] as const;
 
 /**
  * Routes that never need a role lookup. '/' is exact-match only; the rest are
- * prefixes. Note the proxy's own matcher already excludes static assets and
+ * path prefixes. Note the proxy's own matcher already excludes static assets and
  * `api/`, so `/api/` here is belt-and-braces.
  */
 export const publicRoutes = [
@@ -32,6 +33,10 @@ export const publicRoutes = [
   '/service-providers',
   '/landlords',
   '/contact',
+  '/help',
+  '/safety',
+  '/tenant-rights',
+  '/auth/reset-password',
   '/search-alerts/manage',
   '/listing-waitlist/manage',
   '/api/',
@@ -40,11 +45,15 @@ export const publicRoutes = [
 
 /**
  * True when the path needs no role lookup.
- * '/' matches only itself; all other entries match as prefixes.
+ * '/' matches only itself; all other entries match at a path boundary.
  */
 export function isPublicRoute(pathname: string): boolean {
   if (pathname === '/') return true;
-  return publicRoutes.some((route) => route !== '/' && pathname.startsWith(route));
+  return publicRoutes.some(
+    (route) =>
+      route !== '/' &&
+      (pathname === route || pathname.startsWith(route.endsWith('/') ? route : route + '/')),
+  );
 }
 
 /** True when the path requires an authenticated session. */
@@ -65,4 +74,14 @@ export function isAdminRoute(pathname: string): boolean {
 /** Rent pages authorize access to a home separately from marketplace roles. */
 export function isTenantHomeRoute(pathname: string): boolean {
   return pathname === tenantHomePath || pathname.startsWith(`${tenantHomePath}/`);
+}
+
+/** These pages check session and resource ownership without a marketplace role. */
+export function isRoleIndependentAccountRoute(pathname: string): boolean {
+  return (
+    pathname === '/dashboard/notifications' ||
+    pathname === '/dashboard/searches' ||
+    pathname === accountDataPath ||
+    isTenantHomeRoute(pathname)
+  );
 }

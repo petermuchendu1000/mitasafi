@@ -166,6 +166,8 @@ nothing points at the live project.
 
 `POST /api/contact` records a private submission and returns its reference after the database commits. The page keeps an unchanged draft on the same request ID when a reply is lost. Support messages go to the configured support inbox. Other topics go to the configured contact inbox. Operators reply to the visitor’s address through `Reply-To`.
 
+Sign-in and sign-in method cases go to Support through the same private queue. Each has a heading in the stored message and the same reference shown to the person submitting it. Receipt confirms intake. Route any account change to authorized Support for identity verification. Use the reply address to contact the visitor and the reference to find the request. Keep passwords and one-time codes out of the case.
+
 The app attempts delivery after the response. `contact-delivery.yml` calls the bearer-protected worker every five minutes to retry messages still due and run queue cleanup. It uses the existing `SITE_URL` and `CRON_SECRET` GitHub secrets. The deployed app needs the matching `CRON_SECRET`, `RESEND_API_KEY`, and the public-contact migration. Verify the forwarding rules for both configured inboxes during rollout.
 
 `sent` counts messages accepted by Resend. The mail body and the `contact_reference` tag carry the visitor’s reference for investigation. `queued` counts messages scheduled for another attempt. `failed`, `expired`, and storage errors fail the scheduled run, which reports aggregate counts. An authorized operator can inspect the private queue by reference and handle a terminal failure after checking provider evidence.

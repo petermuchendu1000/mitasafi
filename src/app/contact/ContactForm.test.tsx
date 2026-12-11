@@ -1,6 +1,6 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
 import { ContactForm } from "./ContactForm";
-import { parseContactTopic } from "./topics";
+import { parseContactContext, parseContactTopic } from "./topics";
 
 const firstId = "148964ea-5905-4a3c-9d9b-e50578d5294d";
 const nextId = "e0eafefd-3dc0-4ff9-9e29-78a91276d35c";
@@ -198,4 +198,59 @@ it("releases a stalled submission and retains its draft after the timeout", asyn
   } finally {
     jest.useRealTimers();
   }
+});
+
+it("keeps old topic links and only recognizes an explicit access support request", () => {
+  expect(parseContactContext({ type: "enterprise" })).toEqual({
+    topic: "enterprise",
+    accessIssue: undefined,
+  });
+  expect(parseContactContext({ topic: "support", issue: "sign-in" })).toEqual({
+    topic: "support",
+    accessIssue: "sign-in",
+  });
+  expect(
+    parseContactContext({ topic: "support", issue: "sign-in-methods" })
+      .accessIssue,
+  ).toBe("sign-in-methods");
+  expect(
+    parseContactContext({ topic: "enterprise", issue: "sign-in" }).accessIssue,
+  ).toBeUndefined();
+  expect(
+    parseContactContext({ topic: ["support", "press"], issue: "sign-in" })
+      .accessIssue,
+  ).toBeUndefined();
+});
+
+it("sends an access case through support and waits for its durable reference", async () => {
+  jest.mocked(fetch).mockResolvedValueOnce({
+    status: 202,
+    json: async () => ({ reference: firstId }),
+  } as Response);
+
+  render(<ContactForm initialTopic="support" accessIssue="sign-in" />);
+  expect(screen.queryByLabelText("Topic")).toBeNull();
+  expect(screen.getByLabelText("How can we help?")).toHaveAccessibleDescription(
+    "Leave out passwords and verification codes.",
+  );
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Sample Contact" },
+  });
+  fireEvent.change(screen.getByLabelText("Email address"), {
+    target: { value: "person@example.invalid" },
+  });
+  fireEvent.change(screen.getByLabelText("How can we help?"), {
+    target: { value: "I can no longer receive texts at the old number." },
+  });
+  fireEvent.submit(
+    screen.getByRole("form", { name: "Send a support request" }),
+  );
+  expect(
+    await screen.findByRole("heading", { name: "Message received" }),
+  ).toHaveFocus();
+  expect(posted(0)).toMatchObject({
+    topic: "support",
+    issue: "sign-in",
+    message: "I can no longer receive texts at the old number.",
+  });
 });

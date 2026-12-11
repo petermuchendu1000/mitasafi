@@ -273,3 +273,45 @@ test("the scheduler still runs the retention sweep when mail is unconfigured", a
   expect(rpc).toHaveBeenCalledWith("claim_due_public_contact", { p_limit: 0 });
   expect(transport).not.toHaveBeenCalled();
 });
+
+test.each([
+  ["sign-in", "Account access request"],
+  ["sign-in-methods", "Sign-in method change request"],
+])(
+  "stores %s cases in the existing private support queue",
+  async (issue, heading) => {
+    const response = await send(
+      JSON.stringify({
+        ...valid,
+        topic: "support",
+        issue,
+        message: "My previous phone number no longer receives text messages.",
+      }),
+    );
+    expect(response.status).toBe(202);
+    expect(await response.json()).toEqual({ reference: requestId });
+    expect(rpc).toHaveBeenCalledWith(
+      "submit_public_contact",
+      expect.objectContaining({
+        p_submission_id: requestId,
+        p_topic: "support",
+        p_message:
+          heading +
+          "\n\nMy previous phone number no longer receives text messages.",
+      }),
+    );
+  },
+);
+
+test("rejects unsupported issue labels, incorrect routing and overlong queue messages", async () => {
+  for (const fields of [
+    { topic: "support", issue: "lost-password" },
+    { topic: "enterprise", issue: "sign-in" },
+    { topic: "support", issue: "sign-in", message: "x".repeat(4000) },
+  ]) {
+    const response = await send(JSON.stringify({ ...valid, ...fields }));
+    expect(response.status).toBe(422);
+  }
+  expect(rpc).not.toHaveBeenCalled();
+  expect(afterResponse).not.toHaveBeenCalled();
+});

@@ -91,19 +91,16 @@ function verifyCode(name: string) {
 
 beforeEach(() => {
   jest.clearAllMocks();
+  for (const key of [...params.keys()]) params.delete(key);
   auth.signInWithOtp.mockReset().mockResolvedValue({ error: null });
-  auth.verifyOtp
-    .mockReset()
-    .mockResolvedValue({
-      data: { user: { id: "private-user-id", email: "private@example.test" } },
-      error: null,
-    });
-  auth.signInWithOAuth
-    .mockReset()
-    .mockResolvedValue({
-      data: { url: "https://example.test/private-redirect" },
-      error: null,
-    });
+  auth.verifyOtp.mockReset().mockResolvedValue({
+    data: { user: { id: "private-user-id", email: "private@example.test" } },
+    error: null,
+  });
+  auth.signInWithOAuth.mockReset().mockResolvedValue({
+    data: { url: "https://example.test/private-redirect" },
+    error: null,
+  });
   single
     .mockReset()
     .mockResolvedValue({ data: { id: "private-user-id" }, error: null });
@@ -128,8 +125,16 @@ test("login records view once, missing number, SMS send and resend, and final su
   ]);
 
   await requestCode();
+  expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+    phone: "+254712345678",
+    options: { shouldCreateUser: false },
+  });
   fireEvent.click(screen.getByRole("button", { name: "Resend code" }));
   await screen.findByText("We sent a new code.");
+  expect(auth.signInWithOtp).toHaveBeenLastCalledWith({
+    phone: "+254712345678",
+    options: { shouldCreateUser: false },
+  });
   verifyCode("Verify and log in");
   await waitFor(() => expect(router.push).toHaveBeenCalledWith("/signup"));
 
@@ -155,7 +160,12 @@ test("login rejected code and unavailable service stay separate", async () => {
   render(<LoginPage />);
   await requestCode();
   verifyCode("Verify and log in");
-  await screen.findByText("Invalid code");
+  await screen.findByText(
+    "That code didn’t work. Check the latest text or request a new code.",
+  );
+  expect(
+    screen.getByRole("link", { name: "Get help signing in" }),
+  ).toHaveAttribute("href", "/help/sign-in?issue=code");
   verifyCode("Verify and log in");
   await screen.findByText("Verification failed. Please try again.");
   expect(events()).toEqual([
@@ -168,6 +178,113 @@ test("login rejected code and unavailable service stay separate", async () => {
     "signin_unavailable",
   ]);
   expect(router.push).not.toHaveBeenCalled();
+});
+
+test("login links to routine and contextual help with a validated return path", async () => {
+  params.set("redirectTo", "/properties?location=juja");
+  render(<LoginPage />);
+  const help = () => screen.getByRole("link", { name: "Get help signing in" });
+  expect(help()).toHaveAttribute(
+    "href",
+    "/help/sign-in?redirectTo=%2Fproperties%3Flocation%3Djuja",
+  );
+
+  await requestCode();
+  expect(help()).toHaveAttribute(
+    "href",
+    "/help/sign-in?issue=phone&redirectTo=%2Fproperties%3Flocation%3Djuja",
+  );
+});
+
+test.each([
+  "/properties?location=juja",
+  "/saved",
+  "/dashboard/searches",
+  "/dashboard/notifications",
+  "/dashboard/rent/utilities",
+])(
+  "an existing roleless phone account can continue to %s",
+  async (destination) => {
+    params.set("redirectTo", destination);
+    render(<LoginPage />);
+    await requestCode();
+    verifyCode("Verify and log in");
+    await waitFor(() => expect(router.push).toHaveBeenCalledWith(destination));
+  },
+);
+
+test.each([
+  "/dashboard/provider/settings",
+  "/dashboard/searches-internal",
+  "/dashboard/rentals",
+])(
+  "a roleless phone account still goes through role setup before %s",
+  async (destination) => {
+    params.set("redirectTo", destination);
+    render(<LoginPage />);
+    await requestCode();
+    verifyCode("Verify and log in");
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith(
+        "/signup?redirectTo=" + encodeURIComponent(destination),
+      ),
+    );
+  },
+);
+
+test("login surfaces a callback failure and never carries an outside redirect into support", () => {
+  const warn = jest.spyOn(console, "warn").mockImplementation(() => {});
+  try {
+    params.set("error", "auth_failed");
+    params.set("redirectTo", "//example.invalid/path");
+    render(<LoginPage />);
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "We couldn’t finish signing you in.",
+    );
+    expect(
+      screen.getByRole("link", { name: "Get help signing in" }),
+    ).toHaveAttribute("href", "/help/sign-in?issue=callback");
+  } finally {
+    warn.mockRestore();
+  }
+});
+
+test("phone rate limits use friendly recovery without repeating server diagnostics", async () => {
+  auth.signInWithOtp.mockResolvedValueOnce({
+    error: { status: 429, message: "Provider diagnostic" },
+  });
+  render(<LoginPage />);
+  fillPhone();
+  fireEvent.click(screen.getByRole("button", { name: "Text me a code" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "Wait a few minutes",
+  );
+  expect(screen.queryByText("Provider diagnostic")).not.toBeInTheDocument();
+  expect(
+    screen.getByRole("link", { name: "Get help signing in" }),
+  ).toHaveAttribute("href", "/help/sign-in?issue=phone");
+});
+
+test("Google failure keeps the person on login and offers Google recovery", async () => {
+  params.set("redirectTo", "/dashboard/settings");
+  auth.signInWithOAuth.mockResolvedValueOnce({
+    data: { url: null },
+    error: { message: "Internal detail" },
+  });
+  const locationBefore = window.location.href;
+  render(<LoginPage />);
+  fireEvent.click(screen.getByRole("button", { name: "Continue with Google" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn’t connect to Google.",
+  );
+  expect(screen.queryByText("Internal detail")).not.toBeInTheDocument();
+  expect(window.location.href).toBe(locationBefore);
+  expect(
+    screen.getByRole("link", { name: "Get help signing in" }),
+  ).toHaveAttribute(
+    "href",
+    "/help/sign-in?issue=google&redirectTo=%2Fdashboard%2Fsettings",
+  );
 });
 
 test.each([
@@ -234,12 +351,10 @@ test("signup provisioning failure produces unavailable without an account ready 
 });
 
 test("provider setup counts native invalid submit once, save failure and success without choice values", async () => {
-  jest
-    .mocked(setProviderType)
-    .mockResolvedValueOnce({
-      success: false,
-      error: "Private action diagnostic",
-    });
+  jest.mocked(setProviderType).mockResolvedValueOnce({
+    success: false,
+    error: "Private action diagnostic",
+  });
   render(
     <StrictMode>
       <ProviderTypeForm redirectTo="/dashboard/provider/private-destination" />

@@ -2,6 +2,8 @@ import { after } from "next/server";
 import { z } from "zod";
 import { dispatchPublicContact } from "@/lib/contact/delivery";
 import {
+  contactAccessIssues,
+  contactAccessPrefix,
   contactEmailLimit,
   contactMessageLimit,
   contactMessageMin,
@@ -9,7 +11,7 @@ import {
   contactTopics,
 } from "@/lib/contact/message";
 import { createRateLimiter, getClientIp } from "@/lib/security/rate-limit";
-import { SITE_URL } from "@/lib/site/urls";
+import { trustedBrowserRequest } from "@/lib/security/browser-json";
 import { createAdminClient } from "@/lib/supabase/admin";
 
 export const runtime = "nodejs";
@@ -45,6 +47,7 @@ const payload = z
       .email()
       .transform((email) => email.toLowerCase()),
     topic: z.enum(contactTopics),
+    issue: z.enum(contactAccessIssues).optional(),
     message: z
       .string()
       .trim()
@@ -53,7 +56,14 @@ const payload = z
       .refine((message) => !message.includes("\0")),
     website: z.string().trim().max(0).optional(),
   })
-  .strict();
+  .strict()
+  .refine(
+    ({ issue, topic, message }) =>
+      !issue ||
+      (topic === "support" &&
+        contactAccessPrefix(issue).length + message.length <=
+          contactMessageLimit),
+  );
 const submission = z.object({
   status: z.enum(["received", "conflict", "rate_limited", "invalid"]),
 });
@@ -109,12 +119,7 @@ const limited = {
 };
 
 export async function POST(request: Request) {
-  const origin = request.headers.get("origin");
-  const fetchSite = request.headers.get("sec-fetch-site");
-  if (
-    (fetchSite && fetchSite !== "same-origin") ||
-    (origin && origin !== new URL(request.url).origin && origin !== SITE_URL)
-  ) {
+  if (!trustedBrowserRequest(request)) {
     return reply({ error: "Open the contact page and try again." }, 403);
   }
   if (
@@ -140,7 +145,7 @@ export async function POST(request: Request) {
   if (!parsed.success) return reply(invalid, 422);
   if (!process.env.RESEND_API_KEY?.trim()) return reply(unavailable, 503);
 
-  const { requestId, name, email, topic, message } = parsed.data;
+  const { requestId, name, email, topic, issue, message } = parsed.data;
   try {
     const stored = await createAdminClient()
       .rpc("submit_public_contact", {
@@ -148,7 +153,7 @@ export async function POST(request: Request) {
         p_topic: topic,
         p_name: name,
         p_email: email,
-        p_message: message,
+        p_message: issue ? contactAccessPrefix(issue) + message : message,
       })
       .abortSignal(AbortSignal.timeout(4_000));
     const result = submission.safeParse(stored.data);
