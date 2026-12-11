@@ -8,12 +8,14 @@ import {
   refundEvidenceId,
   refundEvidencePhone,
 } from "@/lib/payments/deposit-refund-evidence";
+import { getDepositRefundMonitoringAccounts } from "@/lib/payments/deposit-refund-monitoring-config";
 import {
   palplussRefundDispatcher,
   type PalplussApprovalNotSent,
   type PalplussDirectRefundRejection,
   type RefundDispatchResult,
 } from "@/lib/payments/palpluss-deposit-refund-dispatch";
+import { openPalplussDepositRefundRead } from "@/lib/payments/palpluss-deposit-refund-read";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -74,13 +76,15 @@ type Result =
   | "non_send_evidence"
   | "rechecked"
   | "error";
+type JobResult = Result | "monitor_check_failed";
 type Admin = ReturnType<typeof createAdminClient>;
 
 async function handleJob(
   admin: Admin,
   account: DepositRefundDispatchAccount,
   job: Job,
-): Promise<Result> {
+  monitorApiKey: string | undefined,
+): Promise<JobResult> {
   const identity = {
     p_merchant_id: account.merchantId,
     p_provider_key_id: account.keyId,
@@ -143,8 +147,15 @@ async function handleJob(
       );
     }
 
-    const preflight = await provider.prepare(job);
+    const [preflight, monitor] = await Promise.all([
+      provider.prepare(job),
+      monitorApiKey ? openPalplussDepositRefundRead(monitorApiKey, fetch) : null,
+    ]);
     if (preflight !== "ready") return await save({ outcome: preflight });
+    if (!monitor) {
+      const deferred = await save({ outcome: "deferred" });
+      return deferred === "deferred" ? "monitor_check_failed" : deferred;
+    }
 
     const authorized = await admin
       .rpc("begin_lease_deposit_refund_dispatch", identity)
@@ -176,7 +187,10 @@ async function handleJob(
   }
 }
 
-async function handleAccount(account: DepositRefundDispatchAccount) {
+async function handleAccount(
+  account: DepositRefundDispatchAccount,
+  monitorApiKey: string | undefined,
+) {
   const admin = createAdminClient();
   const response = await admin
     .rpc("claim_lease_deposit_refund_dispatch", {
@@ -189,7 +203,7 @@ async function handleAccount(account: DepositRefundDispatchAccount) {
   if (response.error || !claims.success)
     throw new Error("Dispatch claims unavailable");
   return Promise.all(
-    claims.data.jobs.map((job) => handleJob(admin, account, job)),
+    claims.data.jobs.map((job) => handleJob(admin, account, job, monitorApiKey)),
   );
 }
 
@@ -206,7 +220,15 @@ export async function POST(request: Request) {
   const accounts = getDepositRefundDispatchAccounts();
   if (!accounts.length)
     return reply({ success: false, code: "dispatch_unavailable" }, 503);
-  const results = await Promise.allSettled(accounts.map(handleAccount));
+  const monitoring = getDepositRefundMonitoringAccounts();
+  const results = await Promise.allSettled(
+    accounts.map((account) =>
+      handleAccount(
+        account,
+        monitoring?.find((monitor) => monitor.merchantId === account.merchantId)?.apiKey,
+      ),
+    ),
+  );
   const outcomes: Record<Result, number> = {
     submitted: 0,
     pending_approval: 0,
@@ -218,13 +240,30 @@ export async function POST(request: Request) {
     error: 0,
   };
   let failedAccounts = 0;
+  let failedMonitorChecks = 0;
   for (const result of results) {
-    if (result.status === "rejected") failedAccounts++;
-    else for (const outcome of result.value) outcomes[outcome]++;
+    if (result.status === "rejected") {
+      failedAccounts++;
+      continue;
+    }
+    for (const outcome of result.value) {
+      if (outcome === "monitor_check_failed") {
+        failedMonitorChecks++;
+        outcomes.deferred++;
+      } else {
+        outcomes[outcome]++;
+      }
+    }
   }
-  const success = !failedAccounts && !outcomes.error;
+  const success = !failedAccounts && !outcomes.error && !failedMonitorChecks;
   return reply(
-    { success, accounts: accounts.length, failedAccounts, outcomes },
+    {
+      success,
+      accounts: accounts.length,
+      failedAccounts,
+      failedMonitorChecks,
+      outcomes,
+    },
     success ? 200 : 503,
   );
 }

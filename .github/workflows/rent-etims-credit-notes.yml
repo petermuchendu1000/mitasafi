@@ -14,11 +14,7 @@ concurrency:
 
 jobs:
   process:
-    # OFF until an eTIMS connector exists, for the same reason as rent-etims:
-    # a dispatched run answered 503 "Couldn't process rent tax credit notes."
-    # It shares RENT_ETIMS_CONNECTOR_URL and RENT_ETIMS_CONNECTOR_TOKEN, and
-    # a credit note needs an issued eTIMS invoice to reverse, so this one is
-    # pointless until rent-etims works. Enable it with, or after, that one.
+    # The app host requires its own true opt-in. A correction uses its original issuer.
     if: vars.RENT_ETIMS_CREDIT_NOTES_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -35,7 +31,7 @@ jobs:
             result=$(curl --silent --show-error --max-time 25 \
               --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
               "${SITE_URL%/}/api/cron/rent-etims-credit-notes")
-            jq '{checked, issued, processing, review, unrecorded}' <<< "$result"
+            jq '{code, checked, issued, processing, review, unrecorded}' <<< "$result"
             jq -e '.success == true' <<< "$result" > /dev/null
             if ! jq -e '.anotherBatchMayBeAvailable == true' <<< "$result" > /dev/null; then
               break

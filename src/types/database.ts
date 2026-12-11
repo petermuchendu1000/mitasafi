@@ -8382,6 +8382,10 @@ export type Database = {
         Args: { p_actor_id: string; p_limit?: number; p_offset?: number };
         Returns: Json;
       };
+      inspect_rent_etims_pilot_lease: {
+        Args: { p_lease_id: string };
+        Returns: Json;
+      };
       get_tenant_rent_etims: {
         Args: { p_actor_id: string; p_bill_id: string };
         Returns: Json;
@@ -8723,6 +8727,10 @@ export type Database = {
           p_authorization_token: string;
         };
         Returns: Json;
+      };
+      inspect_lease_deposit_refund_pilot_source: {
+        Args: { p_merchant_id: string };
+        Returns: string;
       };
       cancel_lease_deposit_refund_authorization: {
         Args: { p_actor_id: string; p_authorization_id: string };

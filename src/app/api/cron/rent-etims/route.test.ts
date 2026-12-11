@@ -54,7 +54,7 @@ function fromDb(data: unknown, error?: unknown) {
 }
 
 beforeEach(() => {
-  process.env = { ...sourceEnv, CRON_SECRET: secret };
+  process.env = { ...sourceEnv, CRON_SECRET: secret, RENT_ETIMS_ENABLED: "true" };
   mockRpc.mockReset();
   jest.mocked(getRentEtimsConnector).mockReset().mockReturnValue(connector);
   jest.mocked(processRentEtimsInvoice).mockReset();
@@ -63,6 +63,30 @@ beforeEach(() => {
 afterEach(() => {
   process.env = sourceEnv;
 });
+
+test.each([undefined, "false", "TRUE"])(
+  "keeps a direct worker request paused unless invoice processing is enabled (%s)",
+  async (flag) => {
+    if (flag === undefined) delete process.env.RENT_ETIMS_ENABLED;
+    else process.env.RENT_ETIMS_ENABLED = flag;
+    process.env.RENT_ETIMS_CREDIT_NOTES_ENABLED = "true";
+    mockRpc
+      .mockReturnValueOnce(fromDb({ queued: 1, remaining: false }))
+      .mockReturnValueOnce(fromDb([invoice]))
+      .mockReturnValueOnce(fromDb({ state: "processing" }));
+    jest.mocked(processRentEtimsInvoice).mockResolvedValue({ outcome: "pending" });
+
+    const response = await POST(request());
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      success: false,
+      code: "worker_disabled",
+    });
+    expect(getRentEtimsConnector).not.toHaveBeenCalled();
+    expect(processRentEtimsInvoice).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
+  },
+);
 
 test("unauthorized or unconfigured runs leave invoice intents untouched", async () => {
   expect((await POST(request(false))).status).toBe(401);

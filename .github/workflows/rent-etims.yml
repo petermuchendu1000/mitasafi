@@ -14,18 +14,7 @@ concurrency:
 
 jobs:
   process:
-    # OFF until an eTIMS connector exists. This gate was briefly inverted like
-    # the others and reverted after a dispatched run failed: the endpoint
-    # answered 503 "Couldn't process rent tax invoices."
-    #
-    # getRentEtimsConnector (src/lib/tax/rent-etims-provider.ts:102) needs
-    # RENT_ETIMS_CONNECTOR_URL and RENT_ETIMS_CONNECTOR_TOKEN. Neither is set
-    # as a Fly secret, and outside this workflow the pair appears only in
-    # src/lib/tax/rent-etims-provider.test.ts, so the bridge service they
-    # point at has not been stood up yet. This is a missing service, not a
-    # missing setting.
-    #
-    # Deploy the connector, set both secrets, then flip this to != 'false'.
+    # The app host requires its own true opt-in and an approved connector.
     if: vars.RENT_ETIMS_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 4
@@ -42,7 +31,7 @@ jobs:
             result=$(curl --silent --show-error --max-time 35 \
               --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
               "${SITE_URL%/}/api/cron/rent-etims")
-            jq '{queued, checked, issued, processing, review, unrecorded}' <<< "$result"
+            jq '{code, queued, checked, issued, processing, review, unrecorded}' <<< "$result"
             jq -e '.success == true' <<< "$result" > /dev/null
             if ! jq -e '.anotherBatchMayBeAvailable == true' <<< "$result" > /dev/null; then
               break

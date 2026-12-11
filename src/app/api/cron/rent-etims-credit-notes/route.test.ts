@@ -51,7 +51,11 @@ const run = (authorized = true) =>
   );
 
 beforeEach(() => {
-  process.env = { ...baseEnv, CRON_SECRET: secret };
+  process.env = {
+    ...baseEnv,
+    CRON_SECRET: secret,
+    RENT_ETIMS_CREDIT_NOTES_ENABLED: "true",
+  };
   mockRpc.mockReset();
   jest.mocked(getRentEtimsConnector).mockReset().mockReturnValue(connector);
   jest.mocked(processRentEtimsCreditNote).mockReset();
@@ -60,6 +64,29 @@ beforeEach(() => {
 afterEach(() => {
   process.env = baseEnv;
 });
+
+test.each([undefined, "false", "TRUE"])(
+  "keeps a direct worker request paused unless credit note processing is enabled (%s)",
+  async (flag) => {
+    if (flag === undefined) delete process.env.RENT_ETIMS_CREDIT_NOTES_ENABLED;
+    else process.env.RENT_ETIMS_CREDIT_NOTES_ENABLED = flag;
+    process.env.RENT_ETIMS_ENABLED = "true";
+    mockRpc
+      .mockReturnValueOnce(rpcResult([{ ...note, operation: "issue" }]))
+      .mockReturnValueOnce(rpcResult({ state: "processing" }));
+    jest.mocked(processRentEtimsCreditNote).mockResolvedValue({ outcome: "pending" });
+
+    const response = await run();
+    expect(response.status).toBe(503);
+    expect(await response.json()).toMatchObject({
+      success: false,
+      code: "worker_disabled",
+    });
+    expect(getRentEtimsConnector).not.toHaveBeenCalled();
+    expect(processRentEtimsCreditNote).not.toHaveBeenCalled();
+    expect(mockRpc).not.toHaveBeenCalled();
+  },
+);
 
 test("does not claim work without cron authorization and a configured connector", async () => {
   expect((await run(false)).status).toBe(401);

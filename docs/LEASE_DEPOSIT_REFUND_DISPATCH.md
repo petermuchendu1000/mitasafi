@@ -14,6 +14,8 @@ If the destination or funding changes while an approval is pending, the refund m
 
 ## What to verify before activation
 
+Run the [landlord automation preflight](LANDLORD_AUTOMATION_PILOT.md) for the named merchant and check both scheduler switches before enabling dispatch.
+
 - Check a correctly bound merchant, a wrong channel owner, a disabled approval policy, an existing Palpluss transfer with the same refund reference, and an incomplete provider search. MitaSafi starts a new payout request only after its checks pass and the landlord has explicitly requested it.
 - Confirm that a Palpluss approval appears for the exact amount and destination. Exercise a pending approval, an executed approval, a rejection, an expiry, and an accepted payout with an interrupted response. Reopening the saved form or rerunning the worker must preserve the original request.
 - Confirm that accepted requests show progress and that verified payment evidence alone issues a receipt. An ambiguous send stays in review. After PalPluss confirms that a request was never sent, an admin can [close the old authorization](LEASE_DEPOSIT_REFUND_CASES.md). The landlord can then review a fresh authorization if the current payout checks allow it. [PalPluss approval lookup](https://docs.palpluss.com/api-reference/approvals/get)

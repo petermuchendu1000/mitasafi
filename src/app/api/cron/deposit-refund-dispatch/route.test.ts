@@ -12,6 +12,8 @@ const authorization = "46489357-c665-445f-8d0f-274645bfb220";
 const approval = "77a4bbd2-9607-416a-8f63-4715f565752e";
 const providerTransaction = "5053fd9e-41df-4f48-89a1-088f6fbb6ba1";
 const apiKey = "pp_live_fixture_write_key_only";
+const monitorApiKey = "pp_test_fixture_read_only_monitor_key";
+const monitorAuthorization = `Basic ${Buffer.from(`${monitorApiKey}:`).toString("base64")}`;
 const phone = "254712345678";
 const secret = "dispatch-fixture-cron";
 const reference = `DF-${authorization}`;
@@ -46,7 +48,15 @@ const providerKey = {
   scopes: ["channels:read", "transactions:read", "payouts:write"],
   policy: { approvals: { payouts: true } },
 };
+const monitorKey = {
+  id: "c5087567-7a27-4799-a9f7-827f6c199723",
+  mode: "live",
+  livemode: true,
+  kind: "MCP",
+  scopes: ["transactions:read", "wallets:read"],
+};
 const mockFetch = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
+const mockMonitorFetch = jest.fn<ReturnType<typeof fetch>, Parameters<typeof fetch>>();
 const database = jest.fn();
 const outbound = () =>
   mockFetch.mock.calls.filter(([, init]) => init?.method === "POST");
@@ -71,11 +81,16 @@ beforeEach(() => {
     DEPOSIT_REFUND_DISPATCH_ENABLED: "true",
     DEPOSIT_REFUND_DISPATCH_ACCOUNTS: JSON.stringify([account]),
     DEPOSIT_REFUND_MONITORING_ACCOUNTS: JSON.stringify([
-      { merchantId: merchant, apiKey: "fixture_read_only_monitor_key" },
+      { merchantId: merchant, apiKey: monitorApiKey },
     ]),
   };
   mockFetch.mockReset();
-  global.fetch = mockFetch;
+  mockMonitorFetch.mockReset();
+  mockMonitorFetch.mockImplementation(async () => json(monitorKey));
+  global.fetch = (input, options) =>
+    new Headers(options?.headers).get("Authorization") === monitorAuthorization
+      ? mockMonitorFetch(input, options)
+      : mockFetch(input, options);
   database.mockReset();
   jest.mocked(createAdminClient).mockReturnValue({
     rpc: (name: string, args: object) => ({
@@ -154,8 +169,13 @@ test("checks the merchant and opens a single exact approval with portable idempo
   expect(response.status).toBe(200);
   const body = await response.text();
   expect(JSON.parse(body)).toMatchObject({ outcomes: { pending_approval: 1 } });
-  for (const privateValue of [phone, apiKey, approval, authorization])
+  for (const privateValue of [phone, apiKey, monitorApiKey, approval, authorization])
     expect(body).not.toContain(privateValue);
+  expect(mockMonitorFetch).toHaveBeenCalledTimes(1);
+  expect(mockMonitorFetch).toHaveBeenCalledWith(
+    "https://api.palpluss.com/v1/api-key",
+    expect.objectContaining({ method: "GET" }),
+  );
   expect(
     mockFetch.mock.calls.map(([url]) => new URL(String(url)).pathname),
   ).toEqual([
@@ -186,6 +206,46 @@ test("checks the merchant and opens a single exact approval with portable idempo
     }),
   );
 });
+
+test("requires a configured monitoring credential for the dispatch merchant", async () => {
+  delete process.env.DEPOSIT_REFUND_MONITORING_ACCOUNTS;
+  expect((await POST(request(secret))).status).toBe(503);
+  expect(mockMonitorFetch).not.toHaveBeenCalled();
+  expect(mockFetch).not.toHaveBeenCalled();
+  expect(database).not.toHaveBeenCalled();
+});
+
+test.each([
+  ["test mode", () => json({ ...monitorKey, mode: "test", livemode: false })],
+  [
+    "write scope",
+    () => json({ ...monitorKey, scopes: ["transactions:read", "payouts:write"] }),
+  ],
+  ["missing metadata", () => json(null)],
+  ["unavailable provider", () => new Response(null, { status: 503 })],
+] as const)(
+  "defers a new payout when its separate monitor reports %s",
+  async (_scenario, response) => {
+    mockMonitorFetch.mockResolvedValueOnce(response());
+    const dispatchResponse = await POST(request(secret));
+    expect(dispatchResponse.status).toBe(503);
+    expect(await dispatchResponse.json()).toMatchObject({
+      success: false,
+      failedAccounts: 0,
+      failedMonitorChecks: 1,
+      outcomes: { deferred: 1 },
+    });
+    expect(database.mock.calls.map(([name]) => name)).toEqual([
+      "claim_lease_deposit_refund_dispatch",
+      "finish_lease_deposit_refund_dispatch",
+    ]);
+    expect(database).toHaveBeenLastCalledWith(
+      "finish_lease_deposit_refund_dispatch",
+      expect.objectContaining({ p_outcome: "deferred" }),
+    );
+    expect(outbound()).toHaveLength(0);
+  },
+);
 
 test.each([
   "wrong merchant",
@@ -223,6 +283,10 @@ test.each([
     }
     const response = await POST(request(secret));
     expect(response.status).toBe(200);
+    expect(await response.clone().json()).toMatchObject({
+      success: true,
+      failedMonitorChecks: 0,
+    });
     expect(outbound()).toHaveLength(0);
     expect(database.mock.calls.map(([name]) => name)).not.toContain(
       "begin_lease_deposit_refund_dispatch",
@@ -384,6 +448,7 @@ test.each([
 ])(
   "records $status evidence for a saved $kind using authenticated GET",
   async ({ kind, status }) => {
+    mockMonitorFetch.mockRejectedValueOnce(new Error("Synthetic monitor outage"));
     database.mockResolvedValueOnce(
       dbResult({ jobs: [{ ...baseJob, kind, provider_id: approval }] }),
     );
@@ -403,6 +468,7 @@ test.each([
 
     const response = await POST(request(secret));
     expect(response.status).toBe(200);
+    expect(mockMonitorFetch).not.toHaveBeenCalled();
     const body = await response.text();
     expect(JSON.parse(body)).toMatchObject({
       outcomes: { non_send_evidence: 1, submitted: 0, rechecked: 0 },

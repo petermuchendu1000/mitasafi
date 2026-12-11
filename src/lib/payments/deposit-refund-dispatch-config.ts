@@ -15,14 +15,13 @@ const dispatchAccount = z
 
 export type DepositRefundDispatchAccount = z.infer<typeof dispatchAccount>;
 
-export function getDepositRefundDispatchAccounts(): DepositRefundDispatchAccount[] {
+export function isDepositRefundDispatchEnabled() {
+  return process.env.DEPOSIT_REFUND_DISPATCH_ENABLED === "true";
+}
+
+function readDispatchAccounts(): DepositRefundDispatchAccount[] {
   const raw = process.env.DEPOSIT_REFUND_DISPATCH_ACCOUNTS;
-  if (
-    process.env.DEPOSIT_REFUND_DISPATCH_ENABLED !== "true" ||
-    !raw ||
-    raw.length > 5000
-  )
-    return [];
+  if (!raw || raw.length > 5000) return [];
   try {
     const accounts = z
       .array(dispatchAccount)
@@ -51,4 +50,12 @@ export function getDepositRefundDispatchAccounts(): DepositRefundDispatchAccount
   } catch {
     return [];
   }
+}
+
+export function getDepositRefundDispatchAccounts(): DepositRefundDispatchAccount[] {
+  return isDepositRefundDispatchEnabled() ? readDispatchAccounts() : [];
+}
+
+export function hasDepositRefundDispatchAccount(merchantId: string) {
+  return readDispatchAccounts().some((account) => account.merchantId === merchantId);
 }

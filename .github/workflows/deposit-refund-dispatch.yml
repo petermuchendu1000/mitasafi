@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   run:
-    if: vars.DEPOSIT_REFUND_DISPATCH_ENABLED == 'true'
+    # Manual runs use the same worker and can also submit queued payouts.
+    if: vars.DEPOSIT_REFUND_DISPATCH_ENABLED == 'true' && vars.DEPOSIT_REFUND_MONITORING_ENABLED == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 2
     steps:
@@ -29,5 +30,5 @@ jobs:
           result=$(curl --silent --show-error --max-time 55 \
             --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
             "${SITE_URL%/}/api/cron/deposit-refund-dispatch")
-          jq -c '{accounts, failedAccounts, outcomes}' <<< "$result"
+          jq -c '{accounts, failedAccounts, failedMonitorChecks, outcomes}' <<< "$result"
           jq -e '.success == true' <<< "$result" > /dev/null

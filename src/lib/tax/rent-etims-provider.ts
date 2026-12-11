@@ -98,6 +98,14 @@ export type RentEtimsCreditNoteResult =
       verification_code: string | null;
     };
 
+export function isRentEtimsWorkerEnabled(worker: "invoices" | "credit_notes") {
+  const flag =
+    worker === "invoices"
+      ? process.env.RENT_ETIMS_ENABLED
+      : process.env.RENT_ETIMS_CREDIT_NOTES_ENABLED;
+  return flag === "true";
+}
+
 export function getRentEtimsConnector(): RentEtimsConnector | null {
   const rawUrl = process.env.RENT_ETIMS_CONNECTOR_URL?.trim() ?? "";
   const token = process.env.RENT_ETIMS_CONNECTOR_TOKEN?.trim() ?? "";

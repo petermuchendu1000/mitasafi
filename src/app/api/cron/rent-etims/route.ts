@@ -3,6 +3,7 @@ import { authorizeCronRequest } from "@/lib/security/cron-auth";
 import { createAdminClient } from "@/lib/supabase/admin";
 import {
   getRentEtimsConnector,
+  isRentEtimsWorkerEnabled,
   processRentEtimsInvoice,
   rentEtimsClaim,
 } from "@/lib/tax/rent-etims-provider";
@@ -31,6 +32,12 @@ function unavailable() {
 export async function POST(request: Request) {
   if (!authorizeCronRequest(request.headers).authorized)
     return Response.json({ success: false }, { status: 401 });
+
+  if (!isRentEtimsWorkerEnabled("invoices"))
+    return Response.json(
+      { success: false, code: "worker_disabled" },
+      { status: 503 },
+    );
 
   const connector = getRentEtimsConnector();
   if (!connector) return unavailable();
