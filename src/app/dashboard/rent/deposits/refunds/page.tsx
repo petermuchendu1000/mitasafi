@@ -235,8 +235,8 @@ function RefundDetails({
 export default async function TenantDepositRefund({
   searchParams,
 }: {
-  searchParams?: Promise<{ statement?: string | string[] }>;
-} = {}) {
+  searchParams: Promise<{ statement?: string | string[] }>;
+}) {
   const query = await searchParams;
   const parsed = depositRefundId.safeParse(query?.statement);
   const statement = parsed.success ? parsed.data : undefined;

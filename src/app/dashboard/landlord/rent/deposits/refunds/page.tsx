@@ -247,7 +247,9 @@ function RefundDetails({
 
 export default async function LandlordDepositRefund({
   searchParams,
-}: { searchParams?: Promise<{ statement?: string | string[] }> } = {}) {
+}: {
+  searchParams: Promise<{ statement?: string | string[] }>;
+}) {
   const [session, roles, query] = await Promise.all([
     getCachedUser(),
     getCachedRoles(),
