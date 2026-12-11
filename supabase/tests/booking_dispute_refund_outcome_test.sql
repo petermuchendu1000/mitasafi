@@ -40,6 +40,25 @@ BEGIN
   END IF;
   checks := checks + 1;
 
+  IF (
+    SELECT count(*)
+    FROM pg_catalog.pg_constraint AS fk
+    JOIN pg_catalog.pg_attribute AS actor
+      ON actor.attrelid = fk.conrelid AND actor.attnum = fk.conkey[1]
+    JOIN pg_catalog.pg_attribute AS profile
+      ON profile.attrelid = fk.confrelid AND profile.attnum = fk.confkey[1]
+    WHERE fk.conrelid = 'public.booking_dispute_refund_outcomes'::regclass
+      AND fk.confrelid = 'public.profiles'::regclass
+      AND fk.contype = 'f' AND fk.confdeltype = 'r' AND fk.convalidated
+      AND cardinality(fk.conkey) = 1 AND cardinality(fk.confkey) = 1
+      AND actor.attname IN ('approved_by', 'confirmed_by')
+      AND profile.attname = 'id'
+      AND fk.conname = 'booking_dispute_refund_outcomes_' || actor.attname || '_fkey'
+  ) <> 2 THEN
+    RAISE EXCEPTION 'Booking refund actor references must retain validated profile foreign keys';
+  END IF;
+  checks := checks + 1;
+
   INSERT INTO auth.users (id, email) VALUES
     (customer_user, 'test-confirm-refund-customer@example.invalid'),
     (provider_user, 'test-confirm-refund-provider@example.invalid'),

@@ -599,10 +599,38 @@ export type Database = {
         };
         Relationships: [
           {
+            foreignKeyName: "booking_dispute_refund_outcomes_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "booking_dispute_refund_outcomes_approved_by_fkey";
+            columns: ["approved_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
+            referencedColumns: ["id"];
+          },
+          {
             foreignKeyName: "booking_dispute_refund_outcomes_booking_payment_id_fkey";
             columns: ["booking_payment_id"];
             isOneToOne: false;
             referencedRelation: "booking_payments";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "booking_dispute_refund_outcomes_confirmed_by_fkey";
+            columns: ["confirmed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "booking_dispute_refund_outcomes_confirmed_by_fkey";
+            columns: ["confirmed_by"];
+            isOneToOne: false;
+            referencedRelation: "profiles_public";
             referencedColumns: ["id"];
           },
           {
