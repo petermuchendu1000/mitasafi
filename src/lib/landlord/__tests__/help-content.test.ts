@@ -1,6 +1,6 @@
 import {
   HELP_SECTIONS,
-  NOT_BUILT,
+  FEATURE_LIMITS,
   searchHelp,
   countTopics,
 } from "../help-content";
@@ -44,9 +44,9 @@ describe("help content structure", () => {
     expect(bad).toEqual([]);
   });
 
-  it("says what is not built, with a reason for each", () => {
-    expect(NOT_BUILT.length).toBeGreaterThan(3);
-    const thin = NOT_BUILT.filter(
+  it("explains the limits of the current dashboard", () => {
+    expect(FEATURE_LIMITS.length).toBeGreaterThan(3);
+    const thin = FEATURE_LIMITS.filter(
       (n) => n.what.trim() === "" || n.why.trim().length < 20,
     );
     expect(thin).toEqual([]);
@@ -101,6 +101,26 @@ describe("help search", () => {
     const r = searchHelp(HELP_SECTIONS, "paybill");
     expect(r.every((s) => s.topics.length > 0)).toBe(true);
     expect(r.length).toBeLessThan(HELP_SECTIONS.length);
+  });
+
+  it("finds the maintenance workflow and alert guidance together", () => {
+    const sections = searchHelp(HELP_SECTIONS, "repair request");
+    const topics = sections.flatMap((section) => section.topics);
+    expect(topics.map((topic) => topic.id)).toEqual(
+      expect.arrayContaining([
+        "tenant-repair-request",
+        "review-repair-request",
+        "notification-delivery",
+      ]),
+    );
+  });
+
+  it("lists direct repair topics first for the plural used in My home", () => {
+    const sections = searchHelp(HELP_SECTIONS, "repairs");
+    expect(sections[0].topics.slice(0, 2).map(({ id }) => id)).toEqual([
+      "tenant-repair-request",
+      "review-repair-request",
+    ]);
   });
 
   it("returns nothing for a term that appears nowhere", () => {
@@ -166,7 +186,7 @@ describe("help search", () => {
         topic.links?.forEach((l) => check(topic.id, l.label));
       }
     }
-    for (const n of NOT_BUILT) {
+    for (const n of FEATURE_LIMITS) {
       check(n.what, n.what);
       check(n.what, n.why);
     }
@@ -182,6 +202,6 @@ describe("help search", () => {
       .join(" ")
       .split(/\s+/).length;
     expect(words).toBeGreaterThan(800);
-    expect(NOT_BUILT.length).toBeGreaterThan(5);
+    expect(FEATURE_LIMITS.length).toBeGreaterThan(5);
   });
 });

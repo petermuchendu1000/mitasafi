@@ -209,8 +209,9 @@ describe("tenant record permissions", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(
-      await screen.findByText("Sent. Your landlord has been told."),
+      await screen.findByText("Repair request sent. You can check its status here."),
     ).toBeInTheDocument();
+    expect(screen.getByText(/They may also receive an email/)).toBeInTheDocument();
 
     expect(submitRepairRequest).toHaveBeenCalledTimes(1);
     const sent = submitRepairRequest.mock.calls[0][0] as Record<

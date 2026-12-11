@@ -1,15 +1,5 @@
 "use client";
 
-/**
- * Shared pieces for the settings tabs.
- *
- * `Switch` carries a `notYet` note rather than hiding or disabling the
- * control. Disabling it would tell the landlord they cannot express a
- * preference; hiding it would pretend the setting does not exist. Saying
- * "saved, but not in effect, because X" tells the truth and still records
- * what they want.
- */
-
 import type { ReactNode } from "react";
 
 export function Card({
@@ -40,7 +30,6 @@ export function Switch({
   onChange,
   label,
   description,
-  notYet,
   disabled,
 }: {
   id: string;
@@ -48,57 +37,52 @@ export function Switch({
   onChange: (next: boolean) => void;
   label: string;
   description?: string;
-  notYet?: string;
   disabled?: boolean;
 }) {
   return (
-    <div className="flex items-start justify-between gap-4 py-3.5 border-t border-gray-100 first:border-t-0 first:pt-0">
-      <div className="min-w-0">
-        <label htmlFor={id} className="text-sm font-medium text-gray-800">
+    <div className="flex min-h-[44px] items-start justify-between gap-3 border-t border-gray-100 py-2 first:border-t-0 first:pt-0">
+      <div className="min-w-0 pt-2.5">
+        <label
+          htmlFor={id}
+          className="cursor-pointer text-sm font-medium text-gray-900"
+        >
           {label}
         </label>
         {description && (
-          <p className="text-xs text-gray-500 mt-0.5">{description}</p>
-        )}
-        {notYet && (
-          <p className="text-xs text-amber-700 mt-1 bg-amber-50 border border-amber-200 rounded px-2 py-1 inline-block">
-            {notYet}
+          <p id={`${id}-description`} className="mt-0.5 text-sm text-gray-600">
+            {description}
           </p>
         )}
       </div>
-      {/* Innago prints Off and On either side of the control. It costs two
-          words and removes the guess about which way is which. */}
-      <span className="shrink-0 mt-1 flex items-center gap-2">
+      <button
+        id={id}
+        type="button"
+        role="switch"
+        aria-checked={checked}
+        aria-describedby={description ? `${id}-description` : undefined}
+        disabled={disabled}
+        onClick={() => onChange(!checked)}
+        className="flex min-h-[44px] shrink-0 items-center gap-2 rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 disabled:opacity-50"
+      >
         <span
           aria-hidden="true"
-          className={`text-xs ${checked ? "text-gray-400" : "font-semibold text-gray-700"}`}
+          className="min-w-5 text-right text-xs font-medium text-gray-600"
         >
-          Off
+          {checked ? "On" : "Off"}
         </span>
-        <button
-          id={id}
-          type="button"
-          role="switch"
-          aria-checked={checked}
-          disabled={disabled}
-          onClick={() => onChange(!checked)}
-          className={`shrink-0 w-11 h-6 rounded-full transition-colors disabled:opacity-50 ${
+        <span
+          aria-hidden="true"
+          className={`flex h-6 w-11 items-center rounded-full transition-colors motion-reduce:transition-none ${
             checked ? "bg-teal-600" : "bg-gray-300"
           }`}
         >
           <span
-            className={`block w-5 h-5 bg-white rounded-full shadow transform transition-transform ${
+            className={`block h-5 w-5 rounded-full bg-white shadow transition-transform motion-reduce:transition-none ${
               checked ? "translate-x-5" : "translate-x-0.5"
             }`}
           />
-        </button>
-        <span
-          aria-hidden="true"
-          className={`text-xs ${checked ? "font-semibold text-teal-700" : "text-gray-400"}`}
-        >
-          On
         </span>
-      </span>
+      </button>
     </div>
   );
 }
@@ -111,6 +95,7 @@ export function NumberField({
   suffix,
   min,
   max,
+  visibleLabel,
 }: {
   id: string;
   label: string;
@@ -119,29 +104,50 @@ export function NumberField({
   suffix?: string;
   min?: number;
   max?: number;
+  visibleLabel?: boolean;
 }) {
+  const rangeError =
+    (min !== undefined && value < min) || (max !== undefined && value > max);
+
   return (
-    <span className="inline-flex items-center gap-2">
-      <label htmlFor={id} className="sr-only">
+    <span className="inline-flex flex-col items-start gap-1">
+      <label
+        htmlFor={id}
+        className={
+          visibleLabel ? "text-xs font-medium text-gray-700" : "sr-only"
+        }
+      >
         {label}
       </label>
-      <input
-        id={id}
-        type="number"
-        min={min}
-        max={max}
-        value={value}
-        onChange={(e) => {
-          // Number("") is 0 and finite — the empty box must not silently
-          // become zero, so it is ignored until a real number is typed.
-          const raw = e.target.value;
-          if (raw.trim() === "") return;
-          const n = Number(raw);
-          if (Number.isInteger(n)) onChange(n);
-        }}
-        className="w-20 rounded-lg border border-gray-300 px-2 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
-      />
-      {suffix && <span className="text-xs text-gray-500">{suffix}</span>}
+      <span className="inline-flex items-center gap-2">
+        <input
+          id={id}
+          type="number"
+          inputMode="numeric"
+          min={min}
+          max={max}
+          value={value}
+          aria-invalid={rangeError || undefined}
+          aria-describedby={
+            rangeError ? `${id}-range` : suffix ? `${id}-suffix` : undefined
+          }
+          onChange={(e) => {
+            const n = e.target.valueAsNumber;
+            if (Number.isInteger(n)) onChange(n);
+          }}
+          className="min-h-[44px] w-20 rounded-lg border border-gray-300 px-2 py-1 text-base focus:outline-none focus:ring-2 focus:ring-teal-500"
+        />
+        {suffix && (
+          <span id={`${id}-suffix`} className="text-xs text-gray-600">
+            {suffix}
+          </span>
+        )}
+      </span>
+      {rangeError && (
+        <span id={`${id}-range`} className="text-xs text-red-700">
+          Enter a number from {min} to {max}.
+        </span>
+      )}
     </span>
   );
 }
@@ -181,25 +187,30 @@ export function SaveBar({
   dirty,
   saving,
   message,
+  error,
   onSave,
 }: {
   dirty: boolean;
   saving: boolean;
   message: string | null;
+  error?: boolean;
   onSave: () => void;
 }) {
   return (
-    <div className="flex items-center gap-3 pt-2">
+    <div className="flex flex-wrap items-center gap-3 pt-2">
       <button
         type="button"
         onClick={onSave}
         disabled={!dirty || saving}
-        className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-50"
+        className="min-h-[44px] rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-50"
       >
         {saving ? "Saving…" : "Save changes"}
       </button>
       {message && (
-        <p role="status" className="text-sm text-gray-600">
+        <p
+          role={error ? "alert" : "status"}
+          className={error ? "text-sm text-red-700" : "text-sm text-gray-600"}
+        >
           {message}
         </p>
       )}
@@ -214,11 +225,7 @@ export function SaveBar({
 export function NotEnabled({ what }: { what: string }) {
   return (
     <Card>
-      <p className="text-sm text-gray-700">
-        {what} is not switched on in this environment yet — the database change
-        that stores it has not been applied. This is not an empty list; nothing
-        can be saved until it is in place.
-      </p>
+      <p className="text-sm text-gray-700">{what} unavailable right now.</p>
     </Card>
   );
 }

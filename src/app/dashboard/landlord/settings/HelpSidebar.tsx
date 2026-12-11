@@ -1,88 +1,80 @@
-/**
- * The help rail Innago keeps beside its settings.
- *
- * Every answer here is about how MitaSafi actually behaves today, checked
- * against the code it describes. None of it is aspirational: where the honest
- * answer is "that does not exist yet", it says so, because a help panel that
- * describes a product you do not have is worse than no help panel.
- */
-
+import Link from "next/link";
+import { ChevronDown } from "lucide-react";
 import { SUPPORT_EMAIL } from "@/lib/site/urls";
 
-const FAQS: { q: string; a: string }[] = [
+const FAQS = [
   {
-    q: "Does MitaSafi hold my rent?",
-    a: "No. Tenants pay you directly and MitaSafi records what was paid, which is why there is no payout account to set up and no balance waiting to be released.",
+    question: "How do I check online rent collection?",
+    answer:
+      "Rent payments shows whether online collection is active. Payment details you save in Settings are for your records.",
+    link: {
+      label: "Check collection status",
+      href: "/dashboard/landlord/reconcile#collection-status",
+    },
   },
   {
-    q: "Why can I not change my sign-in email here?",
-    a: "Because changing it on this page would change the address shown and leave the one you actually log in with untouched. Contact support and it is changed in both places.",
+    question: "Which requests can send me an email?",
+    answer:
+      "New rental applications and repair requests can send an email when the corresponding alert is enabled. You can still find the request in Applications or Maintenance if the email does not arrive.",
   },
   {
-    q: "What does a caretaker see?",
-    a: "Only the blocks you assign, and only the modules you grant. Suspend them and the access stops immediately. They can never widen their own permissions.",
-  },
-  {
-    q: "Why can tenant access not be limited to one block?",
-    a: "A tenant belongs to a lease, not a building, so there is no way to scope them to a block. Tenant access is therefore all of your tenants or none.",
-  },
-  {
-    q: "Some switches say 'saved, but not in effect'. Why?",
-    a: "Because the feature they control has not been built yet. The setting is stored so your choice is not lost, and labelled so you are not told something is working when it is not.",
-  },
-  {
-    q: "Will changing my late fee change existing leases?",
-    a: "No. A lease keeps the terms it was signed with. Late fee rules apply to leases created from now on.",
-  },
-  {
-    q: "Are notification emails being sent?",
-    a: "Not yet. MitaSafi has no scheduled email or SMS, so those preferences decide what you will receive once it does.",
+    question: "Will a saved rule add a late fee?",
+    answer:
+      "The lease’s grace period decides when rent shows as late. Saving a late fee rule keeps it for reference. The amount due excludes automatic late fees.",
   },
 ];
 
-export function HelpSidebar() {
+export function HelpSidebar({
+  hideCollectionLink = false,
+}: {
+  hideCollectionLink?: boolean;
+}) {
   return (
-    <aside
-      aria-labelledby="help-heading"
-      className="xl:w-80 shrink-0 space-y-4"
-    >
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
-        <h2
-          id="help-heading"
-          className="text-sm font-semibold uppercase tracking-wide text-gray-900"
-        >
-          Help and support
+    <aside aria-labelledby="help-heading" className="xl:w-80 shrink-0">
+      <div className="rounded-xl border border-gray-200 bg-white px-5 py-4">
+        <h2 id="help-heading" className="text-sm font-semibold text-gray-900">
+          Settings help
         </h2>
-        <h3 className="mt-4 text-sm font-semibold text-gray-800">FAQs</h3>
         <ul className="mt-2 divide-y divide-gray-100">
-          {FAQS.map((f) => (
-            <li key={f.q} className="py-2 first:pt-0">
+          {FAQS.map(({ question, answer, link }) => (
+            <li key={question}>
               <details className="group">
-                <summary className="cursor-pointer text-sm text-gray-700 hover:text-teal-700 marker:text-gray-400">
-                  {f.q}
+                <summary className="flex min-h-[44px] cursor-pointer list-none items-center justify-between gap-3 py-2.5 text-sm text-gray-700 hover:text-brand-700 [&::-webkit-details-marker]:hidden">
+                  {question}
+                  <ChevronDown
+                    aria-hidden="true"
+                    className="size-4 shrink-0 text-gray-400 group-open:rotate-180"
+                  />
                 </summary>
-                <p className="mt-2 text-xs text-gray-600">{f.a}</p>
+                <p className="pb-3 text-sm leading-relaxed text-gray-600">
+                  {answer}
+                </p>
+                {link && !hideCollectionLink && (
+                  <Link
+                    href={link.href}
+                    className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 hover:underline"
+                  >
+                    {link.label}
+                  </Link>
+                )}
               </details>
             </li>
           ))}
         </ul>
-      </div>
-
-      <div className="bg-white rounded-xl border border-gray-200 p-5">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-gray-900">
-          Get in touch
-        </h2>
-        <p className="mt-3 text-sm font-medium text-gray-800">Write to us</p>
-        <p className="mt-1 text-xs text-gray-600">
-          Email{" "}
+        <div className="mt-1 flex flex-wrap gap-x-4 border-t border-gray-200">
+          <Link
+            href="/dashboard/landlord/help"
+            className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 hover:underline"
+          >
+            Help center
+          </Link>
           <a
             href={`mailto:${SUPPORT_EMAIL}`}
-            className="text-teal-700 hover:underline"
+            className="inline-flex min-h-[44px] items-center text-sm font-medium text-brand-700 hover:underline"
           >
-            {SUPPORT_EMAIL}
-          </a>{" "}
-          and we will come back to you within one or two working days.
-        </p>
+            Email support
+          </a>
+        </div>
       </div>
     </aside>
   );

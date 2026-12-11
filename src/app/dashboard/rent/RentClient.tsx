@@ -113,7 +113,7 @@ function RepairForm({ onDone }: { onDone: () => void }) {
         </button>
         {sent && (
           <p role="status" className="mt-2 text-sm text-teal-800">
-            Sent. Your landlord has been told.
+            Repair request sent. You can check its status here.
           </p>
         )}
       </div>
@@ -1074,8 +1074,8 @@ export function RentClient(
                 aria-hidden="true"
                 className="w-3.5 h-3.5 shrink-0 mt-0.5"
               />
-              Your landlord is emailed when you report one. They record who
-              comes, when, and what it costs.
+              Your landlord can see requests you send here. They may also
+              receive an email.
             </p>
           </section>
         )}

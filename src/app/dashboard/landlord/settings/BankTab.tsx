@@ -1,21 +1,8 @@
 "use client";
 
-/**
- * Where your rent is collected.
- *
- * MitaSafi is a gateway: it tells the tenant exactly where to send the money
- * and records what arrived. The money goes from them to you. MitaSafi never
- * receives it, holds no float and owes you no payout — which is why there is
- * no balance on this page and no "withdraw" button.
- *
- * THE PREVIEW IS THE POINT
- *   Everything below the form shows the instruction a tenant will actually
- *   read, built by the same function the tenant-facing view uses. A landlord
- *   should never discover a wrong paybill from a tenant.
- */
-
-import { useMemo, useState, useTransition } from "react";
-import { Plus, Pencil, Trash2, Star, AlertTriangle } from "lucide-react";
+import { useState, useTransition } from "react";
+import Link from "next/link";
+import { Plus, Pencil, Trash2, Star } from "lucide-react";
 import {
   PAYOUT_METHODS,
   REFERENCE_MODES,
@@ -23,6 +10,7 @@ import {
   describeDestination,
   type PayoutDestination,
 } from "@/lib/landlord/payment-instructions";
+import { normaliseKenyanPhone } from "@/lib/landlord/tenancy-form";
 import { Card, Radio } from "./parts";
 import { savePayoutMethod, deletePayoutMethod } from "./actions";
 
@@ -92,15 +80,15 @@ function toDestination(d: Draft): PayoutDestination {
     id: "preview",
     label: d.label,
     method: d.method,
-    paybill_number: d.paybillNumber || null,
-    till_number: d.tillNumber || null,
-    mpesa_phone: d.mpesaPhone || null,
+    paybill_number: d.paybillNumber.trim() || null,
+    till_number: d.tillNumber.trim() || null,
+    mpesa_phone: d.mpesaPhone.trim() || null,
     account_reference_mode: d.accountReferenceMode,
-    account_reference: d.accountReference || null,
-    bank_name: d.bankName || null,
-    bank_account_name: d.bankAccountName || null,
-    bank_account_number: d.bankAccountNumber || null,
-    bank_branch: d.bankBranch || null,
+    account_reference: d.accountReference.trim() || null,
+    bank_name: d.bankName.trim() || null,
+    bank_account_name: d.bankAccountName.trim() || null,
+    bank_account_number: d.bankAccountNumber.trim() || null,
+    bank_branch: d.bankBranch.trim() || null,
     instructions: d.instructions || null,
     is_default: d.isDefault,
     all_properties: d.allProperties,
@@ -108,29 +96,65 @@ function toDestination(d: Draft): PayoutDestination {
   };
 }
 
+function previewGuidance(destination: PayoutDestination): string | null {
+  switch (destination.method) {
+    case "mpesa_paybill":
+      if (!/^\d+$/.test(destination.paybill_number ?? "")) {
+        return "Enter a paybill number to see the example.";
+      }
+      break;
+    case "mpesa_till":
+      return /^\d+$/.test(destination.till_number ?? "")
+        ? null
+        : "Enter a till number to see the example.";
+    case "mpesa_send_money":
+      return normaliseKenyanPhone(destination.mpesa_phone ?? "")
+        ? null
+        : "Enter a valid Kenyan mobile number to see the example.";
+    case "bank":
+      if (
+        !destination.bank_name ||
+        !destination.bank_account_name ||
+        !destination.bank_account_number
+      ) {
+        return "Enter the bank, account name and account number to see the example.";
+      }
+      break;
+    default:
+      return "Choose a payment method to see the example.";
+  }
+
+  return destination.account_reference_mode === "custom" &&
+    !destination.account_reference
+    ? "Enter the fixed reference to see the example."
+    : null;
+}
+
 export function BankTab({
   destinations,
   buildings,
   sampleUnit,
 }: {
-  destinations: PayoutDestination[];
+  destinations: PayoutDestination[] | null;
   buildings: BuildingRef[];
   sampleUnit: string | null;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [d, setD] = useState<Draft>(BLANK);
   const [error, setError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, start] = useTransition();
 
-  const preview = useMemo(
-    () =>
-      buildInstruction(toDestination(d), {
-        unitNumber: sampleUnit,
-        tenantPhone: "+254712345678",
-      }),
-    [d, sampleUnit],
-  );
+  const destination = toDestination(d);
+  const guidance = previewGuidance(destination);
+  const preview = guidance
+    ? null
+    : buildInstruction(destination, {
+        unitNumber: sampleUnit?.trim() || "the unit number",
+        tenantPhone: "the tenant’s phone number",
+      });
+  const hasReferenceField = d.method === "mpesa_paybill" || d.method === "bank";
 
   const nameOf = (id: string) =>
     buildings.find((b) => b.id === id)?.name ?? "a block you no longer own";
@@ -152,40 +176,45 @@ export function BankTab({
   }
 
   const input =
-    "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
+    "mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-teal-500";
   const req = <span className="text-red-600">*</span>;
 
   return (
     <div className="space-y-6">
-      <Card title="Saved destination details">
-        <p className="text-sm text-gray-700">
-          Online rent goes directly to your verified Palpluss destination. The
-          saved details below help with setup. Changes here do not switch the
-          account tenants pay.
-        </p>
-        <a
-          href="/dashboard/landlord/reconcile"
-          className="inline-flex min-h-[44px] items-center font-medium text-brand-700"
+      <Card
+        title="Online rent collection"
+        description="When online collection is active, rent goes to your verified Palpluss destination."
+      >
+        <Link
+          href="/dashboard/landlord/reconcile#collection-status"
+          className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
         >
-          View rent payment status
-        </a>
+          Check collection status
+        </Link>
+      </Card>
 
-        {destinations.length === 0 ? (
-          <p className="mt-4 text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-            You have no destination details saved here.
+      <Card
+        title="Saved payment details"
+        description="Keep payment details for your records. Tenant checkout uses the separately verified Palpluss destination."
+      >
+        {destinations === null ? (
+          <p className="text-sm text-gray-600">
+            Saved payment details are unavailable right now.
           </p>
+        ) : destinations.length === 0 ? (
+          <p className="text-sm text-gray-600">No saved payment details yet.</p>
         ) : (
-          <ul className="mt-4 divide-y divide-gray-100">
+          <ul className="divide-y divide-gray-100">
             {destinations.map((x) => (
               <li key={x.id} className="py-4 first:pt-0">
                 <div className="flex flex-wrap items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-medium text-gray-900">
+                    <p className="break-words text-sm font-medium text-gray-900">
                       {x.label}
                       {x.is_default && (
                         <span className="ml-2 inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs bg-teal-50 text-teal-700 border border-teal-200">
                           <Star aria-hidden="true" className="w-3 h-3" />
-                          Default
+                          Saved default
                         </span>
                       )}
                     </p>
@@ -196,13 +225,14 @@ export function BankTab({
                       {x.all_properties
                         ? "All properties"
                         : x.building_ids.length === 0
-                          ? "No blocks assigned — this destination is used by nobody."
+                          ? "No blocks selected"
                           : x.building_ids.map(nameOf).join(", ")}
                     </p>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         setEditing(x.id);
                         setD(toDraft(x));
@@ -210,20 +240,28 @@ export function BankTab({
                         setFieldErrors({});
                       }}
                       aria-label={`Edit ${x.label}`}
-                      className="p-2 rounded-lg hover:bg-gray-100 text-gray-600"
+                      className="grid size-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100"
                     >
                       <Pencil aria-hidden="true" className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        setRemoveError(null);
                         start(async () => {
-                          await deletePayoutMethod(x.id);
-                        })
-                      }
+                          const result = await deletePayoutMethod(x.id);
+                          if (!result.success) {
+                            setRemoveError(
+                              result.error ?? "Couldn't remove those details.",
+                            );
+                          } else if (editing === x.id) {
+                            setEditing(null);
+                          }
+                        });
+                      }}
                       aria-label={`Remove ${x.label}`}
-                      className="p-2 rounded-lg hover:bg-red-50 text-red-600"
+                      className="grid size-11 place-items-center rounded-lg text-red-600 hover:bg-red-50"
                     >
                       <Trash2 aria-hidden="true" className="w-4 h-4" />
                     </button>
@@ -234,27 +272,36 @@ export function BankTab({
           </ul>
         )}
 
-        {editing === null && (
+        {removeError && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {removeError}
+          </p>
+        )}
+
+        {destinations !== null && editing === null && (
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
               setEditing("new");
               setD(BLANK);
               setError(null);
               setFieldErrors({});
             }}
-            className="mt-4 inline-flex items-center gap-2 px-4 py-2 rounded-lg action-primary text-sm font-medium"
+            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-60"
           >
             <Plus aria-hidden="true" className="w-4 h-4" />
-            Add a destination
+            Add payment details
           </button>
         )}
       </Card>
 
-      {editing !== null && (
+      {destinations !== null && editing !== null && (
         <div className="grid grid-cols-1 xl:grid-cols-2 gap-6 items-start">
           <Card
-            title={editing === "new" ? "New destination" : "Edit destination"}
+            title={
+              editing === "new" ? "Add payment details" : "Edit payment details"
+            }
           >
             <div className="space-y-4">
               <div>
@@ -262,7 +309,7 @@ export function BankTab({
                   htmlFor="pm-label"
                   className="block text-sm font-medium text-gray-700"
                 >
-                  Name it {req}
+                  Destination name {req}
                 </label>
                 <input
                   id="pm-label"
@@ -284,7 +331,7 @@ export function BankTab({
                   htmlFor="pm-method"
                   className="block text-sm font-medium text-gray-700"
                 >
-                  How you collect
+                  Payment method
                 </label>
                 <select
                   id="pm-method"
@@ -298,9 +345,6 @@ export function BankTab({
                     </option>
                   ))}
                 </select>
-                <p className="mt-1 text-xs text-gray-500">
-                  {PAYOUT_METHODS.find((m) => m.value === d.method)?.blurb}
-                </p>
               </div>
 
               {d.method === "mpesa_paybill" && (
@@ -448,8 +492,7 @@ export function BankTab({
                         id="pm-acctname-hint"
                         className="mt-1 text-xs text-gray-500"
                       >
-                        A transfer to the wrong name is rejected, so this has to
-                        match the bank exactly.
+                        Enter the name shown on the bank account.
                       </p>
                     )}
                   </div>
@@ -481,27 +524,23 @@ export function BankTab({
                 </div>
               )}
 
-              {d.method !== "bank" && (
+              {hasReferenceField && (
                 <fieldset>
                   <legend className="text-sm font-medium text-gray-700">
-                    What should the tenant reference?
+                    Reference format
                   </legend>
                   <div className="mt-2 flex flex-col gap-2">
                     {REFERENCE_MODES.map((m) => (
-                      <span key={m.value}>
-                        <Radio
-                          name="pm-ref"
-                          value={m.value}
-                          current={d.accountReferenceMode}
-                          onChange={(v) =>
-                            setD({ ...d, accountReferenceMode: v })
-                          }
-                          label={m.label}
-                        />
-                        <span className="block ml-6 text-xs text-gray-500">
-                          {m.blurb}
-                        </span>
-                      </span>
+                      <Radio
+                        key={m.value}
+                        name="pm-ref"
+                        value={m.value}
+                        current={d.accountReferenceMode}
+                        onChange={(v) =>
+                          setD({ ...d, accountReferenceMode: v })
+                        }
+                        label={m.label}
+                      />
                     ))}
                   </div>
                   {d.accountReferenceMode === "custom" && (
@@ -523,14 +562,13 @@ export function BankTab({
                   htmlFor="pm-note"
                   className="block text-sm font-medium text-gray-700"
                 >
-                  Anything else the tenant should know
+                  Notes for your records
                 </label>
                 <textarea
                   id="pm-note"
                   rows={2}
                   value={d.instructions}
                   onChange={(e) => setD({ ...d, instructions: e.target.value })}
-                  placeholder="Pay by the 5th to avoid a late fee."
                   className={input}
                 />
               </div>
@@ -542,12 +580,12 @@ export function BankTab({
                   onChange={() => setD({ ...d, isDefault: !d.isDefault })}
                   className="w-4 h-4"
                 />
-                Use this by default
+                Mark as the default saved destination
               </label>
 
               <fieldset>
                 <legend className="text-sm font-medium text-gray-700">
-                  Which blocks pay here
+                  Blocks these details refer to
                 </legend>
                 <label className="mt-2 flex items-center gap-2 text-sm text-gray-800">
                   <input
@@ -606,14 +644,15 @@ export function BankTab({
                   type="button"
                   onClick={save}
                   disabled={busy}
-                  className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
+                  className="min-h-[44px] rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-60"
                 >
                   {busy ? "Saving…" : "Save"}
                 </button>
                 <button
                   type="button"
+                  disabled={busy}
                   onClick={() => setEditing(null)}
-                  className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700"
+                  className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm text-gray-700"
                 >
                   Cancel
                 </button>
@@ -621,42 +660,30 @@ export function BankTab({
             </div>
           </Card>
 
-          <Card
-            title="What your tenant will see"
-            description={
-              sampleUnit
-                ? `Shown for unit ${sampleUnit}.`
-                : "Shown once you have a unit."
-            }
-          >
-            <p className="text-sm font-semibold text-gray-900">
-              {preview.headline}
-            </p>
-            <ol className="mt-3 space-y-2 list-decimal list-inside">
-              {preview.steps.map((s) => (
-                <li key={s} className="text-sm text-gray-700">
-                  {s}
-                </li>
-              ))}
-            </ol>
-            {preview.note && (
-              <p className="mt-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded px-3 py-2">
-                {preview.note}
-              </p>
-            )}
-            {preview.referenceMissing && (
-              <p
-                role="alert"
-                className="mt-3 flex gap-2 text-sm text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
-              >
-                <AlertTriangle
-                  aria-hidden="true"
-                  className="w-4 h-4 shrink-0 mt-0.5"
-                />
-                This payment arrives with nothing tying it to a lease, so you
-                will have to match it by hand. A paybill with the unit number as
-                the account is the only option here that reconciles itself.
-              </p>
+          <Card title="Example payment instructions">
+            {preview ? (
+              <>
+                <p className="break-words text-sm font-semibold text-gray-900">
+                  {preview.headline}
+                </p>
+                <ol className="mt-3 list-inside list-decimal space-y-2">
+                  {preview.steps.map((step) => (
+                    <li
+                      key={step}
+                      className="break-words text-sm text-gray-700"
+                    >
+                      {step}
+                    </li>
+                  ))}
+                </ol>
+                {preview.note && (
+                  <p className="mt-3 break-words border-t border-gray-200 pt-3 text-sm text-gray-700">
+                    {preview.note}
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="text-sm text-gray-600">{guidance}</p>
             )}
           </Card>
         </div>

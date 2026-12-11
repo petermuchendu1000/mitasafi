@@ -11,10 +11,9 @@
  *   cannot quietly start lying about where things are.
  *
  * THE RULE FOR WRITING IN HERE
- *   Describe only what the product does today. Anything planned, partial or
- *   absent belongs in NOT_BUILT, where it is shown to the landlord as not
- *   built. A landlord who follows an instruction that does not work loses
- *   more than one who is told plainly that something is missing.
+ *   Describe what the product does today and give the next action. Where a
+ *   workflow depends on setup or covers only part of a task, explain the
+ *   condition next to the instruction.
  */
 
 export interface HelpLink {
@@ -45,29 +44,30 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "getting-started",
     title: "Getting started",
-    blurb: "The order things need to happen in, once.",
+    blurb: "Set up a property, link tenants and get ready to collect rent.",
     topics: [
       {
         id: "setup-order",
-        question: "What order do I set everything up in?",
+        question: "How do I get a tenant ready to pay rent?",
         answer: [
-          "Start with a unit and tenant. Their lease tells MitaSafi how much rent to expect and when.",
+          "A lease connects the tenant to their unit and sets their rent, due day and grace period. Tenants can pay an eligible KES rent bill from My home once their account is linked and online collection is active.",
         ],
         steps: [
-          "Add a property, and the units inside it.",
-          "Add a tenant.",
-          "Create a lease: the rent, the day it is due, and how many days' grace you allow.",
-          "Save your rent destination under Settings so it can be set up for Palpluss collection.",
-          "Once setup is complete, tenants pay from My home. Confirmed payments appear automatically on the lease.",
+          "Add a property and its units. Open the unit and choose Add tenant to save the tenant details and lease terms together.",
+          "Open the tenant’s record, create an invite under Account access and share it with the tenant.",
+          "Check online collection in Rent payments. Contact support if you need to set up your Palpluss destination.",
         ],
         links: [
           {
             label: "Add a property",
             href: "/dashboard/landlord/buildings/new",
           },
-          { label: "Tenants", href: "/dashboard/landlord/tenants" },
-          { label: "Leases", href: "/dashboard/landlord/leases" },
-          { label: "Settings", href: "/dashboard/landlord/settings" },
+          { label: "Open Properties", href: "/dashboard/landlord/buildings" },
+          { label: "Open Tenants", href: "/dashboard/landlord/tenants" },
+          {
+            label: "Check collection status",
+            href: "/dashboard/landlord/reconcile#collection-status",
+          },
         ],
         keywords: ["start", "first", "new", "onboarding", "begin"],
       },
@@ -75,9 +75,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "listing-vs-property",
         question: "What is the difference between a listing and a property?",
         answer: [
-          "A listing is public. It advertises a vacancy to people looking for somewhere to rent, and anyone can see it.",
-          "A property is private. It is how you manage a building you already own: its units, its tenants, their leases and their rent. Nobody but you and the staff you give access to can see it.",
-          "The same unit can be both: advertised while it is empty, managed once somebody moves in.",
+          "A published listing advertises a vacancy to people looking for somewhere to rent. Draft listings stay in your dashboard until you publish them.",
+          "A property is where you manage a building’s units, tenants, leases and rent. You can manage a unit in Properties and advertise it in Listings when it becomes available.",
         ],
         links: [
           { label: "My listings", href: "/dashboard/landlord/listings" },
@@ -97,7 +96,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "rent-overview-and-payments",
         question: "Where do I see rent balances and payments?",
         answer: [
-          "Rent overview shows what tenants have paid and what is still to pay this month. Use it to find overdue rent or open a tenant’s statement for a specific lease.",
+          "Rent overview shows what tenants have paid and what is still to pay. Use it to find overdue rent or open a tenant’s statement for a specific lease. If you use automatic bills, open the month you want to review.",
           "Rent payments shows M-Pesa activity, including prompts that are still waiting for approval and receipts from payments Palpluss has confirmed.",
         ],
         links: [
@@ -118,10 +117,16 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "where-rent-goes",
         question: "How is my rent destination set up?",
         answer: [
-          "Your Paybill or Till is verified once when Palpluss collection is set up. The Rent payments page shows whether tenants can pay online.",
-          "You can save destination details under Settings. Updating those details does not change the verified destination.",
+          "Contact support to set up or change the destination that receives rent. MitaSafi links a verified Palpluss destination to your account. In Rent payments, look for “Automatic collection is active” to check whether tenants can pay online.",
+          "Payment details saved in Settings are for your records. The verified Palpluss destination is used for online payments.",
         ],
-        links: [{ label: "Settings", href: "/dashboard/landlord/settings" }],
+        links: [
+          {
+            label: "Check collection status",
+            href: "/dashboard/landlord/reconcile#collection-status",
+          },
+          { label: "Contact support", href: "/contact" },
+        ],
         keywords: [
           "paybill",
           "till",
@@ -132,6 +137,22 @@ export const HELP_SECTIONS: HelpSection[] = [
           "mpesa",
           "m-pesa",
         ],
+      },
+      {
+        id: "automatic-bills",
+        question: "Where do I turn on automatic rent bills?",
+        answer: [
+          "In Rent overview, open Automatic rent bills, choose the first billing month and turn on billing. MitaSafi will create monthly bills for active leases from that month. Tenants can see their bills in My home under their linked account.",
+          "Automatic bills set out the amount due. The collection status in Rent payments tells you whether online M-Pesa payments are available.",
+        ],
+        links: [
+          { label: "Open Rent overview", href: "/dashboard/landlord/rent" },
+          {
+            label: "Check collection status",
+            href: "/dashboard/landlord/reconcile#collection-status",
+          },
+        ],
+        keywords: ["bill", "invoice", "activate", "automatic", "start month"],
       },
       {
         id: "account-reference",
@@ -179,7 +200,13 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "callback",
         question: "Where does the rent go?",
         answer: [
-          "Palpluss sends the M-Pesa prompt to pay your verified destination. Your Rent payments page shows whether automatic collection is active.",
+          "Palpluss sends the tenant an M-Pesa prompt using the verified destination linked to your account. Check the collection status in Rent payments before directing a tenant to My home to pay online.",
+        ],
+        links: [
+          {
+            label: "Check collection status",
+            href: "/dashboard/landlord/reconcile#collection-status",
+          },
         ],
         keywords: [
           "c2b",
@@ -202,19 +229,20 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "add-caretaker",
         question: "How do I add a caretaker?",
         answer: [
-          "Add them under Users with their name, email and phone number, then choose what they may see.",
-          "They are linked to their MitaSafi account by phone number, so the number you enter has to be the one they signed up with. If they do not have an account yet, create one on that number first. There is no invitation email yet.",
+          "Turn on Caretakers and staff in Settings under General. Open Users, choose New user and save their contact information and role. Use the same phone number as the one on their own MitaSafi account.",
+          "Open Users to check their account status and review the saved access settings for that person. If the screen shows “No account yet”, ask them to create a MitaSafi account with the phone number you saved.",
         ],
-        links: [{ label: "Users", href: "/dashboard/landlord/users" }],
+        links: [
+          { label: "Open Settings", href: "/dashboard/landlord/settings" },
+          { label: "Open Users", href: "/dashboard/landlord/users" },
+        ],
         keywords: ["staff", "caretaker", "manager", "agent", "invite", "team"],
       },
       {
         id: "access-levels",
-        question: "What can a caretaker see?",
+        question: "Where do I review a caretaker’s access?",
         answer: [
-          "Exactly what you grant, module by module. You can start from a role and then change any of it.",
-          "Two things are worth knowing. Your collection details, meaning the paybill, till or bank account, are hidden unless you grant bank access specifically. It is the most sensitive thing stored here. And suspending somebody removes their access immediately, including to anything they could see a moment earlier.",
-          "A caretaker can never see money that belongs to another landlord, and can never change where your rent is sent.",
+          "Open Users and choose the caretaker’s record to review their role, access settings and status. If the person already has a MitaSafi account, check that their saved phone number matches the one on that account.",
         ],
         links: [{ label: "Users", href: "/dashboard/landlord/users" }],
         keywords: [
@@ -235,12 +263,25 @@ export const HELP_SECTIONS: HelpSection[] = [
     blurb: "Applications, leases, and what a tenant can see of their own.",
     topics: [
       {
+        id: "link-tenant",
+        question: "How do I give a tenant access to My home?",
+        answer: [
+          "Open the tenant’s record in Tenants. Under Account access, choose Create invite and confirm the tenant’s email address. Share the invite message or code with them.",
+          "The tenant signs in with the same email and enters the code in My home. You can return to the tenant’s record to check for “Account linked” or replace an unused code.",
+        ],
+        links: [
+          { label: "Open Tenants", href: "/dashboard/landlord/tenants" },
+          { label: "Open the invite code page", href: "/dashboard/rent/claim" },
+        ],
+        keywords: ["invite", "claim", "code", "link", "tenant account"],
+      },
+      {
         id: "tenant-view",
         question: "What can my tenant see?",
         answer: [
           "Their own unit and building, their rent and due date, and the payments on their lease.",
           "They can pay their rent from My home and get a receipt when Palpluss confirms the payment.",
-          "They can see nothing about any other tenant, unit or lease.",
+          "A tenant with an active, linked lease can also report a repair and see the request’s status in My home under Repairs.",
         ],
         keywords: ["tenant", "portal", "see", "privacy", "statement"],
       },
@@ -248,8 +289,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "applications",
         question: "How do people apply for a vacancy?",
         answer: [
-          "A listing carries an Apply button. What they send arrives under Applications, where you can read it and decide.",
-          "Nothing in an application creates a tenant or a lease on its own. You still add them deliberately once you have decided.",
+          "People can apply from an available listing. Open Applications to review what they sent and record your decision.",
+          "When you are ready to move forward with an applicant, open the unit in Properties and choose Add tenant to set up their lease.",
         ],
         links: [
           { label: "Applications", href: "/dashboard/landlord/applications" },
@@ -260,8 +301,8 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "late-fees",
         question: "How do late fees work?",
         answer: [
-          "You can write late fee rules under Settings and assign them to leases, and the grace period on each lease decides when rent counts as late.",
-          "MitaSafi does not yet calculate a fee and add it to anything. The rules are stored and the lateness is shown; charging is still something you do yourself.",
+          "The grace period on each lease decides when its rent shows as late. Settings lets you save late fee rules for all your properties or for selected properties.",
+          "Saved rules are for reference. MitaSafi currently shows when rent is late without adding an automatic late fee to the amount due.",
         ],
         links: [{ label: "Settings", href: "/dashboard/landlord/settings" }],
         keywords: ["late", "penalty", "fee", "grace", "overdue"],
@@ -270,18 +311,85 @@ export const HELP_SECTIONS: HelpSection[] = [
   },
 
   {
+    id: "repairs-and-notifications",
+    title: "Repairs and notifications",
+    blurb: "Find repair requests and see which changes can send an email.",
+    topics: [
+      {
+        id: "tenant-repair-request",
+        question: "How does a tenant report a repair?",
+        answer: [
+          "A tenant can send a repair request for their current home if they have an active lease linked to their MitaSafi account. The request appears in your Maintenance list under their unit.",
+          "The tenant can return to the Repairs tab for that home to see the status of the request they submitted.",
+        ],
+        steps: [
+          "In My home, open Repairs and choose Report a repair.",
+          "Choose a category and urgency, then enter a short title and a description.",
+          "Add a preferred time or access instructions if helpful, then send the request.",
+        ],
+        links: [
+          { label: "Open My home", href: "/dashboard/rent" },
+          {
+            label: "Open Maintenance",
+            href: "/dashboard/landlord/maintenance",
+          },
+        ],
+        keywords: ["tenant repair", "maintenance", "leak", "broken", "track"],
+      },
+      {
+        id: "review-repair-request",
+        question: "Where do I find repair requests from my tenants?",
+        answer: [
+          "Open Maintenance to review the reported issue, urgency and status. Use search or the Open, Urgent and Closed filters to narrow the list. If you manage several properties, you can also filter by property.",
+          "Requests stay available there even if your email alert is turned off or cannot be delivered. A saved repair request gives you the details to arrange the work with your tenant.",
+        ],
+        links: [
+          {
+            label: "Open Maintenance",
+            href: "/dashboard/landlord/maintenance",
+          },
+        ],
+        keywords: ["maintenance", "repair status", "request", "work order"],
+      },
+      {
+        id: "notification-delivery",
+        question: "Will I get an email when a tenant sends a request?",
+        answer: [
+          "MitaSafi can email you about new rental applications and tenant repair requests when the matching notification is enabled and your account has an email address. The saved application or repair request is available from your dashboard if the email is delayed or cannot be delivered.",
+          "Use Notifications in Settings to review your choices. Scheduled emails, such as a lease expiry notice, also depend on scheduled delivery being available.",
+        ],
+        links: [
+          { label: "Open Settings", href: "/dashboard/landlord/settings" },
+          {
+            label: "Open Applications",
+            href: "/dashboard/landlord/applications",
+          },
+          {
+            label: "Open Maintenance",
+            href: "/dashboard/landlord/maintenance",
+          },
+        ],
+        keywords: ["notifications", "email", "alert", "reminder", "sms"],
+      },
+    ],
+  },
+
+  {
     id: "reports",
     title: "Reports",
-    blurb: "What each report counts, and what it leaves out.",
+    blurb: "Find rental reports, confirmed income and maintenance costs.",
     topics: [
       {
         id: "report-list",
         question: "What reports are there?",
         answer: [
-          "Rent roll: every live lease, with this month's position. Arrears: rent still owed, oldest first. Collections: what was due against what came in, month by month. Deposits held: what you owe back, and to whom. Lease expiries: what ends in the next 90 days, including anything already past its end date. Occupancy: units by status, per building.",
-          "Each one downloads as a CSV you can open in Excel or Sheets.",
+          "Open Reports for deposits held, lease expiries and occupancy by property. Choose CSV on a report with results to download it for Excel or Sheets.",
+          "If you use automatic rent billing, use Rent overview for issued rent bills and overdue balances. Before billing starts, Reports also includes the rent roll, arrears and collections reports.",
         ],
-        links: [{ label: "Reports", href: "/dashboard/landlord/reports" }],
+        links: [
+          { label: "Open Reports", href: "/dashboard/landlord/reports" },
+          { label: "Open Rent overview", href: "/dashboard/landlord/rent" },
+        ],
         keywords: [
           "report",
           "export",
@@ -293,10 +401,10 @@ export const HELP_SECTIONS: HelpSection[] = [
       },
       {
         id: "no-pnl",
-        question: "Why is there no profit and loss statement?",
+        question: "Where do I see income and expenses?",
         answer: [
-          "Because MitaSafi does not record your expenses. The only outgoing it holds anywhere is maintenance cost.",
-          "A statement built from rent minus maintenance would show a bottom line that looks like profit and is not one. Unlike every other figure in MitaSafi, that is the number you would take to a bank. Income and maintenance spend each have their own page, and each says exactly what it covers.",
+          "Income shows confirmed payments by month and type. Deposits held and refunds are listed separately from income.",
+          "Expenses shows recorded maintenance costs, including spent and committed amounts and costs borne by others. The page is a summary of repair records. Property rates, insurance and management fees are outside that summary, so it cannot give you a complete profit and loss statement.",
         ],
         links: [
           { label: "Income", href: "/dashboard/landlord/income" },
@@ -308,10 +416,13 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "arrears-gaps",
         question: "Why does Arrears leave some leases out?",
         answer: [
-          "A lease with no rent recorded against it at all is left out, and the report says how many. That is a gap in the records, not a tenant who owes nothing, and showing it as twelve months of debt would put a figure in front of you that you might act on.",
-          "For the same reason, months before the first rent you recorded on a lease are not counted as arrears anywhere, and the Collections report shows a dash for them rather than 0%.",
+          "The Arrears report is based on recorded payments. It excludes leases without payment history and months before each lease’s first recorded rent payment. The report shows how many leases were excluded so you can check the underlying records.",
+          "For portfolios using automatic billing, open Rent overview for overdue balances based on issued bills.",
         ],
-        links: [{ label: "Reports", href: "/dashboard/landlord/reports" }],
+        links: [
+          { label: "Open Reports", href: "/dashboard/landlord/reports" },
+          { label: "Open Rent overview", href: "/dashboard/landlord/rent" },
+        ],
         keywords: ["arrears", "missing", "excluded", "zero", "gap"],
       },
     ],
@@ -319,24 +430,16 @@ export const HELP_SECTIONS: HelpSection[] = [
 ];
 
 /**
- * Shown on the page, deliberately.
- *
- * A landlord planning around MitaSafi needs to know what it does not do.
- * Finding out by discovering that no email was ever sent is worse than
- * reading it here.
+ * Limits that affect what the landlord can do from the dashboard today.
  */
-export const NOT_BUILT: { what: string; why: string }[] = [
+export const FEATURE_LIMITS: { what: string; why: string }[] = [
   {
-    what: "SMS notifications",
-    why: "No SMS gateway is connected, so nothing under Settings can reach a phone. Email works; the SMS switches do not.",
+    what: "Landlord notification preferences",
+    why: "Some preferences can be saved before their alerts are available. Tenant rent updates are managed separately under My home.",
   },
   {
-    what: "Most of the event notifications",
-    why: "A new rental application does email you. The rest cannot fire, because nothing in MitaSafi creates the event they describe: no maintenance request is ever raised here, a payment can only be recorded by you, and there is no lease signing. The switches are real; the events behind them are not, yet.",
-  },
-  {
-    what: "Scheduled reminders, until they are switched on",
-    why: "Rent reminders, late notices, lease expiry warnings and your arrears summary are built and tested, but the daily schedule has to be enabled before anything is sent on its own.",
+    what: "Repair photos",
+    why: "The renter’s repair form accepts a written description, preferred time and access instructions. Share photos directly when you arrange the work.",
   },
   {
     what: "Staff invitations",
@@ -344,15 +447,15 @@ export const NOT_BUILT: { what: string; why: string }[] = [
   },
   {
     what: "Late fees added to what a tenant owes",
-    why: "Rules can be written and assigned, and lateness is shown. The fee itself is not calculated or charged.",
+    why: "You can save rules and see when rent is late. The amount due excludes automatic late fees.",
   },
   {
     what: "Splitting one payment across two months",
-    why: "A payment settles one month. If it covers more, the rest stays showing as owed until you record it.",
+    why: "A payment made from My home is credited to the rent month shown at checkout. Use that month’s receipt or statement to confirm where it was applied.",
   },
   {
-    what: "A general expenses ledger",
-    why: "Only maintenance cost is recorded, which is why there is no profit and loss statement.",
+    what: "Other property expenses",
+    why: "Expenses summarises recorded maintenance costs. Property rates, insurance and management fees are outside that summary.",
   },
 ];
 
@@ -373,25 +476,41 @@ export function searchHelp(
 ): HelpSection[] {
   const q = query.trim().toLowerCase();
   if (q === "") return sections;
-  const terms = q.split(/\s+/).filter(Boolean);
-
-  const hit = (t: HelpTopic) => {
-    const hay = [
-      t.question,
-      ...t.answer,
-      ...(t.steps ?? []),
-      ...(t.keywords ?? []),
-      ...(t.links ?? []).map((l) => l.label),
-    ]
-      .join(" ")
-      .toLowerCase();
-    // Every term must appear, so a longer query narrows rather than widens.
-    return terms.every((term) => hay.includes(term));
+  const terms = q
+    .split(/\s+/)
+    .map((term) =>
+      term.length > 4 && term.endsWith("s") && !term.endsWith("ss")
+        ? term.slice(0, -1)
+        : term,
+    );
+  const matches = (text: string) => {
+    const haystack = text.toLowerCase();
+    return terms.every((term) => haystack.includes(term));
   };
 
+  function rank(topic: HelpTopic): number {
+    if (matches(topic.question)) return 2;
+    return matches((topic.keywords ?? []).join(" ")) ? 1 : 0;
+  }
+
+  const hit = (t: HelpTopic) =>
+    matches(
+      [
+        t.question,
+        ...t.answer,
+        ...(t.steps ?? []),
+        ...(t.keywords ?? []),
+        ...(t.links ?? []).map((l) => l.label),
+      ].join(" "),
+    );
+
   return sections
-    .map((s) => ({ ...s, topics: s.topics.filter(hit) }))
-    .filter((s) => s.topics.length > 0);
+    .map((s) => ({
+      ...s,
+      topics: s.topics.filter(hit).sort((a, b) => rank(b) - rank(a)),
+    }))
+    .filter((s) => s.topics.length > 0)
+    .sort((a, b) => rank(b.topics[0]) - rank(a.topics[0]));
 }
 
 /** Every topic, flattened — used for counts and for the empty state. */

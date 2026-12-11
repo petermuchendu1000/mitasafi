@@ -1,22 +1,6 @@
 /**
- * What a tenant is told, and where the rent actually goes.
- *
- * MITASAFI IS A GATEWAY, NOT A CUSTODIAN
- *   The money moves from the tenant to the landlord's own paybill, till,
- *   number or bank account. MitaSafi never receives it, holds no float and
- *   owes no payout. What it does is make the instruction unambiguous and the
- *   payment reconcilable afterwards.
- *
- * THE ACCOUNT REFERENCE IS THE WHOLE POINT
- *   A paybill where every tenant types their own name is a list nobody can
- *   match to a lease. Deriving the reference from the unit — "A1", "B12" —
- *   is what turns a payment into a reconciled one. That is why
- *   `account_reference_mode` exists and why `unit_number` is the default.
- *
- * WHAT THIS MODULE REFUSES TO DO
- *   Guess. If no destination is configured, it returns null and the caller
- *   says so plainly. An invented paybill number would send somebody's rent
- *   to a stranger, which is the worst thing this codebase could do.
+ * Formats example instructions from payment details saved in landlord Settings.
+ * Online rent collection uses the separately verified Palpluss destination.
  */
 
 export type PayoutMethod =

@@ -1,25 +1,4 @@
-/**
- * Every control on the settings page, declared once.
- *
- * THE FIELD THAT MAKES THIS HONEST: `inForce`.
- *
- *   A stored toggle that nothing reads is a control that does nothing — the
- *   landlord clicks it, it saves, and the behaviour never changes. That is the
- *   same defect as `listings.applications_count`, a counter no code could ever
- *   increment, which sat in the schema while the marketing site sold the
- *   feature it was supposed to count.
- *
- *   So each toggle declares whether MitaSafi acts on it TODAY, and when it
- *   does not, why. The page renders that reason next to the switch. The
- *   setting is still stored, because recording the landlord's intent is
- *   useful and because the feature that reads it will be built — but nobody
- *   is told it is working when it is not.
- *
- *   Two are in force: application screening (rental_applications exists and
- *   the submit action checks it) and staff access (property_staff exists and
- *   the caretakers tab is gated on it). The rest gate features that do not
- *   exist yet, and say so.
- */
+/** Landlord controls and the stored preferences the current workflows honour. */
 
 export type ToggleKey =
   | "tenant_maintenance_access"
@@ -34,16 +13,16 @@ export interface ToggleSpec {
   key: ToggleKey;
   label: string;
   description: string;
-  /** True when something in MitaSafi actually reads this today. */
+  /** True when a current workflow applies this preference. */
   inForce: boolean;
-  /** Why it is not in force. Rendered to the landlord verbatim. */
+  /** How the live feature behaves independently of this preference. */
   notYet?: string;
 }
 
 export const GENERAL_TOGGLES: ToggleSpec[] = [
   {
     key: "application_screening",
-    label: "Applications and screening",
+    label: "Listing applications",
     description:
       "Prospective tenants can apply to your active listings and you review them under Applications.",
     inForce: true,
@@ -52,17 +31,16 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
     key: "enable_staff_access",
     label: "Caretakers and staff",
     description:
-      "Give a caretaker, manager or bookkeeper their own sign-in, scoped to the blocks you choose.",
+      "Open team management in Users. Existing team permissions stay in place when this is off.",
     inForce: true,
   },
   {
     key: "tenant_maintenance_access",
-    label: "Tenant maintenance requests",
-    description:
-      "Tenants raise maintenance requests themselves instead of calling you.",
+    label: "Tenant repair requests",
+    description: "Manage whether tenants can report repairs from My Home.",
     inForce: false,
     notYet:
-      "Saved, but not in effect: tenants have no way to submit a request yet. Maintenance is landlord-entered today.",
+      "Tenants with a linked account can already report repairs from My Home. This preference does not control access.",
   },
   {
     key: "accept_partial_payment",
@@ -105,6 +83,8 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
 export interface NotifySpec {
   key: string;
   label: string;
+  inForce: boolean;
+  description?: string;
   /** A numeric companion field, e.g. "within N days". */
   numberKey?: string;
   numberSuffix?: string;
@@ -117,7 +97,7 @@ export interface NotifyGroup {
   items: NotifySpec[];
 }
 
-/** Everything MitaSafi could email the landlord about. */
+/** Landlord email choices, including keys reserved for future events. */
 export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
   {
     title: "Leases",
@@ -125,11 +105,18 @@ export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
       {
         key: "notify_all_tenants_signed",
         label: "All tenants have signed a document",
+        inForce: false,
       },
-      { key: "notify_any_tenant_signs", label: "Any tenant signs a document" },
+      {
+        key: "notify_any_tenant_signs",
+        label: "Any tenant signs a document",
+        inForce: false,
+      },
       {
         key: "notify_lease_expiring",
-        label: "A lease is expiring soon",
+        label: "Lease expiry reminder",
+        description: "Email you before an active lease ends.",
+        inForce: true,
         numberKey: "lease_expiry_notice_days",
         numberSuffix: "days ahead",
         min: 1,
@@ -140,29 +127,47 @@ export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
   {
     title: "Rent and invoices",
     items: [
-      { key: "notify_payment_made", label: "A tenant makes a payment" },
-      { key: "notify_payment_failed", label: "A payment fails or is rejected" },
+      {
+        key: "notify_payment_made",
+        label: "A tenant makes a payment",
+        inForce: false,
+      },
+      {
+        key: "notify_payment_failed",
+        label: "A payment fails or is rejected",
+        inForce: false,
+      },
       {
         key: "notify_payment_resubmitted",
         label: "A tenant retries a failed payment",
+        inForce: false,
       },
       {
         key: "notify_overdue_summary",
-        label: "Monthly summary of overdue invoices",
+        label: "Overdue rent summary",
+        description:
+          "Email you a summary of overdue rent before automatic billing starts.",
+        inForce: true,
         numberKey: "overdue_summary_day_1",
-        numberSuffix: "and mid-month",
+        numberSuffix: "of the month",
         min: 1,
         max: 28,
       },
       {
         key: "notify_refund_debited",
         label: "Your account is debited for a refund",
+        inForce: false,
       },
       {
         key: "notify_refund_received",
         label: "A tenant receives their refund",
+        inForce: false,
       },
-      { key: "notify_funds_disbursed", label: "Funds are disbursed to you" },
+      {
+        key: "notify_funds_disbursed",
+        label: "Funds are disbursed to you",
+        inForce: false,
+      },
     ],
   },
   {
@@ -170,17 +175,29 @@ export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
     items: [
       {
         key: "notify_maintenance_submitted",
-        label: "A maintenance request is raised",
+        label: "New repair request",
+        description: "Email you when a tenant reports a repair from My Home.",
+        inForce: true,
       },
       {
         key: "notify_maintenance_resolved",
         label: "A request is marked resolved",
+        inForce: false,
       },
-      { key: "notify_maintenance_reopened", label: "A request is re-opened" },
-      { key: "notify_maintenance_updated", label: "Someone updates a request" },
+      {
+        key: "notify_maintenance_reopened",
+        label: "A request is re-opened",
+        inForce: false,
+      },
+      {
+        key: "notify_maintenance_updated",
+        label: "Someone updates a request",
+        inForce: false,
+      },
       {
         key: "notify_maintenance_comment",
         label: "Someone comments on a request",
+        inForce: false,
       },
     ],
   },
@@ -189,7 +206,9 @@ export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
     items: [
       {
         key: "notify_application_submitted",
-        label: "An application is submitted",
+        label: "New rental application",
+        description: "Email you when someone applies to one of your listings.",
+        inForce: true,
       },
     ],
   },
@@ -199,28 +218,36 @@ export const LANDLORD_NOTIFICATIONS: NotifyGroup[] = [
       {
         key: "notify_insurance_provided_requested",
         label: "A tenant provides a policy you asked for",
+        inForce: false,
       },
       {
         key: "notify_insurance_provided_unrequested",
         label: "A tenant provides a policy you did not ask for",
+        inForce: false,
       },
     ],
   },
 ];
 
-/** What MitaSafi sends the tenants, on the landlord's behalf. */
+/** Reminders for tenants, subject to eligibility and channel availability. */
 export const TENANT_NOTIFICATIONS: NotifyGroup[] = [
   {
-    title: "Notifications sent to your tenants",
+    title: "Tenant reminders",
     items: [
       {
         key: "tenant_notify_invoice_due_day",
-        label: "The day an invoice is due",
+        label: "Rent due today",
+        inForce: true,
       },
-      { key: "tenant_notify_invoice_late", label: "An invoice is late" },
+      {
+        key: "tenant_notify_invoice_late",
+        label: "Overdue rent",
+        inForce: true,
+      },
       {
         key: "tenant_notify_invoice_due_soon",
-        label: "An unpaid invoice is due soon",
+        label: "Rent due soon",
+        inForce: true,
         numberKey: "tenant_invoice_due_notice_days",
         numberSuffix: "days ahead",
         min: 1,
@@ -228,7 +255,9 @@ export const TENANT_NOTIFICATIONS: NotifyGroup[] = [
       },
       {
         key: "tenant_notify_lease_expiring",
-        label: "Their lease is expiring soon",
+        label: "Lease expiry reminder",
+        description: "Email the tenant before an active lease ends.",
+        inForce: true,
         numberKey: "tenant_lease_expiry_notice_days",
         numberSuffix: "days ahead",
         min: 1,
@@ -238,12 +267,8 @@ export const TENANT_NOTIFICATIONS: NotifyGroup[] = [
   },
 ];
 
-/**
- * Notifications are stored but not yet sent by anything. Said once, at the top
- * of the tab, rather than repeated against twenty switches.
- */
-export const NOTIFICATIONS_NOT_YET_SENT =
-  "These preferences are saved against your account. MitaSafi does not send scheduled email or SMS yet, so nothing is dispatched from them today — they decide what you will receive once it does.";
+export const NOTIFICATION_DELIVERY_NOTE =
+  "For automatic rent bills, reminders follow each tenant’s delivery preferences and available contact options.";
 
 // ---------------------------------------------------------------------------
 // Staff

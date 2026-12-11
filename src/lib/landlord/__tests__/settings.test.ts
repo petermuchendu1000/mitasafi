@@ -9,7 +9,15 @@ import {
   sanitiseSettingsPatch,
   lateFeeProblem,
   MAX_NAME_LENGTH,
+  NOTIFICATION_KEYS,
+  NOTIFICATION_LABELS,
 } from "../settings";
+import {
+  GENERAL_TOGGLES,
+  LANDLORD_NOTIFICATIONS,
+  TENANT_NOTIFICATIONS,
+  type NotifyGroup,
+} from "../settings-schema";
 
 describe("the name", () => {
   it("collapses runs of whitespace rather than storing them", () => {
@@ -95,6 +103,45 @@ describe("preference sanitising", () => {
   it("returns null when nothing valid is supplied", () => {
     expect(sanitisePreferences({})).toBeNull();
     expect(sanitisePreferences({ nonsense: 1 })).toBeNull();
+  });
+});
+
+describe("settings with active workflows", () => {
+  function enabledNotifications(groups: NotifyGroup[]) {
+    return groups.flatMap(({ items }) =>
+      items.filter(({ inForce }) => inForce).map(({ key }) => key),
+    );
+  }
+
+  it("exposes current rental and team controls", () => {
+    expect(
+      GENERAL_TOGGLES.filter(({ inForce }) => inForce).map(({ key }) => key),
+    ).toEqual([
+      "application_screening",
+      "enable_staff_access",
+      "accept_partial_payment",
+    ]);
+  });
+
+  it("distinguishes landlord and tenant notices from saved-only events", () => {
+    expect(enabledNotifications(LANDLORD_NOTIFICATIONS)).toEqual([
+      "notify_lease_expiring",
+      "notify_overdue_summary",
+      "notify_maintenance_submitted",
+      "notify_application_submitted",
+    ]);
+    expect(enabledNotifications(TENANT_NOTIFICATIONS)).toEqual([
+      "tenant_notify_invoice_due_day",
+      "tenant_notify_invoice_late",
+      "tenant_notify_invoice_due_soon",
+      "tenant_notify_lease_expiring",
+    ]);
+  });
+
+  it("limits marketplace alert controls to supported delivery channels", () => {
+    expect(
+      NOTIFICATION_KEYS.filter((key) => NOTIFICATION_LABELS[key].inForce),
+    ).toEqual(["email_notifications", "sms_notifications"]);
   });
 });
 

@@ -18,7 +18,7 @@ import { HelpClient } from "./HelpClient";
 export const metadata: Metadata = {
   title: "Help & support",
   description:
-    "How MitaSafi works for landlords: collecting rent, caretakers, reports — and what it does not do yet.",
+    "MitaSafi landlord help for rent collection, tenants, repair requests, notifications and reports.",
 };
 
 export default function HelpPage() {

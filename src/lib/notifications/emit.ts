@@ -1,40 +1,10 @@
 /**
  * Notifications that fire from the action that caused them.
  *
- * WHY THERE IS ONLY ONE OF THESE
- *   landlord_settings offers fourteen event switches. Thirteen have no event
- *   to fire from, and that is a fact about the product, not an omission here:
- *
- *     - the five maintenance switches: NOTHING in the application creates a
- *       maintenance request. `maintenance_requests` is read in six places and
- *       written in none; the rows on the live project are seed data.
- *     - the three payment switches: `payments` has exactly one INSERT policy,
- *       "Landlords can insert payments for own leases", and recordPayment
- *       additionally filters the lease on landlord_id = auth.uid(). So the
- *       only person who can create a payment is the landlord themselves, and
- *       emailing somebody about the button they just pressed is noise, not a
- *       notification.
- *     - the two signing switches: there is no signing flow.
- *     - funds disbursed, refunds, insurance: no such features exist.
- *
- *   A rental application is the one thing a person other than the landlord
- *   can cause, and it is the one worth catching: a landlord who misses it
- *   loses the tenant to whoever replied first.
- *
- * THESE RUN INSIDE SOMEBODY'S ACTION, SO THEY NEVER THROW
- *   The application has already been saved by the time this is called. An
- *   email failure must not turn a successful submission into an error on the
- *   applicant's screen, so everything here is wrapped and the worst outcome
- *   is a log line.
- *
- * WHY THE ADMIN CLIENT
- *   The caller is the APPLICANT. They cannot read the landlord's email
- *   address or settings, and nobody may write notification_log from a
- *   browser — that is asserted in notification_log_test.sql. Nothing here
- *   takes content from the caller: the recipient and every fact in the
- *   message are re-read from the listing, so a forged argument can at worst
- *   name a listing that is not theirs, which the lookup then resolves to
- *   that listing's real owner.
+ * Rental applications and repair requests are saved before their alert runs.
+ * A disabled alert, missing address or email failure does not invalidate the
+ * saved request. The admin client resolves the recipient from the listing or
+ * repair record and reads the landlord's private notification preferences.
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";

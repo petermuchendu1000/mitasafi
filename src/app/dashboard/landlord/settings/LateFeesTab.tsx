@@ -1,18 +1,5 @@
 "use client";
 
-/**
- * Late fees, as a list rather than a single policy.
- *
- * A landlord charges 10% in town and a flat 1,000 in the suburbs, so one
- * policy per account was never the right shape. Each rule carries its own
- * assignment — all properties, or named blocks — and prints the one-line
- * summary above itself so the configuration can be read without decoding the
- * fields underneath it.
- *
- * Rules apply to leases created from now on. A lease already signed keeps the
- * terms it was signed with; changing a policy must not rewrite an agreement.
- */
-
 import { useState, useTransition } from "react";
 import { Plus, Trash2, Pencil } from "lucide-react";
 import {
@@ -62,6 +49,7 @@ export function LateFeesTab({
   const [editing, setEditing] = useState<string | null>(null);
   const [d, setD] = useState<LateFeeRule>(BLANK);
   const [error, setError] = useState<string | null>(null);
+  const [removeError, setRemoveError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, start] = useTransition();
 
@@ -92,18 +80,16 @@ export function LateFeesTab({
   }
 
   const input =
-    "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
+    "mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-teal-500";
 
   return (
     <div className="space-y-6">
       <Card
-        title="Late payment fees"
-        description="Applied to leases you create from now on. A lease already signed keeps the terms it was signed with."
+        title="Saved late fee rules"
+        description="Keep rules for your records. The lease’s grace period determines when rent shows as late, and rent bills exclude automatic late fees."
       >
         {rules.length === 0 ? (
-          <p className="text-sm text-gray-500">
-            No late fee. Rent is simply recorded as late.
-          </p>
+          <p className="text-sm text-gray-500">No late fee rules saved yet.</p>
         ) : (
           <ul className="divide-y divide-gray-100">
             {rules.map((r) => (
@@ -114,51 +100,58 @@ export function LateFeesTab({
                       {describeLateFeeRule(r)}
                       {!r.enabled && (
                         <span className="ml-2 px-2 py-0.5 rounded-full text-xs bg-gray-100 text-gray-600">
-                          off
+                          Inactive
                         </span>
                       )}
                     </p>
-                    <p className="mt-1 inline-block text-xs text-gray-700 bg-gray-50 border border-gray-200 rounded px-2 py-1">
-                      Applied to:{" "}
+                    <p className="mt-1 text-sm text-gray-600">
                       {
                         LATE_FEE_APPLIES_TO.find(
                           (a) => a.value === r.applies_to,
                         )?.label
                       }
                     </p>
-                    <p className="mt-1 text-xs text-gray-600">
-                      Assigned to:{" "}
+                    <p className="mt-1 text-sm text-gray-600">
                       {r.all_properties
                         ? "All properties"
                         : r.building_ids.length === 0
-                          ? "nothing yet — this rule applies to no lease"
+                          ? "No blocks selected"
                           : r.building_ids.map(nameOf).join(", ")}
                     </p>
                   </div>
                   <div className="flex items-center gap-1">
                     <button
                       type="button"
+                      disabled={busy}
                       onClick={() => {
                         setEditing(r.id);
                         setD(r);
                         setError(null);
                         setFieldErrors({});
                       }}
-                      aria-label="Edit this late fee"
-                      className="p-2 rounded-lg hover:bg-gray-100 text-gray-600"
+                      aria-label={`Edit rule ${describeLateFeeRule(r)}`}
+                      className="grid size-11 place-items-center rounded-lg text-gray-600 hover:bg-gray-100"
                     >
                       <Pencil aria-hidden="true" className="w-4 h-4" />
                     </button>
                     <button
                       type="button"
                       disabled={busy}
-                      onClick={() =>
+                      onClick={() => {
+                        setRemoveError(null);
                         start(async () => {
-                          await deleteLateFeeRule(r.id);
-                        })
-                      }
-                      aria-label="Remove this late fee"
-                      className="p-2 rounded-lg hover:bg-red-50 text-red-600"
+                          const result = await deleteLateFeeRule(r.id);
+                          if (!result.success) {
+                            setRemoveError(
+                              result.error ?? "Couldn't remove the rule.",
+                            );
+                          } else if (editing === r.id) {
+                            setEditing(null);
+                          }
+                        });
+                      }}
+                      aria-label={`Remove rule ${describeLateFeeRule(r)}`}
+                      className="grid size-11 place-items-center rounded-lg text-red-600 hover:bg-red-50"
                     >
                       <Trash2 aria-hidden="true" className="w-4 h-4" />
                     </button>
@@ -169,31 +162,41 @@ export function LateFeesTab({
           </ul>
         )}
 
+        {removeError && (
+          <p role="alert" className="mt-3 text-sm text-red-700">
+            {removeError}
+          </p>
+        )}
+
         {editing === null && (
           <button
             type="button"
+            disabled={busy}
             onClick={() => {
               setEditing("new");
               setD(BLANK);
               setError(null);
               setFieldErrors({});
             }}
-            className="mt-4 inline-flex items-center gap-2 text-sm font-medium text-teal-700 hover:underline"
+            className="mt-4 inline-flex min-h-[44px] items-center gap-2 rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-60"
           >
             <Plus aria-hidden="true" className="w-4 h-4" />
-            Add another late fee
+            Add a rule
           </button>
         )}
       </Card>
 
       {editing !== null && (
-        <Card title={editing === "new" ? "New late fee" : "Edit late fee"}>
+        <Card
+          title={editing === "new" ? "New late fee rule" : "Edit late fee rule"}
+        >
           <div className="space-y-4">
             <Switch
               id="lf-enabled"
               checked={d.enabled}
               onChange={(v) => setD({ ...d, enabled: v })}
-              label="Charge this fee"
+              label="Mark rule as current"
+              description="Saved in your records for reference."
             />
 
             <div>
@@ -281,7 +284,7 @@ export function LateFeesTab({
             <div>
               <p className="text-sm font-medium text-gray-700">Grace period</p>
               <p className="text-xs text-gray-500 mb-1">
-                Days after the due date before the fee applies.
+                Days after the due date listed in this rule.
               </p>
               <NumberField
                 id="lf-grace"
@@ -296,7 +299,7 @@ export function LateFeesTab({
 
             <fieldset>
               <legend className="text-sm font-medium text-gray-700">
-                Applied to
+                Items covered by the rule
               </legend>
               <div className="mt-2 flex flex-col gap-2">
                 {LATE_FEE_APPLIES_TO.map((a) => (
@@ -314,7 +317,7 @@ export function LateFeesTab({
 
             <fieldset>
               <legend className="text-sm font-medium text-gray-700">
-                Assigned to
+                Blocks covered by the rule
               </legend>
               <label className="mt-2 flex items-center gap-2 text-sm text-gray-800">
                 <input
@@ -361,13 +364,13 @@ export function LateFeesTab({
                   </div>
                 ))}
               {!d.all_properties && d.building_ids.length === 0 && (
-                <p className="mt-2 text-xs text-amber-700">
-                  With nothing assigned this rule applies to no lease at all.
+                <p className="mt-2 text-xs text-gray-600">
+                  No blocks selected.
                 </p>
               )}
             </fieldset>
 
-            <p className="text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-4 py-3">
+            <p className="border-t border-gray-200 pt-3 text-sm text-gray-700">
               {describeLateFeeRule(d)}
             </p>
 
@@ -382,14 +385,15 @@ export function LateFeesTab({
                 type="button"
                 onClick={save}
                 disabled={busy}
-                className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
+                className="min-h-[44px] rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-60"
               >
-                {busy ? "Saving…" : "Save"}
+                {busy ? "Saving…" : "Save rule"}
               </button>
               <button
                 type="button"
+                disabled={busy}
                 onClick={() => setEditing(null)}
-                className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700"
+                className="min-h-[44px] rounded-lg border border-gray-300 px-4 text-sm text-gray-700"
               >
                 Cancel
               </button>

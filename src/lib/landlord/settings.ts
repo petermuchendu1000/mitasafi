@@ -90,19 +90,22 @@ export type NotificationPreferences = Record<NotificationKey, boolean>;
 
 export const NOTIFICATION_LABELS: Record<
   NotificationKey,
-  { label: string; description: string }
+  { label: string; description: string; inForce: boolean }
 > = {
   email_notifications: {
     label: "Email",
-    description: "Applications, inquiries and payment confirmations by email.",
+    description: "Marketplace email alerts for this account.",
+    inForce: true,
   },
   sms_notifications: {
     label: "SMS",
-    description: "Text messages for things that need you the same day.",
+    description: "Marketplace text alerts for this account, where available.",
+    inForce: true,
   },
   push_notifications: {
-    label: "Push",
-    description: "Alerts in your browser while you are signed in.",
+    label: "Browser push",
+    description: "Browser push alerts are unavailable.",
+    inForce: false,
   },
 };
 

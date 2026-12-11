@@ -1,13 +1,5 @@
 "use client";
 
-/**
- * The settings shell and its tabs.
- *
- * Read-only facts are rendered as facts with the reason attached, never as
- * disabled inputs: a greyed box invites you to hunt for the control that
- * un-greys it, a sentence does not.
- */
-
 import { useMemo, useState, useTransition } from "react";
 import Link from "next/link";
 import { BadgeCheck, Mail } from "lucide-react";
@@ -18,16 +10,18 @@ import {
   GENERAL_TOGGLES,
   LANDLORD_NOTIFICATIONS,
   TENANT_NOTIFICATIONS,
-  NOTIFICATIONS_NOT_YET_SENT,
+  NOTIFICATION_DELIVERY_NOTE,
+  type NotifyGroup,
 } from "@/lib/landlord/settings-schema";
 import {
   NOTIFICATION_KEYS,
   NOTIFICATION_LABELS,
+  sanitiseSettingsPatch,
   verificationLabel,
   type NotificationPreferences,
   type ProfileFieldErrors,
 } from "@/lib/landlord/settings";
-import { Card, Switch, NumberField, Radio, SaveBar, NotEnabled } from "./parts";
+import { Card, Switch, NumberField, SaveBar, NotEnabled } from "./parts";
 import { LateFeesTab, type LateFeeRule } from "./LateFeesTab";
 import { HelpSidebar } from "./HelpSidebar";
 import { BankTab } from "./BankTab";
@@ -54,7 +48,7 @@ type Settings = Record<string, unknown>;
 
 const TABS = [
   "General",
-  "Caretakers",
+  "Users",
   "Late fee",
   "Notifications",
   "Billing",
@@ -62,60 +56,125 @@ const TABS = [
   "Integrations",
 ] as const;
 type Tab = (typeof TABS)[number];
+type SettingsForm = "General" | "Notifications";
+type SettingsMessage = { form: SettingsForm; text: string; error?: true };
 
-/** Server defaults, mirrored so the UI renders before a row exists. */
-/**
- * The server defaults, mirrored EXACTLY so the page shows what is stored
- * before a row exists. Generated from the column defaults rather than typed:
- * the hand-written version omitted every notify_* field, so a landlord with
- * no settings row saw their notifications switched off while the database
- * had them on. An end-to-end run caught it.
- */
+const generalToggles = GENERAL_TOGGLES.filter((toggle) => toggle.inForce);
+const notificationChannels = NOTIFICATION_KEYS.filter(
+  (key) => NOTIFICATION_LABELS[key].inForce,
+);
+const landlordGroups = activeNotificationGroups(LANDLORD_NOTIFICATIONS);
+const tenantGroups = activeNotificationGroups(TENANT_NOTIFICATIONS);
+
+function activeNotificationGroups(groups: NotifyGroup[]) {
+  return groups
+    .map((group) => ({
+      ...group,
+      items: group.items.filter((item) => item.inForce),
+    }))
+    .filter((group) => group.items.length > 0);
+}
+
+const notificationItems = [...landlordGroups, ...tenantGroups].flatMap(
+  ({ items }) => items,
+);
+
+/** Only rendered fields can be submitted, including schedule inputs. */
+function visibleKeys(form: SettingsForm, draft: Settings) {
+  if (form === "General") return generalToggles.map(({ key }) => key);
+
+  return notificationItems.flatMap(({ key, numberKey }) => {
+    if (!numberKey || !draft[key]) return [key];
+    if (numberKey === "overdue_summary_day_1") {
+      return [key, numberKey, "overdue_summary_day_2"];
+    }
+    return [key, numberKey];
+  });
+}
+
+/** Database defaults for the editable controls before a settings row exists. */
 const FALLBACK: Settings = {
-  tenant_maintenance_access: true,
   application_screening: true,
   accept_partial_payment: true,
-  accept_future_payments: true,
-  enable_chat: true,
-  require_renters_insurance: false,
   enable_staff_access: false,
-  late_fee_enabled: false,
-  late_fee_type: "percentage",
-  late_fee_percentage: 10,
-  grace_period_days: 5,
-  late_fee_applies_to: "all_line_items",
-  mpesa_fee_payer: "tenant",
-  card_fee_payer: "tenant",
-  notify_all_tenants_signed: true,
-  notify_any_tenant_signs: false,
   notify_lease_expiring: true,
   lease_expiry_notice_days: 90,
-  notify_payment_made: true,
-  notify_payment_failed: true,
-  notify_payment_resubmitted: true,
   notify_overdue_summary: true,
   overdue_summary_day_1: 5,
   overdue_summary_day_2: 10,
-  notify_refund_debited: true,
-  notify_refund_received: true,
-  notify_funds_disbursed: true,
   notify_maintenance_submitted: true,
-  notify_maintenance_resolved: true,
-  notify_maintenance_reopened: true,
-  notify_maintenance_updated: false,
-  notify_maintenance_comment: false,
   notify_application_submitted: true,
-  notify_insurance_provided_requested: true,
-  notify_insurance_provided_unrequested: false,
-  marketing_sms_opt_in: false,
   tenant_notify_invoice_due_day: true,
   tenant_notify_invoice_late: true,
   tenant_notify_invoice_due_soon: true,
   tenant_invoice_due_notice_days: 5,
   tenant_notify_lease_expiring: true,
   tenant_lease_expiry_notice_days: 90,
-  late_fee_amount: null,
 };
+
+function NotifyGroupCard({
+  group,
+  draft,
+  onChange,
+  showTitle = true,
+}: {
+  group: NotifyGroup;
+  draft: Settings;
+  onChange: (key: string, value: boolean | number) => void;
+  showTitle?: boolean;
+}) {
+  return (
+    <Card title={showTitle ? group.title : undefined}>
+      <ul className="divide-y divide-gray-100">
+        {group.items.map((item) => {
+          const numberKey = item.numberKey;
+          const checked = Boolean(draft[item.key]);
+          const summary = numberKey === "overdue_summary_day_1";
+
+          return (
+            <li key={item.key} className="py-2 first:pt-0 last:pb-0">
+              <Switch
+                id={`n-${item.key}`}
+                checked={checked}
+                onChange={(value) => onChange(item.key, value)}
+                label={item.label}
+                description={item.description}
+              />
+              {checked && numberKey && (
+                <div className="flex flex-wrap gap-x-5 gap-y-3 pb-2 pl-1">
+                  <NumberField
+                    id={`n-${numberKey}`}
+                    label={summary ? "First summary day" : "Send reminder"}
+                    value={Number(draft[numberKey])}
+                    onChange={(value) => onChange(numberKey, value)}
+                    suffix={summary ? "of the month" : item.numberSuffix}
+                    min={item.min}
+                    max={item.max}
+                    visibleLabel
+                  />
+                  {summary && (
+                    <NumberField
+                      id="n-overdue_summary_day_2"
+                      label="Second summary day"
+                      value={Number(draft.overdue_summary_day_2)}
+                      onChange={(value) =>
+                        onChange("overdue_summary_day_2", value)
+                      }
+                      suffix="of the month"
+                      min={1}
+                      max={28}
+                      visibleLabel
+                    />
+                  )}
+                </div>
+              )}
+            </li>
+          );
+        })}
+      </ul>
+    </Card>
+  );
+}
 
 function ReadOnlyFact({
   label,
@@ -125,7 +184,7 @@ function ReadOnlyFact({
 }: {
   label: string;
   value: string;
-  reason: string;
+  reason?: string;
   icon?: typeof Mail;
 }) {
   return (
@@ -135,7 +194,7 @@ function ReadOnlyFact({
         {Icon && <Icon aria-hidden="true" className="w-4 h-4 text-gray-400" />}
         {value}
       </p>
-      <p className="mt-0.5 text-xs text-gray-500">{reason}</p>
+      {reason && <p className="mt-0.5 text-xs text-gray-500">{reason}</p>}
     </div>
   );
 }
@@ -152,11 +211,11 @@ export function SettingsClient({
   showAccountData = false,
 }: {
   profile: SettingsProfile;
-  channels: NotificationPreferences;
+  channels: NotificationPreferences | null;
   settings: Settings | null;
-  lateFeeRules: LateFeeRule[];
+  lateFeeRules: LateFeeRule[] | null;
   buildings: { id: string; name: string }[];
-  payoutDestinations: PayoutDestination[];
+  payoutDestinations: PayoutDestination[] | null;
   sampleUnit: string | null;
   settingsMissing: boolean;
   showAccountData?: boolean;
@@ -169,37 +228,48 @@ export function SettingsClient({
   );
   const [s, setS] = useState<Settings>(initial);
   const [saved, setSaved] = useState<Settings>(initial);
-  const [settingsMsg, setSettingsMsg] = useState<string | null>(null);
+  const [settingsMsg, setSettingsMsg] = useState<SettingsMessage | null>(null);
   const [savingSettings, startSettings] = useTransition();
 
-  const dirtyKeys = useMemo(
-    () => Object.keys(s).filter((k) => s[k] !== saved[k]),
-    [s, saved],
-  );
+  const activeForm = tab === "General" || tab === "Notifications" ? tab : null;
+  const dirtyKeys = activeForm
+    ? visibleKeys(activeForm, s).filter((key) => s[key] !== saved[key])
+    : [];
 
-  function set(key: string, value: unknown) {
-    setSettingsMsg(null);
+  function set(key: string, value: boolean | number) {
+    setSettingsMsg((previous) =>
+      previous?.form === activeForm ? null : previous,
+    );
     setS((prev) => ({ ...prev, [key]: value }));
   }
 
   function saveSettings() {
+    if (!activeForm || dirtyKeys.length === 0 || savingSettings) return;
     setSettingsMsg(null);
-    const patch: Record<string, unknown> = {};
-    for (const k of dirtyKeys) patch[k] = s[k];
+    const patch = Object.fromEntries(dirtyKeys.map((key) => [key, s[key]]));
+    const validated = sanitiseSettingsPatch(patch);
+    if (!validated || Object.keys(validated).length !== dirtyKeys.length) {
+      setSettingsMsg({
+        form: activeForm,
+        text: "Check the reminder days, then save again.",
+        error: true,
+      });
+      return;
+    }
     startSettings(async () => {
-      const r = await saveLandlordSettings(patch);
+      const r = await saveLandlordSettings(validated);
       if (r.success) {
-        setSaved({ ...s });
-        setSettingsMsg("Saved.");
+        setSaved((previous) => ({ ...previous, ...validated }));
+        setSettingsMsg({ form: activeForm, text: "Saved." });
       } else {
-        setSettingsMsg(r.error ?? "Could not save that.");
+        setSettingsMsg({
+          form: activeForm,
+          text: r.error ?? "Couldn't save your changes. Try again.",
+          error: true,
+        });
       }
     });
   }
-
-  const bool = (k: string) => Boolean(s[k]);
-  const num = (k: string) => Number(s[k] ?? 0);
-  const str = (k: string) => String(s[k] ?? "");
 
   const [fullName, setFullName] = useState(profile.fullName);
   const [phone, setPhone] = useState(profile.phone);
@@ -207,12 +277,14 @@ export function SettingsClient({
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [savingProfile, startProfile] = useTransition();
 
-  const [prefs, setPrefs] = useState(channels);
+  const [editedPrefs, setEditedPrefs] =
+    useState<NotificationPreferences | null>(null);
+  const prefs = channels === null ? null : (editedPrefs ?? channels);
   const [prefError, setPrefError] = useState<string | null>(null);
-  const [, startPref] = useTransition();
+  const [savingChannel, startPref] = useTransition();
 
   const input =
-    "mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500";
+    "mt-1 min-h-[44px] w-full rounded-lg border border-gray-300 px-3 py-2 text-base focus:outline-none focus:ring-2 focus:ring-teal-500";
 
   function saveProfile(e: React.FormEvent) {
     e.preventDefault();
@@ -229,98 +301,53 @@ export function SettingsClient({
   }
 
   function toggleChannel(key: (typeof NOTIFICATION_KEYS)[number]) {
+    if (!prefs || savingChannel) return;
     const next = { ...prefs, [key]: !prefs[key] };
-    setPrefs(next);
+    setEditedPrefs(next);
     setPrefError(null);
     startPref(async () => {
       const r = await updateLandlordNotifications({ [key]: next[key] });
       if (!r.success) {
-        setPrefs(prefs);
+        setEditedPrefs(prefs);
         setPrefError(r.error ?? "Could not save that.");
       }
     });
   }
 
+  const message =
+    settingsMsg?.form === activeForm &&
+    (settingsMsg.error || dirtyKeys.length === 0)
+      ? settingsMsg
+      : null;
   const settingsBar = (
     <SaveBar
       dirty={dirtyKeys.length > 0}
       saving={savingSettings}
-      message={settingsMsg}
+      message={message?.text ?? null}
+      error={message?.error}
       onSave={saveSettings}
     />
   );
-
-  function NotifyGroupCard({
-    title,
-    description,
-    items,
-  }: {
-    title: string;
-    description?: string;
-    items: (typeof LANDLORD_NOTIFICATIONS)[number]["items"];
-  }) {
-    return (
-      <Card title={title} description={description}>
-        {items.map((n) => (
-          <div key={n.key}>
-            <Switch
-              id={`n-${n.key}`}
-              checked={bool(n.key)}
-              onChange={(v) => set(n.key, v)}
-              label={n.label}
-            />
-            {n.numberKey && bool(n.key) && (
-              <div className="pb-3 -mt-1 flex flex-wrap items-center gap-3">
-                <NumberField
-                  id={`n-${n.numberKey}`}
-                  label={`${n.label}: how many`}
-                  value={num(n.numberKey)}
-                  onChange={(v) => set(n.numberKey as string, v)}
-                  suffix={n.numberSuffix}
-                  min={n.min}
-                  max={n.max}
-                />
-                {/* The overdue summary goes out TWICE a month in Innago — on
-                    the 5th and the 10th. The second day was stored and had no
-                    control, so it could never be changed. */}
-                {n.numberKey === "overdue_summary_day_1" && (
-                  <NumberField
-                    id="n-overdue_summary_day_2"
-                    label="Second summary day of the month"
-                    value={num("overdue_summary_day_2")}
-                    onChange={(v) => set("overdue_summary_day_2", v)}
-                    suffix="of the month"
-                    min={1}
-                    max={28}
-                  />
-                )}
-              </div>
-            )}
-          </div>
-        ))}
-      </Card>
-    );
-  }
 
   return (
     <div className="space-y-6">
       <div>
         <h1 className="text-2xl font-bold text-gray-900">Settings</h1>
         <p className="mt-1 text-gray-500">
-          Your account, your people, and how MitaSafi behaves
+          Manage your profile, rent preferences and reminders.
         </p>
       </div>
 
-      <div className="flex flex-col lg:flex-row gap-6">
-        <nav aria-label="Settings sections" className="lg:w-56 shrink-0">
-          <ul className="flex lg:flex-col gap-1 overflow-x-auto">
+      <div className="grid gap-6 lg:grid-cols-[9rem_minmax(0,1fr)] xl:grid-cols-[9rem_minmax(0,1fr)_16rem] 2xl:grid-cols-[11rem_minmax(0,1fr)_19rem]">
+        <nav aria-label="Settings sections">
+          <ul className="flex flex-wrap gap-1 lg:flex-col">
             {TABS.map((t) => (
               <li key={t}>
                 <button
                   type="button"
                   onClick={() => setTab(t)}
                   aria-current={tab === t ? "page" : undefined}
-                  className={`w-full text-left whitespace-nowrap px-4 py-2 rounded-lg text-sm font-medium transition-colors ${
+                  className={`min-h-[44px] w-full whitespace-nowrap rounded-lg px-3 text-left text-sm font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-teal-600 ${
                     tab === t
                       ? "bg-teal-50 text-teal-800 border border-teal-200"
                       : "text-gray-700 hover:bg-gray-100 border border-transparent"
@@ -333,7 +360,7 @@ export function SettingsClient({
           </ul>
         </nav>
 
-        <div className="flex-1 min-w-0 space-y-6">
+        <div className="min-w-0 space-y-6">
           {tab === "General" && (
             <>
               <Card
@@ -350,6 +377,7 @@ export function SettingsClient({
                     </label>
                     <input
                       id="settings-fullName"
+                      autoComplete="name"
                       value={fullName}
                       onChange={(e) => setFullName(e.target.value)}
                       aria-invalid={fieldErrors.fullName ? true : undefined}
@@ -371,6 +399,7 @@ export function SettingsClient({
                     <input
                       id="settings-phone"
                       inputMode="tel"
+                      autoComplete="tel"
                       value={phone}
                       onChange={(e) => setPhone(e.target.value)}
                       placeholder="0712345678"
@@ -379,7 +408,11 @@ export function SettingsClient({
                       className={input}
                     />
                     {fieldErrors.phone ? (
-                      <p role="alert" className="mt-1 text-sm text-red-700">
+                      <p
+                        id="settings-phone-hint"
+                        role="alert"
+                        className="mt-1 text-sm text-red-700"
+                      >
                         {fieldErrors.phone}
                       </p>
                     ) : (
@@ -387,8 +420,7 @@ export function SettingsClient({
                         id="settings-phone-hint"
                         className="mt-1 text-xs text-gray-500"
                       >
-                        How tenants reach you. This is not your sign-in method,
-                        so changing it will not change how you log in.
+                        Tenants can use this number to reach you.
                       </p>
                     )}
                   </div>
@@ -396,9 +428,9 @@ export function SettingsClient({
                     <button
                       type="submit"
                       disabled={savingProfile}
-                      className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-60"
+                      className="min-h-[44px] rounded-lg action-primary px-4 text-sm font-medium disabled:opacity-60"
                     >
-                      {savingProfile ? "Saving…" : "Save"}
+                      {savingProfile ? "Saving…" : "Save profile"}
                     </button>
                     {profileMsg && (
                       <p role="status" className="text-sm text-gray-600">
@@ -411,22 +443,21 @@ export function SettingsClient({
 
               <Card title="Account">
                 <ReadOnlyFact
-                  label="Sign-in email"
-                  value={profile.email || "—"}
+                  label="Account email"
+                  value={profile.email || "No email on file"}
                   icon={Mail}
-                  reason="This is how you sign in. To change it, contact support — changing it here would only change the address shown, not the one you log in with."
                 />
                 <ReadOnlyFact
                   label="Account type"
                   value={
                     profile.role === "landlord" ? "Landlord" : profile.role
                   }
-                  reason="Set by the roles on your account rather than chosen here."
+                  reason="Based on the roles assigned to your account."
                 />
                 <ReadOnlyFact
                   label="Verification"
                   value={verificationLabel(profile.verificationLevel)}
-                  reason="Carried out by MitaSafi and cannot be set from your own account."
+                  icon={profile.isVerified ? BadgeCheck : undefined}
                 />
                 {profile.memberSince && (
                   <ReadOnlyFact
@@ -438,30 +469,20 @@ export function SettingsClient({
                     reason="The day this account was created."
                   />
                 )}
-                {profile.isVerified && (
-                  <p className="mt-3 inline-flex items-center gap-1.5 text-sm text-teal-700">
-                    <BadgeCheck aria-hidden="true" className="w-4 h-4" />
-                    Your account is verified
-                  </p>
-                )}
               </Card>
 
               {settingsMissing ? (
                 <NotEnabled what="Feature settings" />
               ) : (
-                <Card
-                  title="Features"
-                  description="What MitaSafi does for you and your tenants."
-                >
-                  {GENERAL_TOGGLES.map((t) => (
+                <Card title="Property preferences">
+                  {generalToggles.map((t) => (
                     <Switch
                       key={t.key}
                       id={`toggle-${t.key}`}
-                      checked={bool(t.key)}
+                      checked={Boolean(s[t.key])}
                       onChange={(v) => set(t.key, v)}
                       label={t.label}
                       description={t.description}
-                      notYet={t.inForce ? undefined : t.notYet}
                     />
                   ))}
                   {settingsBar}
@@ -490,91 +511,111 @@ export function SettingsClient({
             </>
           )}
 
-          {tab === "Caretakers" && (
-            <Card title="Caretakers and staff">
-              <p className="text-sm text-gray-700">
-                Managing who can see your blocks lives on its own page, because
-                it is not a preference — it decides what another person can see
-                about other people&apos;s homes.
-              </p>
-              <a
+          {tab === "Users" && (
+            <Card
+              title="Caretakers and staff"
+              description="Use Users to review your team and manage access to your blocks."
+            >
+              <Link
                 href="/dashboard/landlord/users"
-                className="mt-4 inline-block px-4 py-2 rounded-lg bg-teal-600 text-white text-sm font-medium"
+                className="inline-flex min-h-[44px] items-center rounded-lg action-primary px-4 text-sm font-medium"
               >
                 Open Users
-              </a>
-              {!bool("enable_staff_access") && (
-                <p className="mt-3 text-xs text-amber-700">
-                  Staff access is currently switched off under General, so the
-                  page will not let you add anyone yet.
+              </Link>
+              {!settingsMissing && !saved.enable_staff_access && (
+                <p className="mt-3 max-w-prose text-sm text-gray-600">
+                  Turn on Caretakers and staff in General to manage your team in
+                  Users. Existing access stays in place.
                 </p>
               )}
             </Card>
           )}
 
           {tab === "Late fee" &&
-            (settingsMissing ? (
-              <NotEnabled what="Late fees" />
+            (lateFeeRules === null ? (
+              <NotEnabled what="Saved late fee rules" />
             ) : (
               <LateFeesTab rules={lateFeeRules} buildings={buildings} />
             ))}
           {tab === "Notifications" && (
             <>
-              <Card
-                title="How we reach you"
-                description="The channels. These are stored against your account."
-              >
-                {NOTIFICATION_KEYS.map((key) => (
-                  <Switch
-                    key={key}
-                    id={`channel-${key}`}
-                    checked={prefs[key]}
-                    onChange={() => toggleChannel(key)}
-                    label={NOTIFICATION_LABELS[key].label}
-                    description={NOTIFICATION_LABELS[key].description}
-                  />
-                ))}
-                {prefError && (
-                  <p role="alert" className="mt-3 text-sm text-red-700">
-                    {prefError}
-                  </p>
-                )}
-              </Card>
+              {prefs === null ? (
+                <NotEnabled what="Account alert settings" />
+              ) : (
+                <Card
+                  title="Account alerts"
+                  description="Choose how supported account alerts reach you. Changes save automatically."
+                >
+                  {notificationChannels.map((key) => (
+                    <Switch
+                      key={key}
+                      id={`channel-${key}`}
+                      checked={prefs[key]}
+                      disabled={savingChannel}
+                      onChange={() => toggleChannel(key)}
+                      label={NOTIFICATION_LABELS[key].label}
+                      description={NOTIFICATION_LABELS[key].description}
+                    />
+                  ))}
+                  {prefError && (
+                    <p role="alert" className="mt-3 text-sm text-red-700">
+                      {prefError}
+                    </p>
+                  )}
+                </Card>
+              )}
 
               {settingsMissing ? (
                 <NotEnabled what="Notification choices" />
               ) : (
                 <>
-                  <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-4 py-3">
-                    {NOTIFICATIONS_NOT_YET_SENT}
-                  </p>
+                  <section
+                    aria-labelledby="landlord-reminder-heading"
+                    className="space-y-3"
+                  >
+                    <div>
+                      <h2
+                        id="landlord-reminder-heading"
+                        className="text-base font-semibold text-gray-900"
+                      >
+                        Property emails
+                      </h2>
+                    </div>
+                    {landlordGroups.map((group) => (
+                      <NotifyGroupCard
+                        key={group.title}
+                        group={group}
+                        draft={s}
+                        onChange={set}
+                      />
+                    ))}
+                  </section>
 
-                  {LANDLORD_NOTIFICATIONS.map((g) => (
-                    <NotifyGroupCard
-                      key={g.title}
-                      title={g.title}
-                      items={g.items}
-                    />
-                  ))}
-
-                  {TENANT_NOTIFICATIONS.map((g) => (
-                    <NotifyGroupCard
-                      key={g.title}
-                      title={g.title}
-                      description="Sent to your tenants on your behalf, not to you."
-                      items={g.items}
-                    />
-                  ))}
-
-                  <Card title="Marketing">
-                    <Switch
-                      id="marketing-sms"
-                      checked={bool("marketing_sms_opt_in")}
-                      onChange={(v) => set("marketing_sms_opt_in", v)}
-                      label="Send me marketing text messages"
-                      description="Off unless you turn it on. Message and data rates may apply."
-                    />
-                  </Card>
+                  <section
+                    aria-labelledby="tenant-reminder-heading"
+                    className="space-y-3"
+                  >
+                    <div>
+                      <h2
+                        id="tenant-reminder-heading"
+                        className="text-base font-semibold text-gray-900"
+                      >
+                        Renter reminders
+                      </h2>
+                      <p className="mt-1 text-sm text-gray-600">
+                        {NOTIFICATION_DELIVERY_NOTE}
+                      </p>
+                    </div>
+                    {tenantGroups.map((group) => (
+                      <NotifyGroupCard
+                        key={group.title}
+                        group={group}
+                        draft={s}
+                        onChange={set}
+                        showTitle={tenantGroups.length > 1}
+                      />
+                    ))}
+                  </section>
 
                   <Card>{settingsBar}</Card>
                 </>
@@ -582,89 +623,19 @@ export function SettingsClient({
             </>
           )}
 
-          {tab === "Billing" &&
-            (settingsMissing ? (
-              <NotEnabled what="Billing settings" />
-            ) : (
-              <Card
-                title="Who carries the transaction fee"
-                description="Online payments cost something to process. You can pass that on or absorb it. Whatever a tenant is charged is shown to them before they pay."
+          {tab === "Billing" && (
+            <Card
+              title="Rent billing"
+              description="Rent checkout uses the amount due on the issued bill. The renter can review their payment before confirming."
+            >
+              <Link
+                href="/dashboard/landlord/rent"
+                className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
               >
-                <table className="w-full text-sm">
-                  <caption className="sr-only">
-                    Who pays the processing fee, by payment type
-                  </caption>
-                  <thead className="bg-gray-50 text-left text-xs uppercase tracking-wide text-gray-600">
-                    <tr>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Payment type
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Charge me
-                      </th>
-                      <th scope="col" className="px-4 py-2 font-medium">
-                        Charge tenant
-                      </th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-gray-100">
-                    {[
-                      {
-                        key: "mpesa_fee_payer",
-                        label: "M-Pesa",
-                        note: "Paybill and STK push transactions.",
-                      },
-                      {
-                        key: "card_fee_payer",
-                        label: "Credit / debit card",
-                        note: "Card payments.",
-                      },
-                    ].map((row) => (
-                      <tr key={row.key}>
-                        <th scope="row" className="px-4 py-3 text-left">
-                          <span className="block font-medium text-gray-800">
-                            {row.label}
-                          </span>
-                          <span className="block text-xs text-gray-500">
-                            {row.note}
-                          </span>
-                          {/* Innago prints the actual fee here ($2, 2.99%).
-                              MitaSafi does not charge one yet, and inventing
-                              a number would be worse than saying so. */}
-                          <span className="block text-xs text-gray-500">
-                            No processing fee is charged today.
-                          </span>
-                        </th>
-                        <td className="px-4 py-3">
-                          <Radio
-                            name={row.key}
-                            value="landlord"
-                            current={str(row.key)}
-                            onChange={(v) => set(row.key, v)}
-                            label="I pay"
-                          />
-                        </td>
-                        <td className="px-4 py-3">
-                          <Radio
-                            name={row.key}
-                            value="tenant"
-                            current={str(row.key)}
-                            onChange={(v) => set(row.key, v)}
-                            label="Tenant pays"
-                          />
-                        </td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-                <p className="mt-4 text-xs text-amber-700 bg-amber-50 border border-amber-200 rounded px-3 py-2">
-                  Saved, but not yet applied at checkout: MitaSafi does not add
-                  a processing fee to invoices today, so this records your
-                  choice rather than changing what anyone is charged.
-                </p>
-                <div className="mt-4">{settingsBar}</div>
-              </Card>
-            ))}
+                View rent overview
+              </Link>
+            </Card>
+          )}
 
           {tab === "Bank" && (
             <BankTab
@@ -675,21 +646,31 @@ export function SettingsClient({
           )}
 
           {tab === "Integrations" && (
-            <Card title="Integrations">
-              <p className="text-sm text-gray-700">
-                Nothing to connect yet. MitaSafi has no accounting or
-                bookkeeping integrations built, so rather than list logos that
-                do nothing, this is empty on purpose.
-              </p>
-              <p className="mt-3 text-sm text-gray-600">
-                Your income and maintenance spend are on the Income and Expenses
-                pages and can be read from there in the meantime.
-              </p>
+            <Card
+              title="Integrations"
+              description="Accounting integrations are currently unavailable."
+            >
+              <div className="flex flex-wrap gap-x-5">
+                <Link
+                  href="/dashboard/landlord/income"
+                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                >
+                  View income
+                </Link>
+                <Link
+                  href="/dashboard/landlord/expenses"
+                  className="inline-flex min-h-[44px] items-center text-sm font-semibold text-brand-700 hover:underline"
+                >
+                  View expenses
+                </Link>
+              </div>
             </Card>
           )}
         </div>
 
-        <HelpSidebar />
+        <div className="min-w-0 lg:col-start-2 xl:col-start-auto [&>aside]:w-full">
+          <HelpSidebar hideCollectionLink={tab === "Bank"} />
+        </div>
       </div>
     </div>
   );
