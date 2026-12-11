@@ -25,13 +25,22 @@ DECLARE
   guest_request jsonb;
   answer jsonb;
   jobs jsonb;
+  owner_read_columns constant text[] := ARRAY[
+    'areas', 'available_now', 'bedrooms_max', 'bedrooms_min', 'browse_filters',
+    'created_at', 'email', 'email_confirmed_at', 'email_delivery_needs_review',
+    'frequency', 'has_tour', 'id', 'is_active', 'last_email_sent_at',
+    'last_sent_at', 'last_sms_sent_at', 'matches_count', 'name', 'notify_email',
+    'notify_sms', 'phone', 'price_max', 'price_min', 'property_types',
+    'search_query', 'sms_confirmed_at', 'sms_delivery_needs_review', 'source',
+    'source_listing_id', 'user_id', 'verified_only'
+  ];
   checks integer := 0;
 BEGIN
-  IF has_table_privilege('anon', 'public.search_alerts', 'SELECT,INSERT')
-    OR has_table_privilege('authenticated', 'public.search_alerts', 'INSERT,UPDATE,DELETE')
-    OR has_column_privilege('authenticated', 'public.search_alerts', 'verification_token', 'SELECT')
-    OR has_column_privilege('authenticated', 'public.search_alerts', 'enrollment_digest', 'SELECT')
-    OR NOT has_column_privilege('authenticated', 'public.search_alerts', 'last_sent_at', 'SELECT')
+  -- Effective column privileges catch grants that a table-only check misses.
+  IF has_any_column_privilege('anon', 'public.search_alerts', 'SELECT,INSERT,UPDATE,REFERENCES')
+    OR has_table_privilege('anon', 'public.search_alerts', 'DELETE,TRUNCATE,TRIGGER')
+    OR has_any_column_privilege('authenticated', 'public.search_alerts', 'INSERT,UPDATE,REFERENCES')
+    OR has_table_privilege('authenticated', 'public.search_alerts', 'SELECT,DELETE,TRUNCATE,TRIGGER')
     OR has_table_privilege('service_role', 'public.search_alert_digests', 'SELECT')
     OR has_function_privilege('anon', 'public.match_listing_to_alerts(uuid)', 'EXECUTE')
     OR has_function_privilege('authenticated', 'public.create_search_alert(jsonb,uuid)', 'EXECUTE')
@@ -39,6 +48,34 @@ BEGIN
     OR has_function_privilege('authenticated', 'public.begin_search_alert_digest(uuid,uuid)', 'EXECUTE')
     OR NOT has_function_privilege('service_role', 'public.claim_search_alert_digest(text,text[],integer)', 'EXECUTE')
   THEN RAISE EXCEPTION 'Unsafe search alert privileges'; END IF;
+  checks := checks + 1;
+
+  IF ARRAY(
+    SELECT attribute.attname::text
+    FROM pg_attribute AS attribute
+    WHERE attribute.attrelid = 'public.search_alerts'::regclass
+      AND attribute.attnum > 0 AND NOT attribute.attisdropped
+      AND has_column_privilege('authenticated', 'public.search_alerts', attribute.attnum, 'SELECT')
+    ORDER BY attribute.attname::text COLLATE "C"
+  ) IS DISTINCT FROM ARRAY(
+    SELECT expected.name
+    FROM unnest(owner_read_columns) AS expected(name)
+    ORDER BY expected.name COLLATE "C"
+  ) THEN RAISE EXCEPTION 'Unexpected authenticated search alert read projection'; END IF;
+  checks := checks + 1;
+
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid = 'public.search_alerts'::regclass AND relrowsecurity
+  ) OR (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND tablename = 'search_alerts') <> 1
+    OR NOT EXISTS (
+      SELECT 1 FROM pg_policies
+      WHERE schemaname = 'public' AND tablename = 'search_alerts'
+        AND policyname = 'Users can view own alerts' AND cmd = 'SELECT'
+        AND roles = ARRAY['authenticated']::name[] AND permissive = 'PERMISSIVE'
+        AND qual = '(auth.uid() = user_id)' AND with_check IS NULL
+    )
+  THEN RAISE EXCEPTION 'Unexpected search alert owner-read policy'; END IF;
   checks := checks + 1;
 
   -- The CI auth schema lacks managed confirmation fields.
@@ -90,6 +127,11 @@ BEGIN
   SET LOCAL ROLE authenticated;
   IF EXISTS (SELECT 1 FROM public.search_alerts WHERE id IN (guest_alert, account_alert))
   THEN RAISE EXCEPTION 'Another account saw search alert data'; END IF;
+  RESET ROLE;
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  SET LOCAL ROLE authenticated;
+  IF EXISTS (SELECT 1 FROM public.search_alerts WHERE id IN (guest_alert, account_alert))
+  THEN RAISE EXCEPTION 'A session without an account saw search alert data'; END IF;
   RESET ROLE;
   checks := checks + 1;
 
