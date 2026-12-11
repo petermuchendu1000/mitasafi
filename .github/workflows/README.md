@@ -161,3 +161,13 @@ touched.
 
 **Secrets.** Neither job needs any. The database job uses a throwaway container;
 nothing points at the live project.
+
+## Public contact delivery
+
+`POST /api/contact` records a private submission and returns its reference after the database commits. The page keeps an unchanged draft on the same request ID when a reply is lost. Support messages go to the configured support inbox. Other topics go to the configured contact inbox. Operators reply to the visitor’s address through `Reply-To`.
+
+The app attempts delivery after the response. `contact-delivery.yml` calls the bearer-protected worker every five minutes to retry messages still due and run queue cleanup. It uses the existing `SITE_URL` and `CRON_SECRET` GitHub secrets. The deployed app needs the matching `CRON_SECRET`, `RESEND_API_KEY`, and the public-contact migration. Verify the forwarding rules for both configured inboxes during rollout.
+
+`sent` counts messages accepted by Resend. The mail body and the `contact_reference` tag carry the visitor’s reference for investigation. `queued` counts messages scheduled for another attempt. `failed`, `expired`, and storage errors fail the scheduled run, which reports aggregate counts. An authorized operator can inspect the private queue by reference and handle a terminal failure after checking provider evidence.
+
+Retries use the same provider key and stop within 23 hours of submission, inside Resend’s documented 24-hour deduplication window. Successful rows clear the original name, email, and message. The batch worker purges remaining queue records once they reach seven days. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)

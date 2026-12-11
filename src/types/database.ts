@@ -8139,6 +8139,18 @@ export type Database = {
       };
     };
     Functions: {
+      submit_public_contact: {
+        Args: { p_submission_id: string; p_topic: string; p_name: string; p_email: string; p_message: string };
+        Returns: Json;
+      };
+      claim_due_public_contact: {
+        Args: { p_limit?: number; p_submission_id?: string };
+        Returns: Json;
+      };
+      finish_public_contact_delivery: {
+        Args: { p_submission_id: string; p_lease_token: string; p_outcome: string };
+        Returns: Json;
+      };
       get_tenant_account_link: {
         Args: { p_actor_id: string; p_tenant_id: string };
         Returns: Json;
