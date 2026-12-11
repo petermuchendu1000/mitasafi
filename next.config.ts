@@ -39,6 +39,15 @@ const nextConfig: NextConfig = {
       },
     ];
   },
+  async rewrites() {
+    return [
+      {
+        source:
+          "/sitemap-:part((?:rentals|providers|services)(?:-[0-9a-f]{1,32})?)\\.xml",
+        destination: "/sitemaps/:part",
+      },
+    ];
+  },
 
   experimental: {
     optimizePackageImports: ["lucide-react"],

@@ -4,8 +4,6 @@
  * Type definitions for listing data used in the public-facing pages.
  */
 
-import type { Json } from "@/types/database";
-
 // Property type options
 export type PropertyType =
   | "apartment"
@@ -360,7 +358,8 @@ export function generateListingSlug(listing: {
     .toLowerCase()
     .replace(/[^a-z0-9]+/g, "-")
     .replace(/^-|-$/g, "");
-  const idShort = listing.id.slice(0, 8);
+  // The full UUID makes the canonical URL unambiguous as inventory grows.
+  const id = listing.id.replace(/-/g, "").toLowerCase();
 
-  return [beds, type, area, idShort].filter(Boolean).join("-");
+  return [beds, type, area, id].filter(Boolean).join("-");
 }

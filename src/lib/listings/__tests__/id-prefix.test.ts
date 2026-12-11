@@ -48,9 +48,28 @@ describe("resolving a listing slug", () => {
       property_type: "apartment",
       area: "Kilimani",
     });
-    const r = resolveListingRef(slug);
-    if (r?.kind !== "range") throw new Error(`expected a range for ${slug}`);
-    expect(r.lo <= ID && ID <= r.hi).toBe(true);
+    expect(resolveListingRef(slug)).toEqual({ kind: "id", id: ID });
+  });
+
+  it("distinguishes canonical links for listings that share the legacy prefix", () => {
+    const listing = {
+      bedrooms: 2,
+      property_type: "apartment",
+      area: "Kilimani",
+    };
+    const collision = "1ec79185-52ef-402c-a6e7-f7b86cde7cd5";
+    expect(
+      resolveListingRef(generateListingSlug({ ...listing, id: ID })),
+    ).toEqual({
+      kind: "id",
+      id: ID,
+    });
+    expect(
+      resolveListingRef(generateListingSlug({ ...listing, id: collision })),
+    ).toEqual({
+      kind: "id",
+      id: collision,
+    });
   });
 
   it("refuses a tail that is not entirely hex", () => {

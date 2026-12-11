@@ -184,22 +184,4 @@ export function getRelativeTime(date: string): string {
   return then.toLocaleDateString("en-KE", { month: "short", day: "numeric" });
 }
 
-/**
- * Generate SEO-friendly slug from listing data
- */
-export function generateListingSlug(listing: {
-  id: string;
-  bedrooms: number;
-  property_type: string;
-  area: string;
-}): string {
-  const beds = listing.bedrooms > 0 ? `${listing.bedrooms}br` : "";
-  const type = listing.property_type.replace(/_/g, "-");
-  const area = listing.area
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, "-")
-    .replace(/^-|-$/g, "");
-  const idShort = listing.id.slice(0, 8);
-
-  return [beds, type, area, idShort].filter(Boolean).join("-");
-}
+export { generateListingSlug } from "@/lib/listings/types";

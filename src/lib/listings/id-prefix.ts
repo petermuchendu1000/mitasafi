@@ -3,8 +3,8 @@
  * on its primary key.
  *
  * WHAT WAS WRONG
- *   `/listings/[slug]` ends in the first 8 hex characters of the listing's
- *   UUID. Three places resolved that by fetching a page of listings — 200 in
+ *   Older `/listings/[slug]` links end in the first eight hex characters of
+ *   the listing's UUID. Three places resolved that by fetching a page of listings — 200 in
  *   the page, 100 in generateMetadata's fallback and 100 in getListingBySlug
  *   — and then running `id.startsWith(prefix)` in JavaScript.
  *
@@ -38,7 +38,7 @@
 const FULL_UUID =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-/** The slug tail must be hex and long enough to be selective. */
+/** Accept both legacy prefixes and complete canonical IDs. */
 const HEX_TAIL = /^[0-9a-f]{8,32}$/i;
 
 export type ListingRef =
@@ -78,6 +78,8 @@ export function resolveListingRef(
   if (!HEX_TAIL.test(tail)) return null;
 
   const hex = tail.toLowerCase();
+  if (hex.length === 32) return { kind: "id", id: toUuid(hex) };
+
   return {
     kind: "range",
     lo: toUuid(hex.padEnd(32, "0")),

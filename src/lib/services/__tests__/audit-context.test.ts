@@ -10,6 +10,8 @@
  * The fake below reproduces that exact shape, so these tests fail against the
  * broken form and pass against the fixed one.
  */
+import { execSync } from "node:child_process";
+import { existsSync, readFileSync } from "node:fs";
 import { setAuditContext } from "@/lib/services/audit-context";
 
 /**
@@ -121,17 +123,23 @@ describe("setAuditContext", () => {
 });
 
 describe("there is only one implementation", () => {
-  const { execSync } =
-    require("child_process") as typeof import("child_process");
-  const { readFileSync } = require("fs") as typeof import("fs");
+  function sourceFiles() {
+    return execSync(
+      'git ls-files --cached --others --exclude-standard -z "src/*"',
+    )
+      .toString()
+      .split("\0")
+      .filter(
+        (file) =>
+          /\.(ts|tsx)$/.test(file) &&
+          !file.includes("__tests__") &&
+          existsSync(file),
+      );
+  }
 
   it("no file declares its own setAuditContext", () => {
     // Six copies, three of them broken, is how this reached production.
-    const files = execSync('git ls-files "src/*"')
-      .toString()
-      .trim()
-      .split("\n")
-      .filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes("__tests__"));
+    const files = sourceFiles();
     expect(files.length).toBeGreaterThanOrEqual(400);
     const offenders = files.filter((f) =>
       /function\s+setAuditContext\s*\(/.test(readFileSync(f, "utf8")),
@@ -144,11 +152,7 @@ describe("there is only one implementation", () => {
     // negative lookbehind and false-positived on the wrapped module itself,
     // which would have meant either a wrong assertion or an exemption for the
     // one file that is actually correct.
-    const files = execSync('git ls-files "src/*"')
-      .toString()
-      .trim()
-      .split("\n")
-      .filter((f) => /\.(ts|tsx)$/.test(f) && !f.includes("__tests__"));
+    const files = sourceFiles();
 
     /** Comments are prose. The rule is about code. */
     const stripComments = (s: string) =>

@@ -35,6 +35,8 @@ interface PageProps {
   params: Promise<{ slug: string }>;
 }
 
+const LISTING_DETAIL_STATUSES = ["active", "rented", "paused", "archived"];
+
 // Generate metadata for SEO
 export async function generateMetadata({
   params,
@@ -43,6 +45,7 @@ export async function generateMetadata({
 
   interface MetadataListing {
     id: string;
+    status: string;
     title: string;
     description: string;
     area: string;
@@ -65,21 +68,23 @@ export async function generateMetadata({
     const base = supabase
       .from("listings")
       .select(
-        "id, title, description, area, city, bedrooms, property_type, rent_amount, currency, cover_photo",
+        "id, status, title, description, area, city, bedrooms, property_type, rent_amount, currency, cover_photo",
       )
-      .eq("status", "active");
+      .in("status", LISTING_DETAIL_STATUSES);
     const query =
       ref.kind === "id"
         ? base.eq("id", ref.id)
         : base.gte("id", ref.lo).lte("id", ref.hi).order("id");
-    const { data } = await query.limit(1).maybeSingle();
+    const { data, error } = await query.limit(1).maybeSingle();
+    if (error) throw new Error("Could not read listing metadata", { cause: error });
     listing = (data as MetadataListing | null) ?? null;
   }
 
-  if (!listing) {
+  if (listing?.status !== "active") {
     return {
-      title: "Listing Not Found | MitaSafi",
+      title: "Listing Unavailable | MitaSafi",
       description: "This listing is no longer available.",
+      robots: { index: false, follow: true },
     };
   }
 
@@ -130,7 +135,7 @@ export default async function ListingDetailPage({ params }: PageProps) {
   const base = supabase
     .from("listings")
     .select("id, status")
-    .in("status", ["active", "rented", "paused", "archived"]);
+    .in("status", LISTING_DETAIL_STATUSES);
   const lookup =
     ref.kind === "id"
       ? base.eq("id", ref.id)
