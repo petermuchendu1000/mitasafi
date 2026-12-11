@@ -7,18 +7,21 @@ import { requireAdmin } from "@/lib/identity/require-admin";
 import { depositRefundId } from "@/lib/landlord/lease-deposit-refunds";
 import { formatLeaseDepositAmount } from "@/lib/landlord/lease-deposits";
 import { moveOutRequestedPage } from "@/lib/landlord/lease-move-out";
-import { createAdminClient } from "@/lib/supabase/admin";
 import styles from "../../../deposit-refund-sources/refund-sources.module.css";
+import {
+  hasConfiguredRefundRecoveryAccount,
+  readAdminRefundCase,
+} from "../../case-data";
 import {
   caseDecisionLabels,
   caseStateLabels,
-  refundCaseDetail,
   refundCaseHref,
   refundCasePageSize,
   refundEvidencePath,
 } from "../../case-view";
 import evidenceStyles from "../../evidence.module.css";
 import RefundCaseActionForm from "../../RefundCaseActionForm";
+import RefundCaseRecoveryForm from "../../RefundCaseRecoveryForm";
 
 export const metadata: Metadata = {
   title: "Refund exception case | MitaSafi",
@@ -31,25 +34,6 @@ const local = new Intl.DateTimeFormat("en-KE", {
   timeStyle: "short",
   timeZone: "Africa/Nairobi",
 });
-
-async function read(actor: string, id: string, page: number) {
-  try {
-    const response = await createAdminClient()
-      .rpc("get_admin_lease_deposit_refund_case", {
-        p_actor_id: actor,
-        p_authorization_id: id,
-        p_offset: (page - 1) * refundCasePageSize,
-      })
-      .abortSignal(AbortSignal.timeout(8_000));
-    if (response.error) return undefined;
-    if (response.data === null) return null;
-    const parsed = refundCaseDetail.safeParse(response.data);
-    if (parsed.success && parsed.data.case.authorization_id === id)
-      return parsed.data;
-  } catch {
-    return undefined;
-  }
-}
 
 export default async function RefundCasePage({
   params,
@@ -65,7 +49,7 @@ export default async function RefundCasePage({
   const page = moveOutRequestedPage((await searchParams).page);
   const href = (number: number) =>
     refundCaseHref(id.data) + (number > 1 ? `?page=${number}` : "");
-  const data = await read(admin.userId, id.data, page);
+  const data = await readAdminRefundCase(admin.userId, id.data, page);
   if (data === null) notFound();
   if (data === undefined)
     return (
@@ -82,6 +66,31 @@ export default async function RefundCasePage({
     );
 
   const item = data.case;
+  const recovery = data.dispatch_recovery;
+  const closedDispatch = Boolean(data.dispatch_closed && recovery);
+  const canRelease = Boolean(
+    recovery &&
+    data.dispatch_release_available &&
+    !data.dispatch_recheck_pending &&
+    !closedDispatch,
+  );
+  const checksAvailable = Boolean(
+    data.dispatch_recheck_available &&
+    hasConfiguredRefundRecoveryAccount(data.dispatch_recheck_account),
+  );
+  const showDispatch =
+    item.dispatch_review_at ||
+    recovery ||
+    data.dispatch_recheck_pending ||
+    data.dispatch_recheck_available ||
+    data.dispatch_rechecked_at;
+  const recoveryTarget = {
+    authorizationId: item.authorization_id,
+    statementId: item.statement_id,
+    revision: item.revision,
+    lastActionId: item.last_action_id,
+    requestId: randomUUID(),
+  };
   const next = page * refundCasePageSize < data.count && page < 40_001;
   return (
     <section className={styles.workspace}>
@@ -118,12 +127,6 @@ export default async function RefundCasePage({
                 : "No open tracking flag"}
             </dd>
           </div>
-          {item.dispatch_review_at && (
-            <div>
-              <dt>Payout request</dt>
-              <dd>Needs review</dd>
-            </div>
-          )}
         </dl>
         <Link
           href={`${refundEvidencePath}?statement=${item.statement_id}`}
@@ -133,6 +136,97 @@ export default async function RefundCasePage({
           <ArrowRight size={15} aria-hidden="true" />
         </Link>
       </section>
+      {showDispatch && (
+        <section
+          className={styles.section}
+          aria-labelledby="case-payout-status"
+        >
+          <h2 id="case-payout-status">Payout status</h2>
+          {recovery ? (
+            <>
+              <p>
+                <strong>
+                  {canRelease || closedDispatch
+                    ? "PalPluss confirmed no transfer"
+                    : "Non-send evidence needs review"}
+                </strong>
+              </p>
+              {recovery === "EXPIRED" && (
+                <p>The PalPluss approval expired before the transfer.</p>
+              )}
+              {recovery === "REJECTED" && (
+                <p>PalPluss recorded a declined approval.</p>
+              )}
+              {closedDispatch ? (
+                <p>
+                  The payout request is closed and its payout hold was released.
+                  The deposit refund is still due.
+                </p>
+              ) : canRelease ? (
+                <p>
+                  Closing releases the payout hold. The deposit refund stays
+                  due. The landlord can review a separate authorization for a
+                  new attempt.
+                </p>
+              ) : (
+                <p>
+                  The payout hold stays in place. Review the latest payment
+                  evidence before closing this request.
+                </p>
+              )}
+            </>
+          ) : (
+            <>
+              <p>
+                <strong>Transfer outcome unconfirmed</strong>
+              </p>
+              <p>
+                The payout hold stays in place until provider evidence confirms
+                the outcome.
+              </p>
+            </>
+          )}
+          {!recovery && data.dispatch_rechecked_at && (
+            <p>
+              Last inconclusive check{" "}
+              <time dateTime={data.dispatch_rechecked_at}>
+                {local.format(new Date(data.dispatch_rechecked_at))}
+              </time>
+            </p>
+          )}
+          {data.dispatch_recheck_pending && !closedDispatch && (
+            <>
+              <p role="status">PalPluss status check queued.</p>
+              <p>
+                The check runs when the worker for this payout account is
+                available.
+              </p>
+              <a className={styles.link} href={href(page)}>
+                Refresh payout status
+              </a>
+            </>
+          )}
+          {canRelease ? (
+            <RefundCaseRecoveryForm
+              key={`release-${item.revision}`}
+              target={recoveryTarget}
+              release
+            />
+          ) : (
+            !data.dispatch_recheck_pending &&
+            !closedDispatch &&
+            (checksAvailable ? (
+              <RefundCaseRecoveryForm
+                key={`check-${item.revision}`}
+                target={recoveryTarget}
+                release={false}
+              />
+            ) : data.dispatch_recheck_available ? (
+              <p>PalPluss checks are paused for this payout account.</p>
+            ) : null)
+          )}
+        </section>
+      )}
       {item.state !== "closed" && (
         <section
           className={styles.section}

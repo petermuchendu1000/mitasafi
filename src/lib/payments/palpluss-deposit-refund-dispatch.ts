@@ -129,28 +129,33 @@ type ApprovalResult =
   | RefundDispatchResult
   | { outcome: "not_sent"; proof: PalplussApprovalNotSent };
 
+export type PalplussDirectRefundRejection = {
+  source: "gateway_rejection";
+  merchant_id: string;
+  channel_id: string;
+  reference: string;
+  amount: number;
+  status: number;
+  code: string;
+};
+
 type SubmitResult =
   | RefundDispatchResult
-  | {
-      outcome: "not_sent";
-      proof: {
-        source: "gateway_rejection";
-        merchant_id: string;
-        channel_id: string;
-        reference: string;
-        amount: number;
-        status: number;
-        code: string;
-      };
-    };
+  | { outcome: "not_sent"; proof: PalplussDirectRefundRejection };
 
 export function palplussB2cDispatcher(
   account: DepositRefundDispatchAccount,
   {
     description,
     bindChannel = false,
+    captureDirectRejection = bindChannel,
     callbackUrl,
-  }: { description: string; bindChannel?: boolean; callbackUrl?: string },
+  }: {
+    description: string;
+    bindChannel?: boolean;
+    captureDirectRejection?: boolean;
+    callbackUrl?: string;
+  },
   fetcher = fetch,
 ) {
   const credentials = `Basic ${Buffer.from(`${account.apiKey}:`).toString("base64")}`;
@@ -194,7 +199,7 @@ export function palplussB2cDispatcher(
             status: response.status,
             rejection: rejected.data.error.code,
             explicitlyUnsent:
-              bindChannel &&
+              captureDirectRejection &&
               explicitNonExecution.get(response.status) ===
                 rejected.data.error.code &&
               directRejection.safeParse(payload).success,
@@ -359,13 +364,6 @@ export function palplussB2cDispatcher(
       return { outcome: "review" };
     },
     checkApproval,
-    async poll(
-      approvalId: string,
-      expected: RefundRequest,
-    ): Promise<RefundDispatchResult> {
-      const result = await checkApproval(approvalId, expected);
-      return result.outcome === "not_sent" ? { outcome: "blocked" } : result;
-    },
   };
 }
 
@@ -373,19 +371,12 @@ export function palplussRefundDispatcher(
   account: DepositRefundDispatchAccount,
   fetcher = fetch,
 ) {
-  const gateway = palplussB2cDispatcher(
+  return palplussB2cDispatcher(
     account,
-    { description: "Security deposit refund" },
+    {
+      description: "Security deposit refund",
+      captureDirectRejection: true,
+    },
     fetcher,
   );
-  return {
-    ...gateway,
-    async submit(
-      authorizationId: string,
-      payout: Required<RefundRequest>,
-    ): Promise<RefundDispatchResult> {
-      const result = await gateway.submit(authorizationId, payout);
-      return result.outcome === "not_sent" ? { outcome: "blocked" } : result;
-    },
-  };
 }

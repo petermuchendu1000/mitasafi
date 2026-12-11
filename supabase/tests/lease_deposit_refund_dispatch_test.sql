@@ -191,10 +191,29 @@ BEGIN
   sections := sections+1;
 
   BEGIN
-    IF public.finish_lease_deposit_refund_dispatch(merchant_id,key_id,permit_id,claim_id,'blocked')->>'state' IS DISTINCT FROM 'blocked'
-      OR public.cancel_lease_deposit_refund_authorization(owner_id,permit_id)->>'outcome' IS DISTINCT FROM 'cancelled'
+    BEGIN
+      IF public.finish_lease_deposit_refund_dispatch(merchant_id,key_id,permit_id,claim_id,'blocked')->>'state' IS DISTINCT FROM 'blocked'
+        OR public.cancel_lease_deposit_refund_authorization(owner_id,permit_id)->>'outcome' IS DISTINCT FROM 'unavailable'
+        OR public.authorize_lease_deposit_refund(owner_id,statement_id,permit_token)->>'id' IS DISTINCT FROM permit_id::text
+      THEN RAISE EXCEPTION 'A transport-only blocked outcome released the original permit'; END IF;
+      RAISE SQLSTATE 'P6607';
+    EXCEPTION WHEN SQLSTATE 'P6607' THEN NULL;
+    END;
+    IF public.record_lease_deposit_refund_non_send(merchant_id,key_id,permit_id,claim_id,jsonb_build_object(
+      'merchant_id',merchant_id,'approval_id',approval_id,'reference',payout_reference,'amount',3500,
+      'action','PAYOUT','status','REJECTED','executed_at',NULL,'result',NULL))->>'outcome' IS DISTINCT FROM 'recorded'
+    THEN RAISE EXCEPTION 'Exact rejection of known approval was not preserved'; END IF;
+    result := public.get_admin_lease_deposit_refund_case(admin_id,permit_id);
+    IF public.record_admin_lease_deposit_refund_case_action(admin_id,permit_id,statement_id,result#>>'{case,revision}',
+      gen_random_uuid(),'close_confirmed_non_send','The provider rejected the exact approval before sending.')->>'outcome'
+      IS DISTINCT FROM 'recorded'
       OR public.authorize_lease_deposit_refund(owner_id,statement_id,permit_token)->>'outcome' IS DISTINCT FROM 'changed'
-    THEN RAISE EXCEPTION 'Definitively rejected approval failed to support a new explicit permit safely'; END IF;
+    THEN RAISE EXCEPTION 'Confirmed rejection did not require a new explicit permit'; END IF;
+    result := public.authorize_lease_deposit_refund(owner_id,statement_id,
+      public.get_lease_deposit_refund_readiness(owner_id,'landlord',statement_id)->>'authorization_token');
+    IF result->>'outcome' IS DISTINCT FROM 'authorized' OR result->>'id' IS NOT DISTINCT FROM permit_id::text
+      OR public.claim_lease_deposit_refund_dispatch(merchant_id,key_id)->'jobs' <> '[]'::jsonb
+    THEN RAISE EXCEPTION 'A fresh permit reused the closed dispatch or attempted an automatic resend'; END IF;
     RAISE SQLSTATE 'P6603';
   EXCEPTION WHEN SQLSTATE 'P6603' THEN NULL;
   END;

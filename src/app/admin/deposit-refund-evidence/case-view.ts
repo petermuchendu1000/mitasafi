@@ -1,5 +1,8 @@
 import { z } from "zod";
-import { depositRefundId } from "@/lib/landlord/lease-deposit-refunds";
+import {
+  depositRefundId,
+  depositRefundNonSend,
+} from "@/lib/landlord/lease-deposit-refunds";
 
 export const refundEvidencePath = "/admin/deposit-refund-evidence";
 export const refundCasePageSize = 25;
@@ -27,13 +30,19 @@ export const refundCaseDecision = z.enum([
   "close_internal_review",
 ]);
 
+const refundCaseHistoryDecision = z.enum([
+  ...refundCaseDecision.options,
+  "close_confirmed_non_send",
+]);
+
 export const caseDecisionLabels: Record<
-  z.infer<typeof refundCaseDecision>,
+  z.infer<typeof refundCaseHistoryDecision>,
   string
 > = {
   follow_up: "Record follow-up",
   close_provider_handoff: "Close after provider handoff",
   close_internal_review: "Close after internal review",
+  close_confirmed_non_send: "Closed request and released payout hold",
 };
 
 const caseFields = z.object({
@@ -54,6 +63,11 @@ export const refundCaseList = z.object({
   rows: z.array(caseFields.refine(referenceMatches)).max(refundCasePageSize),
 });
 
+const refundCaseRecoveryAccount = z.object({
+  merchant_id: depositRefundId,
+  provider_key_id: depositRefundId,
+});
+
 export const refundCaseDetail = z.object({
   case: caseFields
     .extend({
@@ -64,19 +78,30 @@ export const refundCaseDetail = z.object({
       last_action_id: depositRefundId.nullable(),
     })
     .refine(referenceMatches),
+  dispatch_recheck_available: z.boolean().optional(),
+  dispatch_recheck_pending: z.boolean().optional(),
+  dispatch_recheck_account: refundCaseRecoveryAccount.nullish(),
+  dispatch_rechecked_at: date.nullish(),
+  dispatch_recovery: depositRefundNonSend.nullish(),
+  dispatch_release_available: z.boolean().optional(),
+  dispatch_closed: z.boolean().optional(),
   count: z.number().int().nonnegative(),
   rows: z
     .array(
       z.object({
         id: depositRefundId,
         actor_id: depositRefundId,
-        decision: refundCaseDecision,
+        decision: refundCaseHistoryDecision,
         note: z.string().min(8).max(500),
         recorded_at: date,
       }),
     )
     .max(refundCasePageSize),
 });
+
+export type RefundCaseRecoveryAccount = z.infer<
+  typeof refundCaseRecoveryAccount
+>;
 
 export const refundCaseActionTarget = z.object({
   authorizationId: depositRefundId,

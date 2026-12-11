@@ -104,16 +104,14 @@ test("offers a payout only for a configured owner and replaces it with the exact
     requested_at: null,
     merchant_id: merchant,
   });
-  jest
-    .mocked(getDepositRefundDispatchAccounts)
-    .mockReturnValue([
-      {
-        merchantId: merchant,
-        channelId: statement,
-        keyId: authorization,
-        apiKey: "fixture",
-      },
-    ]);
+  jest.mocked(getDepositRefundDispatchAccounts).mockReturnValue([
+    {
+      merchantId: merchant,
+      channelId: statement,
+      keyId: authorization,
+      apiKey: "fixture",
+    },
+  ]);
   const { rerender } = render(await open());
   expect(screen.getByRole("button", { name: "Request payout" })).toBeVisible();
 
@@ -356,4 +354,23 @@ test("offers a separate reviewed authorization after a verified return with curr
     screen.queryByRole("button", { name: "Review another attempt" }),
   ).toBeNull();
   expect(screen.queryByText(/create a new refund reference/)).toBeNull();
+});
+
+test("explains a confirmed non-send and requires a new reviewed authorization", async () => {
+  jest.mocked(readDepositRefundReadiness).mockResolvedValue({
+    state: "ready",
+    data: { ...ready, closed_non_send: "EXPIRED" },
+  });
+  render(await open());
+  expect(screen.getByText("Previous payout wasn’t sent")).toBeVisible();
+  expect(screen.getByText("The tenant’s refund is still due.")).toBeVisible();
+  expect(
+    screen.getByText("The PalPluss approval expired before the transfer."),
+  ).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Review another attempt" }),
+  ).toBeVisible();
+  expect(screen.queryByRole("button", { name: "Request payout" })).toBeNull();
+  expect(screen.queryByRole("link", { name: /receipt/ })).toBeNull();
+  expect(authorizeDepositRefund).not.toHaveBeenCalled();
 });

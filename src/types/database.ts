@@ -8641,6 +8641,16 @@ export type Database = {
         };
         Returns: Json;
       };
+      request_admin_lease_deposit_refund_recheck: {
+        Args: {
+          p_actor_id: string;
+          p_authorization_id: string;
+          p_statement_id: string;
+          p_expected_revision: string;
+          p_expected_action_id?: string;
+        };
+        Returns: Json;
+      };
       get_lease_deposit_refund_dispatch: {
         Args: { p_actor_id: string; p_side: string; p_statement_id: string };
         Returns: Json;
@@ -8676,6 +8686,25 @@ export type Database = {
           p_claim_token: string;
           p_outcome: string;
           p_provider_id?: string;
+        };
+        Returns: Json;
+      };
+      record_lease_deposit_refund_non_send: {
+        Args: {
+          p_merchant_id: string;
+          p_provider_key_id: string;
+          p_authorization_id: string;
+          p_claim_token: string;
+          p_evidence: Json;
+        };
+        Returns: Json;
+      };
+      finish_lease_deposit_refund_recheck: {
+        Args: {
+          p_merchant_id: string;
+          p_provider_key_id: string;
+          p_authorization_id: string;
+          p_claim_token: string;
         };
         Returns: Json;
       };

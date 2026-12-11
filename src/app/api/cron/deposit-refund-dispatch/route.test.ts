@@ -96,6 +96,10 @@ beforeEach(() => {
             outcome: "sending",
             claim_until: new Date(Date.now() + 60_000).toISOString(),
           });
+        case "record_lease_deposit_refund_non_send":
+          return dbResult({ outcome: "recorded" });
+        case "finish_lease_deposit_refund_recheck":
+          return dbResult({ outcome: "finished" });
         default:
           return dbResult({
             outcome: "finished",
@@ -255,7 +259,7 @@ test.each([
         { success: false, error: { code: "INSUFFICIENT_FUNDS" } },
         { status: 409 },
       ),
-    outcome: "blocked",
+    outcome: "review",
   },
   {
     reply: () =>
@@ -307,8 +311,8 @@ test("counts the database's conflict decision instead of the proposed acknowledg
 
 test.each([
   { status: "PENDING_APPROVAL", outcome: "deferred" },
-  { status: "REJECTED", outcome: "blocked" },
-  { status: "EXPIRED", outcome: "blocked" },
+  { status: "REJECTED", outcome: "review" },
+  { status: "EXPIRED", outcome: "review" },
   { status: "FAILED", outcome: "review" },
   { status: "EXECUTED", outcome: "submitted" },
 ])(
@@ -344,7 +348,7 @@ test.each([
   },
 );
 
-test("continues to resolve an existing approval after new approvals are disabled", async () => {
+test("checks an existing approval after the PalPluss key policy stops requiring new approvals", async () => {
   database.mockResolvedValueOnce(
     dbResult({
       jobs: [{ ...baseJob, kind: "approval", provider_id: approval }],
@@ -361,9 +365,248 @@ test("continues to resolve an existing approval after new approvals are disabled
         action: "PAYOUT",
         status: "EXPIRED",
         amount: baseJob.amount,
+        executedAt: null,
+        result: null,
       }),
     );
   const response = await POST(request(secret));
-  expect(await response.json()).toMatchObject({ outcomes: { blocked: 1 } });
+  expect(await response.json()).toMatchObject({
+    outcomes: { non_send_evidence: 1, submitted: 0 },
+  });
   expect(outbound()).toHaveLength(0);
 });
+
+test.each([
+  { kind: "approval", status: "EXPIRED" },
+  { kind: "approval", status: "REJECTED" },
+  { kind: "recheck", status: "EXPIRED" },
+  { kind: "recheck", status: "REJECTED" },
+])(
+  "records $status evidence for a saved $kind using authenticated GET",
+  async ({ kind, status }) => {
+    database.mockResolvedValueOnce(
+      dbResult({ jobs: [{ ...baseJob, kind, provider_id: approval }] }),
+    );
+    mockFetch
+      .mockResolvedValueOnce(json(providerKey))
+      .mockResolvedValueOnce(json({ id: channel, tenantId: merchant }))
+      .mockResolvedValueOnce(
+        json({
+          id: approval,
+          action: "PAYOUT",
+          status,
+          amount: baseJob.amount,
+          executedAt: null,
+          result: null,
+        }),
+      );
+
+    const response = await POST(request(secret));
+    expect(response.status).toBe(200);
+    const body = await response.text();
+    expect(JSON.parse(body)).toMatchObject({
+      outcomes: { non_send_evidence: 1, submitted: 0, rechecked: 0 },
+    });
+    for (const privateValue of [approval, authorization, merchant, key, apiKey])
+      expect(body).not.toContain(privateValue);
+    expect(
+      mockFetch.mock.calls.map(([url, init]) => [
+        new URL(String(url)).pathname,
+        init?.method,
+      ]),
+    ).toEqual([
+      ["/v1/api-key", "GET"],
+      [`/v1/payment-wallet/channels/${channel}`, "GET"],
+      [`/v1/approvals/${approval}`, "GET"],
+    ]);
+    expect(database.mock.calls.map(([name]) => name)).toEqual([
+      "claim_lease_deposit_refund_dispatch",
+      "record_lease_deposit_refund_non_send",
+    ]);
+    expect(database).toHaveBeenLastCalledWith(
+      "record_lease_deposit_refund_non_send",
+      {
+        p_merchant_id: merchant,
+        p_provider_key_id: key,
+        p_authorization_id: authorization,
+        p_claim_token: baseJob.claim_token,
+        p_evidence: {
+          merchant_id: merchant,
+          approval_id: approval,
+          action: "PAYOUT",
+          status,
+          amount: baseJob.amount,
+          executed_at: null,
+          result: null,
+          reference,
+        },
+      },
+    );
+  },
+);
+
+test.each([
+  { status: "PENDING_APPROVAL" },
+  { status: "APPROVED" },
+  { status: "FAILED" },
+  { status: "EXECUTED", result: transaction },
+  { status: "EXPIRED", id: providerTransaction },
+  { status: "EXPIRED", amount: 10 },
+  { status: "EXPIRED", executedAt: undefined },
+  { status: "EXPIRED", executedAt: "2026-12-10T12:10:00Z" },
+  { status: "EXPIRED", result: undefined },
+  { status: "EXPIRED", result: transaction },
+  { status: "EXPIRED", livemode: false },
+])("finishes a recheck without non-send evidence for %j", async (override) => {
+  database.mockResolvedValueOnce(
+    dbResult({
+      jobs: [{ ...baseJob, kind: "recheck", provider_id: approval }],
+    }),
+  );
+  mockFetch
+    .mockResolvedValueOnce(json(providerKey))
+    .mockResolvedValueOnce(json({ id: channel, tenantId: merchant }))
+    .mockResolvedValueOnce(
+      json({
+        id: approval,
+        action: "PAYOUT",
+        amount: baseJob.amount,
+        executedAt: null,
+        result: null,
+        ...override,
+      }),
+    );
+
+  const response = await POST(request(secret));
+  expect(await response.json()).toMatchObject({
+    outcomes: { rechecked: 1, non_send_evidence: 0, submitted: 0 },
+  });
+  expect(outbound()).toHaveLength(0);
+  expect(database.mock.calls.map(([name]) => name)).toEqual([
+    "claim_lease_deposit_refund_dispatch",
+    "finish_lease_deposit_refund_recheck",
+  ]);
+});
+
+test("finishes a read-only recheck after PalPluss's approval lookup times out", async () => {
+  database.mockResolvedValueOnce(
+    dbResult({
+      jobs: [{ ...baseJob, kind: "recheck", provider_id: approval }],
+    }),
+  );
+  mockFetch
+    .mockResolvedValueOnce(json(providerKey))
+    .mockResolvedValueOnce(json({ id: channel, tenantId: merchant }))
+    .mockRejectedValueOnce(new Error("synthetic approval timeout"));
+
+  const response = await POST(request(secret));
+  expect(await response.json()).toMatchObject({
+    outcomes: { rechecked: 1, non_send_evidence: 0 },
+  });
+  expect(outbound()).toHaveLength(0);
+  expect(database.mock.calls.map(([name]) => name)).toEqual([
+    "claim_lease_deposit_refund_dispatch",
+    "finish_lease_deposit_refund_recheck",
+  ]);
+});
+
+test.each([
+  { status: 400, code: "INVALID_PHONE" },
+  { status: 402, code: "INSUFFICIENT_SERVICE_BALANCE" },
+  { status: 403, code: "KYC_NOT_VERIFIED" },
+])(
+  "records a definitive $status rejection tied to the original send claim",
+  async ({ status, code }) => {
+    mockFetch
+      .mockResolvedValueOnce(json(providerKey))
+      .mockResolvedValueOnce(json({ id: channel, tenantId: merchant }))
+      .mockResolvedValueOnce(json({ items: [], nextCursor: null }))
+      .mockResolvedValueOnce(json(providerKey))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            requestId: providerTransaction,
+            error: {
+              code,
+              message: "Synthetic provider rejection.",
+              details: {},
+            },
+          },
+          { status },
+        ),
+      );
+
+    const response = await POST(request(secret));
+    expect(await response.json()).toMatchObject({
+      outcomes: { non_send_evidence: 1, review: 0, submitted: 0 },
+    });
+    expect(outbound()).toHaveLength(1);
+    expect(database.mock.calls.map(([name]) => name)).toEqual([
+      "claim_lease_deposit_refund_dispatch",
+      "begin_lease_deposit_refund_dispatch",
+      "record_lease_deposit_refund_non_send",
+    ]);
+    expect(database).toHaveBeenLastCalledWith(
+      "record_lease_deposit_refund_non_send",
+      {
+        p_merchant_id: merchant,
+        p_provider_key_id: key,
+        p_authorization_id: authorization,
+        p_claim_token: baseJob.claim_token,
+        p_evidence: {
+          source: "gateway_rejection",
+          merchant_id: merchant,
+          channel_id: channel,
+          reference,
+          amount: baseJob.amount,
+          status,
+          code,
+        },
+      },
+    );
+  },
+);
+
+test.each([
+  { status: 400, requestId: undefined, details: {} },
+  {
+    status: 400,
+    requestId: providerTransaction,
+    details: { transactionId: providerTransaction },
+  },
+  { status: 403, requestId: providerTransaction, details: {} },
+])(
+  "keeps unmatched rejection %j under review",
+  async ({ status, requestId, details }) => {
+    mockFetch
+      .mockResolvedValueOnce(json(providerKey))
+      .mockResolvedValueOnce(json({ id: channel, tenantId: merchant }))
+      .mockResolvedValueOnce(json({ items: [], nextCursor: null }))
+      .mockResolvedValueOnce(json(providerKey))
+      .mockResolvedValueOnce(
+        Response.json(
+          {
+            success: false,
+            requestId,
+            error: {
+              code: "INVALID_PHONE",
+              message: "Synthetic provider rejection.",
+              details,
+            },
+          },
+          { status },
+        ),
+      );
+
+    const response = await POST(request(secret));
+    expect(await response.json()).toMatchObject({
+      outcomes: { non_send_evidence: 0, review: 1 },
+    });
+    expect(outbound()).toHaveLength(1);
+    expect(database).toHaveBeenLastCalledWith(
+      "finish_lease_deposit_refund_dispatch",
+      expect.objectContaining({ p_outcome: "review" }),
+    );
+  },
+);

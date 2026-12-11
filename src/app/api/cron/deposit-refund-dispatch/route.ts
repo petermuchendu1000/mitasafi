@@ -10,6 +10,8 @@ import {
 } from "@/lib/payments/deposit-refund-evidence";
 import {
   palplussRefundDispatcher,
+  type PalplussApprovalNotSent,
+  type PalplussDirectRefundRejection,
   type RefundDispatchResult,
 } from "@/lib/payments/palpluss-deposit-refund-dispatch";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
@@ -31,6 +33,10 @@ const claimJob = z
     baseJob.extend({ kind: z.literal("dispatch"), provider_id: z.null() }),
     baseJob.extend({
       kind: z.literal("approval"),
+      provider_id: refundEvidenceId,
+    }),
+    baseJob.extend({
+      kind: z.literal("recheck"),
       provider_id: refundEvidenceId,
     }),
   ])
@@ -60,8 +66,14 @@ const finish = z.object({
     "blocked",
   ]),
 });
+const nonSendCapture = z.object({ outcome: z.enum(["recorded", "duplicate"]) });
+const recheckFinish = z.object({ outcome: z.enum(["finished", "duplicate"]) });
 type Job = z.infer<typeof claimJob>;
-type Result = RefundDispatchResult["outcome"] | "error";
+type Result =
+  | RefundDispatchResult["outcome"]
+  | "non_send_evidence"
+  | "rechecked"
+  | "error";
 type Admin = ReturnType<typeof createAdminClient>;
 
 async function handleJob(
@@ -93,10 +105,43 @@ async function handleJob(
     return saved.data.state;
   }
 
+  async function recordNonSend(
+    proof:
+      | (PalplussApprovalNotSent & { reference: string })
+      | PalplussDirectRefundRejection,
+  ): Promise<Result> {
+    const receipt = await admin
+      .rpc("record_lease_deposit_refund_non_send", {
+        ...identity,
+        p_evidence: proof,
+      })
+      .abortSignal(AbortSignal.timeout(5_000));
+    return !receipt.error && nonSendCapture.safeParse(receipt.data).success
+      ? "non_send_evidence"
+      : "error";
+  }
+
   try {
     const provider = palplussRefundDispatcher(account);
-    if (job.kind === "approval")
-      return await save(await provider.poll(job.provider_id, job));
+    if (job.kind !== "dispatch") {
+      const result = await provider.checkApproval(job.provider_id, job);
+      if (result.outcome === "not_sent")
+        return await recordNonSend({
+          ...result.proof,
+          reference: job.reference,
+        });
+      if (job.kind === "recheck") {
+        const receipt = await admin
+          .rpc("finish_lease_deposit_refund_recheck", identity)
+          .abortSignal(AbortSignal.timeout(5_000));
+        return !receipt.error && recheckFinish.safeParse(receipt.data).success
+          ? "rechecked"
+          : "error";
+      }
+      return await save(
+        result.outcome === "blocked" ? { outcome: "review" } : result,
+      );
+    }
 
     const preflight = await provider.prepare(job);
     if (preflight !== "ready") return await save({ outcome: preflight });
@@ -119,7 +164,11 @@ async function handleJob(
     )
       return await save({ outcome: "review" });
 
-    return await save(await provider.submit(job.authorization_id, payout));
+    const result = await provider.submit(job.authorization_id, payout);
+    if (result.outcome === "not_sent") return await recordNonSend(result.proof);
+    return await save(
+      result.outcome === "blocked" ? { outcome: "review" } : result,
+    );
   } catch {
     // A lost acknowledgement after begin leaves a durable sending claim.
     // It is classified for review when the lease expires.
@@ -164,6 +213,8 @@ export async function POST(request: Request) {
     review: 0,
     blocked: 0,
     deferred: 0,
+    non_send_evidence: 0,
+    rechecked: 0,
     error: 0,
   };
   let failedAccounts = 0;

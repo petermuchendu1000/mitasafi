@@ -1,5 +1,6 @@
 import Link from "next/link";
-import { Clock3, Undo2 } from "lucide-react";
+import { Clock3, CircleX, Undo2 } from "lucide-react";
+import type { DepositRefundNonSend } from "@/lib/landlord/lease-deposit-refunds";
 import type {
   DepositRefundMonitoring,
   DepositRefundMonitoringResult,
@@ -31,6 +32,36 @@ export function DepositRefundReturned({
         <p className={styles.detail}>
           Returned on{" "}
           <time dateTime={at}>{checkTime.format(new Date(at))}</time>
+        </p>
+        {detail && <p className={styles.detail}>{detail}</p>}
+      </div>
+    </div>
+  );
+}
+
+export function DepositRefundNotSent({
+  reason,
+  detail,
+  owner,
+}: {
+  reason: DepositRefundNonSend;
+  detail?: string;
+  owner: boolean;
+}) {
+  return (
+    <div className={styles.tracking} role="group" aria-label="Previous payout">
+      <CircleX size={16} aria-hidden="true" className={styles.icon} />
+      <div className={styles.content}>
+        <p className={styles.title}>Previous payout wasn’t sent</p>
+        {reason === "EXPIRED" && (
+          <p className={styles.detail}>
+            The PalPluss approval expired before the transfer.
+          </p>
+        )}
+        <p className={styles.detail}>
+          {owner
+            ? "The tenant’s refund is still due."
+            : "Your refund is still due."}
         </p>
         {detail && <p className={styles.detail}>{detail}</p>}
       </div>

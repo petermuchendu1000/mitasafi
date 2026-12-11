@@ -4,6 +4,7 @@ import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
 import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
 import {
+  DepositRefundNotSent,
   DepositRefundReturned,
   DepositRefundTracking,
 } from "@/components/dashboard/DepositRefundTracking";
@@ -134,6 +135,7 @@ function RefundDetails({
     authorization_id: authorization,
     authorized_at: authorizedAt,
     returned_at: returnedAt,
+    closed_non_send: closedNonSend,
   } = refund;
   const canConfirm = refund.can_confirm && token && maskedPhone;
   const showRecipient = status !== "unsupported" && status !== "no_refund";
@@ -186,13 +188,25 @@ function RefundDetails({
               owner={false}
             />
           )}
-        {returnedAt && (
-          <DepositRefundReturned
-            at={returnedAt}
-            detail={returnedCopy[status]}
+        {closedNonSend ? (
+          <DepositRefundNotSent
+            reason={closedNonSend}
+            owner={false}
+            detail={
+              status === "ready"
+                ? "Your landlord can review a new authorization."
+                : undefined
+            }
           />
+        ) : (
+          returnedAt && (
+            <DepositRefundReturned
+              at={returnedAt}
+              detail={returnedCopy[status]}
+            />
+          )
         )}
-        {status === "ready" && !returnedAt && (
+        {status === "ready" && !returnedAt && !closedNonSend && (
           <p className={controls.muted}>
             Your landlord can review and authorize the refund.
           </p>

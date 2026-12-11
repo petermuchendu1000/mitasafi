@@ -27,6 +27,12 @@ const recipient = z.enum([
   "changed",
 ]);
 const source = z.enum(["missing", "verified", "suspended"]);
+export const depositRefundNonSend = z.enum([
+  "REJECTED",
+  "EXPIRED",
+  "GATEWAY_REJECTION",
+]);
+export type DepositRefundNonSend = z.infer<typeof depositRefundNonSend>;
 
 export const depositRefundStatusLabels = {
   waiting_for_setup: "Waiting for setup",
@@ -62,6 +68,7 @@ export const depositRefundReadiness = z.object({
   authorization_id: depositRefundId.nullable(),
   authorized_at: z.string().datetime({ offset: true }).nullable(),
   returned_at: z.string().datetime({ offset: true }).nullish(),
+  closed_non_send: depositRefundNonSend.nullish(),
   can_confirm: z.boolean(),
   can_authorize: z.boolean(),
   can_cancel: z.boolean(),

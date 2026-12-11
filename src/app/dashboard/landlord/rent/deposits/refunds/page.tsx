@@ -4,6 +4,7 @@ import { redirect } from "next/navigation";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
 import {
+  DepositRefundNotSent,
   DepositRefundReturned,
   DepositRefundTracking,
 } from "@/components/dashboard/DepositRefundTracking";
@@ -214,15 +215,27 @@ function RefundDetails({
                 Use this reference to match the payout to this statement.
               </p>
             )}
-          {data.returned_at && (
-            <DepositRefundReturned
-              at={data.returned_at}
+          {data.closed_non_send ? (
+            <DepositRefundNotSent
+              reason={data.closed_non_send}
+              owner
               detail={
                 data.can_authorize
-                  ? "Approve another attempt to create a new refund reference."
+                  ? "Review a new authorization to create a separate refund reference."
                   : undefined
               }
             />
+          ) : (
+            data.returned_at && (
+              <DepositRefundReturned
+                at={data.returned_at}
+                detail={
+                  data.can_authorize
+                    ? "Approve another attempt to create a new refund reference."
+                    : undefined
+                }
+              />
+            )
           )}
           {dispatch?.state && (
             <DepositRefundDispatchStatus
@@ -259,7 +272,7 @@ function RefundDetails({
               statement={data.statement_id}
               token={data.authorization_token}
               amount={amount}
-              isNewAttempt={Boolean(data.returned_at)}
+              isNewAttempt={Boolean(data.returned_at || data.closed_non_send)}
             />
           )}
           {showDispatchForm &&

@@ -411,3 +411,20 @@ test("explains an independently verified returned transfer while the refund is s
   expect(screen.getByRole("group", { name: "Refund tracking" })).toBeVisible();
   expect(screen.queryByText(/can approve another attempt/)).toBeNull();
 });
+
+test("shows confirmed non-send without presenting a reversal, receipt, or admin data", async () => {
+  refund({
+    status: "ready",
+    recipient: "confirmed",
+    source: "verified",
+    can_confirm: false,
+    closed_non_send: "REJECTED",
+  });
+  render(await page());
+  expect(screen.getByText("Previous payout wasn’t sent")).toBeVisible();
+  expect(screen.getByText("Your refund is still due.")).toBeVisible();
+  expect(screen.queryByText("Previous transfer returned")).toBeNull();
+  expect(screen.queryByText("Refund sent")).toBeNull();
+  expect(screen.queryByRole("link", { name: /receipt/ })).toBeNull();
+  expect(screen.queryByRole("button")).toBeNull();
+});
