@@ -45,6 +45,9 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useSearchParams: () => new URLSearchParams(),
 }));
+jest.mock("@/app/listings/[slug]/actions", () => ({
+  submitRentalApplication: jest.fn(),
+}));
 
 // The page's children pull in Supabase, Mapbox and a modal tree. None of them read the
 // saved-listings key, so they are stubbed to keep this test about the heart.

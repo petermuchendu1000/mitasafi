@@ -27,6 +27,9 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ push: jest.fn(), replace: jest.fn(), back: jest.fn() }),
   useSearchParams: () => searchParams.value,
 }));
+jest.mock("@/app/listings/[slug]/actions", () => ({
+  submitRentalApplication: jest.fn(),
+}));
 
 jest.mock("@/components/landing", () => ({
   Footer: () => null,
