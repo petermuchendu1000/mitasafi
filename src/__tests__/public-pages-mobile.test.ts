@@ -103,11 +103,6 @@ describe("public pages, mobile", () => {
       expect(CODE.contact).not.toContain("700000000");
       expect(CODE.contact).not.toContain("700 000 000");
     });
-
-    it("still offers a way to get in touch", () => {
-      // Without this, deleting the whole contact block would pass above.
-      expect(CODE.contact).toMatch(/mailto:\$\{CONTACT_EMAIL\}/);
-    });
   });
 
   describe("the saved-listings control in the header", () => {

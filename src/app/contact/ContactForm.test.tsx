@@ -1,6 +1,13 @@
 import { act, fireEvent, render, screen } from "@testing-library/react";
+import { CONTACT_EMAIL, SUPPORT_EMAIL } from "@/lib/site/urls";
 import { ContactForm } from "./ContactForm";
+import ContactPage from "./page";
 import { parseContactContext, parseContactTopic } from "./topics";
+
+jest.mock("@/components/landing", () => ({
+  Navbar: () => null,
+  Footer: () => null,
+}));
 
 const firstId = "148964ea-5905-4a3c-9d9b-e50578d5294d";
 const nextId = "e0eafefd-3dc0-4ff9-9e29-78a91276d35c";
@@ -254,3 +261,17 @@ it("sends an access case through support and waits for its durable reference", a
     message: "I can no longer receive texts at the old number.",
   });
 });
+
+it.each([
+  [{}, CONTACT_EMAIL],
+  [{ topic: "support", issue: "sign-in" }, SUPPORT_EMAIL],
+])(
+  "offers a direct email fallback in each contact context",
+  async (query, address) => {
+    render(await ContactPage({ searchParams: Promise.resolve(query) }));
+    expect(screen.getByRole("link", { name: address })).toHaveAttribute(
+      "href",
+      "mailto:" + address,
+    );
+  },
+);
