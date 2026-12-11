@@ -123,8 +123,16 @@ export const MUTANTS = [
     id: "M07",
     desc: "the callback logs a provisioning failure and carries on",
     file: CALLBACK,
-    find: 'const response = NextResponse.redirect(\n            `${origin}/login?error=provisioning_failed`,\n          );',
-    replace: "// swallowed",
+    find: [
+      'await supabase.auth.signOut({ scope: "local" }).catch(() => null);',
+      "          const response = NextResponse.redirect(",
+      '            `${origin}${loginPath(finalRedirect, "provisioning_failed")}`,',
+      "          );",
+      '          response.cookies.delete("pendingRole");',
+      '          response.cookies.delete("pendingRedirect");',
+      "          return response;",
+    ].join("\n"),
+    replace: "// Carry on after the log.",
     suite: S_PROV,
   },
   {
