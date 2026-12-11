@@ -322,7 +322,11 @@ export function AddTenantForm({
     startTransition(async () => {
       const result = await createTenancy(unitId, values);
       if (result.ok) {
-        router.push(unitHref);
+        router.push(
+          result.tenantId
+            ? `/dashboard/landlord/tenants/${result.tenantId}#account-access`
+            : unitHref,
+        );
         router.refresh();
         return;
       }
@@ -751,7 +755,12 @@ export function AddTenantForm({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3">
+        {step === 3 && (
+          <p className="mb-4 text-sm text-gray-600">
+            After saving, you can invite the tenant to My Home from their profile.
+          </p>
+        )}
+        <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             {step > 1 && (
               <button

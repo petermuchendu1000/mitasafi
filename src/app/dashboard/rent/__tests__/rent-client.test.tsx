@@ -74,6 +74,16 @@ const ok = (over: Partial<OkProps> = {}) => {
 describe("tenant record permissions", () => {
   beforeEach(() => submitRepairRequest.mockClear());
 
+  it("gives an unlinked account the invite-code path", () => {
+    render(<RentClient state="not-a-tenant" />);
+    expect(screen.getByRole("link", { name: "Enter invite code" })).toHaveAttribute("href", "/dashboard/rent/claim");
+  });
+
+  it("lets a linked renter add another home without losing their active rent view", () => {
+    ok();
+    expect(screen.getByRole("link", { name: "Add another home" })).toHaveAttribute("href", "/dashboard/rent/claim");
+    expect(screen.getByRole("tab", { name: "Pay" })).toBeVisible();
+  });
   it("links to rent updates from My home before any bills exist", () => {
     render(<RentClient state="no-lease" />);
     expect(screen.getByRole("link", { name: "Rent updates" })).toHaveAttribute(
@@ -463,9 +473,9 @@ describe("the lease tab", () => {
 describe("empty states", () => {
   it("distinguishes an account with no tenancy from one with no lease", () => {
     const { unmount } = render(<RentClient state="not-a-tenant" />);
-    expect(screen.getByText(/No tenancy on this account/i)).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Link your home" })).toBeVisible();
     unmount();
     render(<RentClient state="no-lease" />);
-    expect(screen.getByText(/No current lease/i)).toBeInTheDocument();
+    expect(screen.getByText(/no lease to show yet/i)).toBeVisible();
   });
 });

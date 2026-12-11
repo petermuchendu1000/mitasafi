@@ -24,6 +24,7 @@ import { getPrimaryRoleByHierarchy } from "@/types/db-helpers";
 import { getCustomerDashboardData } from "@/lib/services/dashboard";
 import { getCachedRoles } from "@/lib/cache/queries";
 import { productRoles, normalizeRoleParam } from "@/lib/identity/roles";
+import { tenantHomePath } from "@/lib/tenant/account-link";
 import {
   CustomerDashboardShell,
   ActiveBookingsWidget,
@@ -81,9 +82,9 @@ export default async function DashboardPage({
     roles,
   ).map((r) => ({ role: r.role, is_verified: r.isVerified }));
 
-  // No roles → send to signup
   if (userRoles.length === 0) {
-    redirect("/signup");
+    const { data: homes } = await supabase.from("tenant_self").select("id").limit(1);
+    redirect(homes?.length ? tenantHomePath : "/signup");
   }
 
   // ── Role Routing ──────────────────────────────────────────────────────

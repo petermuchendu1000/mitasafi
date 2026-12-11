@@ -1,6 +1,19 @@
 # Tenant identity and access: the keystone
 
-**Status:** design, awaiting decision on §4.
+**Status:** account linking implemented in source. Deployment is tracked separately.
+
+## Current account-linking flow
+
+1. The landlord completes Add tenant and opens **Account access** on the tenant profile. They choose the email the tenant uses to sign in and create a code. The contact email can prefill this field.
+2. The landlord copies the code or copies private sharing instructions. Codes expire after 48 hours. A replacement or cancellation invalidates the previous code.
+3. The renter signs in with the verified email chosen by the landlord, then enters the code at `/dashboard/rent/claim`. Access is linked only after the claim succeeds. My home opens the selected lease and supports linking additional homes under the same account.
+4. The landlord sees when an account is linked and can confirm removing access. A pending payment or refund can hold the link until the transfer is resolved. Removal preserves lease and payment records. The renter and landlord receive in-app notices on linking, and the previous account receives a notice on removal.
+
+This workflow separates creating the lease from granting account access. That keeps Add tenant usable before the renter signs up. Email-based acceptance follows the recipient experience documented by [RentRedi](https://help.rentredi.com/en/articles/3580603-linking-to-your-landlord-via-email) and the verified-address requirement used by [GitHub](https://docs.github.com/en/organizations/managing-membership-in-your-organization/inviting-users-to-join-your-organization).
+
+The code is stored as a digest and shown only at creation. Server actions derive the actor from the signed-in session. The database verifies ownership and the renter’s confirmed auth email, limits attempts, consumes an invite when the link is recorded, and records an audit entry. Access to tenant-owned fields still uses `tenant_self`. An invite never relies on the editable profile phone number.
+
+The sections below preserve the original design investigation. The implemented code format, verified-email requirement and removal rules are described above.
 **Evidence:** `TENANT-DESIGN-001`, EV-005..EV-014.
 **Risk tier of the resulting work:** **T0**. It changes who may read money and PII.
 

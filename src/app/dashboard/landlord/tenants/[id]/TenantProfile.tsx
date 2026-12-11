@@ -3,8 +3,7 @@
 /**
  * One tenant's profile — the interactive half.
  *
- * The tabs are the only client state; everything rendered was resolved on the
- * server. The blacklist banner is deliberately unmissable: `blacklisted` is a
+ * The initial profile is resolved on the server. The blacklist banner is deliberately unmissable: `blacklisted` is a
  * label a landlord acts on, and burying it in a badge would be the wrong call.
  */
 
@@ -47,6 +46,8 @@ import {
   formatShortDate,
 } from "@/components/dashboard/landlord/MaintenanceRequestCard";
 import type { TenantProfileData } from "./types";
+import type { TenantAccountAccess } from "./account-access-model";
+import { TenantAccountAccessPanel } from "./TenantAccountAccess";
 
 const rentStatusStyle: Record<
   RentStatus,
@@ -69,9 +70,21 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
   );
 }
 
-export function TenantProfile({ data }: { data: TenantProfileData }) {
+export function TenantProfile({
+  data,
+  accountAccess,
+}: {
+  data: TenantProfileData;
+  accountAccess: TenantAccountAccess | null;
+}) {
   const { tenant, leases, payments, maintenance, rent, months } = data;
   const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const inviteUnavailableReason =
+    tenant.status === "blacklisted"
+      ? "Review this tenant’s status before creating an invite."
+      : leases.length === 0
+        ? "Add a lease before inviting this tenant to My Home."
+        : null;
 
   const liveLeases = useMemo(() => leases.filter((l) => l.isLive), [leases]);
   const pastLeases = useMemo(() => leases.filter((l) => !l.isLive), [leases]);
@@ -245,6 +258,13 @@ export function TenantProfile({ data }: { data: TenantProfileData }) {
         {activeTab === "overview" && (
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
             <div className="lg:col-span-2 space-y-6">
+              <TenantAccountAccessPanel
+                tenantId={tenant.id}
+                contactEmail={tenant.email}
+                initialAccess={accountAccess}
+                inviteUnavailableReason={inviteUnavailableReason}
+              />
+
               {/* Rent position */}
               <div className="bg-white rounded-xl border border-gray-200 p-5">
                 <div className="flex items-start justify-between gap-4 mb-3">

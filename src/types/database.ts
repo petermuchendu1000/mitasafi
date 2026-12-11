@@ -8139,6 +8139,26 @@ export type Database = {
       };
     };
     Functions: {
+      get_tenant_account_link: {
+        Args: { p_actor_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      issue_tenant_account_invite: {
+        Args: { p_actor_id: string; p_tenant_id: string; p_email: string };
+        Returns: Json;
+      };
+      revoke_tenant_account_invite: {
+        Args: { p_actor_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      unlink_tenant_account: {
+        Args: { p_actor_id: string; p_tenant_id: string };
+        Returns: Json;
+      };
+      claim_tenant_account: {
+        Args: { p_actor_id: string; p_code: string };
+        Returns: Json;
+      };
       activate_landlord_rent_billing: {
         Args: { p_actor_id: string; p_first_period: string };
         Returns: Json;

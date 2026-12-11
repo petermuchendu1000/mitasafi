@@ -4,6 +4,7 @@ import { useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
+  ArrowRight,
   Bell,
   Home,
   FileText,
@@ -17,6 +18,7 @@ import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
+import { tenantClaimPath } from "@/lib/tenant/account-link";
 import { submitRepairRequest } from "./actions";
 import {
   REPAIR_CATEGORIES,
@@ -288,6 +290,14 @@ function RentUpdatesLink() {
   );
 }
 
+function AddHomeLink() {
+  return (
+    <Link href={tenantClaimPath} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
+      <KeyRound size={16} aria-hidden="true" /> Add another home
+    </Link>
+  );
+}
+
 function Row({ k, v }: { k: string; v: React.ReactNode }) {
   return (
     <div className="flex justify-between gap-4 py-2 border-b border-gray-100 last:border-0">
@@ -379,13 +389,18 @@ export function RentClient(
     return (
       <Shell>
         <h1 className="text-2xl font-bold text-gray-900">My home</h1>
-        <div className="bg-white rounded-xl border border-gray-200 p-5">
-          <p className="text-sm text-gray-700">
-            No tenancy on this account. Ask your landlord to add you using the
-            phone number you signed up with.
-          </p>
-        </div>
-        <RentUpdatesLink />
+        <section aria-labelledby="rent-link-heading" className="max-w-lg space-y-4 rounded-xl border border-gray-200 bg-white p-5 sm:p-7">
+          <KeyRound size={24} className="text-brand-700" aria-hidden="true" />
+          <div className="space-y-2">
+            <h2 id="rent-link-heading" className="text-lg font-semibold text-gray-900">Link your home</h2>
+            <p className="text-sm leading-6 text-gray-600">
+              Ask your landlord for an invite code to see your lease and rent here.
+            </p>
+          </div>
+          <Link href={tenantClaimPath} className="action-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold sm:w-fit">
+            Enter invite code <ArrowRight size={17} aria-hidden="true" />
+          </Link>
+        </section>
       </Shell>
     );
   }
@@ -396,10 +411,13 @@ export function RentClient(
         <h1 className="text-2xl font-bold text-gray-900">My home</h1>
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <p className="text-sm text-gray-700">
-            No current lease. Your landlord keeps the older records.
+            There’s no lease to show yet. Ask your landlord when it will be ready.
           </p>
         </div>
-        <RentUpdatesLink />
+        <div className="flex flex-wrap gap-x-4">
+          <RentUpdatesLink />
+          <AddHomeLink />
+        </div>
       </Shell>
     );
   }
@@ -473,6 +491,7 @@ export function RentClient(
             {leaseStatus.replace(/_/g, " ")}
           </span>
           <RentUpdatesLink />
+          <AddHomeLink />
         </div>
       </div>
 

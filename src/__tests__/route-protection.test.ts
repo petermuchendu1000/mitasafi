@@ -16,6 +16,7 @@ import {
   isPublicRoute,
   isProtectedRoute,
   isAuthRoute,
+  isTenantHomeRoute,
   publicRoutes,
   protectedRoutes,
 } from '@/lib/security/route-access';
@@ -103,5 +104,17 @@ describe('auth middleware must not verify JWTs with a shared secret', () => {
 
   it('does not cache sessions keyed on a JWT prefix', () => {
     expect(codeOnly).not.toContain('sessionCache');
+  });
+});
+
+describe('tenant home route boundary', () => {
+  it.each(['/dashboard/rent', '/dashboard/rent/claim', '/dashboard/rent/deposits'])('retains session protection for %s', (pathname) => {
+    expect(isTenantHomeRoute(pathname)).toBe(true);
+    expect(isProtectedRoute(pathname)).toBe(true);
+    expect(isPublicRoute(pathname)).toBe(false);
+  });
+
+  it.each(['/dashboard/rent-other', '/dashboard/landlord/rent', '/admin'])('does not include %s', (pathname) => {
+    expect(isTenantHomeRoute(pathname)).toBe(false);
   });
 });

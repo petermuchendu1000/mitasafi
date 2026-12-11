@@ -10,6 +10,8 @@
  * '/' MUST be compared exactly. Every other entry is a path prefix.
  */
 
+import { tenantHomePath } from "@/lib/tenant/account-link";
+
 /** Routes requiring an authenticated session. */
 export const protectedRoutes = ['/dashboard', '/settings', '/admin'] as const;
 
@@ -56,4 +58,9 @@ export function isAuthRoute(pathname: string): boolean {
 /** Admin pages use the admin role rather than marketplace roles. */
 export function isAdminRoute(pathname: string): boolean {
   return pathname === '/admin' || pathname.startsWith('/admin/');
+}
+
+/** Rent pages authorize access to a home separately from marketplace roles. */
+export function isTenantHomeRoute(pathname: string): boolean {
+  return pathname === tenantHomePath || pathname.startsWith(`${tenantHomePath}/`);
 }

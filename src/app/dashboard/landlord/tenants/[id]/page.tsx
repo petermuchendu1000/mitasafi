@@ -24,6 +24,7 @@
  */
 
 import { notFound } from "next/navigation";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   nairobiToday,
@@ -34,6 +35,10 @@ import {
 } from "@/lib/landlord/rent-status";
 import { LIVE_LEASE_STATUSES } from "@/lib/landlord/portfolio";
 import { initialOf } from "@/lib/landlord/tenant-directory";
+import {
+  tenantAccountAccess,
+  type TenantAccountAccess,
+} from "./account-access-model";
 import { TenantProfile } from "./TenantProfile";
 import type { TenantProfileData } from "./types";
 
@@ -58,6 +63,23 @@ function num(v: number | string | null | undefined): number {
   if (v === null || v === undefined || v === "") return 0;
   const n = Number(v);
   return Number.isFinite(n) ? n : 0;
+}
+
+async function readAccountAccess(
+  actorId: string,
+  tenantId: string,
+): Promise<TenantAccountAccess | null> {
+  try {
+    const { data, error } = await createAdminClient().rpc(
+      "get_tenant_account_link",
+      { p_actor_id: actorId, p_tenant_id: tenantId },
+    );
+    if (error) return null;
+    const parsed = tenantAccountAccess.safeParse(data);
+    return parsed.success ? parsed.data : null;
+  } catch {
+    return null;
+  }
 }
 
 export default async function TenantDetailPage({
@@ -101,17 +123,20 @@ export default async function TenantDetailPage({
   if (error) {
     console.error("[TenantDetail] query failed:", error.message);
   }
-  if (!tenant) notFound();
+  if (!tenant || !user) notFound();
 
-  const { data: leaseRows } = await supabase
-    .from("leases")
-    // prettier-ignore
-    .select(
-      "id, unit_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, payment_method, terminated_at, termination_reason, terminated_by",
-    )
-    .eq("tenant_id", id)
-    .eq("landlord_id", landlordId)
-    .order("start_date", { ascending: false });
+  const [{ data: leaseRows }, accountAccess] = await Promise.all([
+    supabase
+      .from("leases")
+      // prettier-ignore
+      .select(
+        "id, unit_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, payment_method, terminated_at, termination_reason, terminated_by",
+      )
+      .eq("tenant_id", id)
+      .eq("landlord_id", landlordId)
+      .order("start_date", { ascending: false }),
+    readAccountAccess(user.id, tenant.id),
+  ]);
 
   const leases = leaseRows ?? [];
   const leaseIds = leases.map((l) => l.id);
@@ -378,5 +403,5 @@ export default async function TenantDetailPage({
     periodLabel: `${MONTH_SHORT[period.month - 1]} ${period.year}`,
   };
 
-  return <TenantProfile data={data} />;
+  return <TenantProfile data={data} accountAccess={accountAccess} />;
 }

@@ -33,9 +33,11 @@ import {
   type TenancyErrors,
 } from "@/lib/landlord/tenancy-form";
 import { nairobiToday } from "@/lib/landlord/rent-status";
+import { sanitizeUUID } from "@/lib/security/sanitize";
 
 export interface TenancyActionResult {
   ok: boolean;
+  tenantId?: string;
   errors?: TenancyErrors;
   message?: string;
 }
@@ -75,7 +77,7 @@ export async function createTenancy(
   // The payloads go through untouched: buildTenancy() returns no ownership
   // columns at all, and the function sets created_by / landlord_id / unit_id /
   // tenant_id from the session rather than trusting anything sent to it.
-  const { error } = await supabase.rpc("create_tenancy", {
+  const { data, error } = await supabase.rpc("create_tenancy", {
     p_unit_id: unitId,
     p_tenant: tenant as unknown as Json,
     p_lease: lease as unknown as Json,
@@ -123,5 +125,8 @@ export async function createTenancy(
   revalidatePath("/dashboard/landlord/tenants");
   revalidatePath("/dashboard/landlord/rent");
   revalidatePath("/dashboard/landlord");
-  return { ok: true };
+  const candidate =
+    data && typeof data === "object" && !Array.isArray(data) ? data.tenant_id : null;
+  const tenantId = typeof candidate === "string" ? sanitizeUUID(candidate) : null;
+  return { ok: true, tenantId: tenantId ?? undefined };
 }
