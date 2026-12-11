@@ -31,13 +31,14 @@ import {
 } from "@/lib/landlord/applications";
 import { recordApplicationDecision } from "./actions";
 
-type Filter = "open" | "all" | "approved" | "rejected";
+type Filter = "open" | "all" | "approved" | "rejected" | "withdrawn";
 
 const FILTERS: { id: Filter; label: string }[] = [
   { id: "open", label: "Needs a decision" },
   { id: "all", label: "All" },
   { id: "approved", label: "Approved" },
   { id: "rejected", label: "Declined" },
+  { id: "withdrawn", label: "Withdrawn" },
 ];
 
 const BADGE: Record<string, string> = {
@@ -66,9 +67,9 @@ function Fact({
   children: React.ReactNode;
 }) {
   return (
-    <span className="inline-flex items-center gap-1.5 text-sm text-gray-600">
-      <Icon aria-hidden="true" className="w-4 h-4 text-gray-400" />
-      {children}
+    <span className="inline-flex min-w-0 max-w-full items-center gap-1.5 text-sm text-gray-600">
+      <Icon aria-hidden="true" className="size-4 shrink-0 text-gray-400" />
+      <span className="min-w-0 [overflow-wrap:anywhere]">{children}</span>
     </span>
   );
 }
@@ -76,6 +77,7 @@ function Fact({
 function ApplicationCard({ application }: { application: QueueApplication }) {
   const [notes, setNotes] = useState(application.landlord_notes ?? "");
   const [error, setError] = useState<string | null>(null);
+  const [stale, setStale] = useState(false);
   const [pending, startTransition] = useTransition();
   const notesId = `notes-${application.id}`;
   const errorId = `notes-error-${application.id}`;
@@ -83,19 +85,28 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
   function decide(status: string) {
     setError(null);
     startTransition(async () => {
-      const r = await recordApplicationDecision(
-        application.id,
-        status,
-        notes.trim() === "" ? null : notes.trim(),
-      );
-      if (!r.success) setError(r.error ?? "Could not save that decision.");
+      try {
+        const result = await recordApplicationDecision(
+          application.id,
+          application.status,
+          status,
+          notes,
+        );
+        if (!result.success) {
+          setError(result.error);
+          setStale(result.stale ?? false);
+        }
+      } catch {
+        setError("We couldn’t confirm that decision. Reload to check the current status.");
+        setStale(true);
+      }
     });
   }
 
   return (
     <li className="bg-white rounded-xl border border-gray-200 p-5">
       <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
+        <div className="min-w-0 [overflow-wrap:anywhere]">
           <h3 className="text-base font-semibold text-gray-900">
             {application.full_name}
           </h3>
@@ -159,7 +170,7 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
       )}
 
       {application.message && (
-        <p className="mt-3 text-sm text-gray-700 bg-gray-50 border border-gray-200 rounded-lg px-4 py-3">
+        <p className="mt-3 whitespace-pre-wrap rounded-lg border border-gray-200 bg-gray-50 px-4 py-3 text-sm text-gray-700 [overflow-wrap:anywhere]">
           {application.message}
         </p>
       )}
@@ -170,7 +181,7 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
             htmlFor={notesId}
             className="block text-sm font-medium text-gray-700"
           >
-            Your notes
+            Private note
           </label>
           <textarea
             id={notesId}
@@ -178,14 +189,25 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
             value={notes}
             onChange={(e) => setNotes(e.target.value)}
             aria-invalid={error ? true : undefined}
-            aria-describedby={error ? errorId : undefined}
-            placeholder="Only you can see this."
+            aria-describedby={error ? errorId : `${notesId}-hint`}
             className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 min-h-[44px] text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
           />
+          <p id={`${notesId}-hint`} className="mt-1 text-xs text-gray-500">
+            This note saves when you change the application status.
+          </p>
           {error && (
             <p id={errorId} role="alert" className="mt-1 text-sm text-red-700">
               {error}
             </p>
+          )}
+          {stale && (
+            <button
+              type="button"
+              onClick={() => window.location.reload()}
+              className="inline-flex min-h-11 items-center text-sm font-medium text-brand-700 hover:underline"
+            >
+              Reload applications
+            </button>
           )}
 
           <div className="mt-3 flex flex-wrap gap-2">
@@ -193,7 +215,7 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
               <button
                 key={d}
                 type="button"
-                disabled={pending || d === application.status}
+                disabled={pending || stale || d === application.status}
                 onClick={() => decide(d)}
                 className={`px-3 min-h-[44px] rounded-lg text-sm font-medium border transition-colors disabled:opacity-50 ${
                   d === "approved"
@@ -208,7 +230,7 @@ function ApplicationCard({ application }: { application: QueueApplication }) {
         </div>
       ) : (
         application.landlord_notes && (
-          <p className="mt-4 border-t border-gray-100 pt-4 text-sm text-gray-600">
+          <p className="mt-4 whitespace-pre-wrap border-t border-gray-100 pt-4 text-sm text-gray-600 [overflow-wrap:anywhere]">
             <span className="font-medium text-gray-700">Your note:</span>{" "}
             {application.landlord_notes}
           </p>

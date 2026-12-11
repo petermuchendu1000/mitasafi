@@ -25,6 +25,7 @@ import { getCustomerDashboardData } from "@/lib/services/dashboard";
 import { getCachedRoles } from "@/lib/cache/queries";
 import { productRoles, normalizeRoleParam } from "@/lib/identity/roles";
 import { tenantHomePath } from "@/lib/tenant/account-link";
+import { applicationsPath } from "./applications/history";
 import {
   CustomerDashboardShell,
   ActiveBookingsWidget,
@@ -84,7 +85,14 @@ export default async function DashboardPage({
 
   if (userRoles.length === 0) {
     const { data: homes } = await supabase.from("tenant_self").select("id").limit(1);
-    redirect(homes?.length ? tenantHomePath : "/signup");
+    if (homes?.length) redirect(tenantHomePath);
+
+    const { data: applications } = await supabase
+      .from("rental_applications")
+      .select("id")
+      .eq("applicant_id", user.id)
+      .limit(1);
+    redirect(applications?.length ? applicationsPath : "/signup");
   }
 
   // ── Role Routing ──────────────────────────────────────────────────────

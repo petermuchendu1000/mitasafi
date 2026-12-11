@@ -13,6 +13,8 @@
 import { tenantHomePath } from "@/lib/tenant/account-link";
 import { accountDataPath } from "@/lib/account-data/options";
 
+export const rentalApplicationsPath = '/dashboard/applications';
+
 /** Routes requiring an authenticated session. */
 export const protectedRoutes = ['/dashboard', '/settings', '/admin'] as const;
 
@@ -81,6 +83,7 @@ export function isRoleIndependentAccountRoute(pathname: string): boolean {
   return (
     pathname === '/dashboard/notifications' ||
     pathname === '/dashboard/searches' ||
+    pathname === rentalApplicationsPath ||
     pathname === accountDataPath ||
     isTenantHomeRoute(pathname)
   );

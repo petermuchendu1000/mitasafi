@@ -17,6 +17,7 @@ import {
   isProtectedRoute,
   isAuthRoute,
   isTenantHomeRoute,
+  isRoleIndependentAccountRoute,
   publicRoutes,
   protectedRoutes,
 } from '@/lib/security/route-access';
@@ -132,4 +133,18 @@ describe('tenant home route boundary', () => {
   it.each(['/dashboard/rent-other', '/dashboard/landlord/rent', '/admin'])('does not include %s', (pathname) => {
     expect(isTenantHomeRoute(pathname)).toBe(false);
   });
+});
+
+describe('rental application history route boundary', () => {
+  it('requires a session and allows applicants without a marketplace role', () => {
+    const route = '/dashboard/applications';
+    expect(isProtectedRoute(route)).toBe(true);
+    expect(isPublicRoute(route)).toBe(false);
+    expect(isRoleIndependentAccountRoute(route)).toBe(true);
+  });
+
+  it.each(['/dashboard/applications/other', '/dashboard/applications-admin', '/dashboard/landlord/applications'])(
+    'does not extend the exception to %s',
+    (route) => expect(isRoleIndependentAccountRoute(route)).toBe(false),
+  );
 });

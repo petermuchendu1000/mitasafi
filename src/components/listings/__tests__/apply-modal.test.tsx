@@ -9,11 +9,15 @@
  */
 
 import { render, screen, fireEvent } from "@testing-library/react";
+import { submitRentalApplication } from "@/app/listings/[slug]/actions";
 import { ApplyModal } from "../ApplyModal";
 
 jest.mock("@/app/listings/[slug]/actions", () => ({
-  submitRentalApplication: jest.fn(async () => ({ success: true })),
+  submitRentalApplication: jest.fn(),
 }));
+
+const submitApplication = jest.mocked(submitRentalApplication);
+const applicationId = "f128be2d-690e-43fb-bd4e-6a2c22b7f443";
 
 const open = (over: Partial<React.ComponentProps<typeof ApplyModal>> = {}) =>
   render(
@@ -65,7 +69,7 @@ it("says who sees the income and that nothing scores it", () => {
   open();
   expect(
     screen.getByText(
-      /Only this landlord sees it\. It is not checked or scored\./i,
+      /Shared with the landlord and their authorised team\. MitaSafi does not verify or score it\./i,
     ),
   ).toBeInTheDocument();
 });
@@ -74,4 +78,27 @@ it("asks an unauthenticated visitor to sign in rather than showing the form", ()
   open({ isAuthenticated: false });
   expect(screen.getByText(/Sign in to apply/i)).toBeInTheDocument();
   expect(screen.queryByLabelText("Your name")).toBeNull();
+});
+
+it("links directly to the saved application from the receipt", async () => {
+  submitApplication.mockResolvedValueOnce({ success: true, applicationId });
+  open({ userName: "Example Applicant", userPhone: "0712345678" });
+  fireEvent.click(screen.getByRole("button", { name: "Send application" }));
+
+  expect(await screen.findByRole("link", { name: "View application" })).toHaveAttribute(
+    "href",
+    `/dashboard/applications#application-${applicationId}`,
+  );
+});
+
+it("offers the application list if a submission could not be confirmed", async () => {
+  submitApplication.mockRejectedValueOnce(new Error("Connection closed"));
+  open({ userName: "Example Applicant", userPhone: "0712345678" });
+  fireEvent.click(screen.getByRole("button", { name: "Send application" }));
+
+  expect(await screen.findByRole("link", { name: "Check applications" })).toHaveAttribute(
+    "href",
+    "/dashboard/applications",
+  );
+  expect(screen.queryByText("Application sent")).toBeNull();
 });

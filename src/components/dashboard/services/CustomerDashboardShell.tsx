@@ -25,6 +25,7 @@ import { NotificationCenter } from "@/components/shared/NotificationCenter";
 import {
   LayoutDashboard,
   Home,
+  FileText,
   Briefcase,
   Heart,
   MessageSquare,
@@ -76,6 +77,11 @@ const navItems = [
     icon: Home,
   },
   {
+    label: "Rental applications",
+    href: "/dashboard/applications",
+    icon: FileText,
+  },
+  {
     label: "My Bookings",
     href: "/dashboard/bookings",
     icon: Briefcase,
@@ -121,6 +127,9 @@ export function CustomerDashboardShell({
   const [isProfileMenuOpen, setIsProfileMenuOpen] = useState(false);
   const pathname = usePathname();
   const profileMenuRef = useRef<HTMLDivElement>(null);
+  const mobileToggleRef = useRef<HTMLButtonElement>(null);
+  const mobileCloseRef = useRef<HTMLButtonElement>(null);
+  const returnMobileFocus = useRef(false);
 
   const handleMobileMenuToggle = useCallback(() => {
     setIsMobileMenuOpen((prev) => !prev);
@@ -129,6 +138,35 @@ export function CustomerDashboardShell({
   const closeMobileMenu = useCallback(() => {
     setIsMobileMenuOpen(false);
   }, []);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) {
+      if (returnMobileFocus.current) mobileToggleRef.current?.focus({ preventScroll: true });
+      returnMobileFocus.current = false;
+      return;
+    }
+
+    returnMobileFocus.current = true;
+    const focusDeadline = performance.now() + 350;
+    let focusFrame = requestAnimationFrame(function focusCloseButton() {
+      const closeButton = mobileCloseRef.current;
+      if (!closeButton?.getClientRects().length) return;
+
+      if (getComputedStyle(closeButton).visibility === "visible") {
+        closeButton.focus({ preventScroll: true });
+      } else if (performance.now() < focusDeadline) {
+        focusFrame = requestAnimationFrame(focusCloseButton);
+      }
+    });
+    function handleEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") closeMobileMenu();
+    }
+    document.addEventListener("keydown", handleEscape);
+    return () => {
+      cancelAnimationFrame(focusFrame);
+      document.removeEventListener("keydown", handleEscape);
+    };
+  }, [isMobileMenuOpen, closeMobileMenu]);
 
   // Close profile menu when clicking outside
   useEffect(() => {
@@ -157,10 +195,11 @@ export function CustomerDashboardShell({
 
         {/* Sidebar */}
         <aside
+          id="customer-account-sidebar"
           className={cn(
-            "fixed inset-y-0 left-0 z-50 w-64 bg-white border-r border-gray-200 transform transition-transform duration-300 ease-in-out",
-            "md:translate-x-0",
-            isMobileMenuOpen ? "translate-x-0" : "-translate-x-full",
+            "fixed inset-y-0 left-0 z-50 flex w-64 flex-col bg-white border-r border-gray-200 transform transition-transform duration-300 ease-in-out",
+            "md:visible md:translate-x-0",
+            isMobileMenuOpen ? "visible translate-x-0" : "invisible -translate-x-full",
           )}
         >
           {/* Logo */}
@@ -174,6 +213,7 @@ export function CustomerDashboardShell({
               <Logo variant="full" color="teal" size="sm" />
             </Link>
             <button
+              ref={mobileCloseRef}
               onClick={closeMobileMenu}
               className="md:hidden grid min-h-11 min-w-11 place-items-center text-gray-500 hover:text-gray-700"
               aria-label="Close menu"
@@ -202,6 +242,7 @@ export function CustomerDashboardShell({
                   key={item.href}
                   href={item.href}
                   onClick={closeMobileMenu}
+                  aria-current={pathname === item.href ? "page" : undefined}
                   className={cn(
                     "flex items-center justify-between px-3 min-h-[44px] rounded-lg text-sm font-medium transition-colors",
                     isActive
@@ -303,9 +344,12 @@ export function CustomerDashboardShell({
           <div className="flex items-center justify-between h-full px-4 sm:px-6">
             {/* Mobile hamburger */}
             <button
+              ref={mobileToggleRef}
               onClick={handleMobileMenuToggle}
               className="md:hidden grid min-h-11 min-w-11 place-items-center text-gray-500 hover:text-gray-700 hover:bg-gray-100 rounded-lg transition-colors"
               aria-label="Open menu"
+              aria-controls="customer-account-sidebar"
+              aria-expanded={isMobileMenuOpen}
             >
               <Menu className="w-5 h-5" />
             </button>

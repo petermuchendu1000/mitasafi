@@ -31,6 +31,7 @@ import {
   isAuthRoute,
   isAdminRoute,
   isRoleIndependentAccountRoute,
+  rentalApplicationsPath,
 } from "@/lib/security/route-access";
 
 // =============================================================================
@@ -182,7 +183,7 @@ export async function proxy(request: NextRequest) {
     const redirectUrl = new URL("/login", request.url);
     const destination = isAccountData
       ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
-      : isAdminRoute(pathname)
+      : isAdminRoute(pathname) || pathname === rentalApplicationsPath
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
         : pathname;
     redirectUrl.searchParams.set("redirectTo", destination);
@@ -244,6 +245,17 @@ export async function proxy(request: NextRequest) {
               request.url,
             ),
           ),
+          supabaseResponse,
+        );
+      }
+    }
+
+    if (pathname === "/login" && redirectToParam) {
+      const destination = sanitizeRedirectUrl(redirectToParam);
+      if (destination.split("?", 1)[0] === rentalApplicationsPath) {
+        perf.end("auth-route-logic", { action: "rental-applications-redirect" });
+        return withSession(
+          NextResponse.redirect(new URL(destination, request.url)),
           supabaseResponse,
         );
       }

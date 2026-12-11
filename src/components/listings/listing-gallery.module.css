@@ -45,6 +45,8 @@
   place-content: center;
   justify-items: center;
   gap: 10px;
+  width: 100%;
+  min-width: 0;
   min-height: 190px;
   aspect-ratio: 2 / 1;
   color: var(--muted);

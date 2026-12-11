@@ -1,5 +1,5 @@
 -- =============================================================================
--- Behavioural proof for 20260355000000_rental_applications.sql
+-- Behavioural proof for rental application decisions and note privacy.
 -- =============================================================================
 -- The migration's own guards prove the privileges are SHAPED right. They
 -- cannot prove the table BEHAVES right, and the whole design of this feature
@@ -32,6 +32,7 @@ DECLARE
   v_live   uuid := gen_random_uuid();   -- an active listing
   v_draft  uuid := gen_random_uuid();   -- a draft listing (invisible)
   v_rented uuid := gen_random_uuid();   -- a let listing (visible, but closed)
+  v_application uuid;
   v_id     uuid;
   v_txt    text;
   v_num    numeric;
@@ -63,7 +64,7 @@ BEGIN
   INSERT INTO public.rental_applications
     (listing_id, full_name, phone, monthly_income, household_size, message)
   VALUES (v_live, 'Applicant', '+254700000001', 90000, 2, 'I would like this flat')
-  RETURNING id INTO v_id;
+  RETURNING id INTO v_application;
   RESET ROLE;
 
   SELECT landlord_id INTO v_id FROM public.rental_applications WHERE listing_id = v_live;
@@ -229,24 +230,54 @@ BEGIN
     fail:=fail+1; rep:=rep||'FAIL A10 decided_at was not set on approval'||E'\n';
   END IF;
 
+  -- ===== A10b: the applicant sees the decision, and notes stay private =====
+  PERFORM set_config('request.jwt.claim.sub', v_app::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT status INTO v_txt FROM public.rental_applications WHERE id = v_application;
+  SELECT count(*) INTO v_n FROM public.rental_application_owner_notes
+    WHERE application_id = v_application;
+  RESET ROLE;
+  IF v_txt = 'approved' AND v_n = 0 THEN
+    pass:=pass+1; rep:=rep||'PASS A10b applicant can read approved status without owner notes'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A10b applicant status or notes scope is incorrect'||E'\n';
+  END IF;
+
   -- ===== A11: the applicant may withdraw, and only that changes ============
   PERFORM set_config('request.jwt.claim.sub', v_app::text, true);
   SET LOCAL ROLE authenticated;
   UPDATE public.rental_applications
      SET status = 'withdrawn', landlord_notes = 'I rewrote the landlord note'
-   WHERE listing_id = v_live;
+   WHERE id = v_application
+   RETURNING status INTO v_txt;
   RESET ROLE;
-  SELECT landlord_notes INTO v_txt FROM public.rental_applications WHERE listing_id = v_live;
-  IF v_txt = 'looks fine' THEN
-    pass:=pass+1; rep:=rep||'PASS A11 withdrawing did not rewrite the landlord''s note'||E'\n';
-  ELSE
-    fail:=fail+1; rep:=rep||'FAIL A11 the note is now: '||coalesce(v_txt,'NULL')||E'\n';
-  END IF;
-  SELECT status INTO v_txt FROM public.rental_applications WHERE listing_id = v_live;
   IF v_txt = 'withdrawn' THEN
-    pass:=pass+1; rep:=rep||'PASS A11b the withdrawal took effect'||E'\n';
+    pass:=pass+1; rep:=rep||'PASS A11b the applicant withdrew an approved application'||E'\n';
   ELSE
-    fail:=fail+1; rep:=rep||'FAIL A11b status is '||v_txt||E'\n';
+    fail:=fail+1; rep:=rep||'FAIL A11b withdrawal did not return the updated status'||E'\n';
+  END IF;
+
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  SELECT landlord_notes INTO v_txt FROM public.rental_application_owner_notes
+    WHERE application_id = v_application;
+  RESET ROLE;
+  IF v_txt = 'looks fine' THEN
+    pass:=pass+1; rep:=rep||'PASS A11 the owner can read their retained note after withdrawal'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A11 the owner note was changed or unavailable after withdrawal'||E'\n';
+  END IF;
+
+  -- ===== A11c: a landlord cannot reopen a withdrawn application ============
+  SET LOCAL ROLE authenticated;
+  UPDATE public.rental_applications SET status = 'approved' WHERE id = v_application;
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+  SELECT status INTO v_txt FROM public.rental_applications WHERE id = v_application;
+  RESET ROLE;
+  IF v_n = 0 AND v_txt = 'withdrawn' THEN
+    pass:=pass+1; rep:=rep||'PASS A11c withdrawn remains terminal for the landlord'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A11c the closed application did not stay withdrawn'||E'\n';
   END IF;
 
   -- ===== A12: a withdrawn application frees the slot to apply again ========
@@ -265,7 +296,8 @@ BEGIN
   -- ===== A13: another landlord sees nothing (RLS rows) =====================
   PERFORM set_config('request.jwt.claim.sub', v_ll2::text, true);
   SET LOCAL ROLE authenticated;
-  SELECT count(*) INTO v_n FROM public.rental_applications;
+  SELECT (SELECT count(*) FROM public.rental_applications)
+      + (SELECT count(*) FROM public.rental_application_owner_notes) INTO v_n;
   RESET ROLE;
   IF v_n = 0 THEN
     pass:=pass+1; rep:=rep||'PASS A13 an unrelated landlord sees no applications'||E'\n';
@@ -276,7 +308,8 @@ BEGIN
   -- ===== A14: another applicant sees nothing ===============================
   PERFORM set_config('request.jwt.claim.sub', v_app2::text, true);
   SET LOCAL ROLE authenticated;
-  SELECT count(*) INTO v_n FROM public.rental_applications;
+  SELECT (SELECT count(*) FROM public.rental_applications)
+      + (SELECT count(*) FROM public.rental_application_owner_notes) INTO v_n;
   RESET ROLE;
   IF v_n = 0 THEN
     pass:=pass+1; rep:=rep||'PASS A14 one applicant cannot read another''s application'||E'\n';
@@ -320,6 +353,31 @@ BEGIN
     RESET ROLE;
     pass:=pass+1; rep:=rep||'PASS A17 a landlord cannot apply to their own listing'||E'\n';
   END;
+
+  -- ===== A18: the base privileges exclude notes and preserve valid writes ===
+  IF NOT has_table_privilege('authenticated', 'public.rental_applications', 'SELECT')
+     AND NOT has_column_privilege('authenticated', 'public.rental_applications', 'landlord_notes', 'SELECT')
+     AND NOT has_any_column_privilege('anon', 'public.rental_applications', 'SELECT')
+     AND NOT has_table_privilege('anon', 'public.rental_application_owner_notes', 'SELECT')
+     AND has_column_privilege('authenticated', 'public.rental_applications', 'status', 'SELECT')
+     AND has_column_privilege('authenticated', 'public.rental_applications', 'landlord_notes', 'UPDATE')
+     AND has_table_privilege('service_role', 'public.rental_applications', 'SELECT')
+     AND has_table_privilege('service_role', 'public.rental_applications', 'UPDATE') THEN
+    pass:=pass+1; rep:=rep||'PASS A18 private note reads are scoped to the owner view'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A18 rental application privileges have drifted'||E'\n';
+  END IF;
+
+  -- ===== A19: the note view is read-only and evaluates its owner filter first =
+  IF EXISTS (
+    SELECT 1 FROM pg_class
+    WHERE oid = 'public.rental_application_owner_notes'::regclass
+      AND reloptions @> ARRAY['security_barrier=true', 'security_invoker=false']
+  ) AND NOT has_table_privilege('authenticated', 'public.rental_application_owner_notes', 'INSERT,UPDATE,DELETE') THEN
+    pass:=pass+1; rep:=rep||'PASS A19 the owner note view is a read-only security barrier'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A19 the owner note view access configuration is incorrect'||E'\n';
+  END IF;
 
   RAISE EXCEPTION E'RENTAL_APPLICATIONS_RESULT pass=% fail=%\n%', pass, fail, rep;
 END

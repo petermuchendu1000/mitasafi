@@ -15,27 +15,29 @@
  *   still open on `inquiries`, where the insert policy is WITH CHECK (true).
  */
 
+import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { notifyApplicationSubmitted } from "@/lib/notifications/emit";
 
-export interface ApplicationInput {
-  listingId: string;
-  fullName: string;
-  email: string | null;
-  phone: string;
-  occupation: string | null;
-  employer: string | null;
-  monthlyIncome: number | null;
-  householdSize: number | null;
-  moveInDate: string | null;
-  leaseMonths: number | null;
-  message: string | null;
-}
+const applicationInput = z.object({
+  listingId: z.string().uuid(),
+  fullName: z.string(),
+  email: z.string().nullable(),
+  phone: z.string(),
+  occupation: z.string().nullable(),
+  employer: z.string().nullable(),
+  monthlyIncome: z.number().finite().nullable(),
+  householdSize: z.number().int().nullable(),
+  moveInDate: z.string().nullable(),
+  leaseMonths: z.number().int().nullable(),
+  message: z.string().nullable(),
+});
 
-export interface SubmitResult {
-  success: boolean;
-  error?: string;
-}
+export type ApplicationInput = z.infer<typeof applicationInput>;
+export type SubmitResult =
+  | { success: true; applicationId: string }
+  | { success: false; error: string; checkApplications?: true };
 
 const MISSING_TABLE = new Set(["42P01", "PGRST205", "PGRST106"]);
 
@@ -46,7 +48,7 @@ function clean(value: string | null): string | null {
 }
 
 export async function submitRentalApplication(
-  input: ApplicationInput,
+  submitted: ApplicationInput,
 ): Promise<SubmitResult> {
   const supabase = await createClient();
   const {
@@ -61,6 +63,11 @@ export async function submitRentalApplication(
     };
   }
 
+  const parsed = applicationInput.safeParse(submitted);
+  if (!parsed.success) {
+    return { success: false, error: "Please check the details you entered." };
+  }
+  const input = parsed.data;
   const fullName = clean(input.fullName);
   const phone = clean(input.phone);
   if (!fullName) return { success: false, error: "Please give your name." };
@@ -68,7 +75,7 @@ export async function submitRentalApplication(
     return { success: false, error: "Please give a phone number." };
   }
 
-  const { error } = await supabase.from("rental_applications").insert({
+  const { data: saved, error } = await supabase.from("rental_applications").insert({
     listing_id: input.listingId,
     full_name: fullName,
     email: clean(input.email),
@@ -80,10 +87,10 @@ export async function submitRentalApplication(
     move_in_date: input.moveInDate,
     lease_months: input.leaseMonths,
     message: clean(input.message),
-  });
+  }).select("id").maybeSingle();
 
   if (error) {
-    console.error("[Apply] insert failed:", error.code, error.message);
+    console.error("[Apply] insert failed:", error.code);
 
     if (MISSING_TABLE.has(error.code ?? "")) {
       return {
@@ -95,7 +102,8 @@ export async function submitRentalApplication(
     if (error.code === "23505") {
       return {
         success: false,
-        error: "You have already applied for this one.",
+        error: "You already have an application for this home.",
+        checkApplications: true,
       };
     }
     // The trigger's own refusals: listing not visible, or not accepting.
@@ -114,6 +122,16 @@ export async function submitRentalApplication(
     return { success: false, error: "Could not send your application." };
   }
 
+  if (!saved?.id) {
+    return {
+      success: false,
+      error: "We couldn’t confirm that your application was sent.",
+      checkApplications: true,
+    };
+  }
+  revalidatePath("/dashboard/applications");
+  revalidatePath("/dashboard/landlord/applications");
+
   // The application is saved. Telling the landlord is a best-effort step
   // AFTER that fact: it is awaited so the work finishes before the server
   // action returns, but it cannot throw and cannot change what the
@@ -127,5 +145,5 @@ export async function submitRentalApplication(
     applicantName: fullName,
   });
 
-  return { success: true };
+  return { success: true, applicationId: saved.id };
 }

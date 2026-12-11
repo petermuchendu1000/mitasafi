@@ -8161,6 +8161,13 @@ export type Database = {
         };
         Relationships: [];
       };
+      rental_application_owner_notes: {
+        Row: {
+          application_id: string | null;
+          landlord_notes: string | null;
+        };
+        Relationships: [];
+      };
       tenant_private_notes: {
         Row: {
           blacklist_reason: string | null;

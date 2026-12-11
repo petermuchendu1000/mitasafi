@@ -7,7 +7,7 @@
  * point a landlord actually reads them.
  */
 
-import { render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { ApplicationsQueue } from "../ApplicationsQueue";
 import {
   buildApplicationQueue,
@@ -87,7 +87,8 @@ it("says on every income that nobody has checked it", () => {
 
 it("offers no control that would let a landlord withdraw for someone", () => {
   renderQueue([row({ status: "new" })]);
-  const buttons = screen.getAllByRole("button").map((b) => b.textContent);
+  const application = screen.getByRole("listitem");
+  const buttons = within(application).getAllByRole("button").map((b) => b.textContent);
   expect(buttons).toEqual(
     expect.arrayContaining([
       "Reviewing",
@@ -97,6 +98,15 @@ it("offers no control that would let a landlord withdraw for someone", () => {
     ]),
   );
   expect(buttons).not.toContain("Withdrawn");
+});
+
+it("shows withdrawn records with their private note and no decision controls", () => {
+  renderQueue([row({ status: "withdrawn", landlord_notes: "Owner note" })]);
+  fireEvent.click(screen.getByRole("button", { name: "Withdrawn" }));
+
+  const application = within(screen.getByRole("listitem"));
+  expect(application.getByText("Owner note")).toBeInTheDocument();
+  expect(application.queryByRole("button")).toBeNull();
 });
 
 it("distinguishes an empty queue from an unmatched search", () => {

@@ -15,6 +15,7 @@
  */
 
 import { useId, useState, useTransition } from "react";
+import Link from "next/link";
 import { X } from "lucide-react";
 import { RentalTouchOpen } from "@/lib/analytics/use-rental-touch";
 import {
@@ -87,8 +88,9 @@ export function ApplyModal({
   measureReach?: boolean;
 }) {
   const uid = useId();
-  const [done, setDone] = useState(false);
+  const [applicationId, setApplicationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [checkApplications, setCheckApplications] = useState(false);
   const [pending, startTransition] = useTransition();
 
   const [form, setForm] = useState({
@@ -114,7 +116,9 @@ export function ApplyModal({
 
   function submit(e: React.FormEvent) {
     e.preventDefault();
+    if (pending) return;
     setError(null);
+    setCheckApplications(false);
     const payload: ApplicationInput = {
       listingId,
       fullName: form.fullName,
@@ -129,9 +133,18 @@ export function ApplyModal({
       message: form.message || null,
     };
     startTransition(async () => {
-      const r = await submitRentalApplication(payload);
-      if (r.success) setDone(true);
-      else setError(r.error ?? "Could not send your application.");
+      try {
+        const result = await submitRentalApplication(payload);
+        if (result.success) {
+          setApplicationId(result.applicationId);
+        } else {
+          setError(result.error);
+          setCheckApplications(result.checkApplications ?? false);
+        }
+      } catch {
+        setError("We couldn’t confirm that your application was sent.");
+        setCheckApplications(true);
+      }
     });
   }
 
@@ -166,21 +179,20 @@ export function ApplyModal({
           </button>
         </div>
 
-        {done ? (
+        {applicationId ? (
           <div className="px-6 py-10 text-center">
-            <p className="text-base font-semibold text-gray-900">
-              Your application is with the landlord.
+            <p role="status" className="text-base font-semibold text-gray-900">
+              Application sent
             </p>
             <p className="mt-2 text-sm text-gray-600">
-              You can withdraw it at any time until they decide.
+              The landlord can now review it. You can check its status anytime.
             </p>
-            <button
-              type="button"
-              onClick={onClose}
-              className="mt-6 px-4 min-h-11 rounded-lg action-primary text-sm font-medium"
+            <Link
+              href={`/dashboard/applications#application-${applicationId}`}
+              className="mt-6 inline-flex min-h-11 items-center px-4 rounded-lg action-primary text-sm font-medium"
             >
-              Done
-            </button>
+              View application
+            </Link>
           </div>
         ) : !isAuthenticated ? (
           <div className="px-6 py-10 text-center">
@@ -252,7 +264,7 @@ export function ApplyModal({
               <Field
                 htmlFor={id("monthlyIncome")}
                 label="Monthly income (optional)"
-                hint="Only this landlord sees it. It is not checked or scored."
+                hint="Shared with the landlord and their authorised team. MitaSafi does not verify or score it."
               >
                 <input
                   id={id("monthlyIncome")}
@@ -318,6 +330,14 @@ export function ApplyModal({
               <p id={errorId} role="alert" className="text-sm text-red-700">
                 {error}
               </p>
+            )}
+            {checkApplications && (
+              <Link
+                href="/dashboard/applications"
+                className="inline-flex min-h-11 items-center text-sm font-medium text-brand-700 hover:underline"
+              >
+                Check applications
+              </Link>
             )}
 
             <button

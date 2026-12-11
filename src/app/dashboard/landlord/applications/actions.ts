@@ -18,16 +18,15 @@
  */
 
 import { revalidatePath } from "next/cache";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { LANDLORD_DECISIONS } from "@/lib/landlord/applications";
+import { LANDLORD_DECISIONS, OPEN_STATUSES } from "@/lib/landlord/applications";
 
-export interface DecisionResult {
-  success: boolean;
-  error?: string;
-}
+type DecisionResult = { success: true } | { success: false; error: string; stale?: true };
 
 export async function recordApplicationDecision(
   applicationId: string,
+  currentStatus: string,
   status: string,
   landlordNotes: string | null,
 ): Promise<DecisionResult> {
@@ -42,28 +41,46 @@ export async function recordApplicationDecision(
 
   // 'withdrawn' is deliberately absent from LANDLORD_DECISIONS: only the
   // applicant may withdraw, and the database enforces that independently.
-  if (!(LANDLORD_DECISIONS as readonly string[]).includes(status)) {
+  if (
+    !z.string().uuid().safeParse(applicationId).success ||
+    !OPEN_STATUSES.includes(currentStatus) ||
+    !(LANDLORD_DECISIONS as readonly string[]).includes(status) ||
+    status === currentStatus ||
+    (landlordNotes !== null && typeof landlordNotes !== "string")
+  ) {
     return { success: false, error: "That is not a decision you can record." };
   }
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from("rental_applications")
     .update({
       status,
-      landlord_notes: landlordNotes === "" ? null : landlordNotes,
+      landlord_notes: landlordNotes?.trim() || null,
     })
     .eq("id", applicationId)
     // Redundant with RLS, and kept so a mistake here cannot widen the scope.
-    .eq("landlord_id", user.id);
+    .eq("landlord_id", user.id)
+    .eq("status", currentStatus)
+    .select("id, status")
+    .maybeSingle();
 
   if (error) {
-    console.error("[Applications] decision failed:", error.message);
+    console.error("[Applications] decision failed:", error.code);
     if (error.code === "42501") {
       return { success: false, error: "You cannot change that." };
     }
     return { success: false, error: "Could not save that decision." };
   }
 
+  if (data?.id !== applicationId || data.status !== status) {
+    return {
+      success: false,
+      stale: true,
+      error: "This application may have changed. Reload to see its current status.",
+    };
+  }
+
   revalidatePath("/dashboard/landlord/applications");
+  revalidatePath("/dashboard/applications");
   return { success: true };
 }
