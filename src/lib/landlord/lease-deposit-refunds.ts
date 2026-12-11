@@ -76,5 +76,20 @@ export const depositRefundReadiness = z.object({
 
 export type DepositRefundReadiness = z.infer<typeof depositRefundReadiness>;
 
+export const depositRefundOnlineMinimum = 10;
+
+export function isSmallDepositRefund({
+  status,
+  amount,
+  currency,
+}: Pick<DepositRefundReadiness, "status" | "amount" | "currency">) {
+  return (
+    status === "unsupported" &&
+    currency === "KES" &&
+    amount > 0 &&
+    amount < depositRefundOnlineMinimum
+  );
+}
+
 export const depositRefundHref = (base: string, statementId: string) =>
   `${base}?${new URLSearchParams({ statement: statementId })}`;

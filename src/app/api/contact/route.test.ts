@@ -307,6 +307,7 @@ test("rejects unsupported issue labels, incorrect routing and overlong queue mes
   for (const fields of [
     { topic: "support", issue: "lost-password" },
     { topic: "enterprise", issue: "sign-in" },
+    { topic: "enterprise", issue: "small-deposit-refund" },
     { topic: "support", issue: "sign-in", message: "x".repeat(4000) },
   ]) {
     const response = await send(JSON.stringify({ ...valid, ...fields }));
@@ -314,4 +315,26 @@ test("rejects unsupported issue labels, incorrect routing and overlong queue mes
   }
   expect(rpc).not.toHaveBeenCalled();
   expect(afterResponse).not.toHaveBeenCalled();
+});
+
+test("queues a small deposit refund request with its support context", async () => {
+  const message = "Please review the KES 9.99 refund on my move-out statement.";
+  const response = await send(
+    JSON.stringify({
+      ...valid,
+      topic: "support",
+      issue: "small-deposit-refund",
+      message,
+    }),
+  );
+  expect(response.status).toBe(202);
+  expect(await response.json()).toEqual({ reference: requestId });
+  expect(rpc).toHaveBeenCalledWith(
+    "submit_public_contact",
+    expect.objectContaining({
+      p_topic: "support",
+      p_message: "Small deposit refund request\n\n" + message,
+      p_submission_id: requestId,
+    }),
+  );
 });

@@ -104,6 +104,81 @@ beforeEach(() => {
   } as unknown as Awaited<ReturnType<typeof createClient>>);
 });
 
+test.each([0.01, 9.99])(
+  "shows the exact KES %s refund and a private support handoff",
+  async (amount) => {
+    refund({
+      amount,
+      status: "unsupported",
+      can_confirm: false,
+      recipient_token: null,
+    });
+    render(await page());
+
+    expect(screen.getByText(`KES ${amount.toFixed(2)}`)).toBeVisible();
+    expect(screen.getByText("Below the M-Pesa minimum")).toBeVisible();
+    expect(screen.getByText(statement)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Get help with this refund" }),
+    ).toHaveAttribute("href", "/contact?topic=support&issue=small-deposit-refund");
+    expect(
+      screen.getByRole("link", { name: "Move-out statement" }),
+    ).toHaveAttribute("href", `/dashboard/rent/deposits/move-out?lease=${lease}`);
+    expect(screen.queryByText("•••• 0199")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button")).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("link", { name: /receipt/i }),
+    ).not.toBeInTheDocument();
+    expect(readDepositRefundMonitoring).not.toHaveBeenCalled();
+    expect(readDepositRefundDispatch).not.toHaveBeenCalled();
+  },
+);
+
+test("leaves zero, non-KES and minimum-size refunds on their existing paths", async () => {
+  refund({ amount: 0, status: "no_refund", can_confirm: false });
+  const view = render(await page());
+  expect(screen.getByText("No refund due")).toBeVisible();
+  expect(
+    screen.queryByRole("link", { name: "Get help with this refund" }),
+  ).toBeNull();
+
+  refund({
+    amount: 9.99,
+    currency: "USD",
+    status: "unsupported",
+    can_confirm: false,
+  });
+  view.rerender(await page());
+  expect(screen.getByText("USD 9.99")).toBeVisible();
+  expect(screen.getByText("Online refund unavailable")).toBeVisible();
+  expect(screen.queryByText("Below the M-Pesa minimum")).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: "Get help with this refund" }),
+  ).toBeNull();
+
+  refund({ amount: 10 });
+  view.rerender(await page());
+  expect(screen.getByText("KES 10")).toBeVisible();
+  expect(
+    screen.getByRole("button", { name: "Confirm this number" }),
+  ).toBeVisible();
+  expect(screen.queryByText("Below the M-Pesa minimum")).toBeNull();
+});
+
+test("does not offer the small-refund handoff while payment evidence is unavailable", async () => {
+  refund({ amount: 9.99, status: "unsupported", can_confirm: false });
+  jest
+    .mocked(readDepositRefundPayment)
+    .mockResolvedValue({ state: "unavailable" });
+  render(await page());
+
+  expect(screen.getByText("Couldn’t load the refund details.")).toBeVisible();
+  expect(screen.queryByText("Below the M-Pesa minimum")).toBeNull();
+  expect(
+    screen.queryByRole("link", { name: "Get help with this refund" }),
+  ).toBeNull();
+});
+
 test("shows a pending payout request without an approval link or refund receipt", async () => {
   refund({
     status: "authorized",

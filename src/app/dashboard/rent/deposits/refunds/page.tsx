@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { redirect } from "next/navigation";
 import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
+import { DepositRefundSmallBalance } from "@/components/dashboard/DepositRefundSmallBalance";
 import {
   DepositRefundNotSent,
   DepositRefundReturned,
@@ -29,6 +30,7 @@ import {
   depositRefundId,
   depositRefundReceiptPath,
   depositRefundStatusLabels,
+  isSmallDepositRefund,
   tenantDepositRefundPath,
   type DepositRefundReadiness,
 } from "@/lib/landlord/lease-deposit-refunds";
@@ -139,6 +141,7 @@ function RefundDetails({
   } = refund;
   const canConfirm = refund.can_confirm && token && maskedPhone;
   const showRecipient = status !== "unsupported" && status !== "no_refund";
+  const smallBalance = isSmallDepositRefund(refund);
   return (
     <>
       <section
@@ -148,7 +151,11 @@ function RefundDetails({
         <div className={styles.top}>
           <div>
             <h2 id="refund-summary-heading">{refund.unit_label}</h2>
-            <p className={styles.status}>{depositRefundStatusLabels[status]}</p>
+            <p className={styles.status}>
+              {smallBalance
+                ? "Below the M-Pesa minimum"
+                : depositRefundStatusLabels[status]}
+            </p>
           </div>
           <div className={styles.money}>
             <span className={controls.muted}>Agreed refund</span>
@@ -222,11 +229,16 @@ function RefundDetails({
             ahead.
           </p>
         )}
-        {status === "unsupported" && (
+        {smallBalance ? (
+          <DepositRefundSmallBalance
+            side="tenant"
+            statementId={refund.statement_id}
+          />
+        ) : status === "unsupported" ? (
           <p className={controls.muted}>
             Contact your landlord to arrange this refund.
           </p>
-        )}
+        ) : null}
       </section>
       {showRecipient && (
         <section

@@ -1,5 +1,5 @@
 import {
-  contactAccessIssues,
+  contactSupportIssues,
   contactTopics,
   type ContactTopic,
 } from "@/lib/contact/message";
@@ -14,9 +14,9 @@ export function parseContactContext(params: {
   issue?: string | string[];
 }) {
   const topic = parseContactTopic(params.topic ?? params.type);
-  const accessIssue =
+  const supportIssue =
     topic === "support"
-      ? contactAccessIssues.find((candidate) => candidate === params.issue)
+      ? contactSupportIssues.find((candidate) => candidate === params.issue)
       : undefined;
-  return { topic, accessIssue };
+  return { topic, supportIssue };
 }

@@ -16,6 +16,16 @@ Only one active account can be bound to a landlord. A merchant identifier previo
 
 Online preparation accepts KES refunds of KES 10 or more, the provider’s documented B2C minimum. Other amounts and currencies retain their agreed statements. No rent balance, deposit ledger entry, wallet balance, M-Pesa transfer or confirmation receipt is changed by preparation. [Palpluss B2C API](https://docs.palpluss.com/api-reference/b2c/payout)
 
+## Agreed refunds below KES 10
+
+When an agreed KES refund is positive and below the online payout minimum, both refund pages show the exact amount and a move-out statement reference. **Get help with this refund** opens a small deposit refund request. The landlord handles the refund, and either party can contact support to follow up.
+
+1. The requester includes the statement reference and agreed amount in the support message. The existing private support queue stores the request and returns a separate contact reference.
+2. Support confirms the requester’s association with the lease and checks the agreed statement, current held balance, and any refund evidence before discussing settlement options. Use the current ledger when a statement and the held balance differ.
+3. Keep the exact recorded balance pending until verified settlement evidence can be booked. The support request tracks assistance only. The current ledger workflow records confirmed PalPluss refunds of KES 10 or more, so an approved channel and evidence workflow for a subminimum balance is a separate prerequisite for closure.
+
+Use the deposit ledger for the liability. Rounding the amount, converting it into a rent credit, or recording an unrelated rent payment cannot settle the agreed deposit refund. [PalPluss payout minimum](https://docs.palpluss.com/api-reference/b2c/payout)
+
 ## Before adding payment dispatch
 
 Confirm with Palpluss how an integration selects the verified landlord’s B2C wallet and how to verify the account and its available payout balance. A shared platform key, an incoming collection destination and a service-fee wallet cannot establish those facts. Plan for provider approval, an idempotent transfer reference, authenticated status recovery, matching amount and destination, and evidence of success or reversal. Keep simulated runs network-isolated from the provider. [Palpluss B2C API](https://docs.palpluss.com/api-reference/b2c/payout) · [Provider approvals](https://docs.palpluss.com/guides/mcp-keys) · [Provider terms](https://www.palpluss.com/terms)

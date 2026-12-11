@@ -162,6 +162,45 @@ it.each([
   },
 );
 
+it("opens small refunds as support and waits for the customer to submit", async () => {
+  jest.mocked(fetch).mockResolvedValueOnce({
+    status: 202,
+    json: async () => ({ reference: firstId }),
+  } as Response);
+  render(
+    await ContactPage({
+      searchParams: Promise.resolve({
+        topic: "support",
+        issue: "small-deposit-refund",
+      }),
+    }),
+  );
+
+  expect(
+    screen.getByRole("heading", { name: "Help with a small deposit refund" }),
+  ).toBeVisible();
+  expect(screen.queryByLabelText("Topic")).toBeNull();
+  expect(fetch).not.toHaveBeenCalled();
+  expect(screen.getByLabelText("How can we help?")).toHaveAccessibleDescription(
+    "Include the reference from your move-out statement and the agreed refund amount.",
+  );
+  fireEvent.change(screen.getByLabelText("Full name"), {
+    target: { value: "Sample Contact" },
+  });
+  fireEvent.change(screen.getByLabelText("Email address"), {
+    target: { value: "person@example.invalid" },
+  });
+  fireEvent.change(screen.getByLabelText("How can we help?"), {
+    target: { value: "Please check the agreed KES 9.99 refund in my statement." },
+  });
+  fireEvent.submit(screen.getByRole("form", { name: "Send a support request" }));
+  await screen.findByRole("heading", { name: "Message received" });
+  expect(posted(0)).toMatchObject({
+    topic: "support",
+    issue: "small-deposit-refund",
+  });
+});
+
 it("guards against duplicate submission while a request is pending", async () => {
   fetchContact.mockImplementationOnce(() => Promise.resolve(response(429)));
   fillForm();
@@ -207,25 +246,25 @@ it("releases a stalled submission and retains its draft after the timeout", asyn
   }
 });
 
-it("keeps old topic links and only recognizes an explicit access support request", () => {
+it("keeps old topic links and recognizes explicit issues only for support", () => {
   expect(parseContactContext({ type: "enterprise" })).toEqual({
     topic: "enterprise",
-    accessIssue: undefined,
+    supportIssue: undefined,
   });
   expect(parseContactContext({ topic: "support", issue: "sign-in" })).toEqual({
     topic: "support",
-    accessIssue: "sign-in",
+    supportIssue: "sign-in",
   });
   expect(
     parseContactContext({ topic: "support", issue: "sign-in-methods" })
-      .accessIssue,
+      .supportIssue,
   ).toBe("sign-in-methods");
   expect(
-    parseContactContext({ topic: "enterprise", issue: "sign-in" }).accessIssue,
+    parseContactContext({ topic: "enterprise", issue: "sign-in" }).supportIssue,
   ).toBeUndefined();
   expect(
     parseContactContext({ topic: ["support", "press"], issue: "sign-in" })
-      .accessIssue,
+      .supportIssue,
   ).toBeUndefined();
 });
 
@@ -235,7 +274,7 @@ it("sends an access case through support and waits for its durable reference", a
     json: async () => ({ reference: firstId }),
   } as Response);
 
-  render(<ContactForm initialTopic="support" accessIssue="sign-in" />);
+  render(<ContactForm initialTopic="support" supportIssue="sign-in" />);
   expect(screen.queryByLabelText("Topic")).toBeNull();
   expect(screen.getByLabelText("How can we help?")).toHaveAccessibleDescription(
     "Leave out passwords and verification codes.",

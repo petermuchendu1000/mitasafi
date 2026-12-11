@@ -2,12 +2,12 @@ import { after } from "next/server";
 import { z } from "zod";
 import { dispatchPublicContact } from "@/lib/contact/delivery";
 import {
-  contactAccessIssues,
-  contactAccessPrefix,
   contactEmailLimit,
   contactMessageLimit,
   contactMessageMin,
   contactNameLimit,
+  contactSupportIssues,
+  contactSupportPrefix,
   contactTopics,
 } from "@/lib/contact/message";
 import { createRateLimiter, getClientIp } from "@/lib/security/rate-limit";
@@ -47,7 +47,7 @@ const payload = z
       .email()
       .transform((email) => email.toLowerCase()),
     topic: z.enum(contactTopics),
-    issue: z.enum(contactAccessIssues).optional(),
+    issue: z.enum(contactSupportIssues).optional(),
     message: z
       .string()
       .trim()
@@ -61,7 +61,7 @@ const payload = z
     ({ issue, topic, message }) =>
       !issue ||
       (topic === "support" &&
-        contactAccessPrefix(issue).length + message.length <=
+        contactSupportPrefix(issue).length + message.length <=
           contactMessageLimit),
   );
 const submission = z.object({
@@ -153,7 +153,7 @@ export async function POST(request: Request) {
         p_topic: topic,
         p_name: name,
         p_email: email,
-        p_message: issue ? contactAccessPrefix(issue) + message : message,
+        p_message: issue ? contactSupportPrefix(issue) + message : message,
       })
       .abortSignal(AbortSignal.timeout(4_000));
     const result = submission.safeParse(stored.data);

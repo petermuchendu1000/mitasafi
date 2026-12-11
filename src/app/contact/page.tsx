@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowUpRight, Mail } from "lucide-react";
 import { Footer, Navbar } from "@/components/landing";
 import { Container } from "@/components/ui";
+import { smallDepositRefundIssue } from "@/lib/contact/message";
 import { CONTACT_EMAIL, SUPPORT_EMAIL } from "@/lib/site/urls";
 import { ContactForm } from "./ContactForm";
 import { parseContactContext } from "./topics";
@@ -17,22 +18,26 @@ export const metadata: Metadata = {
 const contactLink =
   "-ml-1 inline-flex min-h-11 max-w-full items-center gap-2 rounded px-1 text-sm font-semibold text-brand-700 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700";
 
+const supportTitles = {
+  "sign-in": "Get help with sign-in",
+  "sign-in-methods": "Update a sign-in method",
+  [smallDepositRefundIssue]: "Help with a small deposit refund",
+};
+
 export default async function ContactPage({
   searchParams,
 }: {
   searchParams: Promise<Parameters<typeof parseContactContext>[0]>;
 }) {
-  const { topic, accessIssue } = parseContactContext(await searchParams);
+  const { topic, supportIssue } = parseContactContext(await searchParams);
   const email = topic === "support" ? SUPPORT_EMAIL : CONTACT_EMAIL;
-  const title =
-    accessIssue === "sign-in"
-      ? "Get help with sign-in"
-      : accessIssue === "sign-in-methods"
-        ? "Update a sign-in method"
-        : "Contact MitaSafi";
-  const description = accessIssue
-    ? "Tell us what happened. Use an email address you can access so support can reply."
-    : "Get help with a rental or service, or talk to us about working together.";
+  const title = supportIssue ? supportTitles[supportIssue] : "Contact MitaSafi";
+  const description =
+    supportIssue === smallDepositRefundIssue
+      ? "Support can check the balance on your move-out statement and explain the options available."
+      : supportIssue
+        ? "Tell us what happened. Use an email address you can access so support can reply."
+        : "Get help with a rental or service, or talk to us about working together.";
 
   return (
     <>
@@ -49,9 +54,9 @@ export default async function ContactPage({
           </header>
           <div className="mt-7 grid items-start gap-8 sm:mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)] lg:gap-12">
             <ContactForm
-              key={accessIssue ?? topic}
+              key={supportIssue ?? topic}
               initialTopic={topic}
-              accessIssue={accessIssue}
+              supportIssue={supportIssue}
             />
             <aside
               aria-label="Other ways to get help"
@@ -80,10 +85,10 @@ export default async function ContactPage({
                   Quick answers
                 </h2>
                 <Link
-                  href={accessIssue === "sign-in" ? "/help/sign-in" : "/help"}
+                  href={supportIssue === "sign-in" ? "/help/sign-in" : "/help"}
                   className={contactLink}
                 >
-                  {accessIssue === "sign-in" ? "Sign-in help" : "Help centre"}{" "}
+                  {supportIssue === "sign-in" ? "Sign-in help" : "Help centre"}{" "}
                   <ArrowUpRight
                     aria-hidden="true"
                     className="h-4 w-4 shrink-0"

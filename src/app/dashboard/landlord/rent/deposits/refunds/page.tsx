@@ -3,6 +3,7 @@ import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, ReceiptText } from "lucide-react";
 import { DepositRefundDispatchStatus } from "@/components/dashboard/DepositRefundDispatchStatus";
+import { DepositRefundSmallBalance } from "@/components/dashboard/DepositRefundSmallBalance";
 import {
   DepositRefundNotSent,
   DepositRefundReturned,
@@ -27,9 +28,11 @@ import { readDepositRefundReadiness } from "@/lib/landlord/lease-deposit-refund-
 import {
   depositRefundHref,
   depositRefundId,
+  depositRefundOnlineMinimum,
   depositRefundReceiptPath,
   depositRefundReference,
   depositRefundStatusLabels,
+  isSmallDepositRefund,
   landlordDepositRefundPath,
   type DepositRefundReadiness,
 } from "@/lib/landlord/lease-deposit-refunds";
@@ -84,6 +87,7 @@ function RefundDetails({
   refreshHref: string;
 }) {
   const amount = formatLeaseDepositAmount(data.amount, data.currency);
+  const smallRefund = !payment && isSmallDepositRefund(data);
   const observation =
     tracking?.state === "ready" ? tracking.data.provider_observation : null;
   const payoutBeingChecked =
@@ -108,7 +112,9 @@ function RefundDetails({
               ? "Refund needs review"
               : payment?.status === "confirmed"
                 ? "Refund sent"
-                : depositRefundStatusLabels[data.status]}
+                : smallRefund
+                  ? "Below the M-Pesa minimum"
+                  : depositRefundStatusLabels[data.status]}
           </p>
         </div>
         <div className={controls.figure}>
@@ -158,9 +164,15 @@ function RefundDetails({
         </>
       ) : data.status === "no_refund" ? (
         <p>No refund is due on this statement.</p>
+      ) : smallRefund ? (
+        <DepositRefundSmallBalance
+          side="landlord"
+          statementId={data.statement_id}
+        />
       ) : data.status === "unsupported" ? (
         <p>
-          Online refund setup supports agreed KES refunds of KES 10 or more.
+          Online refund setup supports agreed KES refunds of KES{" "}
+          {depositRefundOnlineMinimum} or more.
         </p>
       ) : (
         <>

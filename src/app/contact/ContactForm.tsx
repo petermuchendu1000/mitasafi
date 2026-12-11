@@ -4,14 +4,15 @@ import { useEffect, useRef, useState, type FormEvent } from "react";
 import { CheckCircle2, LoaderCircle } from "lucide-react";
 import { buttonVariants } from "@/components/ui/Button";
 import {
-  contactAccessPrefix,
   contactEmailLimit,
   contactMessageLimit,
   contactMessageMin,
   contactNameLimit,
+  contactSupportPrefix,
   contactTopicLabels,
   contactTopics,
-  type ContactAccessIssue,
+  smallDepositRefundIssue,
+  type ContactSupportIssue,
   type ContactTopic,
 } from "@/lib/contact/message";
 import { parseContactTopic } from "./topics";
@@ -47,10 +48,10 @@ function responseError(status: number): string {
 
 export function ContactForm({
   initialTopic,
-  accessIssue,
+  supportIssue,
 }: {
   initialTopic: ContactTopic;
-  accessIssue?: ContactAccessIssue;
+  supportIssue?: ContactSupportIssue;
 }) {
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<FormResult | null>(null);
@@ -87,7 +88,7 @@ export function ContactForm({
     const email = String(form.get("email") ?? "")
       .trim()
       .toLowerCase();
-    const topic = accessIssue
+    const topic = supportIssue
       ? "support"
       : parseContactTopic(form.get("topic"));
     const message = String(form.get("message") ?? "").trim();
@@ -111,7 +112,7 @@ export function ContactForm({
       email,
       topic,
       message,
-      ...(accessIssue && { issue: accessIssue }),
+      ...(supportIssue && { issue: supportIssue }),
       ...(website && { website }),
     };
     const payload = JSON.stringify(fields);
@@ -211,7 +212,7 @@ export function ContactForm({
       onSubmit={submit}
     >
       <h2 id="contact-form-heading" className="text-xl font-bold text-gray-950">
-        {accessIssue ? "Send a support request" : "Send us a message"}
+        {supportIssue ? "Send a support request" : "Send us a message"}
       </h2>
       <fieldset disabled={pending} className="mt-6 min-w-0 space-y-5">
         <div className="grid min-w-0 gap-5 sm:grid-cols-2">
@@ -245,7 +246,7 @@ export function ContactForm({
             />
           </div>
         </div>
-        {!accessIssue && (
+        {!supportIssue && (
           <div>
             <label htmlFor="contact-topic" className={labelClass}>
               Topic
@@ -267,7 +268,7 @@ export function ContactForm({
         )}
         <div>
           <label htmlFor="contact-message" className={labelClass}>
-            {accessIssue ? "How can we help?" : "Message"}
+            {supportIssue ? "How can we help?" : "Message"}
           </label>
           <textarea
             id="contact-message"
@@ -276,15 +277,17 @@ export function ContactForm({
             minLength={contactMessageMin}
             maxLength={
               contactMessageLimit -
-              (accessIssue ? contactAccessPrefix(accessIssue).length : 0)
+              (supportIssue ? contactSupportPrefix(supportIssue).length : 0)
             }
-            aria-describedby={accessIssue ? "contact-access-note" : undefined}
+            aria-describedby={supportIssue ? "contact-support-note" : undefined}
             required
             className={`${fieldClass} resize-y`}
           />
-          {accessIssue && (
-            <p id="contact-access-note" className="mt-2 text-sm text-gray-600">
-              Leave out passwords and verification codes.
+          {supportIssue && (
+            <p id="contact-support-note" className="mt-2 text-sm text-gray-600">
+              {supportIssue === smallDepositRefundIssue
+                ? "Include the reference from your move-out statement and the agreed refund amount."
+                : "Leave out passwords and verification codes."}
             </p>
           )}
         </div>
@@ -320,7 +323,7 @@ export function ContactForm({
               className="h-5 w-5 motion-safe:animate-spin"
             />
           )}
-          {pending ? "Sending…" : accessIssue ? "Send request" : "Send message"}
+          {pending ? "Sending…" : supportIssue ? "Send request" : "Send message"}
         </button>
       </fieldset>
     </form>

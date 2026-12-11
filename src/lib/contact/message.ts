@@ -15,13 +15,24 @@ export const contactTopicLabels: Record<ContactTopic, string> = {
   press: "Press and media",
 };
 
-export const contactAccessIssues = ["sign-in", "sign-in-methods"] as const;
-export type ContactAccessIssue = (typeof contactAccessIssues)[number];
+export const smallDepositRefundIssue = "small-deposit-refund";
+export const smallDepositRefundSupportPath =
+  `/contact?topic=support&issue=${smallDepositRefundIssue}`;
+export const contactSupportIssues = [
+  "sign-in",
+  "sign-in-methods",
+  smallDepositRefundIssue,
+] as const;
+export type ContactSupportIssue = (typeof contactSupportIssues)[number];
 
-export function contactAccessPrefix(issue: ContactAccessIssue): string {
-  return issue === "sign-in"
-    ? "Account access request\n\n"
-    : "Sign-in method change request\n\n";
+const contactSupportHeadings: Record<ContactSupportIssue, string> = {
+  "sign-in": "Account access request",
+  "sign-in-methods": "Sign-in method change request",
+  [smallDepositRefundIssue]: "Small deposit refund request",
+};
+
+export function contactSupportPrefix(issue: ContactSupportIssue): string {
+  return contactSupportHeadings[issue] + "\n\n";
 }
 
 export const contactNameLimit = 120;

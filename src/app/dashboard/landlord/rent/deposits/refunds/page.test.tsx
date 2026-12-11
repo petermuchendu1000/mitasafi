@@ -374,3 +374,56 @@ test("explains a confirmed non-send and requires a new reviewed authorization", 
   expect(screen.queryByRole("link", { name: /receipt/ })).toBeNull();
   expect(authorizeDepositRefund).not.toHaveBeenCalled();
 });
+
+test.each([0.01, 9.99])(
+  "keeps the exact KES %s amount and offers private support below the payout minimum",
+  async (amount) => {
+    jest.mocked(readDepositRefundReadiness).mockResolvedValue({
+      state: "ready",
+      data: {
+        ...ready,
+        amount,
+        status: "unsupported",
+        can_authorize: false,
+      },
+    });
+    render(await open());
+
+    expect(screen.getByText("Below the M-Pesa minimum")).toBeVisible();
+    expect(screen.getByText(`KES ${amount}`)).toBeVisible();
+    expect(screen.getByText(statement)).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Get help with this refund" }),
+    ).toHaveAttribute("href", "/contact?topic=support&issue=small-deposit-refund");
+    expect(
+      screen.queryByRole("button", { name: /payout|authorization/ }),
+    ).toBeNull();
+    expect(readDepositRefundDispatch).not.toHaveBeenCalled();
+    expect(readDepositRefundMonitoring).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  { amount: 0, currency: "KES", status: "no_refund", label: "No refund due" },
+  { amount: 10, currency: "KES", status: "ready", label: "Ready for landlord review" },
+  { amount: 9.99, currency: "USD", status: "unsupported", label: "Online refund unavailable" },
+] as const)(
+  "keeps $currency $amount in its existing refund flow",
+  async ({ amount, currency, status, label }) => {
+    jest.mocked(readDepositRefundReadiness).mockResolvedValue({
+      state: "ready",
+      data: { ...ready, amount, currency, status, can_authorize: status === "ready" },
+    });
+    render(await open());
+
+    expect(screen.getByText(label)).toBeVisible();
+    expect(
+      screen.queryByRole("link", { name: "Get help with this refund" }),
+    ).toBeNull();
+    if (status === "ready") {
+      expect(
+        screen.getByRole("button", { name: "Review authorization" }),
+      ).toBeVisible();
+    }
+  },
+);
