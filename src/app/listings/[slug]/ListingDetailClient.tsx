@@ -76,6 +76,9 @@ export function ListingDetailClient({
   const [shareUrl, setShareUrl] = useState("");
   const isSaved = useIsListingSaved(listing.id);
   const isUnavailable = listing.status !== "active";
+  const canFollowListing =
+    listing.status === "paused" || listing.status === "rented";
+  const alertLabel = canFollowListing ? "Notify me" : "Similar alerts";
   const canMeasureReach = !isUnavailable && userId !== listing.landlord_id;
   const unavailableStatus = listing.status as "rented" | "paused" | "archived";
 
@@ -266,8 +269,8 @@ export function ListingDetailClient({
                     ? "This home has been rented"
                     : "This listing is unavailable"}
                 </strong>{" "}
-                {unavailableStatus === "paused"
-                  ? "You can ask to be notified if it returns."
+                {canFollowListing
+                  ? "Get an alert if this rental returns to the market."
                   : "You can ask to be notified about similar homes."}
               </p>
             </div>
@@ -302,6 +305,7 @@ export function ListingDetailClient({
                 onApply={isUnavailable ? undefined : openApply}
                 onScheduleViewing={() => setInquiry("viewing")}
                 isUnavailable={isUnavailable}
+                unavailableActionLabel={alertLabel}
               />
             </aside>
             <div className={styles.info}>
@@ -373,7 +377,7 @@ export function ListingDetailClient({
         </div>
         {isUnavailable ? (
           <button type="button" className={styles.primary} onClick={openNotify}>
-            <Bell size={17} aria-hidden="true" /> Notify me
+            <Bell size={17} aria-hidden="true" /> {alertLabel}
           </button>
         ) : (
           <>
@@ -429,11 +433,8 @@ export function ListingDetailClient({
           isOpen={notifyOpen}
           onClose={() => setNotifyOpen(false)}
           listing={{ ...listing, status: unavailableStatus }}
-          similarListings={similarListings}
           isAuthenticated={isAuthenticated}
-          userId={userId}
           userEmail={userEmail}
-          userPhone={userPhone}
         />
       )}
     </div>

@@ -1,248 +1,173 @@
-/**
- * Listing Waitlist API
- * 
- * Allows users to join a waitlist for a specific listing.
- * Used when a listing is paused/temporarily unavailable.
- * 
- * POST /api/listing-waitlist - Join waitlist
- * GET /api/listing-waitlist?listing_id=xxx - Check if on waitlist
- * DELETE /api/listing-waitlist?listing_id=xxx - Leave waitlist
- */
-
-import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
+import {
+  boundedJson,
+  trustedBrowserRequest,
+} from "@/lib/security/browser-json";
+import { createRateLimiter, getClientIp } from "@/lib/security/rate-limit";
+import { listingWaitlistEmailConfigured } from "@/lib/listing-waitlist/delivery";
+import { listingWaitlistLinksConfigured } from "@/lib/listing-waitlist/action-links";
 
-// Validate email format
-function isValidEmail(email: string): boolean {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
+const uuid = z.string().uuid();
+const contact = z.object({
+  listing_id: uuid,
+  email: z
+    .string()
+    .trim()
+    .max(254)
+    .email()
+    .transform((email) => email.toLowerCase()),
+});
+const joined = z.object({
+  status: z.enum([
+    "waiting",
+    "confirmation_needed",
+    "available",
+    "unavailable",
+    "rate_limited",
+  ]),
+});
+const ownerStatus = z.object({
+  status: z.enum([
+    "none",
+    "waiting",
+    "confirmation_needed",
+    "notified",
+    "delivery_unavailable",
+  ]),
+});
+const ipLimit = createRateLimiter({
+  windowMs: 900_000,
+  max: 18,
+  name: "listing-waitlist",
+});
+const machineLimit = createRateLimiter({
+  windowMs: 60_000,
+  max: 120,
+  name: "listing-waitlist-machine",
+});
+const unavailable = {
+  error: "We couldn’t update the alert right now. Try again in a moment.",
+};
+const invalid = { error: "Check your alert details and try again." };
+const signIn = { error: "Sign in to manage your alert." };
+const pending = { status: "confirmation_needed" };
+const limited = { error: "You’ve reached the alert limit. Try again later." };
+
+function reply(value: object, status = 200, headers?: Record<string, string>) {
+  return Response.json(value, {
+    status,
+    headers: { "Cache-Control": "no-store", ...headers },
+  });
 }
 
-// Validate Kenyan phone
-function isValidKenyanPhone(phone: string): boolean {
-  if (!phone) return true;
-  const cleaned = phone.replace(/\D/g, "");
-  // +254 followed by 9 digits starting with 7 or 1
-  return /^254[71]\d{8}$/.test(cleaned);
+function listingId(request: Request) {
+  return uuid.safeParse(new URL(request.url).searchParams.get("listing_id"));
 }
 
-export async function POST(request: NextRequest) {
+async function viewer() {
+  const supabase = await createClient();
+  const {
+    data: { user },
+    error,
+  } = await supabase.auth.getUser();
+  if (error && error.name !== "AuthSessionMissingError") throw error;
+  return user;
+}
+
+export async function POST(request: Request) {
+  if (!trustedBrowserRequest(request)) return reply(invalid, 403);
+  if (
+    !ipLimit.check(getClientIp(request.headers)).allowed ||
+    !machineLimit.check("all").allowed
+  ) {
+    return reply(limited, 429, { "Retry-After": "900" });
+  }
+  const parsed = contact.safeParse(await boundedJson(request, 2_048));
+  if (!parsed.success) return reply(invalid, 422);
+  if (!listingWaitlistLinksConfigured() || !listingWaitlistEmailConfigured())
+    return reply(unavailable, 503);
+
   try {
-    const body = await request.json();
-    const { listing_id, email, phone, user_id, name } = body;
-
-    // Validation
-    if (!listing_id) {
-      return NextResponse.json(
-        { error: "listing_id is required" },
-        { status: 400 }
-      );
+    const user = await viewer();
+    const result = await createAdminClient()
+      .rpc("join_listing_waitlist", {
+        p_listing_id: parsed.data.listing_id,
+        p_email: parsed.data.email,
+        ...(user && { p_actor_id: user.id }),
+      })
+      .abortSignal(AbortSignal.timeout(4_000));
+    const outcome = joined.safeParse(result.data);
+    if (result.error || !outcome.success) return reply(unavailable, 503);
+    switch (outcome.data.status) {
+      case "available":
+        return reply(
+          {
+            code: "listing_available",
+            error: "This rental is back on MitaSafi.",
+          },
+          409,
+        );
+      case "unavailable":
+        return reply({ error: "This rental alert is unavailable." }, 404);
+      case "rate_limited":
+        return user
+          ? reply(limited, 429, { "Retry-After": "900" })
+          : reply(pending, 202);
+      case "waiting":
+        return user ? reply({ status: "waiting" }) : reply(pending, 202);
+      case "confirmation_needed":
+        return reply(pending, 202);
     }
-
-    if (!email) {
-      return NextResponse.json(
-        { error: "Email is required" },
-        { status: 400 }
-      );
-    }
-
-    if (!isValidEmail(email)) {
-      return NextResponse.json(
-        { error: "Invalid email format" },
-        { status: 400 }
-      );
-    }
-
-    if (phone && !isValidKenyanPhone(phone)) {
-      return NextResponse.json(
-        { error: "Invalid phone number format" },
-        { status: 400 }
-      );
-    }
-
-    const supabase = await createClient();
-
-    // Check if user is authenticated (to link the entry)
-    const { data: { user } } = await supabase.auth.getUser();
-    const effectiveUserId = user?.id || user_id || null;
-
-    // Verify the listing exists and is actually paused/rented
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: listing, error: listingError } = await (supabase as any)
-      .from("listings")
-      .select("id, title, status")
-      .eq("id", listing_id)
-      .single();
-
-    if (listingError || !listing) {
-      return NextResponse.json(
-        { error: "Listing not found" },
-        { status: 404 }
-      );
-    }
-
-    if (listing.status === "active") {
-      return NextResponse.json(
-        { error: "This listing is already available" },
-        { status: 400 }
-      );
-    }
-
-    // Insert into waitlist (upsert to handle duplicates gracefully)
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: waitlistEntry, error: insertError } = await (supabase as any)
-      .from("listing_waitlist")
-      .upsert(
-        {
-          listing_id,
-          email: email.toLowerCase().trim(),
-          phone: phone || null,
-          user_id: effectiveUserId,
-          name: name || null,
-          is_active: true,
-          notified_at: null, // Reset if rejoining
-        },
-        {
-          onConflict: "listing_id,email",
-          ignoreDuplicates: false, // Update existing entry
-        }
-      )
-      .select()
-      .single();
-
-    if (insertError) {
-      console.error("Waitlist insert error:", insertError);
-      
-      // Handle unique constraint violation gracefully
-      if (insertError.code === "23505") {
-        return NextResponse.json({
-          success: true,
-          message: "You're already on the waitlist for this property",
-          already_exists: true,
-        });
-      }
-      
-      return NextResponse.json(
-        { error: "Failed to join waitlist" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "You'll be notified when this property becomes available",
-      waitlist_id: waitlistEntry.id,
-    });
-
-  } catch (error) {
-    console.error("Waitlist API error:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+  } catch {
+    return reply(unavailable, 503);
   }
 }
 
-export async function GET(request: NextRequest) {
+export async function GET(request: Request) {
+  const id = listingId(request);
+  if (!id.success) return reply(invalid, 422);
   try {
-    const { searchParams } = new URL(request.url);
-    const listing_id = searchParams.get("listing_id");
-
-    if (!listing_id) {
-      return NextResponse.json(
-        { error: "listing_id is required" },
-        { status: 400 }
-      );
-    }
-
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 }
-      );
-    }
-
-    // Check if user is on waitlist
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: entry, error } = await (supabase as any)
-      .from("listing_waitlist")
-      .select("id, is_active, created_at")
-      .eq("listing_id", listing_id)
-      .eq("user_id", user.id)
-      .single();
-
-    if (error && error.code !== "PGRST116") {
-      console.error("Waitlist check error:", error);
-      return NextResponse.json(
-        { error: "Failed to check waitlist status" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      on_waitlist: !!entry && entry.is_active,
-      waitlist_entry: entry || null,
-    });
-
-  } catch (error) {
-    console.error("Waitlist GET error:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+    const user = await viewer();
+    if (!user) return reply(signIn, 401);
+    const result = await createAdminClient()
+      .rpc("get_listing_waitlist_status", {
+        p_listing_id: id.data,
+        p_actor_id: user.id,
+      })
+      .abortSignal(AbortSignal.timeout(4_000));
+    const status = ownerStatus.safeParse(result.data);
+    return result.error || !status.success
+      ? reply(unavailable, 503)
+      : reply(status.data);
+  } catch {
+    return reply(unavailable, 503);
   }
 }
 
-export async function DELETE(request: NextRequest) {
+export async function DELETE(request: Request) {
+  if (!trustedBrowserRequest(request)) return reply(invalid, 403);
+  const id = listingId(request);
+  if (!id.success) return reply(invalid, 422);
   try {
-    const { searchParams } = new URL(request.url);
-    const listing_id = searchParams.get("listing_id");
-
-    if (!listing_id) {
-      return NextResponse.json(
-        { error: "listing_id is required" },
-        { status: 400 }
-      );
-    }
-
-    const supabase = await createClient();
-    const { data: { user } } = await supabase.auth.getUser();
-
-    if (!user) {
-      return NextResponse.json(
-        { error: "Authentication required" },
-        { status: 401 }
-      );
-    }
-
-    // Remove from waitlist
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { error } = await (supabase as any)
-      .from("listing_waitlist")
-      .delete()
-      .eq("listing_id", listing_id)
-      .eq("user_id", user.id);
-
-    if (error) {
-      console.error("Waitlist delete error:", error);
-      return NextResponse.json(
-        { error: "Failed to leave waitlist" },
-        { status: 500 }
-      );
-    }
-
-    return NextResponse.json({
-      success: true,
-      message: "Removed from waitlist",
+    const user = await viewer();
+    if (!user) return reply(signIn, 401);
+    const result = await createAdminClient()
+      .rpc("leave_listing_waitlist", {
+        p_listing_id: id.data,
+        p_actor_id: user.id,
+      })
+      .abortSignal(AbortSignal.timeout(4_000));
+    const stopped = z
+      .object({ status: z.literal("stopped") })
+      .safeParse(result.data);
+    if (result.error || !stopped.success) return reply(unavailable, 503);
+    return new Response(null, {
+      status: 204,
+      headers: { "Cache-Control": "no-store" },
     });
-
-  } catch (error) {
-    console.error("Waitlist DELETE error:", error);
-    return NextResponse.json(
-      { error: "Internal server error" },
-      { status: 500 }
-    );
+  } catch {
+    return reply(unavailable, 503);
   }
 }

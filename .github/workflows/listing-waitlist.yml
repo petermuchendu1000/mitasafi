@@ -1,0 +1,49 @@
+name: Deliver rental availability alerts
+
+on:
+  schedule:
+    - cron: "4,9,14,19,24,29,34,39,44,49,54,59 * * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: listing-waitlist-delivery
+  cancel-in-progress: false
+
+jobs:
+  delivery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 4
+    steps:
+      - name: Deliver queued rental availability alerts
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          test -n "$SITE_URL"
+          test -n "$CRON_SECRET"
+          deadline=$((SECONDS + 170))
+          failed=0
+          for batch in {1..8}; do
+            code=$(curl --silent --show-error --max-time 54 -o response.json -w '%{http_code}' \
+              --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
+              "${SITE_URL%/}/api/cron/listing-waitlist")
+            if ! jq -e '(.success | type == "boolean") and (.hasMoreJobs | type == "boolean")' response.json >/dev/null; then
+              echo "::error::Rental availability worker returned HTTP $code without a delivery receipt."
+              exit 1
+            fi
+            jq -r '"- Emails accepted: \(.emailAccepted), in-app: \(.inApp), queued: \(.queued), cancelled: \(.cancelled), review: \(.review), failed: \(.failed), errors: \(.errors)"' response.json >> "$GITHUB_STEP_SUMMARY"
+            if [ "$code" != "200" ] || ! jq -e '.success' response.json >/dev/null; then
+              failed=1
+            fi
+            if ! jq -e '.hasMoreJobs' response.json >/dev/null || [ "$SECONDS" -ge "$deadline" ]; then
+              break
+            fi
+          done
+          if [ "$failed" -ne 0 ]; then
+            echo "::error::Rental availability delivery reported unavailable email, a failure or a review item."
+            exit 1
+          fi

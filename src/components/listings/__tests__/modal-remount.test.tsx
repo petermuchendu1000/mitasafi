@@ -169,9 +169,14 @@ describe("SearchAlertModal", () => {
 });
 
 describe("UnavailableListingModal", () => {
-  const props = { listing: LISTING, similarListings: [] };
+  const props = { listing: { ...LISTING, status: "paused" as const } };
 
   it("never repaints the success panel when reopened after joining the waitlist", async () => {
+    jest.mocked(global.fetch).mockResolvedValueOnce({
+      ok: true,
+      status: 200,
+      json: async () => ({ status: "waiting" }),
+    } as Response);
     const h = harness(UnavailableListingModal as never, props);
     h.open();
 
@@ -185,10 +190,9 @@ describe("UnavailableListingModal", () => {
       );
     });
 
-    const succeeded = /you.re on the list|we.ll let you know|notified/i.test(
-      h.view.baseElement.textContent ?? "",
-    );
-    expect(succeeded).toBe(true);
+    expect(
+      h.view.getByRole("heading", { name: "Availability alert on" }),
+    ).toBeVisible();
 
     h.close();
     const mark = h.mark();
@@ -197,7 +201,7 @@ describe("UnavailableListingModal", () => {
     // This is the frame the user saw: the success panel from the last time, before
     // the effect reset isSuccess and the form reappeared.
     for (const html of h.since(mark)) {
-      expect(html).not.toMatch(/you.re on the list|we.ll let you know/i);
+      expect(html).not.toContain("Availability alert on");
     }
   });
 
@@ -238,7 +242,8 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     h.open();
 
     expect(
-      (h.view.baseElement.querySelector("textarea") as HTMLTextAreaElement).value,
+      (h.view.baseElement.querySelector("textarea") as HTMLTextAreaElement)
+        .value,
     ).toBe("Is parking included? I can view on Saturday.");
   });
 

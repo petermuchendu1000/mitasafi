@@ -3,7 +3,10 @@ import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createRateLimiter, getClientIp } from "@/lib/security/rate-limit";
-import { SITE_URL } from "@/lib/site/urls";
+import {
+  boundedJson,
+  trustedBrowserRequest,
+} from "@/lib/security/browser-json";
 import { findPlace } from "@/lib/site/places";
 import { searchAlertLinksConfigured } from "@/lib/search-alerts/action-links";
 import { sendSearchAlertConfirmation } from "@/lib/search-alerts/confirmation";
@@ -119,45 +122,6 @@ const guestReceipt = {
   confirmationSent: false,
 };
 
-function trustedBrowserRequest(request: Request) {
-  const origin = request.headers.get("origin");
-  const fetchSite = request.headers.get("sec-fetch-site");
-  return (
-    (!fetchSite || fetchSite === "same-origin") &&
-    (!origin || origin === SITE_URL || origin === new URL(request.url).origin)
-  );
-}
-
-async function boundedJson(request: Request): Promise<unknown> {
-  if (
-    Number(request.headers.get("content-length")) > maxBody ||
-    request.headers.get("content-type")?.split(";")[0].trim().toLowerCase() !==
-      "application/json"
-  )
-    return null;
-  const reader = request.body?.getReader();
-  if (!reader) return null;
-  const decoder = new TextDecoder("utf-8", { fatal: true });
-  let bytes = 0;
-  let text = "";
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) return JSON.parse(text + decoder.decode()) as unknown;
-      bytes += value.byteLength;
-      if (bytes > maxBody) {
-        await reader.cancel().catch(() => undefined);
-        return null;
-      }
-      text += decoder.decode(value, { stream: true });
-    }
-  } catch {
-    return null;
-  } finally {
-    reader.releaseLock();
-  }
-}
-
 function normalizePhone(input: string | undefined | null) {
   const clean = input
     ?.trim()
@@ -184,7 +148,7 @@ export async function POST(request: Request) {
   ) {
     return reply(limited, 429, { "Retry-After": "900" });
   }
-  const parsed = alertRequest.safeParse(await boundedJson(request));
+  const parsed = alertRequest.safeParse(await boundedJson(request, maxBody));
   if (!parsed.success) return reply(invalid, 422);
   const value = parsed.data;
 
@@ -344,7 +308,7 @@ export async function GET() {
 export async function PATCH(request: Request) {
   if (!trustedBrowserRequest(request)) return reply(invalid, 403);
   const id = uuid.safeParse(new URL(request.url).searchParams.get("id"));
-  const change = updateRequest.safeParse(await boundedJson(request));
+  const change = updateRequest.safeParse(await boundedJson(request, maxBody));
   if (!id.success || !change.success) return reply(invalid, 422);
   try {
     const client = await createClient();

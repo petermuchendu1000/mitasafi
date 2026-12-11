@@ -25,6 +25,7 @@ import { UnavailableListingModal } from "@/components/listings/UnavailableListin
 import type { ListingCard as LegacyListingCard } from "@/lib/listings/types";
 import { addNotification } from "@/lib/notifications";
 import { useUnreadNotificationCount } from "@/hooks/useUnreadNotificationCount";
+import { useSignedIn } from "@/hooks/useSignedIn";
 import {
   useRealtimeListingStatus,
   type ListingStatusUpdate,
@@ -88,23 +89,11 @@ export default function SavedListingsPage() {
   // the realtime handler below; both were restatements of what lib/notifications owns.
   const notificationCount = useUnreadNotificationCount();
 
-  // Unavailable listing modal state
-  const [unavailableModalOpen, setUnavailableModalOpen] = useState(false);
-  const [unavailableListing, setUnavailableListing] = useState<{
-    id: string;
-    title: string;
-    area: string;
-    city: string;
-    property_type: string;
-    bedrooms?: number;
-    rent_amount: number;
-    currency?: string;
-    cover_photo?: string | null;
-    status: "rented" | "paused" | "archived";
-  } | null>(null);
-  const [similarListings, setSimilarListings] = useState<LegacyListingCard[]>(
-    [],
+  const [alertListingId, setAlertListingId] = useState<string | null>(null);
+  const unavailableListing = listings.find(
+    (listing) => listing.id === alertListingId,
   );
+  const isSignedIn = useSignedIn();
 
   // Build map of last known statuses for realtime comparison
   const lastKnownStatuses = useMemo(() => {
@@ -124,15 +113,11 @@ export default function SavedListingsPage() {
   );
 
   // Realtime subscription for listing status changes
-  const {
-    isConnected: isRealtimeConnected,
-    status: realtimeStatus,
-    recentChanges,
-  } = useRealtimeListingStatus({
+  const { isConnected: isRealtimeConnected } = useRealtimeListingStatus({
     listingIds: listingIdsToMonitor,
     lastKnownStatuses,
     autoNotify: true, // Automatically adds to notification system
-    onStatusChange: (update: ListingStatusUpdate, previousStatus?: string) => {
+    onStatusChange: (update: ListingStatusUpdate) => {
       // Update the listings state with new status
       // Cast to match LegacyListingCard status type
       const newStatus = update.status as LegacyListingCard["status"];
@@ -143,6 +128,11 @@ export default function SavedListingsPage() {
             : listing,
         ),
       );
+      if (update.status !== "paused" && update.status !== "rented") {
+        setAlertListingId((current) =>
+          current === update.id ? null : current,
+        );
+      }
 
       // Update saved IDs with new status.
       //
@@ -162,40 +152,6 @@ export default function SavedListingsPage() {
             : s,
         ),
       );
-
-      // Show unavailable modal if listing became rented or paused
-      if (
-        (update.status === "rented" || update.status === "paused") &&
-        previousStatus === "active"
-      ) {
-        const affectedListing = listings.find((l) => l.id === update.id);
-        if (affectedListing) {
-          // Get similar listings (same area, exclude the unavailable one)
-          const similar = listings
-            .filter(
-              (l) =>
-                l.id !== update.id &&
-                l.area === affectedListing.area &&
-                l.status === "active",
-            )
-            .slice(0, 4);
-
-          setSimilarListings(similar);
-          setUnavailableListing({
-            id: affectedListing.id,
-            title: affectedListing.title,
-            area: affectedListing.area,
-            city: affectedListing.city,
-            property_type: affectedListing.property_type,
-            bedrooms: affectedListing.bedrooms,
-            rent_amount: affectedListing.rent_amount,
-            currency: affectedListing.currency,
-            cover_photo: affectedListing.cover_photo,
-            status: update.status as "rented" | "paused",
-          });
-          setUnavailableModalOpen(true);
-        }
-      }
     },
   });
 
@@ -421,11 +377,23 @@ export default function SavedListingsPage() {
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {listings.map((listing) => (
-                  <ListingCard
-                    key={listing.id}
-                    listing={transformToCardData(listing)}
-                    variant="public"
-                  />
+                  <div key={listing.id} className="min-w-0">
+                    <ListingCard
+                      listing={transformToCardData(listing)}
+                      variant="public"
+                    />
+                    {(listing.status === "paused" ||
+                      listing.status === "rented") && (
+                      <button
+                        type="button"
+                        aria-label={`Notify me about ${listing.title}`}
+                        className="mt-2 inline-flex min-h-11 items-center gap-1.5 rounded-md border border-gray-200 bg-white px-3 text-sm font-semibold text-brand-800 hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+                        onClick={() => setAlertListingId(listing.id)}
+                      >
+                        <Bell aria-hidden="true" size={16} /> Notify me
+                      </button>
+                    )}
+                  </div>
                 ))}
               </div>
             )}
@@ -434,26 +402,19 @@ export default function SavedListingsPage() {
       </main>
       <Footer />
 
-      {/* Unavailable Listing Modal - Lead capture */}
-      {unavailableListing && (
-        <UnavailableListingModal
-          isOpen={unavailableModalOpen}
-          onClose={() => {
-            setUnavailableModalOpen(false);
-            setUnavailableListing(null);
-          }}
-          listing={unavailableListing}
-          similarListings={similarListings.map((l) => ({
-            id: l.id,
-            title: l.title,
-            area: l.area,
-            rent_amount: l.rent_amount,
-            currency: l.currency,
-            cover_photo: l.cover_photo,
-            bedrooms: l.bedrooms,
-          }))}
-        />
-      )}
+      {unavailableListing &&
+        (unavailableListing.status === "paused" ||
+          unavailableListing.status === "rented") && (
+          <UnavailableListingModal
+            isOpen
+            onClose={() => setAlertListingId(null)}
+            listing={{
+              ...unavailableListing,
+              status: unavailableListing.status,
+            }}
+            isAuthenticated={isSignedIn === true}
+          />
+        )}
     </>
   );
 }

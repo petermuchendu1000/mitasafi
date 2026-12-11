@@ -2965,6 +2965,10 @@ export type Database = {
       };
       listing_waitlist: {
         Row: {
+          confirmation_requested_at: string | null;
+          cycle_id: string | null;
+          email_confirmed_at: string | null;
+          last_public_activation_at: string | null;
           created_at: string | null;
           email: string;
           id: string;
@@ -2978,6 +2982,10 @@ export type Database = {
           user_id: string | null;
         };
         Insert: {
+          confirmation_requested_at?: string | null;
+          cycle_id?: string | null;
+          email_confirmed_at?: string | null;
+          last_public_activation_at?: string | null;
           created_at?: string | null;
           email: string;
           id?: string;
@@ -2991,6 +2999,10 @@ export type Database = {
           user_id?: string | null;
         };
         Update: {
+          confirmation_requested_at?: string | null;
+          cycle_id?: string | null;
+          email_confirmed_at?: string | null;
+          last_public_activation_at?: string | null;
           created_at?: string | null;
           email?: string;
           id?: string;
@@ -8172,6 +8184,39 @@ export type Database = {
       };
     };
     Functions: {
+      join_listing_waitlist: {
+        Args: { p_listing_id: string; p_email: string; p_actor_id?: string };
+        Returns: Json;
+      };
+      get_listing_waitlist_status: {
+        Args: { p_listing_id: string; p_actor_id: string };
+        Returns: Json;
+      };
+      leave_listing_waitlist: {
+        Args: { p_listing_id: string; p_actor_id: string };
+        Returns: Json;
+      };
+      apply_listing_waitlist_link: {
+        Args: { p_entry_id: string; p_cycle_id: string; p_action: string };
+        Returns: Json;
+      };
+      claim_listing_waitlist_delivery: {
+        Args: { p_limit?: number; p_email_enabled?: boolean };
+        Returns: Json;
+      };
+      begin_listing_waitlist_delivery: {
+        Args: { p_id: string; p_lease_token: string };
+        Returns: Json;
+      };
+      finish_listing_waitlist_delivery: {
+        Args: {
+          p_id: string;
+          p_lease_token: string;
+          p_outcome: string;
+          p_provider_id?: string;
+        };
+        Returns: Json;
+      };
       create_search_alert: {
         Args: { p_alert: Json; p_actor_id?: string };
         Returns: Json;

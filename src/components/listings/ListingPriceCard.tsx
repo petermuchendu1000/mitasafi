@@ -14,6 +14,7 @@ interface ListingPriceCardProps {
   onApply?: () => void;
   onScheduleViewing: () => void;
   isUnavailable?: boolean;
+  unavailableActionLabel?: string;
   className?: string;
 }
 
@@ -30,6 +31,7 @@ export function ListingPriceCard({
   onApply,
   onScheduleViewing,
   isUnavailable = false,
+  unavailableActionLabel = "Notify me",
   className,
 }: ListingPriceCardProps) {
   const amount = (value: number) => formatCurrency(value, price.currency);
@@ -74,7 +76,7 @@ export function ListingPriceCard({
 
       <div className={styles.actions}>
         {isUnavailable ? (
-          <button type="button" className={styles.primary} onClick={onContact}><Bell size={17} aria-hidden="true" /> Notify me</button>
+          <button type="button" className={styles.primary} onClick={onContact}><Bell size={17} aria-hidden="true" /> {unavailableActionLabel}</button>
         ) : (
           <>
             <div className={styles.desktopActions}>

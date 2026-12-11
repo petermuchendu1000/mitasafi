@@ -20,7 +20,6 @@
 20260102000001_engagement_tables.sql
 20260105000001_enable_realtime.sql
 20260105000002_notifications_system.sql
-20260105000003_search_alerts_source_tracking.sql
 20260108120005_support_tables.sql
 20260108120006_schema_fixes_critical.sql
 20260108120008_booking_flow_details.sql
