@@ -19,6 +19,8 @@
  *         consumes listings that were never in the email.
  */
 
+import fs from "node:fs";
+import path from "node:path";
 import {
   alertWindowStart,
   globalFetchSince,
@@ -238,42 +240,53 @@ describe("selectDigest", () => {
 });
 
 describe("the handler wires the watermark correctly", () => {
-  const fs = require("fs") as typeof import("fs");
-  const path = require("path") as typeof import("path");
   const route = fs.readFileSync(
     path.join(process.cwd(), "src/app/api/cron/search-alerts/route.ts"),
     "utf8",
   );
 
-  it("W18 advances only on a delivered email", () => {
-    // The pre-change code ran this update unconditionally. As a watermark that
-    // turns a transient Resend failure into permanent silent loss.
-    expect(route).toMatch(/if \(!result\.success\)[\s\S]{0,400}?continue;/);
-    const failIdx = route.indexOf("if (!result.success)");
-    const updIdx = route.indexOf('.from("search_alerts")\n        .update(');
-    expect(failIdx).toBeGreaterThan(-1);
-    expect(updIdx).toBeGreaterThan(failIdx);
+  it("W18 leaves delivery acceptance and the cursor write to the durable job", () => {
+    const claim = route.indexOf('rpc("claim_search_alert_digest"');
+    const begin = route.indexOf('rpc("begin_search_alert_digest"');
+    const send = route.indexOf("await sendSearchAlertDigest(");
+    const finish = route.indexOf('rpc("finish_search_alert_digest"');
+    expect(claim).toBeGreaterThan(-1);
+    expect(begin).toBeGreaterThan(claim);
+    expect(send).toBeGreaterThan(begin);
+    expect(finish).toBeGreaterThan(send);
+    expect(route).toContain("p_outcome: outcome");
+    expect(route).not.toMatch(/\.update\(\{\s*last_notified_at/);
   });
 
-  it("W19 stores the digest's watermark, not now()", () => {
-    expect(route).toMatch(/last_notified_at: digest\.nextWatermark/);
-    expect(route).not.toMatch(/last_notified_at: now\.toISOString\(\)/);
-  });
-
-  it("W20 queries listings with gt, not gte", () => {
-    expect(route).toMatch(/\.gt\("published_at", sinceDate\.toISOString\(\)\)/);
-    expect(route).not.toMatch(/\.gte\("published_at"/);
-  });
-
-  it("W21 skips notify_email=false without consuming its window", () => {
+  it("W19 reserves the selected listings' watermark and uses independent stored cursors", () => {
+    expect(route).toMatch(/p_next_cursor: digest\.nextWatermark/);
     expect(route).toMatch(
-      /if \(!alert\.notify_email \|\| !alert\.email\) \{\s*continue;/,
+      /alert\.last_notified_at\s*:\s*alert\.last_sms_notified_at/,
+    );
+    expect(route).not.toMatch(/p_next_cursor: now\.toISOString\(\)/);
+  });
+
+  it("W20 starts scanning at the first new millisecond above the cursor", () => {
+    expect(route).toMatch(/new Date\(since\.getTime\(\) \+ 1\)/);
+    expect(route).toMatch(/\.gte\("published_at", firstNewMs\)/);
+    expect(route).not.toMatch(/\.gte\("published_at", since\.toISOString\(\)/);
+  });
+
+  it("W21 reserves only selected and confirmed channels", () => {
+    expect(route).toMatch(/alert\.notify_email && alert\.email_confirmed_at/);
+    expect(route).toMatch(/alert\.notify_sms && alert\.sms_confirmed_at/);
+    expect(route).toMatch(
+      /channels\s*\.filter\(\(channel\) => matchesChannel\(alert, channel\)\)/,
     );
   });
 
   it("W22 fetches alerts before listings, because alerts decide the window", () => {
-    expect(route.indexOf('.from("search_alerts")')).toBeLessThan(
-      route.indexOf('.from("listings")'),
+    expect(route.indexOf("const result = await findAlerts(")).toBeLessThan(
+      route.lastIndexOf("reserve(db, alert, selected, channel, now)"),
+    );
+    expect(route).toContain('.from("listings_public")');
+    expect(route).toContain(
+      "const matches = await findMatches(db, alert, since, now)",
     );
   });
 });

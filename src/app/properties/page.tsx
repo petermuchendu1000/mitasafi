@@ -24,6 +24,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const title = "Apartments, Bedsitters & Houses for Rent in Kenya | MitaSafi";
+const keywordLength = 160;
 const description =
   "Browse rental homes across Kenya by town, neighbourhood, rent and bedroom count. Save listings and contact landlords about availability and viewings.";
 
@@ -64,7 +65,10 @@ export default async function BrowsePropertiesPage({
       ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price)
       : null;
   const criteria: SearchParams = {
-    area: typeof params.area === "string" ? params.area : undefined,
+    area:
+      typeof params.area === "string"
+        ? params.area.trim().slice(0, 100).trim() || undefined
+        : undefined,
     locationAreas: location?.areas,
     currency: params.currency === "KES" ? "KES" : undefined,
     residentialOnly: params.residential === "1",
@@ -77,7 +81,9 @@ export default async function BrowsePropertiesPage({
     availableNow: params.available === "true",
     hasTour: params.tour === "true",
     query:
-      typeof params.q === "string" ? params.q.trim() || undefined : undefined,
+      typeof params.q === "string"
+        ? params.q.trim().slice(0, keywordLength).trim() || undefined
+        : undefined,
     sortBy:
       params.sort === "price_low" ||
       params.sort === "price_high" ||
@@ -98,16 +104,11 @@ export default async function BrowsePropertiesPage({
     supabase.auth.getUser(),
     searchListings(criteria, supabase),
   ]);
-  const profile = user
-    ? await supabase.from("profiles").select("phone").eq("id", user.id).single()
-    : null;
   const userAuth = {
     isAuthenticated: Boolean(user),
     userId: user?.id,
     userEmail: user?.email,
-    userPhone:
-      (profile?.data as { phone: string | null } | null | undefined)?.phone ??
-      undefined,
+    userPhone: user?.phone_confirmed_at ? user.phone : undefined,
   };
 
   const serviceArea = findMarketplaceArea(criteria.area);
@@ -187,7 +188,7 @@ export default async function BrowsePropertiesPage({
                   defaultValue={criteria.query}
                   placeholder="Neighbourhood or keyword"
                   enterKeyHint="search"
-                  maxLength={160}
+                  maxLength={keywordLength}
                 />
                 <button type="submit" className={styles.primary}>
                   Search
@@ -220,7 +221,12 @@ export default async function BrowsePropertiesPage({
               }}
             />
           )}
-          <ListingsGrid {...result} criteria={criteria} userAuth={userAuth} />
+          <ListingsGrid
+            {...result}
+            criteria={criteria}
+            location={location}
+            userAuth={userAuth}
+          />
           <section
             className={styles.resources}
             aria-labelledby="rental-resources"

@@ -32,6 +32,7 @@ export const publicRoutes = [
   '/service-providers',
   '/landlords',
   '/contact',
+  '/search-alerts/manage',
   '/api/',
   '/onboarding',
 ] as const;

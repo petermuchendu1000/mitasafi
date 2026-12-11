@@ -171,3 +171,14 @@ The app attempts delivery after the response. `contact-delivery.yml` calls the b
 `sent` counts messages accepted by Resend. The mail body and the `contact_reference` tag carry the visitor’s reference for investigation. `queued` counts messages scheduled for another attempt. `failed`, `expired`, and storage errors fail the scheduled run, which reports aggregate counts. An authorized operator can inspect the private queue by reference and handle a terminal failure after checking provider evidence.
 
 Retries use the same provider key and stop within 23 hours of submission, inside Resend’s documented 24-hour deduplication window. Successful rows clear the original name, email, and message. The batch worker purges remaining queue records once they reach seven days. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)
+
+
+## Saved search alerts
+
+Rental alerts run on the hourly, daily and weekly schedules in `search-alerts.yml`. `search-alerts-recovery.yml` runs every five minutes to process work left in the queue. Both use `SITE_URL` and `CRON_SECRET`. Deploy the search alert migrations with the app before running either workflow.
+
+Email confirmation and delivery use `RESEND_API_KEY`. Set a stable `SEARCH_ALERT_LINK_SECRET` so confirmation and opt-out links stay valid across cron credential rotations. The app falls back to `CRON_SECRET` for link signing if the dedicated secret is absent. Existing saved searches remain available after the migration, with delivery waiting for new confirmation. Signed-in users can resend email confirmation from Saved searches. Guests can subscribe again from Rentals. Guest receipts keep existing subscriptions private. Guests can request another link after the 15-minute cooldown.
+
+SMS requires account phone verification, explicit opt-in, `SEARCH_ALERTS_SMS_ENABLED=true`, `SMS_ENABLED=true`, and `AT_API_KEY`, `AT_USERNAME` and `AT_SENDER_ID` for an approved Africa’s Talking sender. “Last sent” records provider acceptance. A send that already started can finish after someone pauses or deletes a search. [Africa’s Talking message status codes](https://help.africastalking.com/en/articles/16150386-messaging-error-codes)
+
+The queue freezes each digest so retries keep the same matches and email provider key. Email retries stop within 23 hours. Uncertain SMS attempts require review because the provider may have accepted the message before the response was lost. Workflow summaries count accepted sends, retries, errors and review items. An operator with service access can check `search_alert_digests` against provider records before resolving uncertain attempts. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)

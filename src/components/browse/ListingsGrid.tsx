@@ -16,6 +16,7 @@ const REFRESH_INTERVAL = 30_000;
 const formatCount = new Intl.NumberFormat("en-KE");
 
 interface ListingsGridProps {
+  location?: { slug: string; name: string };
   listings: SearchListing[];
   total: number;
   page: number;
@@ -61,11 +62,11 @@ function resultsHref(search: string, page: number) {
   return `/properties${params.size ? `?${params}` : ""}#rental-results`;
 }
 
-export function ListingsGrid({ listings, total, page, totalPages, error, criteria, userAuth }: ListingsGridProps) {
+export function ListingsGrid({ listings, total, page, totalPages, error, criteria, location, userAuth }: ListingsGridProps) {
   const router = useRouter();
   const search = useSearchParams().toString();
-  const alertCriteria = {
-    areas: criteria.area ? [criteria.area] : criteria.locationAreas?.slice(),
+  const filters = {
+    areas: criteria.area ? [criteria.area] : location ? [location.name] : undefined,
     propertyTypes: criteria.propertyType ? [criteria.propertyType] : undefined,
     bedroomsMin: criteria.minBedrooms,
     bedroomsMax: criteria.maxBedrooms,
@@ -73,10 +74,21 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
     priceMax: criteria.maxPrice,
     verifiedOnly: criteria.verified || undefined,
     availableNow: criteria.availableNow || undefined,
+    hasTour: criteria.hasTour || undefined,
     query: criteria.query,
   };
+  const alertCriteria = {
+    ...filters,
+    browseFilters: {
+      area: criteria.area,
+      location: location?.slug,
+      currency: criteria.currency === "KES" ? ("KES" as const) : undefined,
+      residential: criteria.residentialOnly || undefined,
+    },
+  };
   const searchKey = canonicalSearchHash(alertCriteria);
-  const hasFilters = Object.values(alertCriteria).some((value) => value !== undefined);
+  const hasFilters =
+    Boolean(criteria.currency) || Object.values(filters).some((value) => value !== undefined);
   const allRentalsHref = resultsHref(criteria.residentialOnly ? "residential=1" : "", 1);
 
   useEffect(() => {

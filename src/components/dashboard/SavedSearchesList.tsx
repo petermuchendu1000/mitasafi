@@ -1,305 +1,431 @@
-/**
- * Saved Searches List Component
- * 
- * Displays user's saved search alerts with:
- * - Search criteria summary
- * - Notification settings
- * - Edit/Delete actions
- * - Last triggered info
- */
-
 "use client";
 
-import { useState } from "react";
-import { useRouter } from "next/navigation";
+import { useRef, useState } from "react";
 import {
+  ArrowUpRight,
   Bell,
-  BellOff,
-  Trash2,
-  MapPin,
-  Home,
-  DollarSign,
+  Clock3,
   Mail,
+  MapPin,
+  Pause,
+  Play,
   Smartphone,
-  Clock,
-  ExternalLink,
-  MoreVertical,
-  Loader2,
+  Trash2,
 } from "lucide-react";
-import { cn } from "@/lib/utils";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
+import type { SavedSearch } from "@/lib/search-alerts/view";
+import { places } from "@/lib/site/places";
+import { forgetSavedSearch } from "@/lib/search/saved-alert-cache";
 
-interface SearchAlert {
-  id: string;
-  name: string | null;
-  areas: string[] | null;
-  property_types: string[] | null;
-  bedrooms_min: number | null;
-  bedrooms_max: number | null;
-  price_min: number | null;
-  price_max: number | null;
-  verified_only: boolean | null;
-  frequency: string;
-  notify_email: boolean;
-  notify_sms: boolean;
-  created_at: string;
-  last_triggered_at: string | null;
-  matches_count: number | null;
-  source: string | null;
-  source_listing_id: string | null;
+const amount = new Intl.NumberFormat("en-KE", { maximumFractionDigits: 0 });
+const sentDate = new Intl.DateTimeFormat("en-KE", {
+  day: "numeric",
+  month: "short",
+  year: "numeric",
+  hour: "numeric",
+  minute: "2-digit",
+  timeZone: "Africa/Nairobi",
+});
+const focusClass =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700";
+const action = `inline-flex min-h-11 items-center gap-2 rounded-md px-2.5 py-2 text-sm font-semibold text-gray-800 hover:bg-gray-50 disabled:opacity-50 ${focusClass}`;
+
+function cleanList(values: string[] | null) {
+  return values?.map((value) => value.trim()).filter(Boolean) ?? [];
 }
 
-interface SavedSearchesListProps {
-  searches: SearchAlert[];
-}
-
-// Format price for display
-function formatPrice(amount: number): string {
-  if (amount >= 1000000) {
-    return `KES ${(amount / 1000000).toFixed(1)}M`;
-  }
-  if (amount >= 1000) {
-    return `KES ${(amount / 1000).toFixed(0)}K`;
-  }
-  return `KES ${amount.toLocaleString()}`;
-}
-
-// Format relative time
-function formatRelativeTime(dateStr: string): string {
-  const date = new Date(dateStr);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
-  const diffDays = Math.floor(diffMs / (1000 * 60 * 60 * 24));
-  
-  if (diffDays === 0) return "Today";
-  if (diffDays === 1) return "Yesterday";
-  if (diffDays < 7) return `${diffDays} days ago`;
-  if (diffDays < 30) return `${Math.floor(diffDays / 7)} weeks ago`;
-  return `${Math.floor(diffDays / 30)} months ago`;
-}
-
-// Build search URL from criteria
-function buildSearchUrl(search: SearchAlert): string {
+function browseHref(search: SavedSearch) {
   const params = new URLSearchParams();
-  
-  if (search.areas?.[0]) {
-    params.set("area", search.areas[0]);
+  const areas = cleanList(search.areas);
+  if (search.browse_filters) {
+    const { area, location, currency, residential } = search.browse_filters;
+    if (area) params.set("area", area);
+    if (location) params.set("location", location);
+    if (currency) params.set("currency", currency);
+    if (residential) params.set("residential", "1");
+  } else if (areas.length === 1) {
+    params.set("area", areas[0]);
+  } else if (areas.length > 1) {
+    const names = new Set(areas.map((area) => area.toLowerCase()));
+    const place = places.find(
+      (place) =>
+        place.areas.length === names.size &&
+        place.areas.every((area) => names.has(area.toLowerCase())),
+    );
+    if (place) params.set("location", place.slug);
   }
-  if (search.property_types?.[0]) {
-    params.set("type", search.property_types[0]);
+  const propertyTypes = cleanList(search.property_types);
+  if (propertyTypes.length === 1) params.set("type", propertyTypes[0]);
+  if (
+    search.bedrooms_min !== null &&
+    search.bedrooms_min === search.bedrooms_max
+  ) {
+    params.set("bedrooms", String(search.bedrooms_min));
+  } else if (search.bedrooms_min !== null && search.bedrooms_min > 0) {
+    params.set("beds", String(search.bedrooms_min));
   }
-  if (search.bedrooms_min) {
-    params.set("beds", search.bedrooms_min.toString());
-  }
-  if (search.price_min) {
-    params.set("minPrice", search.price_min.toString());
-  }
-  if (search.price_max) {
-    params.set("maxPrice", search.price_max.toString());
-  }
-  
-  const queryString = params.toString();
-  return queryString ? `/properties?${queryString}` : "/properties";
+  if (search.price_min !== null)
+    params.set("minPrice", String(search.price_min));
+  if (search.price_max !== null)
+    params.set("maxPrice", String(search.price_max));
+  if (search.verified_only) params.set("verified", "true");
+  if (search.available_now) params.set("available", "true");
+  if (search.has_tour) params.set("tour", "true");
+  if (search.search_query) params.set("q", search.search_query);
+  const query = params.toString();
+  return `/properties${query ? `?${query}` : ""}`;
 }
 
-export function SavedSearchesList({ searches }: SavedSearchesListProps) {
-  return (
-    <div className="space-y-4">
-      {searches.map((search) => (
-        <SearchCard key={search.id} search={search} />
-      ))}
-    </div>
+function criteriaLabels(search: SavedSearch) {
+  const price = (value: number) => `KES ${amount.format(value)}`;
+  const labels = cleanList(search.property_types).map((type) =>
+    type.replace(/[_-]/g, " "),
   );
+  const {
+    bedrooms_min: minBed,
+    bedrooms_max: maxBed,
+    price_min: minPrice,
+    price_max: maxPrice,
+  } = search;
+  if (minBed === 0 && maxBed === 0) labels.push("Studio");
+  else if (minBed !== null && maxBed !== null) {
+    labels.push(
+      minBed === maxBed ? `${minBed} bed` : `${minBed}–${maxBed} beds`,
+    );
+  } else if (minBed !== null) labels.push(`${minBed}+ beds`);
+  else if (maxBed !== null) labels.push(`Up to ${maxBed} beds`);
+  if (minPrice !== null && maxPrice !== null)
+    labels.push(`${price(minPrice)}–${price(maxPrice)} / mo`);
+  else if (minPrice !== null) labels.push(`From ${price(minPrice)} / mo`);
+  else if (maxPrice !== null) labels.push(`Up to ${price(maxPrice)} / mo`);
+  if (search.verified_only) labels.push("Verified only");
+  if (search.available_now) labels.push("Available now");
+  if (search.has_tour) labels.push("Video tour");
+  return labels;
 }
 
-function SearchCard({ search }: { search: SearchAlert }) {
-  const router = useRouter();
-  const [isDeleting, setIsDeleting] = useState(false);
-  const [showMenu, setShowMenu] = useState(false);
+export function SavedSearchesList({
+  searches,
+  smsAvailable,
+}: {
+  searches: SavedSearch[];
+  smsAvailable: boolean;
+}) {
+  const [removed, setRemoved] = useState<string[]>([]);
+  const [notice, setNotice] = useState("");
+  const listRef = useRef<HTMLDivElement>(null);
+  const visible = searches.filter((search) => !removed.includes(search.id));
 
-  // Generate display name
-  const displayName = search.name || generateSearchName(search);
-  const searchUrl = buildSearchUrl(search);
-
-  // Handle delete
-  const handleDelete = async () => {
-    if (!confirm("Are you sure you want to delete this saved search?")) return;
-    
-    setIsDeleting(true);
-    try {
-      const response = await fetch(`/api/search-alerts?id=${search.id}`, {
-        method: "DELETE",
-      });
-      
-      if (response.ok) {
-        router.refresh();
-      }
-    } catch (error) {
-      console.error("Failed to delete search:", error);
-    } finally {
-      setIsDeleting(false);
-      setShowMenu(false);
-    }
-  };
-
-  // Handle pause/resume
-  const handleTogglePause = async () => {
-    // TODO: Implement pause/resume API
-    setShowMenu(false);
-  };
+  function remove(search: SavedSearch) {
+    setRemoved((previous) => [...previous, search.id]);
+    setNotice("Saved search deleted.");
+    forgetSavedSearch(search.id);
+    listRef.current?.focus();
+  }
 
   return (
-    <div className="bg-white rounded-xl border border-gray-200 p-5 hover:shadow-sm transition-shadow">
-      <div className="flex items-start justify-between gap-4">
-        {/* Main Content */}
-        <div className="flex-1 min-w-0">
-          {/* Name & Source Badge */}
-          <div className="flex items-center gap-2 mb-2">
-            <h3 className="font-semibold text-gray-900 truncate">{displayName}</h3>
-            {search.source && search.source !== "manual" && (
-              <span className="px-2 py-0.5 bg-gray-100 text-gray-600 text-xs rounded-full capitalize">
-                {search.source.replace("_", " ")}
-              </span>
-            )}
-          </div>
-
-          {/* Criteria Tags */}
-          <div className="flex flex-wrap gap-2 mb-3">
-            {search.areas && search.areas.length > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded-md">
-                <MapPin className="w-3.5 h-3.5" />
-                {search.areas.slice(0, 2).join(", ")}
-                {search.areas.length > 2 && ` +${search.areas.length - 2}`}
-              </span>
-            )}
-            {search.property_types && search.property_types.length > 0 && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded-md">
-                <Home className="w-3.5 h-3.5" />
-                {search.property_types.join(", ")}
-              </span>
-            )}
-            {search.bedrooms_min && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded-md">
-                {search.bedrooms_min}+ BR
-              </span>
-            )}
-            {(search.price_min || search.price_max) && (
-              <span className="inline-flex items-center gap-1 px-2 py-1 bg-gray-100 text-gray-700 text-sm rounded-md">
-                <DollarSign className="w-3.5 h-3.5" />
-                {search.price_min && search.price_max
-                  ? `${formatPrice(search.price_min)} - ${formatPrice(search.price_max)}`
-                  : search.price_min
-                  ? `From ${formatPrice(search.price_min)}`
-                  : `Up to ${formatPrice(search.price_max!)}`}
-              </span>
-            )}
-          </div>
-
-          {/* Meta Info */}
-          <div className="flex items-center gap-4 text-sm text-gray-500">
-            {/* Notification Channels */}
-            <div className="flex items-center gap-2">
-              {search.notify_email && (
-                <span className="flex items-center gap-1" title="Email notifications">
-                  <Mail className="w-3.5 h-3.5" />
-                </span>
-              )}
-              {search.notify_sms && (
-                <span className="flex items-center gap-1" title="SMS notifications">
-                  <Smartphone className="w-3.5 h-3.5" />
-                </span>
-              )}
-              <span className="capitalize">{search.frequency}</span>
-            </div>
-
-            {/* Last Triggered */}
-            {search.last_triggered_at && (
-              <span className="flex items-center gap-1">
-                <Clock className="w-3.5 h-3.5" />
-                Last sent {formatRelativeTime(search.last_triggered_at)}
-              </span>
-            )}
-
-            {/* Created Date */}
-            <span className="hidden sm:inline">
-              Created {formatRelativeTime(search.created_at)}
-            </span>
-          </div>
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center gap-2">
-          {/* View Search Button */}
-          <Link
-            href={searchUrl}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm font-medium text-brand-600 hover:bg-brand-50 rounded-lg transition-colors"
-          >
-            <ExternalLink className="w-4 h-4" />
-            <span className="hidden sm:inline">View</span>
+    <div ref={listRef} tabIndex={-1} className="space-y-4 outline-none">
+      <p
+        role="status"
+        className={notice ? "text-sm text-brand-800" : "sr-only"}
+      >
+        {notice}
+      </p>
+      {visible.length === 0 ? (
+        <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-6 sm:p-8">
+          <Bell className="size-6 text-brand-700" aria-hidden="true" />
+          <h2 className="text-lg font-semibold text-gray-900">
+            No saved searches yet
+          </h2>
+          <p className="text-sm leading-relaxed text-gray-600">
+            Browse rentals and choose Get alerts on a search you want to follow.
+          </p>
+          <Link href="/properties" className={action}>
+            Browse rentals <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
-
-          {/* Menu */}
-          <div className="relative">
-            <button
-              onClick={() => setShowMenu(!showMenu)}
-              className="p-2 hover:bg-gray-100 rounded-lg transition-colors"
-            >
-              <MoreVertical className="w-4 h-4 text-gray-500" />
-            </button>
-
-            {showMenu && (
-              <>
-                {/* Backdrop */}
-                <div
-                  className="fixed inset-0 z-10"
-                  onClick={() => setShowMenu(false)}
-                />
-                
-                {/* Menu */}
-                <div className="absolute right-0 top-full mt-1 w-48 bg-white rounded-lg shadow-lg border border-gray-200 py-1 z-20">
-                  <button
-                    onClick={handleDelete}
-                    disabled={isDeleting}
-                    className="w-full flex items-center gap-2 px-4 py-2 text-sm text-red-600 hover:bg-red-50 transition-colors disabled:opacity-50"
-                  >
-                    {isDeleting ? (
-                      <Loader2 className="w-4 h-4 animate-spin" />
-                    ) : (
-                      <Trash2 className="w-4 h-4" />
-                    )}
-                    Delete Search
-                  </button>
-                </div>
-              </>
-            )}
-          </div>
         </div>
-      </div>
+      ) : (
+        visible.map((search) => (
+          <SearchCard
+            key={search.id}
+            search={search}
+            smsAvailable={smsAvailable}
+            onRemoved={remove}
+          />
+        ))
+      )}
     </div>
   );
 }
 
-// Generate a search name from criteria
-function generateSearchName(search: SearchAlert): string {
-  const parts: string[] = [];
-  
-  if (search.bedrooms_min) {
-    parts.push(`${search.bedrooms_min}+ BR`);
+function SearchCard({
+  search,
+  smsAvailable,
+  onRemoved,
+}: {
+  search: SavedSearch;
+  smsAvailable: boolean;
+  onRemoved: (search: SavedSearch) => void;
+}) {
+  const router = useRouter();
+  const [override, setOverride] = useState<{
+    from: boolean;
+    to: boolean;
+  } | null>(null);
+  const [askingDelete, setAskingDelete] = useState(false);
+  const [busy, setBusy] = useState<"toggle" | "delete" | "resend" | null>(null);
+  const [message, setMessage] = useState<{
+    text: string;
+    error?: boolean;
+  } | null>(null);
+  const activeRequest = useRef(false);
+  const deleteButton = useRef<HTMLButtonElement>(null);
+  const serverActive = search.is_active === true;
+  const active = override?.from === serverActive ? override.to : serverActive;
+  const emailPending = Boolean(
+    search.notify_email && search.email && !search.email_confirmed_at,
+  );
+  const emailReady = Boolean(
+    search.notify_email &&
+    search.email_confirmed_at &&
+    !search.email_delivery_needs_review,
+  );
+  const smsReady = Boolean(
+    search.notify_sms &&
+    search.sms_confirmed_at &&
+    smsAvailable &&
+    !search.sms_delivery_needs_review,
+  );
+  const stateLabel = !active
+    ? "Paused"
+    : emailReady || smsReady
+      ? "Active"
+      : emailPending
+        ? "Confirmation needed"
+        : "Delivery unavailable";
+  const places = cleanList(search.areas);
+  const labels = criteriaLabels(search);
+  const sent = search.last_sent_at ? new Date(search.last_sent_at) : null;
+  const name =
+    search.name?.trim() ||
+    (places.length === 1 ? `Rentals in ${places[0]}` : "Rental alert");
+
+  async function act(operation: "toggle" | "delete" | "resend") {
+    if (activeRequest.current) return;
+    activeRequest.current = true;
+    setBusy(operation);
+    setMessage(null);
+    const next = !active;
+    const controller = new AbortController();
+    const timeout = window.setTimeout(() => controller.abort(), 15_000);
+    try {
+      const response = await fetch(
+        `/api/search-alerts?${new URLSearchParams({ id: search.id })}`,
+        {
+          method: operation === "delete" ? "DELETE" : "PATCH",
+          ...(operation !== "delete" && {
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify(
+              operation === "resend"
+                ? { resend_confirmation: true }
+                : { is_active: next },
+            ),
+          }),
+          signal: controller.signal,
+        },
+      );
+      if (response.status === 401)
+        throw new Error("Sign in again to manage this search.");
+      if (response.status === 429)
+        throw new Error("Wait a little before requesting another email.");
+      if (!response.ok)
+        throw new Error("We couldn’t update this search. Please try again.");
+      if (operation === "delete") {
+        if (response.status !== 204)
+          throw new Error("We couldn’t confirm deletion. Please try again.");
+        onRemoved(search);
+      } else {
+        const data = await response.json();
+        if (operation === "resend") {
+          if (data?.confirmationRequired !== true)
+            throw new Error(
+              "We couldn’t confirm the email request. Please try again.",
+            );
+          setMessage({ text: "Check your inbox to confirm this alert." });
+          return;
+        }
+        if (data?.alert?.id !== search.id || data?.alert?.is_active !== next)
+          throw new Error("We couldn’t confirm the change. Please try again.");
+        setOverride({ from: serverActive, to: next });
+        setMessage({ text: next ? "Alert resumed." : "Alert paused." });
+      }
+      router.refresh();
+    } catch (error) {
+      setMessage({
+        error: true,
+        text:
+          error instanceof Error && error.name === "Error"
+            ? error.message
+            : "We couldn’t confirm the change. Please try again.",
+      });
+    } finally {
+      window.clearTimeout(timeout);
+      activeRequest.current = false;
+      setBusy(null);
+    }
   }
-  
-  if (search.property_types && search.property_types.length > 0) {
-    parts.push(search.property_types[0]);
-  }
-  
-  if (search.areas && search.areas.length > 0) {
-    parts.push(`in ${search.areas[0]}`);
-  }
-  
-  if (search.price_max) {
-    parts.push(`under ${formatPrice(search.price_max)}`);
-  }
-  
-  return parts.join(" ") || "All Properties";
+
+  return (
+    <article
+      className="space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-5"
+      aria-busy={Boolean(busy)}
+    >
+      <div className="flex flex-wrap items-start justify-between gap-2">
+        <h2 className="min-w-0 break-words text-base font-semibold text-gray-950">
+          {name}
+        </h2>
+        <span
+          className={`text-sm font-medium ${stateLabel === "Active" ? "text-brand-800" : "text-gray-600"}`}
+        >
+          {stateLabel}
+        </span>
+      </div>
+      <div className="space-y-2 text-sm text-gray-700">
+        {places.length > 0 && (
+          <p className="flex items-start gap-2">
+            <MapPin size={16} className="mt-0.5 shrink-0" aria-hidden="true" />
+            <span className="min-w-0 break-words">{places.join(", ")}</span>
+          </p>
+        )}
+        {labels.length > 0 && (
+          <p className="break-words capitalize">{labels.join(" · ")}</p>
+        )}
+        {search.search_query && (
+          <p className="break-words">Keywords “{search.search_query}”</p>
+        )}
+        <p className="flex flex-wrap items-center gap-x-4 gap-y-2">
+          {search.notify_email && (
+            <span className="inline-flex items-center gap-1.5">
+              <Mail size={15} aria-hidden="true" />
+              {search.email_delivery_needs_review
+                ? "Email needs review"
+                : emailPending
+                  ? "Confirm email"
+                  : "Email"}
+            </span>
+          )}
+          {search.notify_sms && (
+            <span className="inline-flex items-center gap-1.5">
+              <Smartphone size={15} aria-hidden="true" />
+              {search.sms_delivery_needs_review
+                ? "Text delivery needs review"
+                : !search.sms_confirmed_at
+                  ? "Verified phone needed"
+                  : !smsAvailable
+                    ? "Text alerts unavailable"
+                    : "Text message"}
+            </span>
+          )}
+          <span>
+            {search.frequency === "instant"
+              ? "Hourly"
+              : search.frequency === "weekly"
+                ? "Weekly"
+                : "Daily"}
+          </span>
+        </p>
+        {sent && Number.isFinite(sent.valueOf()) && (
+          <p className="flex items-center gap-2">
+            <Clock3 size={15} aria-hidden="true" />
+            Last sent{" "}
+            <time dateTime={sent.toISOString()}>{sentDate.format(sent)}</time>
+          </p>
+        )}
+      </div>
+      <div className="flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2">
+        <Link href={browseHref(search)} className={`${action} text-brand-700`}>
+          View rentals <ArrowUpRight size={15} aria-hidden="true" />
+        </Link>
+        <button
+          type="button"
+          className={action}
+          disabled={Boolean(busy) || askingDelete}
+          onClick={() => void act("toggle")}
+        >
+          {active ? (
+            <Pause size={15} aria-hidden="true" />
+          ) : (
+            <Play size={15} aria-hidden="true" />
+          )}
+          {busy === "toggle" ? "Saving…" : active ? "Pause" : "Resume"}
+        </button>
+        <button
+          ref={deleteButton}
+          type="button"
+          className={`${action} text-red-700`}
+          disabled={Boolean(busy) || askingDelete}
+          onClick={() => {
+            setMessage(null);
+            setAskingDelete(true);
+          }}
+        >
+          <Trash2 size={15} aria-hidden="true" />
+          Delete
+        </button>
+        {emailPending && active && (
+          <button
+            type="button"
+            className={`${action} text-brand-700`}
+            disabled={Boolean(busy) || askingDelete}
+            onClick={() => void act("resend")}
+          >
+            {busy === "resend" ? "Requesting…" : "Resend confirmation"}
+          </button>
+        )}
+      </div>
+      {askingDelete && (
+        <div
+          role="group"
+          aria-label="Confirm deletion"
+          className="space-y-2 rounded-md border border-gray-200 p-3"
+        >
+          <p className="text-sm text-gray-800">
+            Delete this saved search and stop its alerts?
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <button
+              type="button"
+              className={action}
+              disabled={Boolean(busy)}
+              onClick={() => {
+                setAskingDelete(false);
+                queueMicrotask(() => deleteButton.current?.focus());
+              }}
+            >
+              Keep search
+            </button>
+            <button
+              type="button"
+              className={`${action} text-red-700`}
+              disabled={Boolean(busy)}
+              onClick={() => void act("delete")}
+            >
+              {busy === "delete" ? "Deleting…" : "Delete search"}
+            </button>
+          </div>
+        </div>
+      )}
+      {message && (
+        <p
+          role={message.error ? "alert" : "status"}
+          className={`text-sm ${message.error ? "text-red-700" : "text-brand-800"}`}
+        >
+          {message.text}
+        </p>
+      )}
+    </article>
+  );
 }
 
 export default SavedSearchesList;

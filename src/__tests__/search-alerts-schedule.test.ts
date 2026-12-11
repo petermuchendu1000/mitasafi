@@ -25,7 +25,8 @@ import fs from "fs";
 import path from "path";
 
 const root = process.cwd();
-const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
+const read = (p: string) =>
+  fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
 const WORKFLOW = ".github/workflows/search-alerts.yml";
 const ROUTE = "src/app/api/cron/search-alerts/route.ts";
@@ -33,6 +34,7 @@ const ROUTE = "src/app/api/cron/search-alerts/route.ts";
 const workflow = read(WORKFLOW);
 const route = read(ROUTE);
 const vercel = read("vercel.json");
+const recovery = read(".github/workflows/search-alerts-recovery.yml");
 
 /** The cron expressions declared under `on.schedule:`. */
 function declaredSchedules(yml: string): string[] {
@@ -135,7 +137,8 @@ describe("the workflow fails loudly rather than quietly", () => {
   it("treats 401, 400 and any non-200 as a failed run", () => {
     expect(workflow).toMatch(/does not match the one deployed on the Fly app/);
     expect(workflow).toMatch(/rejected frequency=/);
-    expect(workflow).toMatch(/no alerts were processed/);
+    expect(workflow).toMatch(/without a valid processing receipt/);
+    expect(workflow).toMatch(/processing batches reported failures or review/);
   });
 
   it("uses the same fail-closed auth guard as the other cron route", () => {
@@ -150,6 +153,17 @@ describe("the workflow fails loudly rather than quietly", () => {
   it("serialises runs of the same frequency", () => {
     expect(workflow).toMatch(/concurrency:/);
     expect(workflow).toMatch(/cancel-in-progress: false/);
+  });
+});
+
+describe("recovery is separate from digest selection", () => {
+  it("triggers the recovery-only mode without creating a second digest schedule", () => {
+    expect(recovery).toContain("?frequency=recovery");
+    expect(workflow).toContain("frequency=$FREQUENCY");
+    expect(workflow).not.toContain("?frequency=recovery");
+    expect(route).toMatch(
+      /if \(selected !== "recovery" && channels\.length > 0\) \{/,
+    );
   });
 });
 

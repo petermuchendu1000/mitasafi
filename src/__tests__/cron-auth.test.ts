@@ -6,7 +6,7 @@
  * was unset -- `if (!cronSecret) return true` -- and CRON_SECRET was unset on
  * the production Fly app. An unauthenticated request returned HTTP 200.
  *
- * Past that guard the handler sends email via sendSearchAlertNotification and
+ * Past that guard the handler sends rental alerts and
  * UPDATES search_alerts through the service-role client, which bypasses RLS.
  *
  * Which of the two allow-branches served it was established, not assumed:

@@ -16,19 +16,8 @@
 import { useState } from "react";
 import { Bell, X } from "lucide-react";
 import { SearchAlertModal } from "@/components/listings/SearchAlertModal";
-import { useToast } from "@/components/ui/Toast";
+import type { SearchCriteria } from "@/lib/search/criteria-hash";
 import { cn } from "@/lib/utils";
-
-interface SearchCriteria {
-  areas?: string[];
-  propertyTypes?: string[];
-  bedroomsMin?: number;
-  bedroomsMax?: number;
-  priceMin?: number;
-  priceMax?: number;
-  verifiedOnly?: boolean;
-  availableNow?: boolean;
-}
 
 interface LowInventoryBannerProps {
   resultCount: number;
@@ -47,7 +36,6 @@ interface LowInventoryBannerProps {
 export function LowInventoryBanner({
   resultCount,
   searchCriteria,
-  areaName,
   isAuthenticated = false,
   userId,
   userEmail,
@@ -57,11 +45,6 @@ export function LowInventoryBanner({
 }: LowInventoryBannerProps) {
   const [modalOpen, setModalOpen] = useState(false);
   const [dismissed, setDismissed] = useState(false);
-  const { success } = useToast();
-
-  const handleSuccess = () => {
-    success("You'll be notified when new listings match");
-  };
 
   // Don't show if above threshold or dismissed
   if (resultCount >= threshold || resultCount === 0 || dismissed) {
@@ -109,7 +92,6 @@ export function LowInventoryBanner({
       <SearchAlertModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
-        onSuccess={handleSuccess}
         searchCriteria={searchCriteria}
         isAuthenticated={isAuthenticated}
         userId={userId}

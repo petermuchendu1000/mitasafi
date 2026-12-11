@@ -1,115 +1,65 @@
-/**
- * Search Alert Modal Component
- *
- * Clean, minimal modal for creating search alerts.
- * Works WITHOUT login - just requires email or phone.
- *
- * Design principles:
- * - Gray for structure, brand colors used sparingly
- * - Orange (CTA) for primary action button only
- * - Teal (brand) for success checkmark and links
- * - No decorative containers or colored backgrounds
- */
-
 "use client";
 
-import { useState, useEffect, useRef, useId } from "react";
-import { X, Loader2, AlertCircle } from "lucide-react";
-import { cn } from "@/lib/utils";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  type FormEvent,
+  type KeyboardEvent,
+} from "react";
+import { createPortal } from "react-dom";
+import { CheckCircle2, Mail, X } from "lucide-react";
+import type { SearchCriteria } from "@/lib/search/criteria-hash";
+import {
+  readSearchAlertReceipt,
+  type SearchAlertReceipt,
+} from "@/lib/search-alerts/view";
 
-interface SearchCriteria {
-  areas?: string[];
-  propertyTypes?: string[];
-  bedroomsMin?: number;
-  bedroomsMax?: number;
-  priceMin?: number;
-  priceMax?: number;
-  verifiedOnly?: boolean;
-  availableNow?: boolean;
-  query?: string;
-}
+type Frequency = "instant" | "daily" | "weekly";
 
 interface SearchAlertModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onSuccess?: () => void; // Called after successful submission
+  onSuccess?: (receipt: SearchAlertReceipt) => void;
   searchCriteria: SearchCriteria;
   isAuthenticated?: boolean;
   userId?: string;
   userEmail?: string;
   userPhone?: string;
+  source?: "manual" | "no_results" | "unavailable_listing" | "similar_search";
 }
 
-// Phone number validation for Kenya
-function validateKenyanPhone(phone: string): boolean {
-  if (!phone) return true;
-  const cleaned = phone.replace(/\D/g, "");
-  if (cleaned.length !== 9) return false;
-  return cleaned.startsWith("7") || cleaned.startsWith("1");
-}
+const frequencies: { value: Frequency; label: string }[] = [
+  { value: "instant", label: "Hourly" },
+  { value: "daily", label: "Daily" },
+  { value: "weekly", label: "Weekly" },
+];
+const focusClass =
+  "focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700";
 
-// Format phone for display
-function formatPhone(value: string): string {
-  const cleaned = value.replace(/\D/g, "").slice(0, 9);
-  const parts = [];
-  if (cleaned.length > 0) parts.push(cleaned.slice(0, 3));
-  if (cleaned.length > 3) parts.push(cleaned.slice(3, 6));
-  if (cleaned.length > 6) parts.push(cleaned.slice(6, 9));
-  return parts.join(" ");
-}
-
-// Format criteria for display
-function formatCriteriaLabel(criteria: SearchCriteria): string {
-  if (criteria.query && criteria.query.trim()) {
-    return `"${criteria.query.trim()}"`;
-  }
-
+function criteriaName(criteria: SearchCriteria) {
   const parts: string[] = [];
-
-  if (criteria.bedroomsMin) {
-    parts.push(`${criteria.bedroomsMin}+ BR`);
-  }
-
-  if (criteria.propertyTypes && criteria.propertyTypes.length > 0) {
-    const types = criteria.propertyTypes.map(
-      (t) =>
-        t.charAt(0).toUpperCase() + t.slice(1).toLowerCase().replace(/_/g, " "),
-    );
-    parts.push(types[0]);
-  }
-
-  if (criteria.areas && criteria.areas.length > 0) {
-    parts.push(`in ${criteria.areas[0]}`);
-    if (criteria.areas.length > 1) {
-      parts.push(`+${criteria.areas.length - 1}`);
-    }
-  }
-
-  return parts.length > 0 ? `"${parts.join(" ")}"` : "your search";
+  if (criteria.bedroomsMin === 0 && criteria.bedroomsMax === 0)
+    parts.push("Studios");
+  else if (
+    criteria.bedroomsMin !== undefined &&
+    criteria.bedroomsMin === criteria.bedroomsMax
+  )
+    parts.push(`${criteria.bedroomsMin} bed`);
+  else if (criteria.bedroomsMin !== undefined)
+    parts.push(`${criteria.bedroomsMin}+ beds`);
+  if (criteria.propertyTypes?.length)
+    parts.push(criteria.propertyTypes[0].replace(/[_-]/g, " "));
+  if (criteria.areas?.length) parts.push(`in ${criteria.areas[0]}`);
+  if (criteria.areas && criteria.areas.length > 1)
+    parts.push(`and ${criteria.areas.length - 1} more`);
+  return parts.join(" ") || "New rentals";
 }
 
-/**
- * The modal is MOUNTED only while it is open.
- *
- * This component already rendered nothing when closed (`if (!isOpen) return null`), so
- * it stayed mounted with the previous session's state still in it, and an effect put
- * that state back to its defaults whenever isOpen went true. That effect is the
- * reported setState, and it ran AFTER the first render with the modal open — so the
- * frame the user actually saw on reopening still had the last email they typed and the
- * last error message, before snapping to a clean form.
- *
- * Gating the mount here instead means the defaults live in useState initialisers and
- * run before anything is painted. There is no state to put back because there is no
- * state: closing the modal destroys it.
- *
- * Nothing is lost by unmounting. Every field this modal resets on open was reset
- * UNCONDITIONALLY — setEmail(userEmail || ""), not `|| prev` — so it never preserved
- * anything the user typed. (InquiryModal does preserve a draft, and is split
- * differently for that reason.)
- */
 export function SearchAlertModal(props: SearchAlertModalProps) {
-  if (!props.isOpen) return null;
-  return <SearchAlertModalContent {...props} />;
+  if (!props.isOpen || typeof document === "undefined") return null;
+  return createPortal(<SearchAlertModalContent {...props} />, document.body);
 }
 
 function SearchAlertModalContent({
@@ -117,104 +67,130 @@ function SearchAlertModalContent({
   onSuccess,
   searchCriteria,
   isAuthenticated = false,
-  userId,
   userEmail,
-  userPhone,
+  source = "manual",
 }: SearchAlertModalProps) {
   const titleId = useId();
-  const [email, setEmail] = useState(userEmail || "");
-  const [phone, setPhone] = useState(
-    userPhone ? formatPhone(userPhone.replace("+254", "")) : "",
-  );
-  const [frequency, setFrequency] = useState<"instant" | "daily" | "weekly">(
-    "instant",
-  );
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const emailId = useId();
+  const frequencyId = useId();
+  const [email, setEmail] = useState(userEmail ?? "");
+  const [emailEnabled, setEmailEnabled] = useState(true);
+  const [smsEnabled, setSmsEnabled] = useState(false);
+  const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
+  const [frequency, setFrequency] = useState<Frequency>("instant");
+  const [pending, setPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [showPhoneField, setShowPhoneField] = useState(false);
+  const [receipt, setReceipt] = useState<SearchAlertReceipt | null>(null);
+  const controller = useRef<AbortController | null>(null);
+  const dialog = useRef<HTMLDivElement>(null);
+  const emailRef = useRef<HTMLInputElement>(null);
+  const receiptRef = useRef<HTMLHeadingElement>(null);
+  const errorRef = useRef<HTMLParagraphElement>(null);
 
-  const emailInputRef = useRef<HTMLInputElement>(null);
-  const phoneInputRef = useRef<HTMLInputElement>(null);
-
-  // Determine what contact info we have
-  const hasUserEmail = !!userEmail;
-  const hasUserPhone = !!userPhone;
-  const hasAnyContact = hasUserEmail || hasUserPhone;
-  const needsContactInfo = !isAuthenticated || !hasAnyContact;
-  const canAddPhone = isAuthenticated && hasUserEmail && !hasUserPhone;
-
-  // Focus the email input on mount, which is now the same thing as "when the modal
-  // opens". setTimeout because the element has to be in the document first.
   useEffect(() => {
-    if (!needsContactInfo) return;
-    const timer = setTimeout(() => emailInputRef.current?.focus(), 100);
-    return () => clearTimeout(timer);
-  }, [needsContactInfo]);
-
-  // Prevent body scroll for as long as this component exists. The `else` branch that
-  // used to clear the style when closed is gone: unmounting runs the cleanup.
-  useEffect(() => {
+    const previous = document.body.style.overflow;
+    const previousFocus = document.activeElement;
     document.body.style.overflow = "hidden";
+    emailRef.current?.focus();
     return () => {
-      document.body.style.overflow = "";
+      document.body.style.overflow = previous;
+      const request = controller.current;
+      controller.current = null;
+      request?.abort();
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected)
+        previousFocus.focus();
     };
   }, []);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-
-    const finalEmail = needsContactInfo ? email.trim() : userEmail || "";
-    const finalPhone = needsContactInfo
-      ? phone
-        ? `+254${phone.replace(/\D/g, "")}`
-        : null
-      : showPhoneField && phone
-        ? `+254${phone.replace(/\D/g, "")}`
-        : userPhone || null;
-
-    // Validation
-    if (needsContactInfo) {
-      const hasPhone = phone && phone.trim();
-      const hasEmail = email && email.trim();
-
-      if (!hasPhone && !hasEmail) {
-        setError("Please enter your email or phone number");
-        return;
+  useEffect(() => {
+    if (!isAuthenticated) return;
+    const request = new AbortController();
+    void (async () => {
+      try {
+        const response = await fetch("/api/search-alerts", {
+          signal: request.signal,
+          cache: "no-store",
+        });
+        if (!response.ok) return;
+        const data = await response.json();
+        if (
+          !request.signal.aborted &&
+          data?.smsAvailable === true &&
+          typeof data.verifiedPhone === "string" &&
+          data.verifiedPhone.trim()
+        ) {
+          setVerifiedPhone(data.verifiedPhone);
+        }
+      } catch {
+        // Email stays available when the account capability check fails.
       }
+    })();
+    return () => request.abort();
+  }, [isAuthenticated]);
 
-      if (hasPhone && !validateKenyanPhone(phone)) {
-        setError("Please enter a valid phone number");
-        return;
-      }
+  useEffect(() => {
+    if (receipt) receiptRef.current?.focus();
+  }, [receipt]);
+  useEffect(() => {
+    if (error) errorRef.current?.focus();
+  }, [error]);
 
-      if (hasEmail && !email.includes("@")) {
-        setError("Please enter a valid email address");
-        return;
-      }
-    }
-
-    if (showPhoneField && phone && !validateKenyanPhone(phone)) {
-      setError("Please enter a valid phone number");
+  function moveFocus(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      onClose();
       return;
     }
+    if (event.key !== "Tab") return;
+    const elements = Array.from(
+      dialog.current?.querySelectorAll<HTMLElement>(
+        "button:not(:disabled), a[href], input:not([type=hidden]):not(:disabled), select:not(:disabled)",
+      ) ?? [],
+    );
+    const first = elements[0];
+    const last = elements.at(-1);
+    if (
+      event.shiftKey &&
+      (document.activeElement === first ||
+        !elements.includes(document.activeElement as HTMLElement))
+    ) {
+      event.preventDefault();
+      last?.focus();
+    } else if (!event.shiftKey && document.activeElement === last) {
+      event.preventDefault();
+      first?.focus();
+    }
+  }
 
-    setIsSubmitting(true);
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (controller.current) return;
+    const address = email.trim();
+    const phone = verifiedPhone && smsEnabled ? verifiedPhone : null;
+    if (emailEnabled && !address) {
+      setError("Enter your email address.");
+      return;
+    }
+    if (!emailEnabled && !phone) {
+      setError("Choose email or text message for this alert.");
+      return;
+    }
+    const request = new AbortController();
+    controller.current = request;
+    setPending(true);
     setError(null);
-
+    const timeout = window.setTimeout(() => request.abort(), 15_000);
     try {
-      const notifyEmail = !!finalEmail;
-      const notifySms = !!finalPhone && frequency === "instant";
-
       const response = await fetch("/api/search-alerts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        signal: request.signal,
         body: JSON.stringify({
-          email: finalEmail || null,
-          phone: finalPhone,
-          name: formatCriteriaLabel(searchCriteria).replace(/"/g, ""),
+          email: emailEnabled ? address : null,
+          phone,
+          name: criteriaName(searchCriteria).slice(0, 100),
           frequency,
-          notify_email: notifyEmail,
-          notify_sms: notifySms,
+          notify_email: emailEnabled,
+          notify_sms: Boolean(phone),
           areas: searchCriteria.areas,
           property_types: searchCriteria.propertyTypes,
           bedrooms_min: searchCriteria.bedroomsMin,
@@ -223,218 +199,209 @@ function SearchAlertModalContent({
           price_max: searchCriteria.priceMax,
           verified_only: searchCriteria.verifiedOnly,
           available_now: searchCriteria.availableNow,
-          user_id: userId || null,
+          has_tour: searchCriteria.hasTour,
+          browse_filters: searchCriteria.browseFilters,
+          search_query: searchCriteria.query?.trim() || undefined,
+          source,
         }),
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || "Failed to create alert");
+      const data = await response.json().catch(() => null);
+      if (request.signal.aborted) throw new Error();
+      const confirmed = response.ok ? readSearchAlertReceipt(data) : null;
+      if (!confirmed) {
+        setError(
+          response.status < 500 && typeof data?.error === "string"
+            ? data.error
+            : "We couldn’t confirm the alert. Try again.",
+        );
+        return;
       }
-
-      // Success - close modal and notify parent
-      onClose();
-      onSuccess?.();
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Something went wrong");
+      setReceipt(confirmed);
+      onSuccess?.(confirmed);
+    } catch {
+      if (controller.current === request)
+        setError("We couldn’t confirm the alert. Try again.");
     } finally {
-      setIsSubmitting(false);
+      window.clearTimeout(timeout);
+      if (controller.current === request) {
+        controller.current = null;
+        setPending(false);
+      }
     }
-  };
+  }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-      {/* Backdrop */}
-      <div className="absolute inset-0 bg-black/40" onClick={onClose} />
-
-      {/* Modal */}
-      <div role="dialog" aria-modal="true" aria-labelledby={titleId}
-        className="relative bg-white w-full max-w-sm rounded-lg shadow-lg overflow-hidden">
-        {/* Header */}
-        <div className="flex items-center justify-between px-5 py-4 border-b border-gray-200">
-          <h2 id={titleId} className="text-lg font-semibold text-gray-900">Get notified</h2>
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5">
+      <div
+        className="absolute inset-0 bg-black/40"
+        onClick={onClose}
+        aria-hidden="true"
+      />
+      <div
+        ref={dialog}
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={titleId}
+        onKeyDown={moveFocus}
+        className="relative max-h-[calc(100dvh-1.5rem)] w-full max-w-md overflow-y-auto rounded-xl bg-white shadow-lg sm:max-h-[calc(100dvh-2.5rem)]"
+      >
+        <header className="flex items-center justify-between gap-4 border-b border-gray-200 px-4 py-2.5 sm:px-6">
+          <h2 id={titleId} className="text-lg font-semibold text-gray-950">
+            Rental alerts
+          </h2>
           <button
             type="button"
             aria-label="Close alerts"
             onClick={onClose}
-            className="inline-grid min-h-11 min-w-11 place-items-center text-gray-600 hover:text-gray-900 transition-colors rounded"
+            className={`inline-grid size-11 shrink-0 place-items-center rounded-md text-gray-600 hover:bg-gray-50 ${focusClass}`}
           >
-            <X className="w-5 h-5" aria-hidden="true" />
+            <X size={19} aria-hidden="true" />
           </button>
-        </div>
-
-        {/* Content */}
-        <div className="px-5 py-4">
-          <form onSubmit={handleSubmit} className="space-y-4">
-            {/* Description */}
-            <p className="text-sm text-gray-600">
-              We&apos;ll alert you when new listings match{" "}
-              {formatCriteriaLabel(searchCriteria)}.
+        </header>
+        {receipt ? (
+          <div className="space-y-4 p-4 sm:p-6">
+            {receipt.confirmationRequired ? (
+              <Mail size={25} className="text-brand-700" aria-hidden="true" />
+            ) : (
+              <CheckCircle2
+                size={25}
+                className="text-brand-700"
+                aria-hidden="true"
+              />
+            )}
+            <h3
+              ref={receiptRef}
+              tabIndex={-1}
+              className="rounded text-xl font-semibold text-gray-950 focus:outline-none"
+            >
+              {receipt.confirmationRequired
+                ? receipt.confirmationSent
+                  ? "Check your email"
+                  : "Check your inbox"
+                : receipt.verified
+                  ? "Alert active"
+                  : "Alert saved"}
+            </h3>
+            <p className="text-sm leading-relaxed text-gray-600">
+              {receipt.confirmationRequired
+                ? receipt.confirmationSent
+                  ? "Use the link in your email to turn on email alerts for this search."
+                  : "If a confirmation link is needed, it can take a minute to arrive. Check your inbox and spam folder, or try again in 15 minutes."
+                : receipt.verified
+                  ? "We’ll notify you when new rentals match this search. You can stop alerts from any message."
+                  : "You can check this alert’s status in Saved searches."}
             </p>
-
-            {/* Contact info for guests */}
-            {needsContactInfo && (
-              <div className="space-y-3">
-                <div>
-                  <label
-                    htmlFor="alert-email"
-                    className="block text-sm font-medium text-gray-700 mb-1"
-                  >
-                    Email
-                  </label>
+            <button
+              type="button"
+              onClick={onClose}
+              className={`action-primary inline-flex min-h-11 items-center justify-center rounded-lg px-4 py-2 text-sm font-semibold ${focusClass}`}
+            >
+              Done
+            </button>
+          </div>
+        ) : (
+          <form
+            className="space-y-5 p-4 sm:p-6"
+            onSubmit={submit}
+            aria-busy={pending}
+          >
+            <p className="text-sm leading-relaxed text-gray-600">
+              Get notified when new rentals match this search.
+            </p>
+            {verifiedPhone && (
+              <fieldset className="space-y-1.5">
+                <legend className="mb-1 text-sm font-semibold text-gray-900">
+                  How should we notify you?
+                </legend>
+                <label className="flex min-h-11 items-center gap-2.5 text-sm text-gray-800">
                   <input
-                    ref={emailInputRef}
-                    id="alert-email"
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm focus:outline-none focus:ring-1 focus:ring-gray-900 focus:border-gray-900"
-                    placeholder="you@email.com"
+                    type="checkbox"
+                    checked={emailEnabled}
+                    onChange={(event) => setEmailEnabled(event.target.checked)}
+                    className="size-4 accent-brand-700"
                   />
-                </div>
-
-                <div>
-                  <label
-                    htmlFor="alert-phone"
-                    className="block text-sm font-medium text-gray-700 mb-1"
-                  >
-                    Phone{" "}
-                    <span className="text-gray-400 font-normal">
-                      (optional, for SMS)
-                    </span>
-                  </label>
-                  <div className="flex">
-                    <span className="inline-flex items-center px-3 border border-r-0 border-gray-300 rounded-l-md bg-gray-50 text-gray-500 text-sm">
-                      +254
-                    </span>
-                    <input
-                      id="alert-phone"
-                      type="tel"
-                      value={phone}
-                      onChange={(e) => setPhone(formatPhone(e.target.value))}
-                      className="flex-1 px-3 py-2 border border-gray-300 rounded-r-md text-sm focus:outline-none focus:ring-1 focus:ring-gray-900 focus:border-gray-900"
-                      placeholder="712 345 678"
-                    />
-                  </div>
-                </div>
+                  Email
+                </label>
+                <label className="flex min-h-11 items-center gap-2.5 text-sm text-gray-800">
+                  <input
+                    type="checkbox"
+                    checked={smsEnabled}
+                    onChange={(event) => setSmsEnabled(event.target.checked)}
+                    className="size-4 accent-brand-700"
+                  />
+                  Text message to your verified number ending in{" "}
+                  {verifiedPhone.slice(-4)}
+                </label>
+              </fieldset>
+            )}
+            {emailEnabled && (
+              <div className="space-y-2">
+                <label
+                  htmlFor={emailId}
+                  className="block text-sm font-semibold text-gray-900"
+                >
+                  Email address
+                </label>
+                <input
+                  ref={emailRef}
+                  id={emailId}
+                  name="email"
+                  type="email"
+                  autoComplete="email"
+                  required
+                  maxLength={254}
+                  value={email}
+                  onChange={(event) => setEmail(event.target.value)}
+                  className={`min-h-12 w-full rounded-lg border border-gray-300 px-3 text-base text-gray-950 placeholder:text-gray-500 ${focusClass}`}
+                  placeholder="you@example.com"
+                />
               </div>
             )}
-
-            {/* Existing contact for authenticated users */}
-            {isAuthenticated && !needsContactInfo && (
-              <div className="space-y-3">
-                <div className="text-sm">
-                  <span className="text-gray-500">Notify me at: </span>
-                  <span className="text-gray-900">
-                    {userEmail || userPhone}
-                  </span>
-                </div>
-
-                {/* Option to add phone */}
-                {canAddPhone && !showPhoneField && (
-                  <button
-                    type="button"
-                    onClick={() => {
-                      setShowPhoneField(true);
-                      setTimeout(() => phoneInputRef.current?.focus(), 100);
-                    }}
-                    className="text-sm text-brand-600 hover:text-brand-700 transition-colors"
-                  >
-                    + Add phone for SMS alerts
-                  </button>
-                )}
-
-                {showPhoneField && (
-                  <div>
-                    <label
-                      htmlFor="alert-phone-add"
-                      className="block text-sm font-medium text-gray-700 mb-1"
-                    >
-                      Phone number
-                    </label>
-                    <div className="flex">
-                      <span className="inline-flex items-center px-3 border border-r-0 border-gray-300 rounded-l-md bg-gray-50 text-gray-500 text-sm">
-                        +254
-                      </span>
-                      <input
-                        ref={phoneInputRef}
-                        id="alert-phone-add"
-                        type="tel"
-                        value={phone}
-                        onChange={(e) => setPhone(formatPhone(e.target.value))}
-                        className="flex-1 px-3 py-2 border border-gray-300 rounded-r-md text-sm focus:outline-none focus:ring-1 focus:ring-gray-900 focus:border-gray-900"
-                        placeholder="712 345 678"
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-            )}
-
-            {/* Frequency */}
-            <div>
-              <label className="block text-sm font-medium text-gray-700 mb-2">
+            <div className="space-y-2">
+              <label
+                htmlFor={frequencyId}
+                className="block text-sm font-semibold text-gray-900"
+              >
                 How often?
               </label>
-              <div className="flex gap-2">
-                {[
-                  { value: "instant", label: "Instant" },
-                  { value: "daily", label: "Daily" },
-                  { value: "weekly", label: "Weekly" },
-                ].map((option) => (
-                  <button
-                    key={option.value}
-                    type="button"
-                    onClick={() =>
-                      setFrequency(option.value as typeof frequency)
-                    }
-                    className={cn(
-                      "flex-1 py-2 px-3 text-sm font-medium rounded-md transition-colors",
-                      frequency === option.value
-                        ? "bg-gray-900 text-white"
-                        : "bg-gray-100 text-gray-600 hover:bg-gray-200",
-                    )}
-                  >
+              <select
+                id={frequencyId}
+                name="frequency"
+                value={frequency}
+                onChange={(event) =>
+                  setFrequency(event.target.value as Frequency)
+                }
+                className={`min-h-12 w-full rounded-lg border border-gray-300 bg-white px-3 text-base text-gray-950 ${focusClass}`}
+              >
+                {frequencies.map((option) => (
+                  <option key={option.value} value={option.value}>
                     {option.label}
-                  </button>
+                  </option>
                 ))}
-              </div>
+              </select>
             </div>
-
-            {/* Error */}
             {error && (
-              <div className="flex items-center gap-2 text-sm text-red-600">
-                <AlertCircle className="w-4 h-4 flex-shrink-0" />
+              <p
+                role="alert"
+                tabIndex={-1}
+                ref={errorRef}
+                className="rounded text-sm text-red-700 focus:outline-none"
+              >
                 {error}
-              </div>
+              </p>
             )}
-
-            {/* Submit */}
             <button
               type="submit"
-              disabled={isSubmitting}
-              className={cn(
-                "w-full py-2.5 text-sm font-medium rounded-md transition-colors",
-                "action-primary",
-                "disabled:bg-gray-300 disabled:cursor-not-allowed",
-              )}
+              disabled={pending}
+              className={`action-primary inline-flex min-h-11 w-full items-center justify-center rounded-lg px-4 py-2.5 text-sm font-semibold disabled:opacity-60 ${focusClass}`}
             >
-              {isSubmitting ? (
-                <span className="flex items-center justify-center gap-2">
-                  <Loader2 className="w-4 h-4 animate-spin" />
-                  Setting up...
-                </span>
-              ) : (
-                "Notify Me"
-              )}
+              {pending ? "Saving alert…" : "Set up alert"}
             </button>
-
-            <p className="text-xs text-center text-gray-400">
-              You can unsubscribe anytime
+            <p className="text-sm text-gray-600">
+              You can unsubscribe from any alert message.
             </p>
           </form>
-        </div>
+        )}
       </div>
     </div>
   );

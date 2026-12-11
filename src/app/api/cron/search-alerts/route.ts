@@ -1,279 +1,493 @@
 /**
- * Search Alert Notification Cron Job
+ * SCHEDULED BY .github/workflows/search-alerts.yml. The recovery schedule
+ * only processes durable jobs and does not generate new digests.
  *
- * 1. Find listings published inside the frequency's window
- * 2. Match them to active, verified search alerts of that frequency
- * 3. Send one digest email per matching alert
- *
- * SCHEDULED BY .github/workflows/search-alerts.yml — NOT by vercel.json.
- *
- * This header used to carry instructions for adding Vercel cron entries, and
- * those entries existed in vercel.json. They never fired: production is served
- * by Fly (verified from response headers on mitasafi.com — server: Fly/...,
- * fly-request-id, via: fly.io, and no x-vercel-id) and Fly does not read
- * vercel.json. The entries have been removed, because two declared schedulers
- * for one endpoint is a latent duplicate-send. Do not add them back; add a
- * `schedule:` entry to the workflow and map it in that workflow's resolver step.
- *
- * WINDOWING: per alert, from its own watermark.
- *
- * This handler used to derive one window for everybody from Date.now() — 1h,
- * 24h or 7d — and never read search_alerts.last_notified_at, which it wrote
- * and nothing consumed. A late or skipped run therefore dropped every listing
- * published in the gap, and two runs inside one window sent the same listings
- * twice. Both silent.
- *
- * last_notified_at is now a HIGH-WATER MARK over listings.published_at. Each
- * alert is owed everything published strictly after its own mark; the mark
- * advances only across what was actually sent. A missed run costs latency, not
- * listings, and a repeated run is a no-op. The arithmetic lives in
- * src/lib/search-alerts/window.ts so it can be tested at its boundaries.
- *
- * The failed-send bug this depended on: the watermark update used to run
- * whether or not the email was delivered. That was cosmetic while nothing read
- * the column; as a watermark it would have made a transient Resend failure
- * skip those listings permanently. It now advances only on success.
+ * Each channel has its own HIGH-WATER MARK over listings.published_at.
+ * last_notified_at is the email cursor. SMS uses last_sms_notified_at.
+ * Provider acceptance advances the channel cursor to the reserved digest
+ * boundary and records a separate send time in the database.
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { z } from "zod";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
-import { sendSearchAlertNotification } from "@/lib/email";
+import { siteUrl } from "@/lib/site/urls";
+import { findPlace } from "@/lib/site/places";
+import {
+  listingAreaFilter,
+  listingKesFilter,
+  listingKeywordFilter,
+  listingLocationFilter,
+  residentialListingFilter,
+} from "@/lib/listings/search-filters";
+import { searchAlertActionUrl } from "@/lib/search-alerts/action-links";
+import {
+  type SearchAlertChannel,
+  type SearchAlertDeliveryPayload,
+  searchAlertEmailConfigured,
+  searchAlertSmsConfigured,
+  sendSearchAlertDigest,
+} from "@/lib/search-alerts/delivery-provider";
 import {
   alertWindowStart,
-  globalFetchSince,
   selectDigest,
-  MAX_LISTINGS_PER_DIGEST,
   type AlertFrequency,
 } from "@/lib/search-alerts/window";
 
+export const runtime = "nodejs";
+export const maxDuration = 80;
+
+const alertPageSize = 9;
+const listingScanSize = 500;
+const deliveryBatchSize = 3;
+const uuid = z.string().uuid();
+const channel = z.enum(["email", "sms"]);
+const deliveryPayload = z.object({
+  listings: z.array(uuid).min(1).max(2000),
+  text: z.string().min(1),
+  unsubscribe_url: z.string().url(),
+});
+const jobs = z.object({
+  review: z.number().int().nonnegative(),
+  jobs: z
+    .array(
+      z.object({
+        id: uuid,
+        lease_token: uuid,
+        alert_id: uuid,
+        channel,
+        contact: z.string(),
+        payload: deliveryPayload,
+        window_expires_at: z.string().datetime({ offset: true }),
+      }),
+    )
+    .max(deliveryBatchSize),
+});
+const alertRow = z.object({
+  id: uuid,
+  areas: z.array(z.string()).nullable(),
+  property_types: z.array(z.string()).nullable(),
+  bedrooms_min: z.number().nullable(),
+  bedrooms_max: z.number().nullable(),
+  price_min: z.number().nullable(),
+  price_max: z.number().nullable(),
+  verified_only: z.boolean().nullable(),
+  available_now: z.boolean().nullable(),
+  has_tour: z.boolean(),
+  search_query: z.string().nullable(),
+  browse_filters: z
+    .object({
+      area: z.string().optional(),
+      location: z.string().optional(),
+      currency: z.literal("KES").optional(),
+      residential: z.boolean().optional(),
+    })
+    .nullable(),
+  notify_email: z.boolean().nullable(),
+  notify_sms: z.boolean().nullable(),
+  email_confirmed_at: z.string().nullable(),
+  sms_confirmed_at: z.string().nullable(),
+  last_notified_at: z.string().nullable(),
+  last_sms_notified_at: z.string().nullable(),
+});
+const listingRow = z.object({
+  id: uuid,
+  title: z.string().nullable(),
+  area: z.string().nullable(),
+  bedrooms: z.number().nullable(),
+  currency: z.string().nullable(),
+  rent_amount: z.number().nullable(),
+  published_at: z.string().datetime({ offset: true }),
+});
+const reserveResult = z.object({
+  status: z.enum(["queued", "busy", "unavailable", "stale", "review"]),
+});
+const beginResult = z.object({ status: z.enum(["ready", "stale"]) });
+const finishResult = z.object({
+  status: z.enum(["sent", "queued", "review", "failed", "stale"]),
+});
+
+type Admin = ReturnType<typeof createAdminClient>;
+type Alert = z.infer<typeof alertRow>;
+type Listing = z.infer<typeof listingRow>;
+
+function line(value: string | null, limit: number) {
+  return (
+    value
+      ?.replace(/[\r\n\t]+/g, " ")
+      .trim()
+      .slice(0, limit) || ""
+  );
+}
+
+function listingUrl(listing: Listing) {
+  // The detail route resolves a full UUID exactly, even for legacy links.
+  return siteUrl(`/listings/${listing.id}`);
+}
+
+function browseUrl(alert: Alert) {
+  const params = new URLSearchParams();
+  const filters = alert.browse_filters;
+  if (filters) {
+    if (filters.area) params.set("area", filters.area);
+    if (filters.location) params.set("location", filters.location);
+    if (filters.currency) params.set("currency", filters.currency);
+    if (filters.residential) params.set("residential", "1");
+  } else {
+    if (alert.areas?.length === 1) params.set("area", alert.areas[0]);
+    if (alert.price_min !== null || alert.price_max !== null)
+      params.set("currency", "KES");
+  }
+  if (alert.property_types?.length === 1)
+    params.set("type", alert.property_types[0]);
+  if (alert.bedrooms_min !== null) {
+    params.set(
+      alert.bedrooms_min === alert.bedrooms_max ? "bedrooms" : "beds",
+      String(alert.bedrooms_min),
+    );
+  }
+  if (alert.price_min !== null) params.set("minPrice", String(alert.price_min));
+  if (alert.price_max !== null) params.set("maxPrice", String(alert.price_max));
+  if (alert.verified_only) params.set("verified", "true");
+  if (alert.available_now) params.set("available", "true");
+  if (alert.has_tour) params.set("tour", "true");
+  if (alert.search_query) params.set("q", alert.search_query);
+  return siteUrl(
+    params.size ? `/properties?${params.toString()}` : "/properties",
+  );
+}
+
+function buildPayload(
+  alert: Alert,
+  channel: SearchAlertChannel,
+  listings: Listing[],
+): SearchAlertDeliveryPayload | null {
+  const unsubscribeUrl = searchAlertActionUrl(
+    alert.id,
+    channel === "email" ? "unsubscribe-email" : "unsubscribe-sms",
+  );
+  if (!unsubscribeUrl) return null;
+  const matches = listings.length;
+  const label = matches === 1 ? "new rental match" : "new rental matches";
+  let text: string;
+  if (channel === "sms") {
+    const destination =
+      matches === 1 ? listingUrl(listings[0]) : browseUrl(alert);
+    text = `MitaSafi: ${matches} ${label}.\n${destination}\nStop SMS: ${unsubscribeUrl}`;
+  } else {
+    const links = listings.map((listing) => {
+      const currency = line(listing.currency, 3) || "KES";
+      const rent =
+        listing.rent_amount === null
+          ? ""
+          : `${currency} ${listing.rent_amount.toLocaleString("en-KE")} per month`;
+      const details = [line(listing.area, 70), rent]
+        .filter(Boolean)
+        .join(" · ");
+      return `${line(listing.title, 110) || "Rental listing"}${details ? `\n${details}` : ""}\n${listingUrl(listing)}`;
+    });
+    const preface = `MitaSafi found ${matches} ${label}.`;
+    const stop = `Stop email alerts: ${unsubscribeUrl}`;
+    text = [preface, links.join("\n\n"), stop].join("\n\n");
+    // Preserve every URL in a large same-millisecond group without making
+    // the immutable payload too large to reserve.
+    if (Buffer.byteLength(text, "utf8") > 60_000) {
+      text = [preface, listings.map(listingUrl).join("\n"), stop].join("\n\n");
+    }
+  }
+  return {
+    listings: listings.map(({ id }) => id),
+    text,
+    unsubscribe_url: unsubscribeUrl,
+  };
+}
+
+function availableChannels(): SearchAlertChannel[] {
+  const channels: SearchAlertChannel[] = [];
+  if (searchAlertEmailConfigured()) channels.push("email");
+  if (searchAlertSmsConfigured()) channels.push("sms");
+  return channels;
+}
+
+function matchesChannel(alert: Alert, channel: SearchAlertChannel) {
+  return channel === "email"
+    ? Boolean(alert.notify_email && alert.email_confirmed_at)
+    : Boolean(alert.notify_sms && alert.sms_confirmed_at);
+}
+
+function findAlerts(
+  db: Admin,
+  frequency: AlertFrequency,
+  channels: SearchAlertChannel[],
+  after: string | null,
+) {
+  const eligible = channels
+    .map((channel) =>
+      channel === "email"
+        ? "and(notify_email.eq.true,email_confirmed_at.not.is.null,email_delivery_needs_review.eq.false)"
+        : "and(notify_sms.eq.true,sms_confirmed_at.not.is.null,sms_delivery_needs_review.eq.false)",
+    )
+    .join(",");
+  const query = db
+    .from("search_alerts")
+    .select(
+      "id,areas,property_types,bedrooms_min,bedrooms_max,price_min,price_max,verified_only,available_now,has_tour,search_query,browse_filters,notify_email,notify_sms,email_confirmed_at,sms_confirmed_at,last_notified_at,last_sms_notified_at",
+    )
+    .eq("is_active", true)
+    .eq("frequency", frequency)
+    .or(eligible)
+    .order("id", { ascending: true })
+    .limit(alertPageSize + 1);
+  return (after ? query.gt("id", after) : query).abortSignal(
+    AbortSignal.timeout(4_000),
+  );
+}
+
+async function findMatches(db: Admin, alert: Alert, since: Date, now: Date) {
+  // Cursor precision is one millisecond. A match just above the stored
+  // instant but still in its millisecond was selected with the earlier tie.
+  const firstNewMs = new Date(since.getTime() + 1).toISOString();
+  let query = db
+    .from("listings_public")
+    .select("id,title,area,bedrooms,currency,rent_amount,published_at")
+    .eq("status", "active")
+    .gte("published_at", firstNewMs)
+    .lt("published_at", now.toISOString())
+    .order("published_at", { ascending: true })
+    .order("id", { ascending: true })
+    .limit(listingScanSize);
+  const filters = alert.browse_filters;
+  if (filters) {
+    if (filters.area) query = query.or(listingAreaFilter(filters.area));
+    if (filters.location) {
+      const place = findPlace(filters.location);
+      if (!place) throw new Error("Saved search location unavailable");
+      query = query.or(listingLocationFilter(place.areas));
+    }
+    if (filters.residential) query = query.or(residentialListingFilter);
+    if (filters.currency) query = query.or(listingKesFilter);
+  } else {
+    if (alert.areas?.length) query = query.in("area", alert.areas);
+    if (alert.price_min !== null || alert.price_max !== null)
+      query = query.eq("currency", "KES");
+  }
+  if (alert.property_types?.length)
+    query = query.in("property_type", alert.property_types);
+  if (alert.bedrooms_min !== null)
+    query = query.gte("bedrooms", alert.bedrooms_min);
+  if (alert.bedrooms_max !== null)
+    query = query.lte("bedrooms", alert.bedrooms_max);
+  if (alert.price_min !== null)
+    query = query.gte("rent_amount", alert.price_min);
+  if (alert.price_max !== null)
+    query = query.lte("rent_amount", alert.price_max);
+  if (alert.verified_only) query = query.eq("is_verified", true);
+  if (alert.available_now) query = query.eq("available_now", true);
+  if (alert.has_tour) query = query.eq("has_tour", true);
+  if (alert.search_query)
+    query = query.or(listingKeywordFilter(alert.search_query));
+  const result = await query.abortSignal(AbortSignal.timeout(4_000));
+  const rows = z.array(listingRow).safeParse(result.data);
+  if (result.error || !rows.success)
+    throw new Error("Listing search unavailable");
+
+  if (rows.data.length < listingScanSize) return rows.data;
+  // The last millisecond in a full query may continue past its row limit.
+  // Deliver earlier groups first and leave the unproved group for next time.
+  const boundary = Date.parse(rows.data[rows.data.length - 1].published_at);
+  const complete = rows.data.filter(
+    (listing) => Date.parse(listing.published_at) < boundary,
+  );
+  if (complete.length === 0)
+    throw new Error("Search alert publication group exceeds the scan limit");
+  return complete;
+}
+
+async function reserve(
+  db: Admin,
+  alert: Alert,
+  frequency: AlertFrequency,
+  channel: SearchAlertChannel,
+  now: Date,
+) {
+  const cursor =
+    channel === "email" ? alert.last_notified_at : alert.last_sms_notified_at;
+  const since = alertWindowStart(
+    { id: alert.id, last_notified_at: cursor },
+    frequency,
+    now,
+  );
+  const matches = await findMatches(db, alert, since, now);
+  const digest = selectDigest(matches, since);
+  if (!digest.nextWatermark) return [];
+  const payload = buildPayload(alert, channel, digest.listings);
+  if (!payload) throw new Error("Search alert stop link unavailable");
+  const result = await db
+    .rpc("reserve_search_alert_digest", {
+      p_alert_id: alert.id,
+      p_channel: channel,
+      p_expected_cursor: cursor,
+      p_next_cursor: digest.nextWatermark,
+      p_payload: { ...payload },
+    })
+    .abortSignal(AbortSignal.timeout(4_000));
+  const stored = reserveResult.safeParse(result.data);
+  if (result.error || !stored.success)
+    throw new Error("Search alert reservation unavailable");
+  return stored.data.status === "queued" ? payload.listings : [];
+}
+
+async function deliver(
+  db: Admin,
+  frequency: AlertFrequency | "recovery",
+  channels: SearchAlertChannel[],
+) {
+  const result = await db
+    .rpc("claim_search_alert_digest", {
+      p_frequency: frequency,
+      p_channels: channels,
+      p_limit: deliveryBatchSize,
+    })
+    .abortSignal(AbortSignal.timeout(4_000));
+  const batch = jobs.safeParse(result.data);
+  if (result.error || !batch.success)
+    throw new Error("Search alert queue unavailable");
+  const counts = {
+    emailsSent: 0,
+    smsSent: 0,
+    queued: 0,
+    review: batch.data.review,
+    errors: 0,
+  };
+  for (const job of batch.data.jobs) {
+    try {
+      if (
+        !channels.includes(job.channel) ||
+        Date.parse(job.window_expires_at) <= Date.now()
+      )
+        continue;
+      const ownership = { p_id: job.id, p_lease_token: job.lease_token };
+      const begin = await db
+        .rpc("begin_search_alert_digest", ownership)
+        .abortSignal(AbortSignal.timeout(3_000));
+      const started = beginResult.safeParse(begin.data);
+      if (begin.error || !started.success)
+        throw new Error("Search alert send authorization unavailable");
+      if (started.data.status !== "ready") continue;
+
+      const outcome = await sendSearchAlertDigest(
+        job.id,
+        job.channel,
+        job.contact,
+        job.payload,
+      );
+      const finish = await db
+        .rpc("finish_search_alert_digest", {
+          ...ownership,
+          p_outcome: outcome,
+        })
+        .abortSignal(AbortSignal.timeout(4_000));
+      const stored = finishResult.safeParse(finish.data);
+      if (finish.error || !stored.success)
+        throw new Error("Search alert result unavailable");
+      if (stored.data.status === "sent") {
+        if (job.channel === "email") counts.emailsSent++;
+        else counts.smsSent++;
+      } else if (stored.data.status === "queued") counts.queued++;
+      else if (
+        stored.data.status === "review" ||
+        stored.data.status === "failed"
+      )
+        counts.review++;
+    } catch {
+      counts.errors++;
+    }
+  }
+  return {
+    ...counts,
+    hasMoreJobs: batch.data.jobs.length === deliveryBatchSize,
+  };
+}
+
 export async function GET(request: NextRequest) {
-  // Verify authorization. Fails closed: an unconfigured secret denies.
-  const auth = authorizeCronRequest(request.headers);
-  if (!auth.authorized) {
-    console.warn(`[Cron] Denied request: ${auth.reason}`);
+  if (!authorizeCronRequest(request.headers).authorized) {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
-
   const { searchParams } = new URL(request.url);
   const frequency = searchParams.get("frequency") || "instant";
-
-  if (!["instant", "daily", "weekly"].includes(frequency)) {
-    return NextResponse.json({ error: "Invalid frequency" }, { status: 400 });
+  const after = searchParams.get("cursor");
+  if (
+    (!["instant", "daily", "weekly"].includes(frequency) &&
+      frequency !== "recovery") ||
+    (after && (!uuid.safeParse(after).success || frequency === "recovery"))
+  ) {
+    return NextResponse.json(
+      { error: "Invalid frequency or cursor" },
+      { status: 400 },
+    );
   }
+  const selected = frequency as AlertFrequency | "recovery";
+  const channels = availableChannels();
 
   try {
-    const supabase = createAdminClient();
+    const db = createAdminClient();
     const now = new Date();
-    const freq = frequency as AlertFrequency;
-
-    // ALERTS FIRST. The listing window is now derived from the alerts'
-    // watermarks, so they have to be known before the listings query can be
-    // bounded. The old code fetched listings first because one window served
-    // everybody; it no longer does.
-    const { data: alerts, error: alertsError } = await supabase
-      .from("search_alerts")
-      .select("*")
-      .eq("is_active", true)
-      .eq("frequency", frequency)
-      .not("verified_at", "is", null); // Only verified alerts
-
-    if (alertsError) {
-      console.error("[Cron] Error fetching alerts:", alertsError);
-      return NextResponse.json(
-        { error: "Failed to fetch alerts" },
-        { status: 500 },
-      );
-    }
-
-    if (!alerts || alerts.length === 0) {
-      console.log(`[Cron] No active ${frequency} alerts found`);
-      return NextResponse.json({
-        success: true,
-        message: "No active alerts",
-        processed: 0,
-      });
-    }
-
-    // One query for everybody: the earliest watermark among the alerts, floored
-    // by MAX_CATCHUP_MS so a dormant alert cannot pull the whole catalogue.
-    // Each alert is then filtered to its OWN window in memory.
-    const sinceDate = globalFetchSince(alerts, freq, now);
-
-    const { data: newListings, error: listingsError } = await supabase
-      .from("listings")
-      .select(
-        "id, title, area, bedrooms, rent_amount, cover_photo, property_type, is_verified, available_now, published_at",
-      )
-      .eq("status", "active")
-      .gt("published_at", sinceDate.toISOString())
-      .order("published_at", { ascending: false });
-
-    if (listingsError) {
-      console.error("[Cron] Error fetching new listings:", listingsError);
-      return NextResponse.json(
-        { error: "Failed to fetch listings" },
-        { status: 500 },
-      );
-    }
-
-    if (!newListings || newListings.length === 0) {
-      console.log(
-        `[Cron] No new listings found since ${sinceDate.toISOString()}`,
-      );
-      return NextResponse.json({
-        success: true,
-        message: "No new listings",
-        processed: 0,
-      });
-    }
-
-    console.log(
-      `[Cron] Found ${newListings.length} listings since ${sinceDate.toISOString()}; processing ${alerts.length} alerts`,
-    );
-
-    let emailsSent = 0;
+    const listings = new Set<string>();
     let alertsProcessed = 0;
-
-    // Process each alert
-    for (const alert of alerts) {
-      // Match listings to this alert's criteria
-      const matchingListings = newListings.filter((listing) => {
-        // Area filter
-        if (alert.areas && alert.areas.length > 0) {
-          if (!alert.areas.includes(listing.area)) return false;
-        }
-
-        // Property type filter
-        if (alert.property_types && alert.property_types.length > 0) {
-          if (!alert.property_types.includes(listing.property_type))
-            return false;
-        }
-
-        // Bedroom filters
-        if (
-          alert.bedrooms_min !== null &&
-          listing.bedrooms < alert.bedrooms_min
-        )
-          return false;
-        if (
-          alert.bedrooms_max !== null &&
-          listing.bedrooms > alert.bedrooms_max
-        )
-          return false;
-
-        // Price filters
-        if (alert.price_min !== null && listing.rent_amount < alert.price_min)
-          return false;
-        if (alert.price_max !== null && listing.rent_amount > alert.price_max)
-          return false;
-
-        // Verified only
-        if (alert.verified_only && !listing.is_verified) return false;
-
-        // Available now
-        if (alert.available_now && !listing.available_now) return false;
-
-        return true;
-      });
-
-      // An alert that wants no email is skipped WITHOUT advancing its
-      // watermark. Advancing it would quietly consume listings the subscriber
-      // never saw, so that turning notify_email back on would start from a
-      // mark covering mail that was never sent. The watermark stays put and
-      // MAX_CATCHUP_MS keeps the query bounded.
-      if (!alert.notify_email || !alert.email) {
-        continue;
-      }
-
-      // The alert's OWN window, then the size cap. selectDigest returns the
-      // watermark that covers exactly what it chose — not now() — so a capped
-      // batch drains across later runs instead of being skipped.
-      const digest = selectDigest(
-        matchingListings,
-        alertWindowStart(alert, freq, now),
-      );
-
-      if (digest.listings.length === 0) {
-        continue;
-      }
-
-      alertsProcessed++;
-      if (digest.deferred > 0) {
-        console.log(
-          `[Cron] Alert ${alert.id}: sending ${digest.listings.length} of ${
-            digest.listings.length + digest.deferred
-          } (cap ${MAX_LISTINGS_PER_DIGEST}); ${digest.deferred} deferred to the next run`,
+    let errors = 0;
+    let nextCursor: string | null = null;
+    if (selected !== "recovery" && channels.length > 0) {
+      const result = await findAlerts(db, selected, channels, after);
+      const alerts = z.array(alertRow).safeParse(result.data);
+      if (result.error || !alerts.success)
+        throw new Error("Search alerts unavailable");
+      const page = alerts.data.slice(0, alertPageSize);
+      if (alerts.data.length > alertPageSize)
+        nextCursor = page[page.length - 1].id;
+      for (let index = 0; index < page.length; index += 3) {
+        await Promise.all(
+          page.slice(index, index + 3).map(async (alert) => {
+            const reservations = await Promise.allSettled(
+              channels
+                .filter((channel) => matchesChannel(alert, channel))
+                .map((channel) => reserve(db, alert, selected, channel, now)),
+            );
+            let matched = false;
+            for (const reservation of reservations) {
+              if (reservation.status === "rejected") errors++;
+              else if (reservation.value.length > 0) {
+                matched = true;
+                for (const id of reservation.value) listings.add(id);
+              }
+            }
+            if (matched) alertsProcessed++;
+          }),
         );
       }
-
-      const result = await sendSearchAlertNotification({
-        recipientEmail: alert.email,
-        recipientName: alert.name,
-        alertName: alert.name,
-        listings: digest.listings.map((l) => ({
-          id: l.id,
-          title: l.title,
-          area: l.area,
-          bedrooms: l.bedrooms,
-          rent_amount: l.rent_amount,
-          cover_photo: l.cover_photo,
-        })),
-      });
-
-      // THE WATERMARK ADVANCES ONLY ON A DELIVERED EMAIL.
-      //
-      // This used to run unconditionally. While nothing read last_notified_at
-      // that was merely untidy; now it is the record of what the subscriber
-      // has actually been told, so advancing it after a failed send would make
-      // a transient Resend outage skip those listings forever. On failure the
-      // mark stays where it was and the next run retries the same listings.
-      if (!result.success) {
-        console.error(
-          `[Cron] Alert ${alert.id}: send failed, watermark NOT advanced: ${result.error ?? "unknown error"}`,
-        );
-        continue;
-      }
-
-      emailsSent++;
-
-      const { error: markError } = await supabase
-        .from("search_alerts")
-        .update({
-          last_notified_at: digest.nextWatermark,
-          matches_count: (alert.matches_count || 0) + digest.listings.length,
-        })
-        .eq("id", alert.id);
-
-      // A failed update after a delivered email means the next run will send
-      // the same digest again. That is the safe direction — a duplicate is
-      // visible and annoying, a silent skip is neither — but it must be loud.
-      if (markError) {
-        console.error(
-          `[Cron] Alert ${alert.id}: email sent but watermark update FAILED (${markError.message}). This digest will repeat on the next run.`,
-        );
-      }
-
-      // TODO: SMS notifications via Africa's Talking or similar
-      // if (alert.notify_sms && alert.phone) { ... }
     }
-
-    console.log(
-      `[Cron] Processed ${alertsProcessed} alerts, sent ${emailsSent} emails`,
-    );
-
-    return NextResponse.json({
-      success: true,
-      frequency,
-      newListings: newListings.length,
-      alertsProcessed,
-      emailsSent,
-    });
-  } catch (error) {
-    console.error("[Cron] Search alert cron error:", error);
+    const delivery = await deliver(db, selected, channels);
+    const success =
+      channels.length > 0 &&
+      errors + delivery.errors === 0 &&
+      delivery.review === 0;
     return NextResponse.json(
-      { error: "An unexpected error occurred" },
-      { status: 500 },
+      {
+        success,
+        frequency,
+        ...(!channels.length && { error: "Search alert delivery unavailable" }),
+        newListings: listings.size,
+        alertsProcessed,
+        nextCursor,
+        ...delivery,
+        errors: errors + delivery.errors,
+      },
+      { status: success ? 200 : 503, headers: { "Cache-Control": "no-store" } },
+    );
+  } catch {
+    return NextResponse.json(
+      { error: "Search alert processing unavailable" },
+      { status: 503 },
     );
   }
 }

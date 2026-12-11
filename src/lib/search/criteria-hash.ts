@@ -24,8 +24,12 @@
  *   An entry that is not JSON at all is compared literally rather than discarded.
  */
 
+import type { BrowseAlertFilters } from "@/lib/search-alerts/view";
+
 /** Criteria as the browse UI builds them. Every field is optional. */
+
 export interface SearchCriteria {
+  browseFilters?: BrowseAlertFilters;
   areas?: string[];
   propertyTypes?: string[];
   bedroomsMin?: number;
@@ -34,6 +38,7 @@ export interface SearchCriteria {
   priceMax?: number;
   verifiedOnly?: boolean;
   availableNow?: boolean;
+  hasTour?: boolean;
   query?: string;
 }
 

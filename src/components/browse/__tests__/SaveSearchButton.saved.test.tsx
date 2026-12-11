@@ -30,12 +30,26 @@ jest.mock("@/components/listings/SearchAlertModal", () => ({
 }));
 
 const CRITERIA = { areas: ["Kilimani"], bedroomsMin: 2 };
+const HINT = {
+  userId: "u1",
+  alertId: "example-alert",
+  criteria: JSON.stringify(CRITERIA),
+};
 
 beforeEach(() => {
   localStorage.clear();
   global.fetch = jest
     .fn()
-    .mockResolvedValue({ ok: true, json: async () => ({}) }) as never;
+    .mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        alert_id: "example-alert",
+        verified: true,
+        confirmationRequired: false,
+        confirmationSent: false,
+      }),
+    }) as never;
 });
 
 /** A parent that rebuilds `searchCriteria` on every render, as ListingsGrid does. */
@@ -80,7 +94,7 @@ describe("no re-parse per render", () => {
 
 describe("isSaved is derived", () => {
   it("shows the saved state on the FIRST render when the hash is stored", () => {
-    localStorage.setItem(KEY, JSON.stringify([JSON.stringify(CRITERIA)]));
+    localStorage.setItem(KEY, JSON.stringify([HINT]));
 
     const view = render(
       <SaveSearchButton
@@ -91,14 +105,16 @@ describe("isSaved is derived", () => {
       />,
     );
 
-    expect(view.container.textContent).toContain("Notified!");
+    expect(view.container.textContent).toContain("Alert saved");
     expect(view.container.querySelector("button")).toBeDisabled();
   });
 
   it("offers to save when the stored hash is for a different search", () => {
     localStorage.setItem(
       KEY,
-      JSON.stringify([JSON.stringify({ areas: ["Westlands"] })]),
+      JSON.stringify([
+        { ...HINT, criteria: JSON.stringify({ areas: ["Westlands"] }) },
+      ]),
     );
 
     const view = render(
@@ -116,7 +132,7 @@ describe("isSaved is derived", () => {
   it("ignores the stored hash for a signed-out visitor", () => {
     // The old effect returned early without authentication, leaving isSaved false;
     // the derivation keeps that condition rather than dropping it.
-    localStorage.setItem(KEY, JSON.stringify([JSON.stringify(CRITERIA)]));
+    localStorage.setItem(KEY, JSON.stringify([HINT]));
 
     const view = render(<SaveSearchButton searchCriteria={CRITERIA} />);
     expect(view.container.textContent).toContain("Notify Me");
@@ -134,11 +150,11 @@ describe("isSaved is derived", () => {
     expect(view.container.textContent).toContain("Notify Me");
 
     act(() => {
-      localStorage.setItem(KEY, JSON.stringify([JSON.stringify(CRITERIA)]));
+      localStorage.setItem(KEY, JSON.stringify([HINT]));
       window.dispatchEvent(new StorageEvent("storage", { key: KEY }));
     });
 
-    expect(view.container.textContent).toContain("Notified!");
+    expect(view.container.textContent).toContain("Alert saved");
   });
 
   it("survives a hand-edited value", () => {
@@ -171,14 +187,12 @@ describe("saving", () => {
       fireEvent.click(view.container.querySelector("button") as HTMLElement);
     });
 
-    expect(JSON.parse(localStorage.getItem(KEY) ?? "[]")).toEqual([
-      JSON.stringify(CRITERIA),
-    ]);
-    expect(view.container.textContent).toContain("Notified!");
+    expect(JSON.parse(localStorage.getItem(KEY) ?? "[]")).toEqual([HINT]);
+    expect(view.container.textContent).toContain("Alert saved");
   });
 
   it("does not append a duplicate hash when it is already stored", async () => {
-    localStorage.setItem(KEY, JSON.stringify([JSON.stringify(CRITERIA)]));
+    localStorage.setItem(KEY, JSON.stringify([HINT]));
 
     const view = render(
       <SaveSearchButton
@@ -191,7 +205,7 @@ describe("saving", () => {
     // Already saved, so the button is disabled; assert on storage rather than on a
     // click that cannot happen. The old handleSuccess pushed unconditionally.
     expect(JSON.parse(localStorage.getItem(KEY) ?? "[]")).toHaveLength(1);
-    expect(view.container.textContent).toContain("Notified!");
+    expect(view.container.textContent).toContain("Alert saved");
   });
 
   it("a guest who saves through the modal sees the saved state for the session", async () => {
@@ -206,4 +220,36 @@ describe("saving", () => {
       view.container.querySelector('[data-testid="modal"]'),
     ).not.toBeNull();
   });
+});
+
+it("ignores unscoped or another account’s stored search", () => {
+  localStorage.setItem(
+    KEY,
+    JSON.stringify([JSON.stringify(CRITERIA), { ...HINT, userId: "u2" }]),
+  );
+  expect(
+    render(<Host bump={0} />).getByRole("button", { name: "Notify Me" }),
+  ).toBeEnabled();
+});
+
+it("keeps a pending signup editable and allows the renter to reopen the confirmation flow", async () => {
+  jest
+    .mocked(fetch)
+    .mockResolvedValue({
+      ok: true,
+      json: async () => ({
+        success: true,
+        verified: false,
+        confirmationRequired: true,
+        confirmationSent: false,
+      }),
+    } as Response);
+  const view = render(<Host bump={0} />);
+  await act(async () =>
+    fireEvent.click(view.getByRole("button", { name: "Notify Me" })),
+  );
+  expect(localStorage.getItem(KEY)).toBeNull();
+  expect(view.getByRole("button", { name: "Confirm email" })).toBeEnabled();
+  fireEvent.click(view.getByRole("button", { name: "Confirm email" }));
+  expect(view.getByTestId("modal")).toBeVisible();
 });

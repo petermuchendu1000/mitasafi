@@ -8,6 +8,13 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingCard, ListingRow } from "./types";
 import { generateListingSlug, parseListingPhotos } from "./types";
+import {
+  listingAreaFilter,
+  listingKesFilter,
+  listingKeywordFilter,
+  listingLocationFilter,
+  residentialListingFilter,
+} from "./search-filters";
 
 // Search parameters interface
 export interface SearchParams {
@@ -176,7 +183,7 @@ export async function searchListings(
 
     // Apply filters
     if (area) {
-      queryBuilder = queryBuilder.ilike("area", `%${area}%`);
+      queryBuilder = queryBuilder.or(listingAreaFilter(area));
     }
 
     if (city) {
@@ -184,25 +191,11 @@ export async function searchListings(
     }
 
     if (locationAreas?.length) {
-      // Location aliases come from the marketplace directory. Older listings
-      // can have the town in area, while newer ones store it in city.
-      const values = new Set(
-        locationAreas.flatMap((name) => [
-          name,
-          name.toLowerCase().replace(/ /g, "-"),
-        ]),
-      );
-      const terms = Array.from(
-        values,
-        (name) => `city.ilike.${name},area.ilike.${name}`,
-      );
-      queryBuilder = queryBuilder.or(terms.join(","));
+      queryBuilder = queryBuilder.or(listingLocationFilter(locationAreas));
     }
 
     if (residentialOnly) {
-      queryBuilder = queryBuilder.or(
-        "listing_category.eq.residential,listing_category.is.null",
-      );
+      queryBuilder = queryBuilder.or(residentialListingFilter);
     }
 
     if (propertyType) {
@@ -226,7 +219,7 @@ export async function searchListings(
     }
 
     if (currency) {
-      queryBuilder = queryBuilder.or("currency.eq.KES,currency.is.null");
+      queryBuilder = queryBuilder.or(listingKesFilter);
     }
 
     if (verified === true) {
@@ -245,11 +238,8 @@ export async function searchListings(
       queryBuilder = queryBuilder.eq("landlord_id", landlordId);
     }
 
-    // Text search in title and description
     if (query) {
-      queryBuilder = queryBuilder.or(
-        `title.ilike.%${query}%,description.ilike.%${query}%,area.ilike.%${query}%`,
-      );
+      queryBuilder = queryBuilder.or(listingKeywordFilter(query));
     }
 
     // Apply sorting

@@ -16,9 +16,9 @@
  *
  * WHY THE COMMIT LOG
  *   Testing Library flushes effects inside act(), so the final DOM is correct in both
- *   versions and an assertion on view.container would pass against the bug. <Profiler
+ *   versions and an assertion on view.baseElement would pass against the bug. <Profiler
  *   onRender> fires once per commit, after that commit's DOM mutations are applied, so
- *   recording container.innerHTML there is the only way to see the frame that is wrong.
+ *   recording the rendered document there reveals the first frame, including portals.
  */
 
 import { render, act, fireEvent } from "@testing-library/react";
@@ -44,7 +44,7 @@ beforeEach(() => {
  */
 function harness(Modal: React.ComponentType<never>, props: object) {
   const commits: string[] = [];
-  let container: HTMLElement | null = null;
+  let renderedRoot: HTMLElement | null = null;
   let setOpen: ((v: boolean) => void) | null = null;
 
   function Host() {
@@ -58,13 +58,13 @@ function harness(Modal: React.ComponentType<never>, props: object) {
     <Profiler
       id="modal"
       onRender={() => {
-        if (container) commits.push(container.innerHTML);
+        if (renderedRoot) commits.push(renderedRoot.innerHTML);
       }}
     >
       <Host />
     </Profiler>,
   );
-  container = view.container;
+  renderedRoot = view.baseElement;
 
   return {
     view,
@@ -101,13 +101,13 @@ describe("SearchAlertModal", () => {
     const h = harness(SearchAlertModal as never, props);
     h.open();
 
-    const email = h.view.container.querySelector(
+    const email = h.view.baseElement.querySelector(
       'input[type="email"]',
     ) as HTMLInputElement;
     fireEvent.change(email, { target: { value: "typed@example.com" } });
     expect(
       (
-        h.view.container.querySelector(
+        h.view.baseElement.querySelector(
           'input[type="email"]',
         ) as HTMLInputElement
       ).value,
@@ -131,10 +131,10 @@ describe("SearchAlertModal", () => {
     // Submitting with no contact details produces an inline error.
     await act(async () => {
       fireEvent.submit(
-        h.view.container.querySelector("form") as HTMLFormElement,
+        h.view.baseElement.querySelector("form") as HTMLFormElement,
       );
     });
-    expect(h.view.container.textContent).toMatch(/email|phone/i);
+    expect(h.view.baseElement.textContent).toMatch(/email|phone/i);
 
     h.close();
     const mark = h.mark();
@@ -175,18 +175,18 @@ describe("UnavailableListingModal", () => {
     const h = harness(UnavailableListingModal as never, props);
     h.open();
 
-    const email = h.view.container.querySelector(
+    const email = h.view.baseElement.querySelector(
       'input[type="email"]',
     ) as HTMLInputElement;
     fireEvent.change(email, { target: { value: "asha@example.com" } });
     await act(async () => {
       fireEvent.submit(
-        h.view.container.querySelector("form") as HTMLFormElement,
+        h.view.baseElement.querySelector("form") as HTMLFormElement,
       );
     });
 
     const succeeded = /you.re on the list|we.ll let you know|notified/i.test(
-      h.view.container.textContent ?? "",
+      h.view.baseElement.textContent ?? "",
     );
     expect(succeeded).toBe(true);
 
@@ -227,7 +227,7 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     const h = harness(InquiryModal as never, props);
     h.open();
 
-    const textarea = h.view.container.querySelector(
+    const textarea = h.view.baseElement.querySelector(
       "textarea",
     ) as HTMLTextAreaElement;
     fireEvent.change(textarea, {
@@ -238,7 +238,7 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     h.open();
 
     expect(
-      (h.view.container.querySelector("textarea") as HTMLTextAreaElement).value,
+      (h.view.baseElement.querySelector("textarea") as HTMLTextAreaElement).value,
     ).toBe("Is parking included? I can view on Saturday.");
   });
 
@@ -247,11 +247,11 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     h.open();
 
     fireEvent.change(
-      h.view.container.querySelector("#inquiry-name") as HTMLInputElement,
+      h.view.baseElement.querySelector("#inquiry-name") as HTMLInputElement,
       { target: { value: "Asha" } },
     );
     fireEvent.change(
-      h.view.container.querySelector("#inquiry-phone") as HTMLInputElement,
+      h.view.baseElement.querySelector("#inquiry-phone") as HTMLInputElement,
       { target: { value: "712345678" } },
     );
 
@@ -259,11 +259,11 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     h.open();
 
     expect(
-      (h.view.container.querySelector("#inquiry-name") as HTMLInputElement)
+      (h.view.baseElement.querySelector("#inquiry-name") as HTMLInputElement)
         .value,
     ).toBe("Asha");
     expect(
-      (h.view.container.querySelector("#inquiry-phone") as HTMLInputElement)
+      (h.view.baseElement.querySelector("#inquiry-phone") as HTMLInputElement)
         .value,
     ).toBe("712 345 678");
   });
@@ -271,7 +271,7 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
   it("starts with the generated default message on first open", () => {
     const h = harness(InquiryModal as never, props);
     h.open();
-    const textarea = h.view.container.querySelector(
+    const textarea = h.view.baseElement.querySelector(
       "textarea",
     ) as HTMLTextAreaElement;
     expect(textarea.value).toContain("Hi Peter");
@@ -284,15 +284,15 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     h.open();
 
     fireEvent.change(
-      h.view.container.querySelector("#inquiry-phone") as HTMLInputElement,
+      h.view.baseElement.querySelector("#inquiry-phone") as HTMLInputElement,
       { target: { value: "712345678" } },
     );
     await act(async () => {
       fireEvent.submit(
-        h.view.container.querySelector("form") as HTMLFormElement,
+        h.view.baseElement.querySelector("form") as HTMLFormElement,
       );
     });
-    expect(h.view.container.textContent).toContain("Message Sent!");
+    expect(h.view.baseElement.textContent).toContain("Message Sent!");
 
     h.close();
     const mark = h.mark();
@@ -301,7 +301,7 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
     for (const html of h.since(mark)) {
       expect(html).not.toContain("Message Sent!");
     }
-    expect(h.view.container.querySelector("form")).not.toBeNull();
+    expect(h.view.baseElement.querySelector("form")).not.toBeNull();
   });
 
   it("forgets a validation error on reopen", async () => {
@@ -310,10 +310,10 @@ describe("InquiryModal keeps the draft but forgets the submission", () => {
 
     await act(async () => {
       fireEvent.submit(
-        h.view.container.querySelector("form") as HTMLFormElement,
+        h.view.baseElement.querySelector("form") as HTMLFormElement,
       );
     });
-    expect(h.view.container.textContent).toContain(
+    expect(h.view.baseElement.textContent).toContain(
       "Please enter your phone number",
     );
 

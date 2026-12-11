@@ -324,7 +324,7 @@ export async function proxy(request: NextRequest) {
   // boundaries. Dashboard home also resolves homes for roleless renters.
   if (
     isProtected && user && pathname !== "/dashboard" &&
-    pathname !== "/dashboard/notifications" && !isAdminRoute(pathname) &&
+    pathname !== "/dashboard/notifications" && pathname !== "/dashboard/searches" && !isAdminRoute(pathname) &&
     !isAccountData && !isTenantHomeRoute(pathname)
   ) {
     perf.start("protected-route-role-check");

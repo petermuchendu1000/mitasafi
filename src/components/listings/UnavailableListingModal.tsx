@@ -26,6 +26,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { readSearchAlertReceipt } from "@/lib/search-alerts/view";
 import Link from "next/link";
 import Image from "next/image";
 
@@ -164,7 +165,9 @@ function UnavailableListingModalContent({
   const [phone, setPhone] = useState(
     userPhone ? formatPhone(userPhone.replace("+254", "")) : "",
   );
-  const [wantsSimilar, setWantsSimilar] = useState(true);
+  const [wantsSimilar, setWantsSimilar] = useState(false);
+  const joinWaitlist = listing.status === "paused" && activeTab === "waitlist";
+  const [alertNeedsConfirmation, setAlertNeedsConfirmation] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [isSuccess, setIsSuccess] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -200,7 +203,7 @@ function UnavailableListingModalContent({
       setError("Please enter a valid email address");
       return;
     }
-    if (phone && !validateKenyanPhone(phone)) {
+    if (joinWaitlist && phone && !validateKenyanPhone(phone)) {
       setError("Please enter a valid phone number");
       return;
     }
@@ -212,7 +215,7 @@ function UnavailableListingModalContent({
       const formattedPhone = phone ? `+254${phone.replace(/\D/g, "")}` : null;
 
       // 1. Add to waitlist for THIS specific listing (if paused)
-      if (listing.status === "paused") {
+      if (joinWaitlist) {
         const waitlistResponse = await fetch("/api/listing-waitlist", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
@@ -234,35 +237,34 @@ function UnavailableListingModalContent({
       }
 
       // 2. Create alert for SIMILAR listings (if checkbox is checked or listing is rented)
-      if (wantsSimilar || listing.status === "rented") {
+      if (!joinWaitlist || wantsSimilar) {
         const alertResponse = await fetch("/api/search-alerts", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             email: email.trim(),
-            phone: formattedPhone,
-            name: `Similar to ${listing.title}`,
+            name: `Similar to ${listing.title}`.slice(0, 120),
             frequency: "instant",
             notify_email: true,
-            notify_sms: !!formattedPhone,
             // Search criteria based on the unavailable listing
             areas: [listing.area],
             property_types: [listing.property_type],
-            bedrooms_min: listing.bedrooms ? listing.bedrooms : undefined,
-            bedrooms_max: listing.bedrooms ? listing.bedrooms + 1 : undefined,
+            bedrooms_min: listing.bedrooms,
+            bedrooms_max:
+              listing.bedrooms == null ? undefined : listing.bedrooms + 1,
             price_min: Math.floor(listing.rent_amount * 0.8),
             price_max: Math.ceil(listing.rent_amount * 1.2),
             // Source tracking
             source: "unavailable_listing",
             source_listing_id: listing.id,
-            user_id: userId || null,
           }),
         });
 
-        if (!alertResponse.ok) {
-          const data = await alertResponse.json();
-          throw new Error(data.error || "Failed to create alert");
-        }
+        const data = await alertResponse.json();
+        const receipt = alertResponse.ok ? readSearchAlertReceipt(data) : null;
+        if (!receipt)
+          throw new Error(data.error || "Couldn’t set up this alert.");
+        setAlertNeedsConfirmation(receipt.confirmationRequired);
       }
 
       setIsSuccess(true);
@@ -356,13 +358,26 @@ function UnavailableListingModalContent({
                 <CheckCircle className="w-8 h-8 text-green-600" />
               </div>
               <h3 className="text-lg font-semibold text-gray-900 mb-2">
-                You&apos;re on the list!
+                {alertNeedsConfirmation && !joinWaitlist
+                  ? "Check your email"
+                  : joinWaitlist
+                    ? "You’re on the list"
+                    : "Alert active"}
               </h3>
               <p className="text-gray-600 mb-6 max-w-xs mx-auto">
-                {listing.status === "paused"
-                  ? "We'll notify you when this property becomes available again."
-                  : "We'll notify you when similar properties become available."}
+                {joinWaitlist
+                  ? "We’ll let you know when this property is available again."
+                  : alertNeedsConfirmation
+                    ? "If your email needs confirmation, look for a link in your inbox. Check spam or try again in 15 minutes if it doesn’t arrive."
+                    : "We’ll let you know when similar properties are available."}
               </p>
+
+              {joinWaitlist && alertNeedsConfirmation && (
+                <p className="mb-6 text-sm text-gray-600">
+                  Check your email for a link to confirm your alert for similar
+                  properties.
+                </p>
+              )}
 
               {/* Similar listings CTA */}
               {similarListings.length > 0 && (
@@ -490,29 +505,30 @@ function UnavailableListingModalContent({
                 </div>
               </div>
 
-              {/* Phone field (optional) */}
-              <div>
-                <label
-                  htmlFor="unavail-phone"
-                  className="block text-sm font-medium text-gray-700 mb-1"
-                >
-                  Phone{" "}
-                  <span className="text-gray-400">(optional, for SMS)</span>
-                </label>
-                <div className="relative">
-                  <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-medium">
-                    +254
-                  </span>
-                  <input
-                    id="unavail-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(formatPhone(e.target.value))}
-                    className="w-full pl-14 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:border-gray-900"
-                    placeholder="712 345 678"
-                  />
+              {joinWaitlist && (
+                <div>
+                  <label
+                    htmlFor="unavail-phone"
+                    className="block text-sm font-medium text-gray-700 mb-1"
+                  >
+                    Phone{" "}
+                    <span className="text-gray-400">(optional, for SMS)</span>
+                  </label>
+                  <div className="relative">
+                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-gray-500 text-sm font-medium">
+                      +254
+                    </span>
+                    <input
+                      id="unavail-phone"
+                      type="tel"
+                      value={phone}
+                      onChange={(e) => setPhone(formatPhone(e.target.value))}
+                      className="w-full pl-14 pr-4 py-3 border border-gray-200 rounded-xl focus:ring-2 focus:ring-gray-900 focus:border-gray-900"
+                      placeholder="712 345 678"
+                    />
+                  </div>
                 </div>
-              </div>
+              )}
 
               {/* Also notify about similar (only for waitlist tab) */}
               {listing.status === "paused" && activeTab === "waitlist" && (

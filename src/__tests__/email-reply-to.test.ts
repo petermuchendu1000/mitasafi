@@ -26,6 +26,7 @@
  *   a Reply-To aimed at a mailbox that actually receives.
  */
 
+import { MAIL_DOMAIN, SUPPORT_EMAIL } from "@/lib/site/urls";
 import fs from "fs";
 import path from "path";
 
@@ -188,11 +189,7 @@ describe("transactional email is replyable", () => {
    */
   const EXPECTED_SITES = [
     ["src/lib/email/booking-emails.ts", "FROM_ADDRESS"],
-    // sendSearchAlertNotification, and sendOperationalAlert -- the erasure
-    // queue watchdog. Both send as alerts@; the second goes to the operators
-    // rather than to a user, which is why it is a separate function and not a
-    // parameter on the first.
-    ["src/lib/email/index.ts", "MAIL_FROM.alerts"],
+    // sendOperationalAlert, including the erasure queue watchdog.
     ["src/lib/email/index.ts", "MAIL_FROM.alerts"],
     // sendInquiryNotification.
     ["src/lib/email/index.ts", "MAIL_FROM.notifications"],
@@ -258,8 +255,6 @@ describe("transactional email is replyable", () => {
 
 describe("the reply-to constant resolves to a real mailbox", () => {
   it("SUPPORT_EMAIL is on the Resend-verified mail domain", () => {
-    const { SUPPORT_EMAIL, MAIL_DOMAIN } =
-      require("@/lib/site/urls") as typeof import("@/lib/site/urls");
     // The literal value of MAIL_DOMAIN is pinned in site-domain.test.ts, which
     // owns that fact; asserting it again here would hardcode the domain in a
     // second place, which is the very thing that test forbids.

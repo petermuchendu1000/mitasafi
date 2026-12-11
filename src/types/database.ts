@@ -5797,6 +5797,9 @@ export type Database = {
         Row: {
           areas: string[] | null;
           available_now: boolean | null;
+          has_tour: boolean;
+          search_query: string | null;
+          browse_filters: Json | null;
           bedrooms_max: number | null;
           bedrooms_min: number | null;
           city: string | null;
@@ -5805,7 +5808,15 @@ export type Database = {
           frequency: string | null;
           id: string;
           is_active: boolean | null;
+          email_confirmed_at: string | null;
+          sms_confirmed_at: string | null;
           last_notified_at: string | null;
+          last_sms_notified_at: string | null;
+          last_email_sent_at: string | null;
+          last_sms_sent_at: string | null;
+          last_sent_at: string | null;
+          email_delivery_needs_review: boolean;
+          sms_delivery_needs_review: boolean;
           matches_count: number | null;
           name: string | null;
           notify_email: boolean | null;
@@ -5825,6 +5836,9 @@ export type Database = {
         Insert: {
           areas?: string[] | null;
           available_now?: boolean | null;
+          has_tour?: boolean;
+          search_query?: string | null;
+          browse_filters?: Json | null;
           bedrooms_max?: number | null;
           bedrooms_min?: number | null;
           city?: string | null;
@@ -5833,7 +5847,15 @@ export type Database = {
           frequency?: string | null;
           id?: string;
           is_active?: boolean | null;
+          email_confirmed_at?: string | null;
+          sms_confirmed_at?: string | null;
           last_notified_at?: string | null;
+          last_sms_notified_at?: string | null;
+          last_email_sent_at?: string | null;
+          last_sms_sent_at?: string | null;
+          last_sent_at?: string | null;
+          email_delivery_needs_review?: boolean;
+          sms_delivery_needs_review?: boolean;
           matches_count?: number | null;
           name?: string | null;
           notify_email?: boolean | null;
@@ -5853,6 +5875,9 @@ export type Database = {
         Update: {
           areas?: string[] | null;
           available_now?: boolean | null;
+          has_tour?: boolean;
+          search_query?: string | null;
+          browse_filters?: Json | null;
           bedrooms_max?: number | null;
           bedrooms_min?: number | null;
           city?: string | null;
@@ -5861,7 +5886,15 @@ export type Database = {
           frequency?: string | null;
           id?: string;
           is_active?: boolean | null;
+          email_confirmed_at?: string | null;
+          sms_confirmed_at?: string | null;
           last_notified_at?: string | null;
+          last_sms_notified_at?: string | null;
+          last_email_sent_at?: string | null;
+          last_sms_sent_at?: string | null;
+          last_sent_at?: string | null;
+          email_delivery_needs_review?: boolean;
+          sms_delivery_needs_review?: boolean;
           matches_count?: number | null;
           name?: string | null;
           notify_email?: boolean | null;
@@ -8139,6 +8172,34 @@ export type Database = {
       };
     };
     Functions: {
+      create_search_alert: {
+        Args: { p_alert: Json; p_actor_id?: string };
+        Returns: Json;
+      };
+      request_search_alert_confirmation: {
+        Args: { p_alert_id: string; p_actor_id: string };
+        Returns: Json;
+      };
+      apply_search_alert_action: {
+        Args: { p_alert_id: string; p_action: string; p_expected_email?: string };
+        Returns: Json;
+      };
+      reserve_search_alert_digest: {
+        Args: { p_alert_id: string; p_channel: string; p_expected_cursor: string | null; p_next_cursor: string; p_payload: Json };
+        Returns: Json;
+      };
+      claim_search_alert_digest: {
+        Args: { p_frequency: string; p_channels: string[]; p_limit: number };
+        Returns: Json;
+      };
+      begin_search_alert_digest: {
+        Args: { p_id: string; p_lease_token: string };
+        Returns: Json;
+      };
+      finish_search_alert_digest: {
+        Args: { p_id: string; p_lease_token: string; p_outcome: string };
+        Returns: Json;
+      };
       submit_public_contact: {
         Args: { p_submission_id: string; p_topic: string; p_name: string; p_email: string; p_message: string };
         Returns: Json;
