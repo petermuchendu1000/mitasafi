@@ -25,6 +25,7 @@ const envelope = z.object({
 export async function openPalplussDepositRefundRead(
   apiKey: string,
   fetcher: typeof fetch,
+  expectedKeyId?: string,
 ) {
   if (!/^[A-Za-z0-9._-]{20,200}$/.test(apiKey)) return null;
   const signal = AbortSignal.timeout(timeoutMs);
@@ -64,7 +65,8 @@ export async function openPalplussDepositRefundRead(
   }
 
   const initial = readKey.safeParse(await get("/api-key"));
-  if (!initial.success) return null;
+  if (!initial.success || (expectedKeyId && initial.data.id !== expectedKeyId))
+    return null;
 
   return {
     get,

@@ -45,7 +45,7 @@ export interface PalplussStkTransaction {
   providerCheckoutId: string | null;
 }
 
-function signingKey(secret: string) {
+export function decodePalplussWebhookSecret(secret: string) {
   const encoded = secret.startsWith("whsec_") ? secret.slice(6) : "";
   if (!/^[A-Za-z0-9+/]+={0,2}$/.test(encoded) || encoded.length % 4 === 1)
     return null;
@@ -61,7 +61,7 @@ export function getPalplussCollectionConfig(): PalplussCollectionConfig | null {
   const webhookSecret = process.env.PALPLUSS_WEBHOOK_SECRET?.trim() ?? "";
   if (
     !/^pp_(live|test)_[A-Za-z0-9]+$/.test(apiKey) ||
-    !signingKey(webhookSecret)
+    !decodePalplussWebhookSecret(webhookSecret)
   )
     return null;
   const mode = process.env.PALPLUSS_MODE === "test" ? "test" : "live";
@@ -110,7 +110,7 @@ export function verifyPalplussWebhook(
   const id = headers.get("webhook-id");
   const timestamp = headers.get("webhook-timestamp");
   const signatures = headers.get("webhook-signature");
-  const key = signingKey(secret);
+  const key = decodePalplussWebhookSecret(secret);
   if (
     !id ||
     !/^[\w-]{1,160}$/.test(id) ||

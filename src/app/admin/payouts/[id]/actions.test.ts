@@ -2,17 +2,33 @@
 
 import { revalidatePath } from "next/cache";
 import { requireAdmin } from "@/lib/identity/require-admin";
+import { getProviderPayoutAccount, getProviderPayoutDispatchAccount } from "@/lib/payments/provider-payout-config";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { reviewProviderPayout } from "./actions";
+import { reviewProviderPayout, updateProviderPayoutDispatch } from "./actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
 jest.mock("@/lib/identity/require-admin", () => ({ requireAdmin: jest.fn() }));
+jest.mock("@/lib/payments/provider-payout-config", () => ({
+  getProviderPayoutAccount: jest.fn(), getProviderPayoutDispatchAccount: jest.fn(),
+}));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const id = "2465661c-ece1-4522-b832-9acdb4253c4a";
 const adminId = "31613737-ef51-49cc-b153-43da32a87e37";
 const version = "2026-12-07T10:00:00.000002+00:00";
 const rpc = jest.fn();
+const account = {
+  merchantId: "merchant", channelId: "channel", dispatchKeyId: "dispatch-key-id", readKeyId: "read-key-id",
+  dispatchApiKey: "private-dispatch-credential", readApiKey: "private-read-credential",
+};
+
+function dispatchForm(confirmed = true) {
+  const form = new FormData();
+  if (confirmed) form.set("dispatchConfirmed", "yes");
+  form.set("adminId", "some other user");
+  form.set("p_merchant_id", "untrusted merchant");
+  return form;
+}
 
 function reviewForm(action = "record_paid") {
   const form = new FormData();
@@ -30,6 +46,8 @@ beforeEach(() => {
   jest.clearAllMocks();
   jest.mocked(requireAdmin).mockResolvedValue({ userId: adminId, error: null });
   jest.mocked(createAdminClient).mockReturnValue({ rpc } as unknown as ReturnType<typeof createAdminClient>);
+  jest.mocked(getProviderPayoutDispatchAccount).mockReturnValue(account);
+  jest.mocked(getProviderPayoutAccount).mockReturnValue(account);
   rpc.mockResolvedValue({ data: "record_paid", error: null });
 });
 
@@ -81,6 +99,54 @@ test("does not forward evidence from the note form", async () => {
 
 test("surfaces a stale review and avoids misleading revalidation", async () => {
   rpc.mockResolvedValue({ data: "conflict", error: null });
+  expect(await reviewProviderPayout(id, version, reviewForm())).toMatchObject({ status: "stale" });
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+test("queues using only configured account IDs and the actual admin and payout version", async () => {
+  rpc.mockResolvedValue({ data: { outcome: "queued" }, error: null });
+  expect(await updateProviderPayoutDispatch(id, version, "queue", dispatchForm())).toMatchObject({ status: "saved" });
+  expect(rpc).toHaveBeenCalledWith("queue_provider_payout_dispatch", {
+    p_payout_id: id, p_admin_id: adminId, p_expected_updated_at: version,
+    p_merchant_id: account.merchantId, p_channel_id: account.channelId,
+    p_dispatch_key_id: account.dispatchKeyId, p_read_key_id: account.readKeyId,
+  });
+  expect(revalidatePath).toHaveBeenCalledWith("/dashboard/provider/earnings");
+});
+
+test("requires an authenticated admin, explicit confirmation and enabled dispatch before queuing", async () => {
+  await expect(updateProviderPayoutDispatch(id, version, "queue", dispatchForm(false))).resolves.toMatchObject({ status: "error" });
+  jest.mocked(getProviderPayoutDispatchAccount).mockReturnValue(null);
+  await expect(updateProviderPayoutDispatch(id, version, "queue", dispatchForm())).resolves.toMatchObject({ status: "stale" });
+  jest.mocked(requireAdmin).mockResolvedValue({ userId: null, error: "No access" });
+  await expect(updateProviderPayoutDispatch(id, version, "queue", dispatchForm())).resolves.toMatchObject({ status: "error" });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("can cancel an unstarted dispatch after sending is paused", async () => {
+  jest.mocked(getProviderPayoutDispatchAccount).mockReturnValue(null);
+  rpc.mockResolvedValue({ data: { outcome: "cancelled" }, error: null });
+  const result = await updateProviderPayoutDispatch(id, version, "cancel", dispatchForm());
+  expect(result).toMatchObject({ status: "saved", message: expect.stringContaining("stays reserved") });
+  expect(rpc).toHaveBeenCalledWith("cancel_provider_payout_dispatch", {
+    p_payout_id: id, p_admin_id: adminId, p_expected_updated_at: version,
+  });
+});
+
+test("rechecks evidence without enqueueing a new transfer when sending is paused", async () => {
+  jest.mocked(getProviderPayoutDispatchAccount).mockReturnValue(null);
+  rpc.mockResolvedValue({ data: { outcome: "queued" }, error: null });
+  expect(await updateProviderPayoutDispatch(id, version, "recheck", dispatchForm(false))).toMatchObject({ status: "saved" });
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("request_provider_payout_recheck", {
+    p_payout_id: id, p_admin_id: adminId, p_expected_updated_at: version,
+  });
+});
+
+test("does not confirm a stale dispatch or an attempted manual action on an automated payout", async () => {
+  rpc.mockResolvedValueOnce({ data: { outcome: "stale" }, error: null });
+  expect(await updateProviderPayoutDispatch(id, version, "cancel", dispatchForm())).toMatchObject({ status: "stale" });
+  rpc.mockResolvedValueOnce({ data: null, error: { code: "55000" } });
   expect(await reviewProviderPayout(id, version, reviewForm())).toMatchObject({ status: "stale" });
   expect(revalidatePath).not.toHaveBeenCalled();
 });

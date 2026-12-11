@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { requireAdmin } from "@/lib/identity/require-admin";
+import { getProviderPayoutAccount, getProviderPayoutDispatchAccount } from "@/lib/payments/provider-payout-config";
 import { sanitizeUUID } from "@/lib/security/sanitize";
 import { createAdminClient } from "@/lib/supabase/admin";
 
@@ -14,6 +15,8 @@ export type PayoutReviewState = {
   status: "idle" | "saved" | "stale" | "error";
   message: string;
 };
+const dispatchActions = z.enum(["queue", "cancel", "recheck"]);
+export type PayoutDispatchAction = z.infer<typeof dispatchActions>;
 
 const messages = {
   add_note: "Note saved.",
@@ -91,6 +94,9 @@ export async function reviewProviderPayout(
       p_statement_confirmed: financial && confirmed,
     });
     if (error) {
+      if (error.code === "55000") {
+        return { status: "stale", message: "PalPluss is handling this payout. Reload it to check the latest status." };
+      }
       console.error("[Admin payouts] Review write failed", error.code);
       return fail(saveError);
     }
@@ -120,5 +126,80 @@ export async function reviewProviderPayout(
   } catch (error) {
     console.error("[Admin payouts] Review unavailable", error instanceof Error ? error.name : "Unknown");
     return fail(saveError);
+  }
+}
+
+export async function updateProviderPayoutDispatch(
+  payoutId: string,
+  version: string,
+  action: PayoutDispatchAction,
+  form: FormData,
+): Promise<PayoutReviewState> {
+  const unavailable: PayoutReviewState = {
+    status: "stale",
+    message: "We couldn’t confirm the update. Reload this payout to check its status.",
+  };
+  const id = sanitizeUUID(payoutId);
+  if (!id || !requestVersion.safeParse(version).success || !dispatchActions.safeParse(action).success) return unavailable;
+  if (action !== "recheck" && form.get("dispatchConfirmed") !== "yes") {
+    return { status: "error", message: "Confirm the update before continuing." };
+  }
+
+  try {
+    const { userId, error: authError } = await requireAdmin();
+    if (authError || !userId) {
+      return { status: "error", message: "Your admin session couldn’t be verified. Sign in again." };
+    }
+    const args = { p_payout_id: id, p_admin_id: userId, p_expected_updated_at: version };
+    const account = action === "queue" ? getProviderPayoutDispatchAccount() : null;
+    if (action === "queue" && !account) {
+      return { status: "stale", message: "Automatic payouts are paused. Reload this payout to find available actions." };
+    }
+    if (action === "recheck" && !getProviderPayoutAccount()) {
+      return { status: "stale", message: "PalPluss status checks are paused. Reload this payout to find available actions." };
+    }
+    const admin = createAdminClient();
+    const { data, error } = account
+      ? await admin.rpc("queue_provider_payout_dispatch", {
+        ...args,
+        p_merchant_id: account.merchantId,
+        p_channel_id: account.channelId,
+        p_dispatch_key_id: account.dispatchKeyId,
+        p_read_key_id: account.readKeyId,
+      })
+      : action === "cancel"
+        ? await admin.rpc("cancel_provider_payout_dispatch", args)
+        : await admin.rpc("request_provider_payout_recheck", args);
+    if (error) {
+      console.error("[Admin payouts] Dispatch update failed", error.code);
+      return unavailable;
+    }
+    const result = z.object({ outcome: z.string() }).safeParse(data);
+    if (!result.success) return unavailable;
+    const { outcome } = result.data;
+    if (outcome === (action === "cancel" ? "cancelled" : "queued")) {
+      revalidatePath("/admin/payouts");
+      revalidatePath(`/admin/payouts/${id}`);
+      revalidatePath("/dashboard/provider/earnings");
+      revalidatePath("/dashboard/provider/earnings/payout");
+      return {
+        status: "saved",
+        message: {
+          queue: "Payout queued. Check here for the PalPluss approval step.",
+          cancel: "Automatic transfer stopped. The amount stays reserved for review.",
+          recheck: "PalPluss status check queued.",
+        }[action],
+      };
+    }
+    if (outcome === "stale" || outcome === "already_queued") {
+      return { status: "stale", message: "This payout changed. Reload it to see what you can do next." };
+    }
+    if (outcome === "not_eligible") {
+      return { status: "stale", message: "This payout needs manual review. Reload it to see its status." };
+    }
+    return unavailable;
+  } catch (error) {
+    console.error("[Admin payouts] Dispatch unavailable", error instanceof Error ? error.name : "Unknown");
+    return unavailable;
   }
 }

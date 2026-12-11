@@ -77,6 +77,8 @@ function mockDetail(
   payout: object,
   ledger = Response.json([debit]),
   history = Response.json([]),
+  dispatch = Response.json({ state: null, reference: null, last_four: null, updated_at: timestamp,
+    can_queue: false, can_cancel: false, can_recheck: false }),
 ) {
   return mockPostgrest(({ url }) => {
     switch (url.pathname) {
@@ -86,6 +88,8 @@ function mockDetail(
         return ledger;
       case "/rest/v1/audit_log":
         return history;
+      case "/rest/v1/rpc/get_provider_payout_dispatch":
+        return dispatch;
       default:
         throw new Error("Unexpected request");
     }
@@ -174,6 +178,7 @@ it("supports canonical exact references and UUIDs while keeping legacy destinati
     reference: providerId.toUpperCase(),
   });
   await listAdminPayouts({ ...filters, reference: "po-abcdef123456" });
+  await listAdminPayouts({ ...filters, reference: `PW-${payoutId}` });
 
   expect(result).toMatchObject({
     data: [{ id: payoutId, providerId, amount: 2400, reference: null }],
@@ -191,6 +196,7 @@ it("supports canonical exact references and UUIDs while keeping legacy destinati
     "mpesa_conversation_id.eq.po-abcdef123456",
   );
   expect(requests[1].url.searchParams.get("or")).not.toContain("mpesa_phone");
+  expect(requests[2].url.searchParams.get("or")).toContain(`id.eq.${payoutId}`);
 });
 
 it("preserves a filtered total when a later page has emptied", async () => {
@@ -322,4 +328,17 @@ it("distinguishes no wallet entry, unreversed funds, and an unavailable wallet r
   } finally {
     error.mockRestore();
   }
+});
+
+it("reports gateway approval without legacy-transfer warnings or unsafe gateway fields", async () => {
+  const reference = `PW-${payoutId}`;
+  const approvalId = "5e463d2d-bfb6-4d28-a44c-cf1a202ef345";
+  mockDetail({ ...detailRow, status: "processing" }, Response.json([debit]), Response.json([]), Response.json({
+    state: "pending_approval", reference, last_four: "5678", updated_at: timestamp,
+    can_queue: false, can_cancel: false, can_recheck: false, approval_id: approvalId,
+    redirect_url: "https://example.test/access", wallet_phone: "254712345678",
+  }));
+  const result = await getAdminPayoutDetail(payoutId);
+  expect(result).toMatchObject({ kind: "found", dispatch: { state: "pending_approval", reference, approval_id: approvalId }, issues: [] });
+  expect(JSON.stringify(result)).not.toMatch(/wallet_phone|redirect_url|254712345678|example\.test/);
 });

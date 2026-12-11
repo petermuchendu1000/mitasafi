@@ -11,6 +11,7 @@ import {
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getCachedProviderId } from "@/lib/cache/queries";
 import { minimumPayout } from "@/lib/payments/payout";
+import { providerDispatchCopy } from "@/lib/payments/provider-payout-status";
 import { formatVisitDateTime } from "@/lib/booking-time";
 import {
   getProviderEarnings,
@@ -51,6 +52,14 @@ const statuses = {
   cancelled: "Cancelled",
   refunded: "Refunded",
 };
+const payoutStatuses = {
+  completed: "Completed",
+  pending: "Requested",
+  processing: "In progress",
+  failed: "Unsuccessful",
+  cancelled: "Closed",
+  refunded: "Refunded",
+};
 
 function money(amount: number | null) {
   return amount == null
@@ -72,7 +81,15 @@ function Transaction({ tx }: { tx: EarningsTransaction }) {
   const payment = tx.type === "payment";
   const Icon = payment ? ArrowDownLeft : ArrowUpRight;
   const date = formatVisitDateTime(tx.createdAt);
-  const settled = tx.status === "completed";
+  const settled = tx.status === "completed" || tx.dispatchState === "paid";
+  const open = tx.status === "pending" || tx.status === "processing";
+  const dispatch = tx.dispatchState && (open || tx.dispatchState === "paid" || tx.dispatchState === "returned")
+    ? providerDispatchCopy[tx.dispatchState]
+    : null;
+  const status = payment ? statuses[tx.status] : tx.walletReturned
+    ? "Returned to wallet"
+    : dispatch?.label ?? payoutStatuses[tx.status];
+  const statusTone = tx.walletReturned || tx.dispatchState === "returned" ? "returned" : settled ? "completed" : tx.status;
   const amount = settled
     ? (payment && tx.amount > 0 ? "+" : "") + money(tx.amount)
     : money(Math.abs(tx.amount));
@@ -85,6 +102,7 @@ function Transaction({ tx }: { tx: EarningsTransaction }) {
         </p>
         <p className={styles.detail}>
           {methods[tx.method] ?? tx.method}
+          {tx.destinationLastFour && ` ending in ${tx.destinationLastFour}`}
           {date && (
             <>
               {" "}
@@ -92,7 +110,9 @@ function Transaction({ tx }: { tx: EarningsTransaction }) {
             </>
           )}
         </p>
-        {tx.reference && <p className={styles.detail}>Ref. {tx.reference}</p>}
+        {tx.reference && <p className={styles.detail}>{payment ? "Ref." : "Payout ref."} {tx.reference}</p>}
+        {tx.receipt && <p className={styles.detail}>M-Pesa receipt {tx.receipt}</p>}
+        {dispatch?.detail && !tx.walletReturned && <p className={styles.detail}>{dispatch.detail}</p>}
         {tx.platformFee != null && tx.platformFee > 0 && (
           <p className={styles.detail}>Fee deducted {money(tx.platformFee)}</p>
         )}
@@ -110,8 +130,8 @@ function Transaction({ tx }: { tx: EarningsTransaction }) {
         <p className={styles.amount} data-credit={payment && settled}>
           {amount}
         </p>
-        <p className={styles.status} data-status={tx.status}>
-          {tx.walletReturned ? "Returned to wallet" : statuses[tx.status] ?? tx.status}
+        <p className={styles.status} data-status={statusTone}>
+          {status}
         </p>
       </div>
     </li>

@@ -74,7 +74,7 @@ export default async function AdminPayoutsPage({ searchParams }: {
         <p id="payout-search-hint" className={invalidReference ? styles.error : styles.hint}>
           {invalidReference
             ? "Enter one complete reference using letters, numbers, hyphens or underscores."
-            : "Use a payout reference, M-Pesa receipt, payout ID or provider ID."}
+            : "Use a payout or PalPluss reference, M-Pesa receipt, payout ID or provider ID."}
         </p>
         {(reference || invalidReference) && (
           <Link className={styles.inlineLink} href={payoutHref(status)} prefetch={false}>Clear search</Link>

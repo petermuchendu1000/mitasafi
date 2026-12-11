@@ -38,6 +38,19 @@ const refusal = z.object({
   error: z.object({ code: z.string() }),
   livemode: z.literal(true).optional(),
 });
+const directRejection = refusal
+  .extend({
+    requestId: refundEvidenceId,
+    data: z.null().optional(),
+    error: z
+      .object({
+        code: z.string(),
+        message: z.string().min(1).max(1_000),
+        details: z.object({}).strict().nullish(),
+      })
+      .strict(),
+  })
+  .strict();
 const noDebit = new Map<number, string[]>([
   [400, ["INVALID_PHONE"]],
   [402, ["INSUFFICIENT_SERVICE_BALANCE"]],
@@ -54,6 +67,11 @@ const noDebit = new Map<number, string[]>([
   [409, ["INSUFFICIENT_FUNDS"]],
   [429, ["B2C_PAYOUT_COOLDOWN"]],
 ]);
+const explicitNonExecution = new Map([
+  [400, "INVALID_PHONE"],
+  [402, "INSUFFICIENT_SERVICE_BALANCE"],
+  [403, "KYC_NOT_VERIFIED"],
+]);
 const acceptance = z.object({
   status: z.literal("PENDING_APPROVAL"),
   approvalId: refundEvidenceId,
@@ -68,6 +86,8 @@ const transaction = z.object({
   currency: z.literal("KES"),
   reference: z.string(),
   phone: refundEvidencePhone.optional(),
+  channelId: z.unknown(),
+  channel_id: z.unknown(),
   livemode: z.literal(true).optional(),
 });
 const approval = z.object({
@@ -83,17 +103,54 @@ const approval = z.object({
   ]),
   amount: refundEvidenceAmount,
   result: z.unknown(),
+  executedAt: z.unknown(),
+  executed_at: z.unknown(),
   livemode: z.literal(true).optional(),
 });
 
 export type RefundDispatchResult =
   | { outcome: "submitted" | "pending_approval"; providerId: string }
-  | { outcome: "blocked" | "review" | "deferred" };
+  | { outcome: "blocked" }
+  | { outcome: "review" | "deferred" };
 
 type RefundRequest = { reference: string; amount: number; phone?: string };
 
-export function palplussRefundDispatcher(
+export type PalplussApprovalNotSent = {
+  merchant_id: string;
+  approval_id: string;
+  action: "PAYOUT";
+  status: "REJECTED" | "EXPIRED";
+  amount: number;
+  executed_at: null;
+  result: null;
+};
+
+type ApprovalResult =
+  | RefundDispatchResult
+  | { outcome: "not_sent"; proof: PalplussApprovalNotSent };
+
+type SubmitResult =
+  | RefundDispatchResult
+  | {
+      outcome: "not_sent";
+      proof: {
+        source: "gateway_rejection";
+        merchant_id: string;
+        channel_id: string;
+        reference: string;
+        amount: number;
+        status: number;
+        code: string;
+      };
+    };
+
+export function palplussB2cDispatcher(
   account: DepositRefundDispatchAccount,
+  {
+    description,
+    bindChannel = false,
+    callbackUrl,
+  }: { description: string; bindChannel?: boolean; callbackUrl?: string },
   fetcher = fetch,
 ) {
   const credentials = `Basic ${Buffer.from(`${account.apiKey}:`).toString("base64")}`;
@@ -133,7 +190,15 @@ export function palplussRefundDispatcher(
       return payout &&
         rejected.success &&
         noDebit.get(response.status)?.includes(rejected.data.error.code)
-        ? { status: response.status, blocked: true as const }
+        ? {
+            status: response.status,
+            rejection: rejected.data.error.code,
+            explicitlyUnsent:
+              bindChannel &&
+              explicitNonExecution.get(response.status) ===
+                rejected.data.error.code &&
+              directRejection.safeParse(payload).success,
+          }
         : null;
     } catch {
       return null;
@@ -173,20 +238,76 @@ export function palplussRefundDispatcher(
       result.data.tenantId !== account.merchantId ||
       result.data.reference !== expected.reference ||
       result.data.amount !== expected.amount ||
+      (bindChannel &&
+        [result.data.channelId, result.data.channel_id].some(
+          (value) => value != null && value !== account.channelId,
+        )) ||
       (expected.phone !== undefined && result.data.phone !== expected.phone)
     )
       return { outcome: "review" };
     return { outcome: "submitted", providerId: result.data.transactionId };
   }
 
+  async function checkApproval(
+    approvalId: string,
+    expected: RefundRequest,
+  ): Promise<ApprovalResult> {
+    if (!(await verifyMerchant(false))) return { outcome: "deferred" };
+    const response = await request(`/approvals/${approvalId}`);
+    if (!response) return { outcome: "deferred" };
+    const result = approval.safeParse(response.data);
+    if (
+      !result.success ||
+      result.data.id !== approvalId ||
+      result.data.amount !== expected.amount
+    )
+      return { outcome: "review" };
+    switch (result.data.status) {
+      case "PENDING_APPROVAL":
+      case "APPROVED":
+        return { outcome: "deferred" };
+      case "REJECTED":
+      case "EXPIRED":
+        if (
+          result.data.executedAt === null &&
+          result.data.executed_at == null &&
+          result.data.result === null
+        )
+          return {
+            outcome: "not_sent",
+            proof: {
+              merchant_id: account.merchantId,
+              approval_id: approvalId,
+              action: "PAYOUT",
+              status: result.data.status,
+              amount: expected.amount,
+              executed_at: null,
+              result: null,
+            },
+          };
+        return { outcome: "blocked" };
+      case "EXECUTED": {
+        const nested = envelope.safeParse(result.data.result);
+        return submitted(
+          nested.success ? nested.data.data : result.data.result,
+          expected,
+        );
+      }
+      default:
+        return { outcome: "review" };
+    }
+  }
+
   return {
     async prepare(
       expected: RefundRequest,
+      earliestAt?: string,
     ): Promise<"ready" | "review" | "deferred"> {
       if (!(await verifyMerchant(true))) return "deferred";
       const scan = await scanPalplussRefundReference(
         async (path) => (await request(path))?.data,
         { ...expected, merchantId: account.merchantId },
+        earliestAt,
       );
       if (scan.state === "unavailable") return "deferred";
       if (scan.state !== "not_found") return "review";
@@ -195,7 +316,7 @@ export function palplussRefundDispatcher(
     async submit(
       authorizationId: string,
       payout: Required<RefundRequest>,
-    ): Promise<RefundDispatchResult> {
+    ): Promise<SubmitResult> {
       const response = await request("/b2c/payouts", {
         key: authorizationId,
         body: JSON.stringify({
@@ -203,10 +324,27 @@ export function palplussRefundDispatcher(
           phone: payout.phone,
           currency: "KES",
           reference: payout.reference,
-          description: "Security deposit refund",
+          description,
+          ...(bindChannel && { channelId: account.channelId }),
+          ...(callbackUrl && { callbackUrl }),
         }),
       });
-      if (response?.blocked) return { outcome: "blocked" };
+      if (response?.rejection) {
+        if (response.explicitlyUnsent)
+          return {
+            outcome: "not_sent",
+            proof: {
+              source: "gateway_rejection",
+              merchant_id: account.merchantId,
+              channel_id: account.channelId,
+              reference: payout.reference,
+              amount: payout.amount,
+              status: response.status,
+              code: response.rejection,
+            },
+          };
+        return { outcome: "blocked" };
+      }
       if (response?.status === 202) {
         const accepted = acceptance.safeParse(response.data);
         if (accepted.success)
@@ -220,37 +358,34 @@ export function palplussRefundDispatcher(
       // request was accepted. The worker never submits this reference again.
       return { outcome: "review" };
     },
+    checkApproval,
     async poll(
       approvalId: string,
       expected: RefundRequest,
     ): Promise<RefundDispatchResult> {
-      if (!(await verifyMerchant(false))) return { outcome: "deferred" };
-      const response = await request(`/approvals/${approvalId}`);
-      if (!response) return { outcome: "deferred" };
-      const result = approval.safeParse(response.data);
-      if (
-        !result.success ||
-        result.data.id !== approvalId ||
-        result.data.amount !== expected.amount
-      )
-        return { outcome: "review" };
-      switch (result.data.status) {
-        case "PENDING_APPROVAL":
-        case "APPROVED":
-          return { outcome: "deferred" };
-        case "REJECTED":
-        case "EXPIRED":
-          return { outcome: "blocked" };
-        case "EXECUTED": {
-          const nested = envelope.safeParse(result.data.result);
-          return submitted(
-            nested.success ? nested.data.data : result.data.result,
-            expected,
-          );
-        }
-        default:
-          return { outcome: "review" };
-      }
+      const result = await checkApproval(approvalId, expected);
+      return result.outcome === "not_sent" ? { outcome: "blocked" } : result;
+    },
+  };
+}
+
+export function palplussRefundDispatcher(
+  account: DepositRefundDispatchAccount,
+  fetcher = fetch,
+) {
+  const gateway = palplussB2cDispatcher(
+    account,
+    { description: "Security deposit refund" },
+    fetcher,
+  );
+  return {
+    ...gateway,
+    async submit(
+      authorizationId: string,
+      payout: Required<RefundRequest>,
+    ): Promise<RefundDispatchResult> {
+      const result = await gateway.submit(authorizationId, payout);
+      return result.outcome === "not_sent" ? { outcome: "blocked" } : result;
     },
   };
 }

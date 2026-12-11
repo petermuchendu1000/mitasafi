@@ -3,6 +3,8 @@ import Link from "next/link";
 import { notFound } from "next/navigation";
 import { ArrowLeft, ArrowRight, TriangleAlert } from "lucide-react";
 import { auditHref } from "../../audit/audit-view";
+import { getProviderPayoutAccount, getProviderPayoutDispatchAccount } from "@/lib/payments/provider-payout-config";
+import { adminDispatchCopy } from "@/lib/payments/provider-payout-status";
 import {
   getAdminPayoutDetail,
   parseAdminPayoutPage,
@@ -18,6 +20,7 @@ import {
   type PayoutQueueParams,
 } from "../payout-view";
 import styles from "../payouts.module.css";
+import { PayoutDispatchForm } from "./PayoutDispatchForm";
 import { PayoutReviewForm, type PayoutReviewOption } from "./PayoutReviewForm";
 
 export const metadata: Metadata = { title: "Payout details | MitaSafi Admin" };
@@ -32,6 +35,13 @@ const historyLabels: Record<string, string> = {
   provider_payout_review_clear_flag: "Review flag cleared",
   provider_payout_review_record_paid: "Recorded as paid",
   provider_payout_review_record_no_transfer: "Closed and returned to wallet",
+  provider_payout_dispatch_queued: "Queued for PalPluss",
+  provider_payout_dispatch_cancelled: "Stopped before sending",
+  provider_payout_dispatch_started: "Started PalPluss request",
+  provider_payout_dispatch_updated: "PalPluss status checked",
+  provider_payout_dispatch_recheck_requested: "PalPluss recheck requested",
+  provider_payout_dispatch_paid: "M-Pesa transfer confirmed",
+  provider_payout_dispatch_returned: "Restored to wallet",
 };
 
 export default async function AdminPayoutDetailPage({ params, searchParams }: {
@@ -61,16 +71,28 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
     </section>
   );
 
-  const { payout, ledger, issues, history } = detail;
+  const { payout, ledger, issues, history, dispatch } = detail;
   const isOpen = payout.status === "pending" || payout.status === "processing";
+  const dispatchState = dispatch?.state;
+  const dispatchCopy = dispatchState ? adminDispatchCopy[dispatchState] : null;
+  const approvalLink = dispatchState === "pending_approval" && dispatch?.approval_id
+    ? `https://console.palpluss.com/approvals?request=${encodeURIComponent(dispatch.approval_id)}`
+    : null;
+  const automatic = !!dispatchState && dispatchState !== "blocked" && dispatchState !== "cancelled";
+  const manualAllowed = !!dispatch && !automatic;
+  const canQueue = dispatch?.can_queue && !!getProviderPayoutDispatchAccount();
+  const canRecheck = dispatch?.can_recheck && !!getProviderPayoutAccount();
+  const dispatchAction = canQueue ? "queue" : dispatch?.can_cancel ? "cancel" : canRecheck ? "recheck" : null;
   const canRecord = isOpen && payout.method === "mpesa" && payout.currency === "KES" &&
-    !!payout.destinationLastFour && ledger?.debit?.matches && !ledger.reversal;
+    !!payout.destinationLastFour && ledger?.debit?.matches && !ledger.reversal && manualAllowed;
   const canReturn = canRecord && !payout.hasRecordedReceipt && !payout.hasTransferReference &&
     !payout.processedAt && payout.providerErased === false;
   const options: PayoutReviewOption[] = [{ value: "add_note", label: "Add a note" }];
-  options.push(payout.reviewRequired
-    ? { value: "clear_flag", label: "Clear review flag" }
-    : { value: "flag_for_review", label: "Flag for follow-up" });
+  if (dispatch && dispatchState !== "review") {
+    options.push(payout.reviewRequired
+      ? { value: "clear_flag", label: "Clear review flag" }
+      : { value: "flag_for_review", label: "Flag for follow-up" });
+  }
   if (canRecord) options.push({ value: "record_paid", label: "Record a completed transfer" });
   if (canReturn) options.push({ value: "record_no_transfer", label: "Close and return to wallet" });
 
@@ -92,11 +114,15 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
           <p className={styles.kicker}>Payout amount</p>
           <p className={styles.total}>{formatPayoutValue(payout.amount, payout.currency)}</p>
         </div>
+        <p className={styles.destination}>{method}{payout.destinationLastFour && ` ending in ${payout.destinationLastFour}`}</p>
         <div className={styles.summaryStatus}>
-          <span className={styles.status} data-status={payout.status}>{payoutStatusLabel(payout.status)}</span>
+          <span className={styles.status} data-status={payout.status}>
+            {dispatchCopy && (isOpen || dispatchState === "paid" || dispatchState === "returned")
+              ? dispatchCopy.label
+              : payoutStatusLabel(payout.status)}
+          </span>
           {payout.reviewRequired && <span className={styles.flag}>Flagged</span>}
         </div>
-        <p className={styles.destination}>{method}{payout.destinationLastFour && ` ending in ${payout.destinationLastFour}`}</p>
       </div>
 
       {issues.length > 0 && (
@@ -107,6 +133,39 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
             <ul>{issues.map((issue) => <li key={issue}>{issue}</li>)}</ul>
           </div>
         </aside>
+      )}
+
+      {payout.method === "mpesa" && (isOpen || dispatchState === "paid" || dispatchState === "returned") && (
+        <section className={`${styles.panel} ${styles.dispatchPanel}`} aria-labelledby="payout-dispatch-title">
+          <h2 id="payout-dispatch-title">Automatic M-Pesa transfer</h2>
+          {dispatchCopy && dispatch ? <>
+            <p className={styles.hint}>{dispatchCopy.next}</p>
+            {dispatch.can_recheck && !canRecheck && <p className={styles.error}>PalPluss status checks are paused.</p>}
+            {dispatch.reference && <dl className={styles.fields}>
+              <div><dt>PalPluss reference</dt><dd>{dispatch.reference}</dd></div>
+            </dl>}
+            <div className={styles.dispatchLinks}>
+              {approvalLink && <a className={styles.inlineLink} href={approvalLink} target="_blank" rel="noopener noreferrer">
+                Open PalPluss approval <ArrowRight size={16} aria-hidden="true" />
+              </a>}
+              {!dispatch.can_cancel && isOpen && (
+                <a className={styles.inlineLink} href={detailHref}>Refresh payout status</a>
+              )}
+            </div>
+          </> : !dispatch ? (
+            <p className={styles.error}>Couldn’t load the transfer status. <a href={detailHref}>Reload payout</a> before recording a transfer.</p>
+          ) : canQueue ? (
+            <p className={styles.hint}>Queue this payout for approval in PalPluss. The amount stays reserved.</p>
+          ) : (
+            <p className={styles.hint}>{dispatch.can_queue
+              ? "Automatic transfers are paused. Use the review actions for this payout."
+              : "This request needs manual review. Check the transfer and wallet records below."}</p>
+          )}
+          {dispatch && dispatchAction && (
+            <PayoutDispatchForm key={`${dispatch.updated_at}-${dispatchAction}`}
+              id={payout.id} version={dispatch.updated_at} mode={dispatchAction} reloadHref={detailHref} />
+          )}
+        </section>
       )}
 
       <div className={styles.caseGrid}>
@@ -120,7 +179,7 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
               {payout.conversationId && <div><dt>M-Pesa conversation ID</dt><dd>{payout.conversationId}</dd></div>}
               {payout.originatorId && <div><dt>M-Pesa originator ID</dt><dd>{payout.originatorId}</dd></div>}
               <div><dt>Requested</dt><dd><PayoutTime value={payout.requestedAt} /></dd></div>
-              {(payout.approvedAt || payout.approverName) && <div><dt>Approved</dt><dd>
+              {(payout.approvedAt || payout.approverName) && <div><dt>{automatic ? "Queued by admin" : "Approved by admin"}</dt><dd>
                 <PayoutTime value={payout.approvedAt} />{payout.approverName && <span>{payout.approverName}</span>}
               </dd></div>}
               <div><dt>Outcome recorded</dt><dd><PayoutTime value={payout.processedAt} /></dd></div>
@@ -159,8 +218,13 @@ export default async function AdminPayoutDetailPage({ params, searchParams }: {
               : history.length === 0 ? <p className={styles.hint}>No review activity yet.</p>
                 : <ol className={styles.history} role="list">
                   {history.map((entry) => <li key={entry.id}>
-                    <strong>{historyLabels[entry.action] ?? "Review updated"}</strong>
-                    <p className={styles.hint}>{entry.operatorName ?? "Admin"} · <PayoutTime value={entry.createdAt} /></p>
+                    <strong>{entry.action === "provider_payout_dispatch_updated" && entry.dispatchState
+                      ? adminDispatchCopy[entry.dispatchState].label
+                      : historyLabels[entry.action] ?? "Review updated"}</strong>
+                    <p className={styles.hint}>
+                      {entry.operatorName ?? (entry.action.startsWith("provider_payout_dispatch_") ? "MitaSafi" : "Admin")}
+                      {" · "}<PayoutTime value={entry.createdAt} />
+                    </p>
                     {entry.reason && <p>{entry.reason}</p>}
                     {entry.evidenceReference && <p className={styles.hint}>Reference {entry.evidenceReference}</p>}
                   </li>)}

@@ -2,6 +2,12 @@ export function isPalplussTestReceipt(receipt?: string | null) {
   return /^TEST/i.test(receipt?.trim() ?? "");
 }
 
+/** Preserve the provider's microsecond ordering after validating an ISO timestamp. */
+export function palplussTimestampMicros(value: string) {
+  const fraction = /\.(\d+)/.exec(value)?.[1] ?? "";
+  return Date.parse(value) * 1_000 + Number(fraction.padEnd(6, "0").slice(3));
+}
+
 export async function readPalplussWireBody(
   body: ReadableStream<Uint8Array> | null,
   limit: number,

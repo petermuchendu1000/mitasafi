@@ -2,6 +2,10 @@ import "server-only";
 
 import { z } from "zod";
 import { requireAdmin } from "@/lib/identity/require-admin";
+import {
+  adminPayoutDispatchSchema, payoutMpesaReceipt, payoutRequestReference, providerPayoutDispatchReference,
+  providerPayoutDispatchState, type ProviderPayoutDispatchState,
+} from "@/lib/payments/provider-payout-status";
 import { sanitizeUUID } from "@/lib/security/sanitize";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { Database } from "@/types/database";
@@ -67,6 +71,7 @@ export type AdminPayoutHistoryItem = {
   operatorName: string | null;
   reason: string | null;
   evidenceReference: string | null;
+  dispatchState: ProviderPayoutDispatchState | null;
 };
 
 export type AdminPayoutDetail =
@@ -93,6 +98,7 @@ export type AdminPayoutDetail =
         reversal: PayoutLedgerEntry | null;
       } | null;
       history: AdminPayoutHistoryItem[] | null;
+      dispatch: z.infer<typeof adminPayoutDispatchSchema> | null;
       issues: string[];
     };
 
@@ -109,6 +115,13 @@ const reviewActions = [
   "provider_payout_review_add_note",
   "provider_payout_review_flag_for_review",
   "provider_payout_review_clear_flag",
+  "provider_payout_dispatch_queued",
+  "provider_payout_dispatch_cancelled",
+  "provider_payout_dispatch_started",
+  "provider_payout_dispatch_updated",
+  "provider_payout_dispatch_recheck_requested",
+  "provider_payout_dispatch_paid",
+  "provider_payout_dispatch_returned",
 ];
 
 export function parseAdminPayoutReference(value: unknown): string | undefined {
@@ -120,25 +133,6 @@ export function parseAdminPayoutPage(value: unknown): number {
   const page =
     typeof value === "string" && /^\d+$/.test(value) ? Number(value) : 1;
   return Number.isSafeInteger(page) && page > 0 && page <= maxPage ? page : 1;
-}
-
-function displayInternalReference(value: string | null): string | null {
-  const normalized = value?.trim().toUpperCase();
-  return normalized &&
-    /^PO-[A-F0-9]{12}$/.test(normalized) &&
-    !kenyanMobile.test(normalized.slice(3))
-    ? normalized
-    : null;
-}
-
-function displayReceipt(value: string | null): string | null {
-  const normalized = value?.trim().toUpperCase();
-  return normalized &&
-    /^[A-Z0-9]{10}$/.test(normalized) &&
-    /[A-Z]/.test(normalized) &&
-    !/\d{9}/.test(normalized)
-    ? normalized
-    : null;
 }
 
 function displayCaseReference(value: string | null): string | null {
@@ -196,7 +190,7 @@ function mapQueueItem(
     currency: row.currency,
     status: row.status,
     method: row.payout_method,
-    reference: displayInternalReference(row.reference),
+    reference: payoutRequestReference(row.reference),
     requestedAt: row.requested_at,
     reviewRequired: row.review_required,
   };
@@ -250,6 +244,8 @@ export async function listAdminPayouts(
         }
         const uuid = sanitizeUUID(reference);
         if (uuid) matches.push("id.eq." + uuid, "provider_id.eq." + uuid);
+        const dispatchPayoutId = reference.match(providerPayoutDispatchReference)?.[1];
+        if (dispatchPayoutId) matches.push("id.eq." + dispatchPayoutId);
         query.or(matches.join(","));
       }
 
@@ -289,8 +285,8 @@ export async function getAdminPayoutDetail(
   if (!id) return { kind: "missing" };
 
   try {
-    const { error: authError } = await requireAdmin();
-    if (authError) return { kind: "error" };
+    const { userId, error: authError } = await requireAdmin();
+    if (authError || !userId) return { kind: "error" };
     const admin = createAdminClient();
     const { data: row, error } = await admin
       .from("provider_payouts")
@@ -312,7 +308,7 @@ export async function getAdminPayoutDetail(
     }
     if (!row) return { kind: "missing" };
 
-    const [ledgerResponse, historyResponse] = await Promise.all([
+    const [ledgerResponse, historyResponse, dispatchResponse] = await Promise.all([
       admin
         .from("provider_wallet_ledger")
         .select("provider_id, entry_type, amount, balance_after, created_at")
@@ -322,7 +318,7 @@ export async function getAdminPayoutDetail(
       admin
         .from("audit_log")
         .select(
-          `id, action, created_at, reason:details->>reason,
+          `id, action, created_at, reason:details->>reason, dispatch_state:details->>outcome,
         evidence_reference:details->>evidence_reference, operator:profiles!audit_log_user_id_fkey(full_name)`,
         )
         .eq("entity_type", "provider_payout")
@@ -331,7 +327,14 @@ export async function getAdminPayoutDetail(
         .order("created_at", { ascending: false, nullsFirst: false })
         .order("id")
         .limit(30),
+      admin.rpc("get_provider_payout_dispatch", {
+        p_payout_id: id,
+        p_actor_id: userId,
+        p_admin: true,
+      }),
     ]);
+    const parsedDispatch = adminPayoutDispatchSchema.safeParse(dispatchResponse.data);
+    const dispatch = !dispatchResponse.error && parsedDispatch.success ? parsedDispatch.data : null;
     if (ledgerResponse.error || historyResponse.error) {
       console.error(
         "[Admin payouts] Case context incomplete",
@@ -347,7 +350,7 @@ export async function getAdminPayoutDetail(
       processedAt: row.processed_at,
       updatedAt: row.updated_at,
       reviewedAt: row.reviewed_at,
-      receipt: displayReceipt(row.mpesa_receipt_number),
+      receipt: payoutMpesaReceipt(row.mpesa_receipt_number),
       conversationId: displayDarajaId(row.mpesa_conversation_id),
       originatorId: displayDarajaId(row.mpesa_originator_id),
       hasRecordedReceipt: Boolean(row.mpesa_receipt_number?.trim()),
@@ -420,6 +423,7 @@ export async function getAdminPayoutDetail(
     if (
       payout.status === "processing" &&
       payout.method === "mpesa" &&
+      dispatch?.state === null &&
       !payout.conversationId &&
       !payout.originatorId
     ) {
@@ -432,6 +436,7 @@ export async function getAdminPayoutDetail(
       kind: "found",
       payout,
       ledger,
+      dispatch,
       issues,
       history: historyResponse.error
         ? null
@@ -441,9 +446,10 @@ export async function getAdminPayoutDetail(
             createdAt: entry.created_at,
             operatorName: entry.operator?.full_name?.trim() || null,
             reason: entry.reason,
+            dispatchState: providerPayoutDispatchState.safeParse(entry.dispatch_state).data ?? null,
             evidenceReference:
               entry.action === "provider_payout_review_record_paid"
-                ? displayReceipt(entry.evidence_reference)
+                ? payoutMpesaReceipt(entry.evidence_reference)
                 : displayCaseReference(entry.evidence_reference),
           })),
     };

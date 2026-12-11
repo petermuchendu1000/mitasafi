@@ -9270,6 +9270,96 @@ export type Database = {
           currency: string | null;
         }[];
       };
+      queue_provider_payout_dispatch: {
+        Args: {
+          p_payout_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+          p_merchant_id: string;
+          p_channel_id: string;
+          p_dispatch_key_id: string;
+          p_read_key_id: string;
+        };
+        Returns: Json;
+      };
+      cancel_provider_payout_dispatch: {
+        Args: {
+          p_payout_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+        };
+        Returns: Json;
+      };
+      request_provider_payout_recheck: {
+        Args: {
+          p_payout_id: string;
+          p_admin_id: string;
+          p_expected_updated_at: string;
+        };
+        Returns: Json;
+      };
+      get_provider_payout_dispatch: {
+        Args: { p_payout_id: string; p_actor_id: string; p_admin: boolean };
+        Returns: Json;
+      };
+      get_provider_payout_dispatches: {
+        Args: { p_payout_ids: string[]; p_actor_id: string };
+        Returns: Json;
+      };
+      claim_provider_payout_dispatch: {
+        Args: {
+          p_merchant_id: string;
+          p_channel_id: string;
+          p_dispatch_key_id: string;
+          p_read_key_id: string;
+          p_allow_dispatch?: boolean;
+          p_limit?: number;
+        };
+        Returns: Json;
+      };
+      begin_provider_payout_dispatch: {
+        Args: {
+          p_merchant_id: string;
+          p_channel_id: string;
+          p_dispatch_key_id: string;
+          p_read_key_id: string;
+          p_payout_id: string;
+          p_claim_token: string;
+        };
+        Returns: Json;
+      };
+      record_provider_payout_receipt: {
+        Args: {
+          p_payout_id: string;
+          p_merchant_id: string;
+          p_transaction_id: string;
+          p_channel_id: string | null;
+          p_amount: number;
+          p_phone: string;
+          p_receipt: string;
+          p_created_at: string;
+          p_occurred_at: string;
+        };
+        Returns: string;
+      };
+      get_provider_payout_receipt: {
+        Args: { p_payout_id: string; p_merchant_id: string; p_transaction_id: string };
+        Returns: Json;
+      };
+      finish_provider_payout_dispatch: {
+        Args: {
+          p_merchant_id: string;
+          p_channel_id: string;
+          p_dispatch_key_id: string;
+          p_read_key_id: string;
+          p_payout_id: string;
+          p_claim_token: string;
+          p_outcome: string;
+          p_provider_id?: string | null;
+          p_proof?: Json;
+        };
+        Returns: Json;
+      };
       review_provider_payout: {
         Args: {
           p_payout_id: string;

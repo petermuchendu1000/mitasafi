@@ -2,15 +2,25 @@ import { z } from "zod";
 import {
   refundEvidenceAmount,
   refundEvidenceId,
+  refundEvidenceTimestamp,
 } from "./deposit-refund-evidence";
 import {
   openPalplussDepositRefundRead,
   palplussRefundField,
 } from "./palpluss-deposit-refund-read";
 import { palplussRefundHasExplicitNullReceipt } from "./palpluss-deposit-refund-return";
+import { palplussTimestampMicros } from "./palpluss-wire";
 
 const pageLimit = 5;
 const pageSize = 100;
+const clockToleranceMicros = 2 * 60 * 1_000_000;
+const preciseTime = refundEvidenceTimestamp.refine(
+  (value) => !/\.\d{7}/.test(value),
+);
+const listTime = z.object({
+  createdAt: preciseTime.nullish(),
+  created_at: preciseTime.nullish(),
+});
 const providerReference = z.string().max(120).nullish();
 const identity = z.object({
   type: z.literal("B2C"),
@@ -26,6 +36,8 @@ const identity = z.object({
 const listRow = identity.extend({
   amount: z.number().finite(),
   currency: z.string().max(3),
+  createdAt: z.unknown(),
+  created_at: z.unknown(),
 });
 const cursor = z.string().min(1).max(512).nullish();
 const listPage = z.object({
@@ -71,13 +83,21 @@ export type PalplussDepositRefundDiscovery =
 export async function scanPalplussRefundReference(
   get: (path: `/transactions?${string}`) => Promise<unknown>,
   wanted: Pick<z.infer<typeof input>, "reference" | "merchantId" | "amount">,
+  earliestAt?: string,
 ): Promise<
   | { state: "found"; transactionId: string }
   | { state: "not_found" | "review" | "unavailable" }
 > {
+  if (earliestAt !== undefined && !preciseTime.safeParse(earliestAt).success)
+    return { state: "unavailable" };
+  const cutoff =
+    earliestAt === undefined
+      ? null
+      : palplussTimestampMicros(earliestAt) - clockToleranceMicros;
   const query = new URLSearchParams({ type: "B2C", limit: String(pageSize) });
   const seen = new Set<string>();
   let matchedId: string | null = null;
+  let lastTime = Infinity;
   let scanned = 0;
   let total: number | undefined;
 
@@ -100,6 +120,18 @@ export async function scanPalplussRefundReference(
     }
 
     for (const candidate of items) {
+      if (cutoff !== null) {
+        const timestamp = listTime.safeParse(candidate);
+        if (!timestamp.success) return { state: "unavailable" };
+        const value = palplussRefundField(
+          timestamp.data.createdAt,
+          timestamp.data.created_at,
+        );
+        if (!value) return { state: "unavailable" };
+        const created = palplussTimestampMicros(value);
+        if (created > lastTime) return { state: "unavailable" };
+        lastTime = created;
+      }
       const references = referencesOf(candidate);
       if (references.every((value) => value === undefined))
         return { state: "unavailable" };
@@ -120,14 +152,19 @@ export async function scanPalplussRefundReference(
     }
 
     const next = nextCursor === undefined ? next_cursor : nextCursor;
-    if (next === null) {
-      if (total !== undefined && scanned !== total)
+    if (
+      next !== null &&
+      (!next || seen.has(next) || (cutoff !== null && items.length === 0))
+    )
+      return { state: "unavailable" };
+    if (next === null || (cutoff !== null && lastTime < cutoff)) {
+      if (next === null && total !== undefined && scanned !== total)
         return { state: "unavailable" };
       return matchedId
         ? { state: "found", transactionId: matchedId }
         : { state: "not_found" };
     }
-    if (!next || seen.has(next)) return { state: "unavailable" };
+    if (!next) return { state: "unavailable" };
     seen.add(next);
     query.set("cursor", next);
   }

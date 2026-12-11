@@ -4,6 +4,7 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser } from "@/lib/cache/queries";
+import { getProviderPayoutDispatchAccount } from "@/lib/payments/provider-payout-config";
 import { getProviderEarnings } from "@/lib/services/payments";
 import headerStyles from "../../jobs/[id]/job-detail.module.css";
 import { PayoutForm } from "./PayoutForm";
@@ -39,6 +40,7 @@ export default async function PayoutRequestPage() {
         walletBalance={summary.walletBalance}
         pendingPayouts={summary.pendingPayouts}
         defaultPhone={user.phone || ""}
+        showAutomaticTip={!!getProviderPayoutDispatchAccount()}
       />
     </article>
   );

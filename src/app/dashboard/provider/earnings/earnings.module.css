@@ -165,6 +165,10 @@
 .status[data-status="failed"] {
   color: #b91c1c;
 }
+.status[data-status="returned"],
+.status[data-status="completed"] {
+  color: var(--brand-link);
+}
 .empty {
   color: var(--muted);
   font-size: 0.9rem;

@@ -28,10 +28,12 @@ export function PayoutForm({
   walletBalance,
   pendingPayouts,
   defaultPhone,
+  showAutomaticTip,
 }: {
   walletBalance: number | null;
   pendingPayouts: number | null;
   defaultPhone: string;
+  showAutomaticTip: boolean;
 }) {
   const [amount, setAmount] = useState("");
   const [phone, setPhone] = useState(defaultPhone);
@@ -114,7 +116,7 @@ export function PayoutForm({
         </h2>
         <p className={styles.hint}>
           {submitted
-            ? "Your request is pending. Follow its status in Earnings."
+            ? "The amount is set aside for this payout. Follow its progress in Earnings."
             : uncertainMessage}
         </p>
         {submitted && (
@@ -126,7 +128,7 @@ export function PayoutForm({
             {number && (
               <div>
                 <dt>M-Pesa number</dt>
-                <dd>{displayPayoutPhone(number)}</dd>
+                <dd>Ending in {number.slice(-4)}</dd>
               </div>
             )}
             {receipt.reference && (
@@ -205,8 +207,7 @@ export function PayoutForm({
           </div>
         </dl>
         <p className={styles.hint}>
-          The amount will be deducted from your wallet when you submit the
-          request.
+          We’ll set this amount aside when you send your request.
         </p>
         {error && (
           <p role="alert" className={styles.error}>
@@ -311,12 +312,17 @@ export function PayoutForm({
             value={phone}
             placeholder="e.g. 0712 345 678"
             aria-invalid={!!errors.phone}
-            aria-describedby={errors.phone ? "payout-phone-error" : undefined}
+            aria-describedby={errors.phone ? "payout-phone-error" : showAutomaticTip ? "payout-phone-tip" : undefined}
             onChange={(event) => {
               setPhone(event.target.value);
               setErrors({ ...errors, phone: "" });
             }}
           />
+          {showAutomaticTip && !errors.phone && (
+            <p id="payout-phone-tip" className={styles.hint}>
+              Use the verified phone number on your MitaSafi account and an amount in whole shillings for automatic processing.
+            </p>
+          )}
           {errors.phone && (
             <p id="payout-phone-error" role="alert" className={styles.error}>
               {errors.phone}

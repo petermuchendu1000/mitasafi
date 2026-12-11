@@ -9,6 +9,8 @@
 // these can be replaced with DB-derived types.
 // =============================================================================
 
+import type { ProviderPayoutDispatchState } from "@/lib/payments/provider-payout-status";
+
 // =============================================================================
 // DATABASE ENUMS
 // =============================================================================
@@ -303,6 +305,9 @@ export interface EarningsTransaction {
   bookingId: string | null;
   createdAt: string;
   walletReturned?: boolean;
+  dispatchState?: ProviderPayoutDispatchState;
+  receipt?: string | null;
+  destinationLastFour?: string;
 }
 
 /** Payout request form data. */

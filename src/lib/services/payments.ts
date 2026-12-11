@@ -29,6 +29,7 @@ import {
   startBookingPalplussCollection,
 } from "@/lib/services/palpluss-booking-collections";
 import { revalidatePath } from "next/cache";
+import { payoutMpesaReceipt, payoutRequestReference, providerPayoutDispatchesSchema } from "@/lib/payments/provider-payout-status";
 import type {
   InitiatePaymentResult,
   PaymentStatusResult,
@@ -367,8 +368,8 @@ export async function getProviderTransactions(params?: {
   error: string | null;
 }> {
   try {
-    const { providerId, error } = await getCachedProviderId();
-    if (error || !providerId) {
+    const [{ providerId, error }, { user }] = await Promise.all([getCachedProviderId(), getCachedUser()]);
+    if (error || !providerId || !user) {
       return {
         transactions: [],
         hasMore: false,
@@ -403,7 +404,7 @@ export async function getProviderTransactions(params?: {
     const payouts = admin
       .from("provider_payouts")
       .select(
-        `id, amount, status, mpesa_receipt_number, reference, created_at, payout_method,
+        `id, amount, status, mpesa_receipt_number, reference, created_at, payout_method, mpesa_phone,
          wallet_returns:provider_wallet_ledger!provider_wallet_ledger_payout_id_fkey(amount)`,
       )
       .eq("provider_id", providerId)
@@ -440,7 +441,9 @@ export async function getProviderTransactions(params?: {
         status: item.status,
         method: item.payout_method,
         platformFee: null,
-        reference: item.mpesa_receipt_number || item.reference,
+        reference: payoutRequestReference(item.reference),
+        receipt: payoutMpesaReceipt(item.mpesa_receipt_number),
+        destinationLastFour: item.mpesa_phone ? payoutPhone(item.mpesa_phone)?.slice(-4) : undefined,
         bookingId: null,
         createdAt: item.created_at,
         walletReturned: (item.status === "failed" || item.status === "cancelled") &&
@@ -456,8 +459,29 @@ export async function getProviderTransactions(params?: {
         b.id.localeCompare(a.id),
     );
 
+    const transactions = items.slice(0, historyLimit);
+    const payoutIds = transactions.filter((item) => item.type === "payout").map((item) => item.id);
+    if (payoutIds.length) {
+      const { data, error: dispatchError } = await admin.rpc("get_provider_payout_dispatches", {
+        p_payout_ids: payoutIds,
+        p_actor_id: user.id,
+      });
+      const projected = providerPayoutDispatchesSchema.safeParse(data);
+      if (!dispatchError && projected.success) {
+        const byId = new Map(projected.data.map((item) => [item.payout_id, item]));
+        for (const transaction of transactions) {
+          const dispatch = transaction.type === "payout" ? byId.get(transaction.id) : undefined;
+          if (!dispatch) continue;
+          transaction.dispatchState = dispatch.state;
+          transaction.destinationLastFour = dispatch.last_four ?? transaction.destinationLastFour;
+        }
+      } else {
+        console.error("[Payments] Payout status read failed", dispatchError?.code ?? "invalid-projection");
+      }
+    }
+
     return {
-      transactions: items.slice(0, historyLimit),
+      transactions,
       hasMore: items.length > historyLimit,
       error: null,
     };
