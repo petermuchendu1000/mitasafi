@@ -173,6 +173,7 @@ it("reads the exact secondary lease plus legacy repairs for its verified home", 
     reportId,
     oldReportId,
   ]);
+  expect(props().maintenance.map(({ supportsPhotos }) => supportsPhotos)).toEqual([true, false]);
   expect(scopes).toEqual([
     `lease_id.eq.${selectedId},lease_id.is.null`,
     `lease_id.eq.${selectedId},lease_id.is.null`,

@@ -8424,6 +8424,29 @@ export type Database = {
         };
         Returns: Json;
       };
+      list_repair_photos: {
+        Args: { p_actor_id: string; p_request_id: string };
+        Returns: Json;
+      };
+      add_repair_photo: {
+        Args: {
+          p_actor_id: string;
+          p_request_id: string;
+          p_photo_id: string;
+          p_bytes_base64: string;
+          p_width: number;
+          p_height: number;
+        };
+        Returns: Json;
+      };
+      get_repair_photo: {
+        Args: { p_actor_id: string; p_request_id: string; p_photo_id: string };
+        Returns: string | null;
+      };
+      remove_repair_photo: {
+        Args: { p_actor_id: string; p_request_id: string; p_photo_id: string };
+        Returns: Json;
+      };
       activate_landlord_rent_billing: {
         Args: { p_actor_id: string; p_first_period: string };
         Returns: Json;

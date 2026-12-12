@@ -4,6 +4,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { z } from "zod";
 import { formatShortDate } from "@/components/dashboard/landlord/MaintenanceRequestCard";
+import { RepairPhotos } from "@/components/dashboard/repair-photos";
 import { getCachedRoles } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
 import {
@@ -267,6 +268,13 @@ export default async function LandlordRepairPage({
               </div>
             )}
           </dl>
+        )}
+        {location?.canManage && (
+          <RepairPhotos
+            requestId={request.id}
+            initiallyOpen
+            allowChanges={false}
+          />
         )}
       </section>
       {location?.canManage ? (

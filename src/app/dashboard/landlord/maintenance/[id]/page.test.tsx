@@ -49,6 +49,11 @@ jest.mock("next/navigation", () => ({
   useRouter: () => ({ refresh }),
 }));
 jest.mock("@/lib/cache/queries", () => ({ getCachedRoles: jest.fn() }));
+jest.mock("@/components/dashboard/repair-photos", () => ({
+  RepairPhotos: ({ requestId, allowChanges }: { requestId: string; allowChanges: boolean }) => (
+    <div data-testid="repair-photos" data-request={requestId} data-editable={allowChanges}>Photos</div>
+  ),
+}));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 jest.mock("@/lib/landlord/repair-workflow", () => ({
   ...jest.requireActual("@/lib/landlord/repair-workflow"),
@@ -134,6 +139,18 @@ it("loads the owned request and only links an owned unit and building", async ()
   expect(screen.getByText(request.access_instructions)).toBeVisible();
   expect(screen.getAllByText("12 Dec 2026").length).toBeGreaterThan(0);
   expect(screen.getByText("No date scheduled")).toBeVisible();
+});
+
+it("opens a read-only photo panel for the verified request location", async () => {
+  const view = render(await open());
+  expect(screen.getByTestId("repair-photos"))
+    .toHaveAttribute("data-request", requestId);
+  expect(screen.getByTestId("repair-photos"))
+    .toHaveAttribute("data-editable", "false");
+  view.unmount();
+  units.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
+  render(await open());
+  expect(screen.queryByTestId("repair-photos")).toBeNull();
 });
 
 it("treats an unowned request as absent and offers retry for a read error", async () => {

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { RepairPhotos } from "@/components/dashboard/repair-photos";
 import {
   ArrowRight,
   Bell,
@@ -70,6 +71,7 @@ function PaymentReference({ payment }: { payment: RentPayment }) {
 
 export interface TenantRepair {
   id: string;
+  supportsPhotos?: boolean;
   title: string | null;
   category: string | null;
   status: string | null;
@@ -192,6 +194,9 @@ function RepairForm({
             >
               View repair <ArrowRight aria-hidden="true" size={16} />
             </Link>
+            <p className="text-sm text-gray-600">
+              Open the repair to add photos if helpful.
+            </p>
           </div>
         )}
         <button
@@ -1285,6 +1290,15 @@ export function RentClient(
                             {formatRentDate(completionDate)}
                           </time>
                         </p>
+                      )}
+                      {m.supportsPhotos === true && (
+                        <div className="mt-3">
+                          <RepairPhotos
+                            requestId={m.id}
+                            initiallyOpen={highlighted}
+                            allowChanges
+                          />
+                        </div>
                       )}
                     </li>
                   );

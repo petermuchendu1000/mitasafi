@@ -327,6 +327,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         question: "How does a tenant report a repair?",
         answer: [
           "A tenant selects their current home in My Home and sends the request from Repairs. The report stays with that lease and appears under the right unit in your Maintenance list.",
+          "After sending the request, the renter can add photos. Open Photos on the repair to see them. Team members can see photos for repairs they have permission to view.",
           "The tenant can return to the Repairs tab for that home to see the status of the request they submitted.",
         ],
         steps: [

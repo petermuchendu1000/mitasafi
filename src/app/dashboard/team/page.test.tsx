@@ -20,6 +20,11 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 jest.mock("@/lib/cache/queries", () => ({ getCachedRoles: jest.fn() }));
+jest.mock("@/components/dashboard/repair-photos", () => ({
+  RepairPhotos: ({ requestId, allowChanges }: { requestId: string; allowChanges: boolean }) => (
+    <div data-testid="repair-photos" data-request={requestId} data-editable={allowChanges}>Photos</div>
+  ),
+}));
 jest.mock("@/lib/landlord/team-workspace", () => ({
   listTeamAssignments: jest.fn(),
   readTeamWorkspace: jest.fn(),
@@ -119,6 +124,10 @@ it("renders the signed-in team's property and repair records without owner links
     screen.getByRole("heading", { name: "Property team", level: 1 }),
   ).toBeVisible();
   const item = screen.getByRole("listitem", { name: "Kitchen tap leaking" });
+  expect(within(item).getByTestId("repair-photos"))
+    .toHaveAttribute("data-request", maintenanceId);
+  expect(within(item).getByTestId("repair-photos"))
+    .toHaveAttribute("data-editable", "false");
   expect(within(item).getByText("Mwembe Court · Unit 4B")).toBeVisible();
   expect(within(item).getByText("Acknowledged")).toBeVisible();
   expect(within(item).getByText("12 Dec 2026")).toBeVisible();

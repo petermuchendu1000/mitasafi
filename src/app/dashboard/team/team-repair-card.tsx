@@ -2,6 +2,7 @@
 
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { RepairPhotos } from "@/components/dashboard/repair-photos";
 import {
   labelFor,
   maintenanceCategoryLabels,
@@ -179,6 +180,7 @@ export function TeamRepairCard({
           )}
         <RepairDate label="Completed" value={repair.completedAt} />
       </dl>
+      <RepairPhotos requestId={repair.id} allowChanges={false} />
       {canEdit &&
         !needsReload &&
         transitions.length > 0 &&

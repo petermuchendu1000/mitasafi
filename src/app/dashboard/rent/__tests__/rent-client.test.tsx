@@ -450,6 +450,44 @@ describe("tenant record permissions", () => {
     ).toBeInTheDocument();
     expect(screen.queryByLabelText(/photo/i)).toBeNull();
   });
+
+  it("offers a separate photo panel only on a saved lease-specific repair", () => {
+    const saved = {
+      id: "9e220000-2100-4601-8d2a-000000000010",
+      title: "Leaking drain",
+      category: "plumbing",
+      status: "open",
+      urgency: "normal",
+      reportedAt: "2026-11-18",
+      scheduledDate: null,
+      scheduledTimeSlot: null,
+      completedAt: null,
+      supportsPhotos: true,
+    };
+    ok({
+      initialRepairs: true,
+      maintenance: [
+        saved,
+        {
+          ...saved,
+          id: "legacy-repair",
+          title: "Earlier repair",
+          supportsPhotos: false,
+        },
+      ],
+    });
+    const currentCard = screen.getByText(saved.title).closest("li")!;
+    const historicCard = screen.getByText("Earlier repair").closest("li")!;
+    expect(
+      within(currentCard).getByRole("button", { name: "Repair photos" }),
+    ).toHaveAttribute("aria-expanded", "false");
+    expect(
+      within(historicCard).queryByRole("button", { name: "Repair photos" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Report a repair" }),
+    ).toBeEnabled();
+  });
 });
 
 describe("this month, at a glance", () => {
