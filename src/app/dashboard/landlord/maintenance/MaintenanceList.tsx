@@ -10,6 +10,7 @@
 
 import { useMemo, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Wrench, Search, Plus, Building2 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { FilterPills } from "@/components/dashboard/landlord/FilterPills";
@@ -20,6 +21,7 @@ import {
 import { formatKesCompact } from "@/lib/landlord/labels";
 
 type StatusFilter = "open" | "urgent" | "closed" | "all";
+const cardsPerPage = 24;
 
 const FILTERS: { id: StatusFilter; label: string }[] = [
   { id: "open", label: "Open" },
@@ -53,13 +55,17 @@ function StatCard({
 export function MaintenanceList({
   items,
   buildings,
+  readFailed = false,
 }: {
   items: MaintenanceCardItem[];
   buildings: { id: string; name: string }[];
+  readFailed?: boolean;
 }) {
+  const router = useRouter();
   const [filter, setFilter] = useState<StatusFilter>("open");
   const [buildingId, setBuildingId] = useState<string>("all");
   const [query, setQuery] = useState("");
+  const [page, setPage] = useState(1);
 
   const open = useMemo(() => items.filter((m) => m.isOpen), [items]);
   const urgent = useMemo(
@@ -89,6 +95,9 @@ export function MaintenanceList({
       );
     });
   }, [filter, buildingId, query, items, open, urgent, closed]);
+  const pageCount = Math.max(1, Math.ceil(visible.length / cardsPerPage));
+  const currentPage = Math.min(page, pageCount);
+  const first = (currentPage - 1) * cardsPerPage;
 
   const committed = open.reduce((s, m) => s + (m.estimatedCost ?? 0), 0);
   const spent = closed.reduce((s, m) => s + (m.actualCost ?? 0), 0);
@@ -118,7 +127,18 @@ export function MaintenanceList({
         </Link>
       </div>
 
-      {items.length === 0 ? (
+      {readFailed ? (
+        <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-5 text-sm">
+          <p role="alert">We couldn’t load your maintenance requests.</p>
+          <button
+            type="button"
+            onClick={() => router.refresh()}
+            className="min-h-11 rounded-md font-semibold text-brand-700 hover:underline"
+          >
+            Try again
+          </button>
+        </div>
+      ) : items.length === 0 ? (
         <div className="bg-white rounded-xl border border-gray-200 p-12 text-center">
           <div className="w-16 h-16 mx-auto mb-4 rounded-full bg-gray-100 flex items-center justify-center">
             <Wrench className="w-8 h-8 text-gray-400" />
@@ -171,7 +191,10 @@ export function MaintenanceList({
                 <input
                   type="text"
                   value={query}
-                  onChange={(e) => setQuery(e.target.value)}
+                  onChange={(e) => {
+                    setQuery(e.target.value);
+                    setPage(1);
+                  }}
                   placeholder="Job, unit or contractor"
                   aria-label="Search maintenance requests"
                   className="w-full pl-10 pr-4 min-h-[44px] border border-gray-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500 text-sm"
@@ -181,14 +204,20 @@ export function MaintenanceList({
               <FilterPills
                 label="Filter repairs"
                 value={filter}
-                onChange={setFilter}
+                onChange={(next) => {
+                  setFilter(next);
+                  setPage(1);
+                }}
                 options={FILTERS.map((f) => ({ ...f, count: counts[f.id] }))}
               />
 
               {buildings.length > 1 && (
                 <select
                   value={buildingId}
-                  onChange={(e) => setBuildingId(e.target.value)}
+                  onChange={(e) => {
+                    setBuildingId(e.target.value);
+                    setPage(1);
+                  }}
                   aria-label="Filter by building"
                   className="px-3 min-h-[44px] border border-gray-200 rounded-lg text-sm focus:outline-none focus:ring-2 focus:ring-teal-500/20 focus:border-teal-500"
                 >
@@ -214,7 +243,7 @@ export function MaintenanceList({
             </div>
           ) : (
             <div className="space-y-3">
-              {visible.map((item) => (
+              {visible.slice(first, first + cardsPerPage).map((item) => (
                 <MaintenanceRequestCard
                   key={item.id}
                   item={item}
@@ -222,6 +251,35 @@ export function MaintenanceList({
                   showBuilding
                 />
               ))}
+              {pageCount > 1 && (
+                <nav
+                  className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2 pt-2"
+                  aria-label="Maintenance pages"
+                >
+                  <p className="text-sm text-gray-600" aria-live="polite">
+                    {first + 1}–{Math.min(first + cardsPerPage, visible.length)}{" "}
+                    of {visible.length}
+                  </p>
+                  <div className="flex flex-wrap gap-2">
+                    <button
+                      type="button"
+                      disabled={currentPage === 1}
+                      onClick={() => setPage(currentPage - 1)}
+                      className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium disabled:opacity-50"
+                    >
+                      Previous page
+                    </button>
+                    <button
+                      type="button"
+                      disabled={currentPage === pageCount}
+                      onClick={() => setPage(currentPage + 1)}
+                      className="min-h-11 rounded-lg border border-gray-200 px-3 text-sm font-medium disabled:opacity-50"
+                    >
+                      Next page
+                    </button>
+                  </div>
+                </nav>
+              )}
             </div>
           )}
         </>

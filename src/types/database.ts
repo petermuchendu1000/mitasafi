@@ -8397,6 +8397,18 @@ export type Database = {
         Args: { p_actor_id: string; p_code: string };
         Returns: Json;
       };
+      update_landlord_repair: {
+        Args: {
+          p_actor_id: string;
+          p_request_id: string;
+          p_displayed_status: string | null;
+          p_displayed_updated_at: string | null;
+          p_action: string;
+          p_scheduled_date: string | null;
+          p_scheduled_time_slot: string | null;
+        };
+        Returns: Json;
+      };
       activate_landlord_rent_billing: {
         Args: { p_actor_id: string; p_first_period: string };
         Returns: Json;

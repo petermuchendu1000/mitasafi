@@ -76,12 +76,16 @@ describe("tenant record permissions", () => {
 
   it("gives an unlinked account the invite-code path", () => {
     render(<RentClient state="not-a-tenant" />);
-    expect(screen.getByRole("link", { name: "Enter invite code" })).toHaveAttribute("href", "/dashboard/rent/claim");
+    expect(
+      screen.getByRole("link", { name: "Enter invite code" }),
+    ).toHaveAttribute("href", "/dashboard/rent/claim");
   });
 
   it("lets a linked renter add another home without losing their active rent view", () => {
     ok();
-    expect(screen.getByRole("link", { name: "Add another home" })).toHaveAttribute("href", "/dashboard/rent/claim");
+    expect(
+      screen.getByRole("link", { name: "Add another home" }),
+    ).toHaveAttribute("href", "/dashboard/rent/claim");
     expect(screen.getByRole("tab", { name: "Pay" })).toBeVisible();
   });
   it("links to rent updates from My home before any bills exist", () => {
@@ -209,9 +213,13 @@ describe("tenant record permissions", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Send" }));
     expect(
-      await screen.findByText("Repair request sent. You can check its status here."),
+      await screen.findByText(
+        "Repair request sent. You can check its status here.",
+      ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/They may also receive an email/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/They may also receive an email/),
+    ).toBeInTheDocument();
 
     expect(submitRepairRequest).toHaveBeenCalledTimes(1);
     const sent = submitRepairRequest.mock.calls[0][0] as Record<
@@ -474,9 +482,71 @@ describe("the lease tab", () => {
 describe("empty states", () => {
   it("distinguishes an account with no tenancy from one with no lease", () => {
     const { unmount } = render(<RentClient state="not-a-tenant" />);
-    expect(screen.getByRole("heading", { name: "Link your home" })).toBeVisible();
+    expect(
+      screen.getByRole("heading", { name: "Link your home" }),
+    ).toBeVisible();
     unmount();
     render(<RentClient state="no-lease" />);
     expect(screen.getByText(/no lease to show yet/i)).toBeVisible();
+  });
+});
+
+describe("repair updates", () => {
+  const repair = {
+    id: "d410c717-ef4b-44f4-8f8d-4dfd27dbeecb",
+    title: "Kitchen tap leaking",
+    category: "plumbing",
+    status: "acknowledged",
+    urgency: "normal",
+    reportedAt: "2026-11-20T11:00:00Z",
+    completedAt: null,
+    scheduledDate: "2026-11-22",
+    scheduledTimeSlot: "afternoon",
+  };
+
+  it("opens Repairs directly and shows the scheduled visit on the linked request", () => {
+    ok({
+      initialRepairs: true,
+      highlightedRepairId: repair.id,
+      maintenance: [repair],
+    });
+    expect(
+      screen.getByRole("tab", { name: "Repairs", selected: true }),
+    ).toBeVisible();
+    expect(screen.queryByText("This month")).toBeNull();
+    const request = screen.getByText(repair.title).closest("li")!;
+    expect(request.id).toBe(`repair-${repair.id}`);
+    expect(within(request).getByText("Acknowledged")).toBeVisible();
+    expect(within(request).getByText("22 Nov 2026")).toHaveAttribute(
+      "datetime",
+      repair.scheduledDate,
+    );
+    expect(within(request).getByText(/afternoon/i)).toBeVisible();
+  });
+
+  it("shows a completed repair date in place of the historical visit", () => {
+    ok({
+      initialRepairs: true,
+      maintenance: [
+        {
+          ...repair,
+          status: "closed",
+          completedAt: "2026-11-22T21:45:00Z",
+        },
+      ],
+    });
+    const request = screen.getByText(repair.title).closest("li")!;
+    expect(within(request).getByText("Closed")).toBeVisible();
+    expect(within(request).getByText("23 Nov 2026")).toBeVisible();
+    expect(within(request).queryByText(/afternoon/i)).toBeNull();
+  });
+
+  it("distinguishes a failed repair read from an empty history", () => {
+    ok({ initialRepairs: true, repairReadFailed: true });
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /couldn’t load all your repairs/i,
+    );
+    expect(screen.queryByText("No repair requests.")).toBeNull();
+    expect(screen.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 });

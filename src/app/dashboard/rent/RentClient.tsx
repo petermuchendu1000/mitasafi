@@ -17,6 +17,9 @@ import type { Statement } from "@/lib/landlord/statement";
 import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
+import { repairSlotLabel } from "@/lib/landlord/repair-workflow";
+import { labelFor, maintenanceStatusLabels } from "@/lib/landlord/labels";
+import { OPEN_MAINTENANCE_STATUSES } from "@/lib/landlord/portfolio";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { tenantClaimPath } from "@/lib/tenant/account-link";
 import { submitRepairRequest } from "./actions";
@@ -72,6 +75,8 @@ export interface TenantRepair {
   urgency: string | null;
   reportedAt: string | null;
   completedAt: string | null;
+  scheduledDate: string | null;
+  scheduledTimeSlot: string | null;
 }
 
 /**
@@ -292,7 +297,10 @@ function RentUpdatesLink() {
 
 function AddHomeLink() {
   return (
-    <Link href={tenantClaimPath} className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
+    <Link
+      href={tenantClaimPath}
+      className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+    >
       <KeyRound size={16} aria-hidden="true" /> Add another home
     </Link>
   );
@@ -321,6 +329,10 @@ export interface RentOkProps {
   state: "ok";
   leaseId: string;
   initialPeriod?: string;
+  initialRepairs?: boolean;
+  highlightedRepairId?: string;
+  repairReadFailed?: boolean;
+  requestedRepairUnavailable?: boolean;
   leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
   primaryLease?: boolean;
   issuedBilling?: boolean;
@@ -358,7 +370,9 @@ export function RentClient(
     | { state: "unavailable" }
     | RentOkProps,
 ) {
-  const [tab, setTab] = useState<TabId>("pay");
+  const [tab, setTab] = useState<TabId>(
+    props.state === "ok" && props.initialRepairs ? "repairs" : "pay",
+  );
   const [billPeriod, setBillPeriod] = useState(
     props.state === "ok" ? props.initialPeriod : undefined,
   );
@@ -389,15 +403,27 @@ export function RentClient(
     return (
       <Shell>
         <h1 className="text-2xl font-bold text-gray-900">My home</h1>
-        <section aria-labelledby="rent-link-heading" className="max-w-lg space-y-4 rounded-xl border border-gray-200 bg-white p-5 sm:p-7">
+        <section
+          aria-labelledby="rent-link-heading"
+          className="max-w-lg space-y-4 rounded-xl border border-gray-200 bg-white p-5 sm:p-7"
+        >
           <KeyRound size={24} className="text-brand-700" aria-hidden="true" />
           <div className="space-y-2">
-            <h2 id="rent-link-heading" className="text-lg font-semibold text-gray-900">Link your home</h2>
+            <h2
+              id="rent-link-heading"
+              className="text-lg font-semibold text-gray-900"
+            >
+              Link your home
+            </h2>
             <p className="text-sm leading-6 text-gray-600">
-              Ask your landlord for an invite code to see your lease and rent here.
+              Ask your landlord for an invite code to see your lease and rent
+              here.
             </p>
           </div>
-          <Link href={tenantClaimPath} className="action-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold sm:w-fit">
+          <Link
+            href={tenantClaimPath}
+            className="action-primary inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold sm:w-fit"
+          >
             Enter invite code <ArrowRight size={17} aria-hidden="true" />
           </Link>
         </section>
@@ -411,7 +437,8 @@ export function RentClient(
         <h1 className="text-2xl font-bold text-gray-900">My home</h1>
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <p className="text-sm text-gray-700">
-            There’s no lease to show yet. Ask your landlord when it will be ready.
+            There’s no lease to show yet. Ask your landlord when it will be
+            ready.
           </p>
         </div>
         <div className="flex flex-wrap gap-x-4">
@@ -465,6 +492,7 @@ export function RentClient(
     (leaseEnd !== null && leaseEnd < today);
   const hasRentCharge = Math.round(summary.due * 100) > 0;
   const hasRentBalance = Math.round(summary.balance * 100) > 0;
+  const showingRepairs = tab === "repairs";
   const formatAmount = (value: number) => formatRentAmount(value, currency);
   const leaseDepositHref = `${tenantDepositsPath}?${new URLSearchParams({ lease: leaseId })}`;
   const owingTone = !hasRentBalance
@@ -490,8 +518,8 @@ export function RentClient(
           <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
             {leaseStatus.replace(/_/g, " ")}
           </span>
-          <RentUpdatesLink />
-          <AddHomeLink />
+          {!showingRepairs && <RentUpdatesLink />}
+          {!showingRepairs && <AddHomeLink />}
         </div>
       </div>
 
@@ -509,7 +537,10 @@ export function RentClient(
             value={leaseId}
             onChange={(event) =>
               router.push(
-                `/dashboard/rent?${new URLSearchParams({ lease: event.target.value })}`,
+                `/dashboard/rent?${new URLSearchParams({
+                  lease: event.target.value,
+                  ...(showingRepairs ? { tab: "repairs" } : {}),
+                })}`,
               )
             }
           >
@@ -523,7 +554,7 @@ export function RentClient(
         </div>
       )}
 
-      {liveLease && (
+      {liveLease && !showingRepairs && (
         <div className="rounded-xl border border-gray-200 bg-white p-4">
           <p className="text-sm text-gray-600">This month</p>
           <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
@@ -543,7 +574,8 @@ export function RentClient(
         </div>
       )}
 
-      {summary.daysUntilEnd !== null &&
+      {!showingRepairs &&
+        summary.daysUntilEnd !== null &&
         summary.daysUntilEnd >= 0 &&
         summary.daysUntilEnd <= 60 && (
           <p className="flex gap-2 rounded-lg border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-900">
@@ -1032,41 +1064,89 @@ export function RentClient(
         )}
 
         {/* ---------------- repairs ---------------- */}
-        {tab === "repairs" && (
+        {showingRepairs && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
             {liveLease && primaryLease && (
               <RepairForm onDone={() => router.refresh()} />
             )}
-            {maintenance.length === 0 ? (
+            {props.repairReadFailed && (
+              <div className="px-5 py-3 text-sm text-gray-700">
+                <p role="alert">We couldn’t load all your repairs.</p>
+                <button
+                  type="button"
+                  onClick={() => router.refresh()}
+                  className="min-h-11 font-semibold text-brand-700 hover:underline"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {props.requestedRepairUnavailable && (
+              <p className="px-5 py-3 text-sm text-gray-700" role="status">
+                That repair is unavailable for this home.
+              </p>
+            )}
+            {maintenance.length === 0 && !props.repairReadFailed ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
                 No repair requests.
               </p>
             ) : (
               <ul className="divide-y divide-gray-100">
-                {maintenance.map((m) => (
-                  <li
-                    key={m.id}
-                    className="px-5 py-3 flex items-start justify-between gap-3"
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-medium text-gray-900">
-                        {m.title ?? "Repair"}
-                      </p>
-                      <p className="text-xs text-gray-500 capitalize">
+                {maintenance.map((m) => {
+                  const status = m.status ?? "open";
+                  const highlighted = props.highlightedRepairId === m.id;
+                  const visitDate = OPEN_MAINTENANCE_STATUSES.includes(status)
+                    ? m.scheduledDate
+                    : null;
+                  const completionDate =
+                    status === "completed" || status === "closed"
+                      ? m.completedAt
+                      : null;
+                  return (
+                    <li
+                      key={m.id}
+                      id={`repair-${m.id}`}
+                      tabIndex={highlighted ? -1 : undefined}
+                      className={`scroll-mt-28 px-5 py-4 ${highlighted ? "border-l-2 border-l-brand-600" : ""}`}
+                    >
+                      <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+                        <p className="min-w-0 break-words text-sm font-semibold text-gray-900">
+                          {m.title ?? "Repair"}
+                        </p>
+                        <span className="rounded-full border border-gray-300 px-2 py-0.5 text-xs text-gray-700">
+                          {labelFor(maintenanceStatusLabels, status)}
+                        </span>
+                      </div>
+                      <p className="mt-1 text-xs capitalize text-gray-600">
                         {[
                           m.category?.replace(/_/g, " "),
                           m.urgency,
-                          m.reportedAt?.slice(0, 10),
+                          m.reportedAt ? formatRentDate(m.reportedAt) : null,
                         ]
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
-                    </div>
-                    <span className="shrink-0 px-2 py-0.5 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
-                      {(m.status ?? "open").replace(/_/g, " ")}
-                    </span>
-                  </li>
-                ))}
+                      {visitDate && (
+                        <p className="mt-2 break-words text-sm text-gray-800">
+                          <span className="font-medium">Visit</span>{" "}
+                          <time dateTime={visitDate}>
+                            {formatRentDate(visitDate)}
+                          </time>
+                          {m.scheduledTimeSlot &&
+                            ` · ${repairSlotLabel(m.scheduledTimeSlot)}`}
+                        </p>
+                      )}
+                      {completionDate && (
+                        <p className="mt-2 text-sm text-gray-800">
+                          Completed{" "}
+                          <time dateTime={completionDate}>
+                            {formatRentDate(completionDate)}
+                          </time>
+                        </p>
+                      )}
+                    </li>
+                  );
+                })}
               </ul>
             )}
             <p className="px-5 py-3 border-t border-gray-100 flex items-start gap-2 text-xs text-gray-500">

@@ -348,7 +348,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         question: "Where do I find repair requests from my tenants?",
         answer: [
           "Open Maintenance to review the reported issue, urgency and status. Use search or the Open, Urgent and Closed filters to narrow the list. If you manage several properties, you can also filter by property.",
-          "Requests stay available there even if your email alert is turned off or cannot be delivered. A saved repair request gives you the details to arrange the work with your tenant.",
+          "Choose Manage request to acknowledge the repair, schedule or clear a visit, and update the work as it progresses. A linked renter on the active lease sees your updates in My Home and receives an in-app notification.",
         ],
         links: [
           {

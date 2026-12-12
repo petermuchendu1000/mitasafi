@@ -7,6 +7,8 @@ import {
   propertyTeamClaimPath,
   propertyTeamPath,
 } from "@/lib/security/route-access";
+import { tenantHomePath } from "@/lib/tenant/account-link";
+import { tenantRepairHref, tenantRepairNavigation } from "@/lib/tenant/repairs";
 
 /**
  * URL Sanitization Utilities
@@ -72,7 +74,9 @@ export function sanitizeRedirectUrl(
   // The invitation code belongs in the form body, with no URL parameters.
   if (pathname === propertyTeamClaimPath) return propertyTeamClaimPath;
   if (pathname === propertyTeamPath) {
-    const input = new URLSearchParams(withoutFragment.slice(propertyTeamPath.length));
+    const input = new URLSearchParams(
+      withoutFragment.slice(propertyTeamPath.length),
+    );
     const value = (name: string) => {
       const entries = input.getAll(name);
       return entries.length === 1 ? entries[0] : entries;
@@ -84,6 +88,19 @@ export function sanitizeRedirectUrl(
         repairs: value("repairs"),
       }),
     );
+  }
+  if (pathname === tenantHomePath) {
+    const input = new URLSearchParams(withoutFragment.slice(pathname.length));
+    const value = (name: string) => {
+      const entries = input.getAll(name);
+      return entries.length === 1 ? entries[0] : undefined;
+    };
+    const selection = tenantRepairNavigation({
+      tab: value("tab"),
+      lease: value("lease"),
+      repair: value("repair"),
+    });
+    if (selection) return tenantRepairHref(selection);
   }
   const queryStart = url.indexOf("?");
   const path = queryStart === -1 ? url : url.slice(0, queryStart);

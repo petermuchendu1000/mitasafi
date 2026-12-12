@@ -11,7 +11,12 @@
  * actually pointing at. The card is shared, so the two cannot drift.
  */
 
+import { redirect } from "next/navigation";
+import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { hasRole } from "@/lib/identity/roles";
 import { createClient } from "@/lib/supabase/server";
+import { readOwnedRows } from "@/lib/supabase/read-owned-rows";
+import { landlordRepairPath } from "@/lib/landlord/repair-workflow";
 import { MaintenanceList } from "./MaintenanceList";
 import type { MaintenanceCardItem } from "@/components/dashboard/landlord/MaintenanceRequestCard";
 import { OPEN_MAINTENANCE_STATUSES } from "@/lib/landlord/portfolio";
@@ -23,41 +28,64 @@ function num(value: number | string | null | undefined): number {
 }
 
 export default async function LandlordMaintenancePage() {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  const landlordId = user?.id ?? "";
+  const [session, roles] = await Promise.all([
+    getCachedUser(),
+    getCachedRoles(),
+  ]);
+  if (session.error || !session.user) {
+    redirect(`/login?redirectTo=${encodeURIComponent(landlordRepairPath)}`);
+  }
+  if (roles.error)
+    return <MaintenanceList items={[]} buildings={[]} readFailed />;
+  if (!hasRole(roles.roles, "landlord")) redirect("/dashboard");
 
-  const [
-    { data: requestRows, error },
-    { data: unitRows },
-    { data: buildingRows },
-  ] = await Promise.all([
-    supabase
-      .from("maintenance_requests")
-      // prettier-ignore
-      .select(
-        "id, unit_id, category, title, description, urgency, status, assigned_to, assigned_phone, estimated_cost, actual_cost, cost_paid_by, reported_at, due_date, completed_at",
-      )
-      .eq("landlord_id", landlordId)
-      .order("reported_at", { ascending: false })
-      .limit(500),
-    supabase
-      .from("units")
-      .select("id, unit_number, building_id")
-      .eq("landlord_id", landlordId),
-    supabase.from("buildings").select("id, name").eq("landlord_id", landlordId),
+  const supabase = await createClient();
+  const landlordId = session.user.id;
+  const [requestRows, unitRows, buildingRows] = await Promise.all([
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("maintenance_requests")
+        .select(
+          "id, unit_id, category, title, description, urgency, status, assigned_to, assigned_phone, estimated_cost, actual_cost, cost_paid_by, reported_at, due_date, completed_at",
+        )
+        .eq("landlord_id", landlordId)
+        .order("id")
+        .limit(200);
+      return after ? query.gt("id", after) : query;
+    }),
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("units")
+        .select("id, unit_number, building_id")
+        .eq("landlord_id", landlordId)
+        .order("id")
+        .limit(200);
+      return after ? query.gt("id", after) : query;
+    }),
+    readOwnedRows((after) => {
+      const query = supabase
+        .from("buildings")
+        .select("id, name")
+        .eq("landlord_id", landlordId)
+        .order("id")
+        .limit(200);
+      return after ? query.gt("id", after) : query;
+    }),
   ]);
 
-  if (error) {
-    console.error("[Maintenance] query failed:", error.message);
+  if (!requestRows || !unitRows || !buildingRows) {
+    return <MaintenanceList items={[]} buildings={[]} readFailed />;
   }
 
-  const unitById = new Map((unitRows ?? []).map((u) => [u.id, u]));
-  const buildingName = new Map((buildingRows ?? []).map((b) => [b.id, b.name]));
+  const unitById = new Map(unitRows.map((u) => [u.id, u]));
+  const buildingName = new Map(buildingRows.map((b) => [b.id, b.name]));
 
-  const items: MaintenanceCardItem[] = (requestRows ?? []).map((m) => {
+  requestRows.sort(
+    (a, b) =>
+      (b.reported_at ?? "").localeCompare(a.reported_at ?? "") ||
+      b.id.localeCompare(a.id),
+  );
+  const items: MaintenanceCardItem[] = requestRows.map((m) => {
     const unit = unitById.get(m.unit_id);
     const buildingId = unit?.building_id ?? null;
     return {
@@ -83,10 +111,12 @@ export default async function LandlordMaintenancePage() {
     };
   });
 
-  const buildings = (buildingRows ?? []).map((b) => ({
-    id: b.id,
-    name: b.name,
-  }));
+  const buildings = buildingRows
+    .map((b) => ({
+      id: b.id,
+      name: b.name,
+    }))
+    .sort((a, b) => a.name.localeCompare(b.name));
 
   return <MaintenanceList items={items} buildings={buildings} />;
 }

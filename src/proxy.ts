@@ -25,6 +25,7 @@ import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
 import { accountDataHref, accountDataPath, accountDataSource } from "@/lib/account-data/options";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { tenantHomePath } from "@/lib/tenant/account-link";
 import {
   isPublicRoute,
   isProtectedRoute,
@@ -183,11 +184,13 @@ export async function proxy(request: NextRequest) {
   ) {
     perf.start("redirect-to-login");
     const redirectUrl = new URL("/login", request.url);
+    const [tenantTab, ...otherTenantTabs] = request.nextUrl.searchParams.getAll("tab");
     const destination = isAccountData
       ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
       : isAdminRoute(pathname) ||
           pathname === rentalApplicationsPath ||
-          pathname === propertyTeamPath
+          pathname === propertyTeamPath ||
+          (pathname === tenantHomePath && tenantTab === "repairs" && otherTenantTabs.length === 0)
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
         : pathname;
     redirectUrl.searchParams.set("redirectTo", destination);

@@ -15,8 +15,10 @@ import {
   CheckCircle,
   Building2,
   Phone,
+  ChevronRight,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { landlordRepairHref } from "@/lib/landlord/repair-workflow";
 import {
   maintenanceCategoryLabels,
   maintenanceStatusLabels,
@@ -215,6 +217,16 @@ export function MaintenanceRequestCard({
             <p className="text-xs text-gray-400">no cost yet</p>
           )}
         </div>
+      </div>
+      <div className="mt-2 border-t border-gray-100 pt-2">
+        <Link
+          href={landlordRepairHref(item.id)}
+          aria-label={`Manage request for ${item.title}`}
+          prefetch={false}
+          className="inline-flex min-h-11 items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+        >
+          Manage request <ChevronRight aria-hidden="true" className="size-4" />
+        </Link>
       </div>
     </div>
   );

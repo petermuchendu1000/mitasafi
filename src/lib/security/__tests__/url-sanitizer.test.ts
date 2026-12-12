@@ -23,6 +23,23 @@ import { propertyTeamClaimPath } from "@/lib/security/route-access";
 
 const FALLBACK = "/dashboard";
 
+it("keeps the exact owned repair destination across authentication", () => {
+  const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
+  const repair = "d410c717-ef4b-44f4-8f8d-4dfd27dbeecb";
+  const target = `/dashboard/rent?lease=${lease}&tab=repairs&repair=${repair}#repair-${repair}`;
+  expect(
+    sanitizeRedirectUrl(
+      `/dashboard/rent?tab=repairs&lease=${lease.toUpperCase()}&repair=${repair.toUpperCase()}&extra=value#ignored`,
+    ),
+  ).toBe(target);
+  expect(sanitizeRedirectUrl(target)).toBe(target);
+  expect(
+    sanitizeRedirectUrl(
+      `/dashboard/rent?tab=repairs&lease=invalid&repair=${repair}&repair=${lease}`,
+    ),
+  ).toBe("/dashboard/rent?tab=repairs");
+});
+
 describe("sanitizeRedirectUrl rejects", () => {
   it.each([
     ["null", null],

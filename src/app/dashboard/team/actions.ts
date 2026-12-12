@@ -3,6 +3,7 @@
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { teamRepairTargets, type TeamRepairTarget } from "@/lib/landlord/team-repair-status";
+import { landlordRepairHref } from "@/lib/landlord/repair-workflow";
 import { findTeamRepair, listTeamAssignments } from "@/lib/landlord/team-workspace";
 import { propertyTeamPath } from "@/lib/security/route-access";
 import { createClient } from "@/lib/supabase/server";
@@ -78,6 +79,7 @@ export async function updateTeamRepairStatus(
 
     revalidatePath(propertyTeamPath);
     revalidatePath("/dashboard/landlord/maintenance");
+    revalidatePath(landlordRepairHref(repair.id));
     revalidatePath("/dashboard/landlord");
     revalidatePath("/dashboard/rent");
     if (repair.buildingId) revalidatePath(`/dashboard/landlord/buildings/${repair.buildingId}`);

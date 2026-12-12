@@ -12,6 +12,32 @@
  * to a tenant — so they are checked before the insert as well.
  */
 
+import { tenantHomePath } from "./account-link";
+
+export function tenantRepairNavigation(input?: {
+  tab?: unknown;
+  lease?: unknown;
+  repair?: unknown;
+}) {
+  if (input?.tab !== "repairs") return null;
+  const normalizeId = (id: unknown) =>
+    typeof id === "string" &&
+    /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
+      ? id.toLowerCase()
+      : undefined;
+  return { lease: normalizeId(input.lease), repair: normalizeId(input.repair) };
+}
+
+export function tenantRepairHref(
+  selection: NonNullable<ReturnType<typeof tenantRepairNavigation>>,
+) {
+  const query = new URLSearchParams();
+  if (selection.lease) query.set("lease", selection.lease);
+  query.set("tab", "repairs");
+  if (selection.repair) query.set("repair", selection.repair);
+  return `${tenantHomePath}?${query}${selection.repair ? `#repair-${selection.repair}` : ""}`;
+}
+
 /** maintenance_requests_category_check. */
 export const REPAIR_CATEGORIES = [
   "plumbing",
