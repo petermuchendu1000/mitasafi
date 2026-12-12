@@ -26,6 +26,7 @@ import {
   Star,
   ThumbsDown,
   UserCheck,
+  Wrench,
   XCircle,
 } from "lucide-react";
 import Link from "next/link";
@@ -50,6 +51,8 @@ function getNotificationIcon(type: string) {
       return <MessageSquare className="h-5 w-5 text-blue-500" />;
     case "listing_status_change":
       return <Home className="h-5 w-5 text-emerald-500" />;
+    case "maintenance_update":
+      return <Wrench aria-hidden="true" className="h-5 w-5 text-brand-700" />;
 
     // ── Booking lifecycle ─────────────────────────────────────────────
     case "booking_new":

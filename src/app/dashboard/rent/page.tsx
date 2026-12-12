@@ -29,6 +29,17 @@ function daysTo(from: string, to: string) {
   return (Date.parse(to) - Date.parse(from)) / 86_400_000;
 }
 
+function isCurrentLease(
+  lease: { status: string | null; start_date: string; end_date: string | null },
+  day: string,
+) {
+  return (
+    lease.status === "active" &&
+    lease.start_date <= day &&
+    (!lease.end_date || lease.end_date >= day)
+  );
+}
+
 export default async function RentPage({
   searchParams,
 }: {
@@ -133,12 +144,7 @@ export default async function RentPage({
   }
   const currentLease = leases
     .sort((a, b) => b.start_date.localeCompare(a.start_date))
-    .find(
-      ({ status, start_date, end_date }) =>
-        status === "active" &&
-        start_date <= day &&
-        (!end_date || end_date >= day),
-    );
+    .find((row) => isCurrentLease(row, day));
   const lease =
     (requestedLease ? leases.find((row) => row.id === requestedLease) : null) ??
     currentLease ??
@@ -149,7 +155,8 @@ export default async function RentPage({
       .select(repairColumns)
       .eq("tenant_id", lease.tenant_id)
       .eq("unit_id", lease.unit_id)
-      .eq("landlord_id", lease.landlord_id);
+      .eq("landlord_id", lease.landlord_id)
+      .or(`lease_id.eq.${lease.id},lease_id.is.null`);
 
   const [
     unitRows,
@@ -191,7 +198,8 @@ export default async function RentPage({
     readTenantPaymentPlans(user.id, undefined, 800),
     readTenantTaxInvoices(user.id, 1, 0, 800),
   ]);
-  if (!unitRows || !payments || !checkout) return statusPage("unavailable");
+  if (!unitRows) return statusPage("unavailable");
+  const repairOnly = !payments || !checkout;
   const highlightedRepair = selectedRepair?.data ?? null;
   const repairRows = highlightedRepair
     ? [
@@ -210,7 +218,7 @@ export default async function RentPage({
           .eq("id", unit.building_id)
           .maybeSingle()
       : { data: null },
-    payments.some(
+    payments?.some(
       (payment) =>
         payment.payment_type === "rent" &&
         payment.status === "confirmed" &&
@@ -238,7 +246,8 @@ export default async function RentPage({
   );
 
   const end = effectiveEnd(lease);
-  const issued = checkout.billing?.active ? checkout.billing : null;
+  const issued =
+    !repairOnly && checkout?.billing?.active ? checkout.billing : null;
   const currentBill = issued?.bills.find(
     (bill) => bill.period === currentPeriod,
   );
@@ -274,7 +283,7 @@ export default async function RentPage({
     deposit_refunded: number;
     deposit_deducted: number;
   };
-  const shapedPayments = payments
+  const shapedPayments = (payments ?? [])
     .sort(
       (a, b) =>
         (b.payment_date ?? "").localeCompare(a.payment_date ?? "") ||
@@ -309,7 +318,7 @@ export default async function RentPage({
     shapedPayments,
     today,
     36,
-    checkout.billing
+    checkout?.billing && !repairOnly
       ? {
           startsOn: checkout.billing.startsOn,
           bills: checkout.billing.bills.map((bill) => ({
@@ -325,11 +334,19 @@ export default async function RentPage({
   return (
     <CustomerDashboardShell profile={shell}>
       <RentClient
-        key={`${lease.id}:${checkoutPeriod ?? "current"}:${repairsTab ? (requestedRepair ?? "repairs") : "rent"}`}
+        key={`${lease.id}:${requestedPeriod ?? "current"}:${repairsTab ? (requestedRepair ?? "repairs") : "rent"}`}
         state="ok"
         leaseId={lease.id}
         initialPeriod={checkoutPeriod}
-        initialRepairs={repairsTab}
+        initialRepairs={repairsTab || repairOnly}
+        repairOnly={repairOnly}
+        repairReportingAllowed={Boolean(
+          unit &&
+          isCurrentLease(lease, day) &&
+          ((!repairsTab && !repairOnly) ||
+            query?.lease === undefined ||
+            requestedLease === lease.id),
+        )}
         highlightedRepairId={highlightedRepair?.id}
         repairReadFailed={Boolean(maintenanceError || selectedRepair?.error)}
         requestedRepairUnavailable={Boolean(

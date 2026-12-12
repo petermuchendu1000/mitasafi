@@ -16,14 +16,14 @@ product claims to do something on this list.
 | Users: role presets       | 5 presets + Custom, with a side-by-side comparison table           |
 | Users: scope              | All properties, or named blocks; maintenance category mode         |
 | Users: lifecycle          | Add, edit, suspend, restore, remove; phone-linked to an account    |
-| Repairs | Renters report and track repairs in My Home. Landlords manage status and visit dates in Maintenance. Linked renters receive in-app updates. |
+| Repairs | Renters report and track repairs for the active lease they select in My Home. Landlords receive an inbox alert and manage visits and progress in Maintenance. |
 
 ## Not built — each one is labelled in the UI
 
 ### Settings toggles that gate features that do not exist
 
-- **Tenant repair access** is a recorded-only preference. Renters with an active
-  primary lease submit repairs through My Home today.
+- **Tenant repair access** is a recorded-only preference. Renters can submit a
+  repair through My Home for a current lease linked to their account.
 - **Accept partial payments** — invoices do not check a flag before accepting an amount.
 - **Accept payments in advance** — no advance-payment path exists.
 - **Chat with tenants** — landlord↔tenant messaging has not been built.

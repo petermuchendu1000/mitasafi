@@ -131,9 +131,8 @@ export async function notifyApplicationSubmitted(input: {
 /**
  * Tell a landlord a tenant has reported a repair.
  *
- * Takes the request id and nothing else: the landlord, the unit and the
- * tenant are read back from the row the database just derived, so the
- * caller cannot choose who is told or what they are told about.
+ * The saved report determines the recipient and its property. The caller
+ * invokes this after creation so repeated submissions do not trigger mail.
  */
 export async function notifyRepairReported(input: {
   requestId: string;
@@ -144,9 +143,7 @@ export async function notifyRepairReported(input: {
     const { data: req } = await admin
       .from("maintenance_requests")
       // prettier-ignore
-      .select(
-        "id, landlord_id, tenant_id, unit_id, category, title, description, urgency",
-      )
+      .select("id, landlord_id, tenant_id, unit_id, category, urgency")
       .eq("id", input.requestId)
       .maybeSingle();
     if (!req?.landlord_id) return;
@@ -156,7 +153,6 @@ export async function notifyRepairReported(input: {
     const [
       { data: profile },
       { data: settings },
-      { data: tenant },
       { data: unit },
     ] = await Promise.all([
       admin.from("profiles").select("email").eq("id", landlordId).maybeSingle(),
@@ -165,18 +161,12 @@ export async function notifyRepairReported(input: {
         .select("*")
         .eq("landlord_id", landlordId)
         .maybeSingle(),
-      req.tenant_id
-        ? admin
-            .from("tenants")
-            .select("full_name")
-            .eq("id", req.tenant_id)
-            .maybeSingle()
-        : Promise.resolve({ data: null }),
       req.unit_id
         ? admin
             .from("units")
             .select("unit_number, building_id")
             .eq("id", req.unit_id)
+            .eq("landlord_id", landlordId)
             .maybeSingle()
         : Promise.resolve({ data: null }),
     ]);
@@ -195,11 +185,11 @@ export async function notifyRepairReported(input: {
           .from("buildings")
           .select("name")
           .eq("id", unit.building_id)
+          .eq("landlord_id", landlordId)
           .maybeSingle()
       : { data: null };
 
-    // One notice per request. A request is created once, so this is belt
-    // and braces against a retried action rather than a real duplicate.
+    // Honor the existing delivery log for this saved request.
     const key = dedupeKey({
       kind: "maintenance_submitted",
       recipient: landlordId,
@@ -222,17 +212,14 @@ export async function notifyRepairReported(input: {
       recipientKind: "landlord",
       tenantId: (req.tenant_id as string | null) ?? null,
       toEmail: to,
-      subjectType: "lease",
+      subjectType: "maintenance_request",
       subjectId: req.id,
       period: null,
       dedupeKey: key,
       data: {
-        tenant: tenant?.full_name ?? "Your tenant",
         unit: unit?.unit_number ?? "",
         building: building?.name ?? "",
-        category: String(req.category ?? "").replace(/_/g, " "),
-        title: String(req.title ?? "Repair"),
-        description: String(req.description ?? ""),
+        category: String(req.category ?? ""),
         urgency: String(req.urgency ?? "normal"),
       },
     };
@@ -252,7 +239,7 @@ export async function notifyRepairReported(input: {
       channel: "email",
       kind: "maintenance_submitted",
       dedupe_key: key,
-      subject_type: "maintenance_request",
+      subject_type: notice.subjectType,
       subject_id: req.id,
       period: null,
       status: result.success ? "sent" : "failed",

@@ -53,8 +53,8 @@ BEGIN
     (v_t2,v_ll,'Tenant Two','+254711000012',v_u2,
       'PRIVATE-NOTE-TWO','PRIVATE-BLACKLIST-TWO');
 
-  INSERT INTO public.leases (id,unit_id,tenant_id,landlord_id,start_date,monthly_rent)
-    VALUES (v_l1,v_un,v_t1,v_ll,current_date,50000);
+  INSERT INTO public.leases (id,unit_id,tenant_id,landlord_id,start_date,monthly_rent,status)
+    VALUES (v_l1,v_un,v_t1,v_ll,current_date,50000,'active');
   INSERT INTO public.payments (lease_id,amount,status,payment_type,payment_date,payment_method)
     VALUES (v_l1,50000,'confirmed','rent',current_date,'mpesa');
   INSERT INTO public.landlord_payout_methods

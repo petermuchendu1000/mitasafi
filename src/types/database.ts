@@ -3600,6 +3600,7 @@ export type Database = {
           estimated_cost: number | null;
           id: string;
           landlord_id: string;
+          lease_id: string | null;
           metadata: Json | null;
           parts_used: string[] | null;
           photos: string[] | null;
@@ -3636,12 +3637,11 @@ export type Database = {
           id?: string;
           /**
            * NOT NULL in the schema, but a TENANT must not send it: the
-           * BEFORE INSERT trigger derives it from their live lease, and a
-           * client that names it is treated as a landlord logging the job.
-           * Optional here so the tenant path type-checks. See
-           * 20260362000000_tenant_repair_requests.sql.
+           * BEFORE INSERT trigger derives it for legacy tenant inserts.
+           * New tenant reports use report_tenant_repair.
            */
           landlord_id?: string;
+          lease_id?: string | null;
           metadata?: Json | null;
           parts_used?: string[] | null;
           photos?: string[] | null;
@@ -3678,6 +3678,7 @@ export type Database = {
           estimated_cost?: number | null;
           id?: string;
           landlord_id?: string;
+          lease_id?: string | null;
           metadata?: Json | null;
           parts_used?: string[] | null;
           photos?: string[] | null;
@@ -8406,6 +8407,20 @@ export type Database = {
           p_action: string;
           p_scheduled_date: string | null;
           p_scheduled_time_slot: string | null;
+        };
+        Returns: Json;
+      };
+      report_tenant_repair: {
+        Args: {
+          p_actor_id: string;
+          p_lease_id: string;
+          p_submission_id: string;
+          p_category: string;
+          p_title: string;
+          p_description: string;
+          p_urgency: string;
+          p_preferred_time: string | null;
+          p_access_instructions: string | null;
         };
         Returns: Json;
       };

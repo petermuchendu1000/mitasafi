@@ -1,13 +1,21 @@
-import { render, screen, within, fireEvent } from "@testing-library/react";
+import { act, render, screen, within, fireEvent } from "@testing-library/react";
+import { randomUUID } from "node:crypto";
+import type { RepairInput, RepairResult } from "../actions";
 
 // The component imports a "use server" module; loading it under jsdom pulls
 // next/cache in and the suite cannot start. The action itself is exercised
 // against the real database by the SQL suite and the browser run.
-const submitRepairRequest = jest.fn(async (_input?: unknown) => ({
-  success: true,
-}));
+const repairId = "3d6a1688-c752-4ebe-8900-652b0ddf0286";
+const ownLeaseId = "4e42e27f-fcd2-4d19-b9d2-2ed44cb2180b";
+const secondLeaseId = "29bd2404-5e20-4934-a555-e1627609aeb9";
+const submitRepairRequest = jest.fn<Promise<RepairResult>, [RepairInput]>();
 jest.mock("../actions", () => ({
-  submitRepairRequest: (input: unknown) => submitRepairRequest(input),
+  submitRepairRequest: (input: RepairInput) => submitRepairRequest(input),
+}));
+const push = jest.fn();
+const refresh = jest.fn();
+jest.mock("next/navigation", () => ({
+  useRouter: () => ({ push, refresh }),
 }));
 jest.mock("../RentCheckout", () => ({
   RentCheckout: ({ initialPeriod }: { initialPeriod?: string }) => (
@@ -21,7 +29,7 @@ import { buildStatement } from "@/lib/landlord/statement";
 const TODAY = { year: 2026, month: 11, day: 20 };
 
 const LEASE: Parameters<typeof tenancySummary>[0] = {
-  id: "l1",
+  id: ownLeaseId,
   unit_label: "A1",
   building_label: "Kilimani Heights",
   start_date: "2026-06-01",
@@ -41,38 +49,61 @@ type OkProps = Extract<
 
 // Typed against the real prop union rather than Record<string, unknown>: the
 // first version spread `never` and jest was happy while tsc was not.
-const ok = (over: Partial<OkProps> = {}) => {
-  const props: OkProps = {
-    state: "ok",
-    leaseId: LEASE.id,
-    tenantPhone: "+254712345678",
-    unitNumber: "A1",
-    buildingName: "Kilimani Heights",
-    area: "Kilimani",
-    accessInstructions: null,
-    bedrooms: 2,
-    bathrooms: 1,
-    monthlyRent: 30000,
-    rentDueDay: 5,
-    gracePeriodDays: 5,
-    leaseStart: "2026-06-01",
-    leaseEnd: "2027-05-31",
-    leaseStatus: "active",
-    noticePeriodMonths: 2,
-    leaseDocumentUrl: null,
-    depositAmount: LEASE.deposit_amount,
-    summary: tenancySummary(LEASE, [], TODAY),
-    statement: buildStatement(LEASE, [], TODAY),
-    payments: [],
-    maintenance: [],
-    today: "2026-11-20",
-    ...over,
-  };
-  return render(<RentClient {...props} />);
-};
+const okProps = (over: Partial<OkProps> = {}): OkProps => ({
+  state: "ok",
+  leaseId: LEASE.id,
+  tenantPhone: "+254712345678",
+  unitNumber: "A1",
+  buildingName: "Kilimani Heights",
+  area: "Kilimani",
+  accessInstructions: null,
+  bedrooms: 2,
+  bathrooms: 1,
+  monthlyRent: 30000,
+  rentDueDay: 5,
+  gracePeriodDays: 5,
+  leaseStart: "2026-06-01",
+  leaseEnd: "2027-05-31",
+  leaseStatus: "active",
+  noticePeriodMonths: 2,
+  leaseDocumentUrl: null,
+  depositAmount: LEASE.deposit_amount,
+  summary: tenancySummary(LEASE, [], TODAY),
+  statement: buildStatement(LEASE, [], TODAY),
+  payments: [],
+  maintenance: [],
+  today: "2026-11-20",
+  ...over,
+});
+
+const ok = (over: Partial<OkProps> = {}) =>
+  render(<RentClient {...okProps(over)} />);
 
 describe("tenant record permissions", () => {
-  beforeEach(() => submitRepairRequest.mockClear());
+  const originalRandomUUID = Object.getOwnPropertyDescriptor(
+    crypto,
+    "randomUUID",
+  );
+  beforeAll(() => {
+    Object.defineProperty(crypto, "randomUUID", {
+      configurable: true,
+      value: randomUUID,
+    });
+  });
+  afterAll(() => {
+    if (originalRandomUUID)
+      Object.defineProperty(crypto, "randomUUID", originalRandomUUID);
+    else Reflect.deleteProperty(crypto, "randomUUID");
+  });
+  beforeEach(() => {
+    submitRepairRequest.mockReset().mockResolvedValue({
+      success: true,
+      requestId: repairId,
+      replayed: false,
+    });
+    push.mockClear();
+    refresh.mockClear();
+  });
 
   it("gives an unlinked account the invite-code path", () => {
     render(<RentClient state="not-a-tenant" />);
@@ -201,8 +232,7 @@ describe("tenant record permissions", () => {
     );
   });
 
-  it("sends only what the tenant typed, and no ids", async () => {
-    ok();
+  function fillRepair() {
     fireEvent.click(screen.getByRole("tab", { name: /Repairs/ }));
     fireEvent.click(screen.getByRole("button", { name: "Report a repair" }));
     fireEvent.change(screen.getByLabelText("What is wrong"), {
@@ -211,22 +241,30 @@ describe("tenant record permissions", () => {
     fireEvent.change(screen.getByLabelText("Details"), {
       target: { value: "It drips all night and the sink stains." },
     });
-    fireEvent.click(screen.getByRole("button", { name: "Send" }));
-    expect(
-      await screen.findByText(
-        "Repair request sent. You can check its status here.",
-      ),
-    ).toBeInTheDocument();
-    expect(
-      screen.getByText(/They may also receive an email/),
-    ).toBeInTheDocument();
+  }
+
+  it("sends the chosen active lease and returns a link to that repair", async () => {
+    ok({
+      leaseId: secondLeaseId,
+      primaryLease: false,
+      unitNumber: "A12",
+      buildingName: "Acacia Court",
+    });
+    fillRepair();
+    expect(screen.getByText("For Unit A12 · Acacia Court")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    expect(await screen.findByText("Repair request sent.")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "View repair" })).toHaveAttribute(
+      "href",
+      `/dashboard/rent?lease=${secondLeaseId}&tab=repairs&repair=${repairId}#repair-${repairId}`,
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
 
     expect(submitRepairRequest).toHaveBeenCalledTimes(1);
-    const sent = submitRepairRequest.mock.calls[0][0] as Record<
-      string,
-      unknown
-    >;
+    const sent = submitRepairRequest.mock.calls[0][0];
     expect(sent).toMatchObject({
+      leaseId: secondLeaseId,
+      submissionId: expect.stringMatching(/^[0-9a-f-]{36}$/),
       category: "plumbing",
       urgency: "normal",
       title: "Kitchen tap drips",
@@ -245,11 +283,171 @@ describe("tenant record permissions", () => {
     }
   });
 
-  it("says photos are not supported rather than offering a dead control", () => {
+  it.each([
+    { leaseStatus: "pending_signature" },
+    { leaseStart: "2026-12-01" },
+    { leaseEnd: "2026-11-19" },
+    { repairReportingAllowed: false },
+  ])(
+    "keeps repair history visible when reporting is unavailable %j",
+    (over) => {
+      ok({ ...over, initialRepairs: true });
+      expect(
+        screen.queryByRole("button", { name: "Report a repair" }),
+      ).toBeNull();
+      expect(
+        screen.getByText(
+          "Contact your landlord to report a new repair for this home.",
+        ),
+      ).toBeVisible();
+      expect(screen.getByText("No repair requests.")).toBeVisible();
+    },
+  );
+
+  it("keeps the requested repairs tab when choosing another lease", () => {
+    ok({
+      initialRepairs: true,
+      leaseOptions: [
+        { id: ownLeaseId, unitNumber: "A1", startsOn: "2026-06-01" },
+        { id: secondLeaseId, unitNumber: "A12", startsOn: "2026-07-01" },
+      ],
+    });
+    fireEvent.change(screen.getByRole("combobox", { name: "Lease" }), {
+      target: { value: secondLeaseId },
+    });
+    expect(push).toHaveBeenCalledWith(
+      `/dashboard/rent?lease=${secondLeaseId}&tab=repairs`,
+    );
+  });
+
+  it("keeps the draft and request identity after a reply is lost", async () => {
+    submitRepairRequest
+      .mockRejectedValueOnce(new Error("simulated connection loss"))
+      .mockResolvedValueOnce({
+        success: true,
+        requestId: repairId,
+        replayed: true,
+      });
+    ok();
+    fillRepair();
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "We couldn’t confirm your request.",
+    );
+    expect(screen.getByLabelText("What is wrong")).toHaveValue(
+      "Kitchen tap drips",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(
+      await screen.findByText("Repair request already sent."),
+    ).toBeVisible();
+    expect(submitRepairRequest.mock.calls[1][0]).toEqual(
+      submitRepairRequest.mock.calls[0][0],
+    );
+  });
+
+  it("requires a separate request to send a conflicting draft with a new identity", async () => {
+    submitRepairRequest.mockResolvedValueOnce({
+      success: false,
+      reason: "conflict",
+      error: "An earlier version of this request has already been sent.",
+    });
+    ok();
+    fillRepair();
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      /earlier version/i,
+    );
+    expect(screen.getByLabelText("What is wrong")).toHaveValue(
+      "Kitchen tap drips",
+    );
+    expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Start a separate request" }),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Send request" }));
+    expect(await screen.findByText("Repair request sent.")).toBeVisible();
+    expect(submitRepairRequest.mock.calls[1][0].submissionId).not.toBe(
+      submitRepairRequest.mock.calls[0][0].submissionId,
+    );
+  });
+
+  it("blocks duplicate submits while a request is pending", async () => {
+    let finish!: (result: RepairResult) => void;
+    submitRepairRequest.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          finish = resolve;
+        }),
+    );
+    ok();
+    fillRepair();
+    const form = screen.getByRole("form", { name: "Report a repair" });
+    act(() => {
+      fireEvent.submit(form);
+      fireEvent.submit(form);
+    });
+    expect(submitRepairRequest).toHaveBeenCalledTimes(1);
+    expect(screen.getByRole("button", { name: "Close" })).toBeDisabled();
+    expect(screen.getByLabelText("Details")).toBeDisabled();
+    await act(async () =>
+      finish({ success: true, requestId: repairId, replayed: false }),
+    );
+    expect(screen.getByRole("link", { name: "View repair" })).toHaveFocus();
+  });
+
+  it("keeps Repairs available without billing and offers a reload", () => {
+    ok({ repairOnly: true });
+    expect(screen.getAllByRole("tab")).toHaveLength(1);
+    expect(screen.getByRole("tab", { name: "Repairs" })).toHaveAttribute(
+      "aria-selected",
+      "true",
+    );
+    expect(screen.queryByText("This month")).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Report a repair" }),
+    ).toBeVisible();
+    fireEvent.click(
+      screen.getByRole("button", { name: "Reload rent details" }),
+    );
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it("offers only repair history for an ended lease when billing is unavailable", () => {
+    ok({ repairOnly: true, leaseStatus: "expired" });
+    expect(
+      screen.getByText(
+        "Rent details couldn’t load. You can still track repairs.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByRole("button", { name: "Report a repair" }),
+    ).toBeNull();
+  });
+
+  it("keeps an open repair draft on screen when billing data recovers", () => {
+    const view = ok();
+    view.rerender(<RentClient {...okProps({ repairOnly: true })} />);
+    fireEvent.click(screen.getByRole("button", { name: "Report a repair" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "What is wrong" }), {
+      target: { value: "Broken tap" },
+    });
+    view.rerender(<RentClient {...okProps()} />);
+    expect(
+      screen.getByRole("tab", { name: "Repairs", selected: true }),
+    ).toBeVisible();
+    expect(screen.getByRole("textbox", { name: "What is wrong" })).toHaveValue(
+      "Broken tap",
+    );
+  });
+
+  it("keeps the contact guidance available without an attachment control", () => {
     ok();
     fireEvent.click(screen.getByRole("tab", { name: /Repairs/ }));
     fireEvent.click(screen.getByRole("button", { name: "Report a repair" }));
-    expect(screen.getByText(/No photos yet/i)).toBeInTheDocument();
+    expect(
+      screen.getByText(/For an emergency, call your landlord too/i),
+    ).toBeInTheDocument();
     expect(screen.queryByLabelText(/photo/i)).toBeNull();
   });
 });

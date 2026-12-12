@@ -1,106 +1,130 @@
 "use server";
 
-/**
- * A tenant reporting a repair.
- *
- * A "use server" directive publishes every export as an HTTP endpoint, so
- * this module has one export and it authenticates first.
- *
- * WHAT IS DELIBERATELY NOT SENT
- *   unit_id, landlord_id, tenant_id and status. The client holds no say in
- *   any of them: a BEFORE INSERT trigger derives the three ids from the
- *   tenant's own live lease and forces status to 'open'. That is what stops
- *   a repair being filed against a landlord who has never heard of the
- *   person filing it — the same shape as rental_applications.
- */
-
 import { revalidatePath } from "next/cache";
-import { createClient } from "@/lib/supabase/server";
+import { after } from "next/server";
+import { z } from "zod";
+import {
+  landlordRepairHref,
+  landlordRepairPath,
+} from "@/lib/landlord/repair-workflow";
 import { notifyRepairReported } from "@/lib/notifications/emit";
+import { propertyTeamPath } from "@/lib/security/route-access";
+import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { REPAIR_CATEGORIES, REPAIR_URGENCIES } from "@/lib/tenant/repairs";
 
-export interface RepairInput {
+const uuid = z.string().uuid();
+const repairInput = z.object({
+  leaseId: uuid,
+  submissionId: uuid,
+  category: z.enum(REPAIR_CATEGORIES),
+  title: z.string().trim().min(3).max(200),
+  description: z.string().trim().min(10).max(4000),
+  urgency: z.enum(REPAIR_URGENCIES),
+  preferredTime: z.string().trim().max(200),
+  accessInstructions: z.string().trim().max(500),
+});
+
+export type RepairInput = Omit<z.input<typeof repairInput>, "category" | "urgency"> & {
   category: string;
-  title: string;
-  description: string;
   urgency: string;
-  preferredTime: string;
-  accessInstructions: string;
-}
+};
 
-export interface RepairResult {
-  success: boolean;
-  error?: string;
-}
+export type RepairResult =
+  | { success: true; requestId: string; replayed: boolean }
+  | {
+      success: false;
+      error: string;
+      reason?: "retry" | "conflict" | "unavailable" | "invalid";
+    };
 
-function clean(v: string): string {
-  return (v ?? "").trim();
-}
+const retry = {
+  success: false,
+  error:
+    "We couldn’t confirm your repair request. Try sending this same report again.",
+  reason: "retry",
+} as const;
+
+const invalid = {
+  success: false,
+  error: "Check your repair details and try again.",
+  reason: "invalid",
+} as const;
 
 export async function submitRepairRequest(
   input: RepairInput,
 ): Promise<RepairResult> {
-  const supabase = await createClient();
-  const {
-    data: { user },
-  } = await supabase.auth.getUser();
-  if (!user) return { success: false, error: "Please sign in." };
+  const parsed = repairInput.safeParse(input);
+  if (!parsed.success) return invalid;
+  const repair = parsed.data;
 
-  const title = clean(input.title);
-  const description = clean(input.description);
-  const category = clean(input.category);
-  const urgency = clean(input.urgency) || "normal";
-
-  if (title.length < 3)
-    return { success: false, error: "Give it a short title." };
-  if (description.length < 10) {
-    return { success: false, error: "Say a little more about the problem." };
-  }
-  // Checked here as well as by the database: a constraint violation reaches
-  // the tenant as "23514", which tells them nothing.
-  if (!(REPAIR_CATEGORIES as readonly string[]).includes(category)) {
-    return { success: false, error: "Choose a category." };
-  }
-  if (!(REPAIR_URGENCIES as readonly string[]).includes(urgency)) {
-    return { success: false, error: "Choose how urgent it is." };
-  }
-
-  const { data, error } = await supabase
-    .from("maintenance_requests")
-    .insert({
-      category,
-      title: title.slice(0, 200),
-      description: description.slice(0, 4000),
-      urgency,
-      preferred_time: clean(input.preferredTime).slice(0, 200) || null,
-      access_instructions:
-        clean(input.accessInstructions).slice(0, 500) || null,
-    })
-    .select("id")
-    .single();
-
-  if (error) {
-    console.error("[Repair] insert failed:", error.code, error.message);
-    // 28000 is the trigger refusing somebody with no live lease.
-    if (error.code === "28000") {
+  try {
+    const supabase = await createClient();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
+    if (authError || !user) {
       return {
         success: false,
-        error: "You have no current lease to report a repair against.",
+        error: "Sign in again to send your repair request.",
+        reason: "unavailable",
       };
     }
-    if (error.code === "42501") {
+
+    const { data, error } = await createAdminClient().rpc(
+      "report_tenant_repair",
+      {
+        p_actor_id: user.id,
+        p_lease_id: repair.leaseId,
+        p_submission_id: repair.submissionId,
+        p_category: repair.category,
+        p_title: repair.title,
+        p_description: repair.description,
+        p_urgency: repair.urgency,
+        p_preferred_time: repair.preferredTime || null,
+        p_access_instructions: repair.accessInstructions || null,
+      },
+    );
+    if (error || !data || typeof data !== "object" || Array.isArray(data))
+      return retry;
+    if (data.status === "not_eligible") {
       return {
         success: false,
-        error: "You cannot report a repair on this account.",
+        error:
+          "We couldn’t report a repair for this lease. Choose a current lease in My Home.",
+        reason: "unavailable",
       };
     }
-    return { success: false, error: "Could not send that. Try again." };
+    if (data.status === "conflict") {
+      return {
+        success: false,
+        error:
+          "This draft already has a saved request. Check your repair history before starting another.",
+        reason: "conflict",
+      };
+    }
+    if (data.status === "invalid") return invalid;
+    if (data.status !== "created" && data.status !== "existing") return retry;
+
+    const request = uuid.safeParse(data.repair_id);
+    if (!request.success) return retry;
+    const requestId = request.data;
+    const replayed = data.status === "existing";
+
+    // The inbox event is persisted by the RPC. The optional email can start
+    // after replying, and retries of a saved request never send it again.
+    if (!replayed) {
+      after(() => notifyRepairReported({ requestId }));
+    }
+    revalidatePath("/dashboard/rent");
+    revalidatePath(landlordRepairPath);
+    revalidatePath(landlordRepairHref(requestId));
+    revalidatePath("/dashboard/landlord");
+    revalidatePath(propertyTeamPath);
+    revalidatePath("/dashboard/notifications");
+    return { success: true, requestId, replayed };
+  } catch {
+    return retry;
   }
-
-  // The request is saved. Telling the landlord is best effort after that
-  // fact and cannot turn a saved report into an error on the tenant's screen.
-  await notifyRepairReported({ requestId: data.id });
-
-  revalidatePath("/dashboard/rent");
-  return { success: true };
 }

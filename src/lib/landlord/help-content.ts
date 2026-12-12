@@ -326,7 +326,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "tenant-repair-request",
         question: "How does a tenant report a repair?",
         answer: [
-          "A tenant can send a repair request for their current home if they have an active lease linked to their MitaSafi account. The request appears in your Maintenance list under their unit.",
+          "A tenant selects their current home in My Home and sends the request from Repairs. The report stays with that lease and appears under the right unit in your Maintenance list.",
           "The tenant can return to the Repairs tab for that home to see the status of the request they submitted.",
         ],
         steps: [

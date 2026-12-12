@@ -159,7 +159,7 @@ export interface PlannedNotice {
   tenantId: string | null;
   /** Where it is actually going. The planner refuses to plan without one. */
   toEmail: string;
-  subjectType: "lease" | "portfolio";
+  subjectType: "lease" | "portfolio" | "maintenance_request";
   subjectId: string | null;
   /** 'YYYY-MM' for rent periods, 'YYYY-MM-DD' for a dated summary. */
   period: string | null;

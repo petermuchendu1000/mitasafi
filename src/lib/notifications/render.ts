@@ -14,7 +14,16 @@
  *   stop.
  */
 
-import { SITE_URL, SUPPORT_EMAIL } from "@/lib/site/urls";
+import {
+  labelFor,
+  maintenanceCategoryLabels,
+  maintenanceUrgencyLabels,
+} from "@/lib/landlord/labels";
+import {
+  landlordRepairHref,
+  landlordRepairPath,
+} from "@/lib/landlord/repair-workflow";
+import { SITE_URL, SUPPORT_EMAIL, siteUrl } from "@/lib/site/urls";
 import type { NoticeKind, PlannedNotice } from "./plan";
 
 export interface RenderedNotice {
@@ -212,27 +221,43 @@ export function renderNotice(notice: PlannedNotice): RenderedNotice {
     }
 
     case "maintenance_submitted": {
-      const subject = `Repair reported: ${d.title}`;
-      const body = `${d.tenant} reported a ${d.category} problem at ${where || "their unit"}: ${d.title}.`;
+      const subject = "New repair request";
+      const location = [unit, building].filter(Boolean).join(", ");
+      const body = location
+        ? `A tenant reported a repair at ${location}.`
+        : "A tenant reported a repair at one of your properties.";
+      const category = labelFor(
+        maintenanceCategoryLabels,
+        String(d.category ?? ""),
+        "General",
+      );
+      const urgency = labelFor(
+        maintenanceUrgencyLabels,
+        String(d.urgency ?? ""),
+        "Normal",
+      );
+      const href = siteUrl(
+        notice.subjectId
+          ? landlordRepairHref(notice.subjectId)
+          : landlordRepairPath,
+      );
       return {
         subject,
         text: [
           body,
           ``,
-          String(d.description ?? ""),
+          `Category: ${category}`,
+          `Urgency: ${urgency}`,
           ``,
-          `Urgency: ${d.urgency}`,
-          ``,
-          `${SITE_URL}/dashboard/landlord/maintenance`,
+          `Open the repair request: ${href}`,
           ``,
           LANDLORD_FOOTER,
         ].join("\n"),
         html: shell(
           subject,
           `<p style="margin:0 0 12px">${escape(body)}</p>
-           <p style="margin:0 0 12px;white-space:pre-wrap">${escape(String(d.description ?? ""))}</p>
-           <p style="margin:0 0 20px;color:#6b7280">Urgency: ${escape(String(d.urgency))}</p>
-           <p style="margin:0"><a href="${SITE_URL}/dashboard/landlord/maintenance" style="background:#0d9488;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Open maintenance</a></p>`,
+           <p style="margin:0 0 20px;color:#6b7280">Category: ${escape(category)}<br>Urgency: ${escape(urgency)}</p>
+           <p style="margin:0"><a href="${escape(href)}" style="background:#0d9488;color:#ffffff;padding:10px 18px;border-radius:8px;text-decoration:none;display:inline-block">Open repair request</a></p>`,
           LANDLORD_FOOTER,
         ),
       };

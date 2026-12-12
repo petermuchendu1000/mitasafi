@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useTransition } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -27,6 +27,7 @@ import {
   REPAIR_CATEGORIES,
   REPAIR_URGENCIES,
   CATEGORY_LABEL,
+  tenantRepairHref,
 } from "@/lib/tenant/repairs";
 import { RentCheckout } from "./RentCheckout";
 import { IssuedRentStatement } from "./IssuedRentStatement";
@@ -84,14 +85,17 @@ export interface TenantRepair {
  * provides the main landmark — a second one gives the page two, and a screen
  * reader user then has to guess which is the content.
  */
-/**
- * Reporting a repair.
- *
- * It asks for six things and sends none of the ids: the unit, the landlord
- * and the tenant are derived by the database from the reporter's own lease,
- * so this form cannot file a repair against anybody else.
- */
-function RepairForm({ onDone }: { onDone: () => void }) {
+function RepairForm({
+  leaseId,
+  home,
+  onOpen,
+  onDone,
+}: {
+  leaseId: string;
+  home: string;
+  onOpen: () => void;
+  onDone: () => void;
+}) {
   const [open, setOpen] = useState(false);
   const [category, setCategory] = useState("plumbing");
   const [urgency, setUrgency] = useState("normal");
@@ -99,182 +103,278 @@ function RepairForm({ onDone }: { onDone: () => void }) {
   const [description, setDescription] = useState("");
   const [preferredTime, setPreferredTime] = useState("");
   const [access, setAccess] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  const [sent, setSent] = useState(false);
-  const [busy, start] = useTransition();
+  const [error, setError] = useState<{
+    text: string;
+    conflict?: boolean;
+  } | null>(null);
+  const [receipt, setReceipt] = useState<{
+    id: string;
+    replayed: boolean;
+  } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const inFlight = useRef(false);
+  const submissionId = useRef<string | null>(null);
+  const heading = useRef<HTMLHeadingElement>(null);
+  const entry = useRef<HTMLButtonElement>(null);
+  const receiptLink = useRef<HTMLAnchorElement>(null);
+  const returnToEntry = useRef(false);
+
+  useEffect(() => {
+    if (open) heading.current?.focus();
+    else if (receipt) receiptLink.current?.focus();
+    else if (returnToEntry.current) {
+      returnToEntry.current = false;
+      entry.current?.focus();
+    }
+  }, [open, receipt]);
+
+  async function send(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (inFlight.current || error?.conflict) return;
+
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      submissionId.current ??= crypto.randomUUID();
+      const result = await submitRepairRequest({
+        leaseId,
+        submissionId: submissionId.current,
+        category,
+        title,
+        description,
+        urgency,
+        preferredTime,
+        accessInstructions: access,
+      });
+      if (!result.success) {
+        setError({
+          text: result.error,
+          conflict: result.reason === "conflict",
+        });
+        return;
+      }
+      submissionId.current = null;
+      setOpen(false);
+      setReceipt({ id: result.requestId, replayed: result.replayed });
+      setCategory("plumbing");
+      setUrgency("normal");
+      setTitle("");
+      setDescription("");
+      setPreferredTime("");
+      setAccess("");
+    } catch {
+      setError({
+        text: "We couldn’t confirm your request. Try sending it again.",
+      });
+      return;
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
+    }
+    onDone();
+  }
 
   if (!open) {
     return (
-      <div className="px-5 py-4 border-b border-gray-200">
+      <div className="space-y-3 border-b border-gray-200 px-4 py-4 sm:px-5">
+        {receipt && (
+          <div className="space-y-1">
+            <p role="status" className="text-sm font-semibold text-teal-800">
+              {receipt.replayed
+                ? "Repair request already sent."
+                : "Repair request sent."}
+            </p>
+            <Link
+              ref={receiptLink}
+              href={tenantRepairHref({ lease: leaseId, repair: receipt.id })}
+              className="inline-flex min-h-11 items-center gap-2 rounded-sm text-sm font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            >
+              View repair <ArrowRight aria-hidden="true" size={16} />
+            </Link>
+          </div>
+        )}
         <button
+          ref={entry}
           type="button"
           onClick={() => {
+            onOpen();
             setOpen(true);
-            setSent(false);
+            setReceipt(null);
           }}
-          className="px-4 py-2 rounded-lg action-primary text-sm font-medium"
+          className={
+            "inline-flex min-h-11 items-center rounded-lg px-4 py-2 text-sm font-semibold " +
+            (receipt
+              ? "border border-gray-300 text-gray-700"
+              : "action-primary")
+          }
         >
-          Report a repair
+          {receipt ? "Report another repair" : "Report a repair"}
         </button>
-        {sent && (
-          <p role="status" className="mt-2 text-sm text-teal-800">
-            Repair request sent. You can check its status here.
-          </p>
-        )}
       </div>
     );
   }
 
   return (
     <form
-      className="px-5 py-4 border-b border-gray-200 space-y-3"
-      onSubmit={(e) => {
-        e.preventDefault();
-        setError(null);
-        start(async () => {
-          const r = await submitRepairRequest({
-            category,
-            title,
-            description,
-            urgency,
-            preferredTime,
-            accessInstructions: access,
-          });
-          if (r.success) {
-            setOpen(false);
-            setSent(true);
-            setTitle("");
-            setDescription("");
-            setPreferredTime("");
-            setAccess("");
-            onDone();
-          } else {
-            setError(r.error ?? "Could not send that.");
-          }
-        });
-      }}
+      aria-labelledby="repair-form-heading"
+      aria-busy={busy}
+      className="space-y-4 border-b border-gray-200 px-4 py-4 sm:px-5"
+      onSubmit={send}
     >
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <div>
-          <label htmlFor="rp-cat" className="block text-xs text-gray-600">
-            Category
-          </label>
-          <select
-            id="rp-cat"
-            value={category}
-            onChange={(e) => setCategory(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          >
-            {REPAIR_CATEGORIES.map((c) => (
-              <option key={c} value={c}>
-                {CATEGORY_LABEL[c] ?? c}
-              </option>
-            ))}
-          </select>
-        </div>
-        <div>
-          <label htmlFor="rp-urg" className="block text-xs text-gray-600">
-            Urgency
-          </label>
-          <select
-            id="rp-urg"
-            value={urgency}
-            onChange={(e) => setUrgency(e.target.value)}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          >
-            {REPAIR_URGENCIES.map((u) => (
-              <option key={u} value={u}>
-                {u === "emergency"
-                  ? "Emergency"
-                  : u[0].toUpperCase() + u.slice(1)}
-              </option>
-            ))}
-          </select>
-        </div>
-      </div>
-
       <div>
-        <label htmlFor="rp-title" className="block text-xs text-gray-600">
-          What is wrong
-        </label>
-        <input
-          id="rp-title"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          maxLength={200}
-          className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          placeholder="Kitchen tap drips"
-        />
+        <h2
+          id="repair-form-heading"
+          ref={heading}
+          tabIndex={-1}
+          className="text-base font-semibold text-gray-900"
+        >
+          Report a repair
+        </h2>
+        <p className="mt-1 break-words text-sm text-gray-600">For {home}</p>
       </div>
+      <fieldset disabled={busy} className="min-w-0 space-y-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="rp-cat" className="block text-xs text-gray-600">
+              Category
+            </label>
+            <select
+              id="rp-cat"
+              value={category}
+              onChange={(e) => setCategory(e.target.value)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base sm:text-sm"
+            >
+              {REPAIR_CATEGORIES.map((c) => (
+                <option key={c} value={c}>
+                  {CATEGORY_LABEL[c] ?? c}
+                </option>
+              ))}
+            </select>
+          </div>
+          <div>
+            <label htmlFor="rp-urg" className="block text-xs text-gray-600">
+              Urgency
+            </label>
+            <select
+              id="rp-urg"
+              value={urgency}
+              onChange={(e) => setUrgency(e.target.value)}
+              className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 bg-white px-3 py-2 text-base sm:text-sm"
+            >
+              {REPAIR_URGENCIES.map((u) => (
+                <option key={u} value={u}>
+                  {u === "emergency"
+                    ? "Emergency"
+                    : u[0].toUpperCase() + u.slice(1)}
+                </option>
+              ))}
+            </select>
+          </div>
+        </div>
 
-      <div>
-        <label htmlFor="rp-desc" className="block text-xs text-gray-600">
-          Details
-        </label>
-        <textarea
-          id="rp-desc"
-          rows={3}
-          value={description}
-          onChange={(e) => setDescription(e.target.value)}
-          maxLength={4000}
-          className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-          placeholder="When it started, how bad it is."
-        />
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         <div>
-          <label htmlFor="rp-time" className="block text-xs text-gray-600">
-            Best time (optional)
+          <label htmlFor="rp-title" className="block text-xs text-gray-600">
+            What is wrong
           </label>
           <input
-            id="rp-time"
-            value={preferredTime}
-            onChange={(e) => setPreferredTime(e.target.value)}
+            id="rp-title"
+            value={title}
+            onChange={(e) => setTitle(e.target.value)}
+            required
+            minLength={3}
             maxLength={200}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            placeholder="Weekday mornings"
+            className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm"
+            placeholder="Kitchen tap drips"
           />
         </div>
+
         <div>
-          <label htmlFor="rp-acc" className="block text-xs text-gray-600">
-            Access (optional)
+          <label htmlFor="rp-desc" className="block text-xs text-gray-600">
+            Details
           </label>
-          <input
-            id="rp-acc"
-            value={access}
-            onChange={(e) => setAccess(e.target.value)}
-            maxLength={500}
-            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-sm"
-            placeholder="Spare key with the caretaker"
+          <textarea
+            id="rp-desc"
+            rows={3}
+            value={description}
+            onChange={(e) => setDescription(e.target.value)}
+            required
+            minLength={10}
+            maxLength={4000}
+            className="mt-1 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm"
+            placeholder="When it started, how bad it is."
           />
         </div>
-      </div>
 
-      {error && (
-        <p role="alert" className="text-sm text-red-700">
-          {error}
-        </p>
-      )}
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label htmlFor="rp-time" className="block text-xs text-gray-600">
+              Best time (optional)
+            </label>
+            <input
+              id="rp-time"
+              value={preferredTime}
+              onChange={(e) => setPreferredTime(e.target.value)}
+              maxLength={200}
+              className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm"
+              placeholder="Weekday mornings"
+            />
+          </div>
+          <div>
+            <label htmlFor="rp-acc" className="block text-xs text-gray-600">
+              Access (optional)
+            </label>
+            <input
+              id="rp-acc"
+              value={access}
+              onChange={(e) => setAccess(e.target.value)}
+              maxLength={500}
+              className="mt-1 min-h-11 w-full rounded-lg border border-gray-300 px-3 py-2 text-base sm:text-sm"
+              placeholder="Please ring the doorbell"
+            />
+          </div>
+        </div>
 
-      <div className="flex gap-2">
-        <button
-          type="submit"
-          disabled={busy}
-          className="px-4 py-2 rounded-lg action-primary text-sm font-medium disabled:opacity-50"
-        >
-          {busy ? "Sending…" : "Send"}
-        </button>
-        <button
-          type="button"
-          onClick={() => setOpen(false)}
-          className="px-4 py-2 rounded-lg border border-gray-300 text-sm text-gray-700"
-        >
-          Cancel
-        </button>
-      </div>
+        {error && (
+          <p role="alert" className="text-sm text-red-700">
+            {error.text}
+          </p>
+        )}
+
+        <div className="flex flex-wrap gap-2">
+          {error?.conflict ? (
+            <button
+              type="button"
+              onClick={() => {
+                submissionId.current = null;
+                setError(null);
+              }}
+              className="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-semibold text-gray-700"
+            >
+              Start a separate request
+            </button>
+          ) : (
+            <button
+              type="submit"
+              className="action-primary min-h-11 rounded-lg px-4 py-2 text-sm font-semibold disabled:opacity-50"
+            >
+              {busy ? "Sending…" : error ? "Try again" : "Send request"}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              returnToEntry.current = true;
+              setOpen(false);
+            }}
+            className="min-h-11 rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium text-gray-700 disabled:opacity-50"
+          >
+            Close
+          </button>
+        </div>
+      </fieldset>
       <p className="text-xs text-gray-500">
-        No photos yet. For an emergency, call your landlord too.
+        For an emergency, call your landlord too.
       </p>
     </form>
   );
@@ -332,6 +432,8 @@ export interface RentOkProps {
   initialRepairs?: boolean;
   highlightedRepairId?: string;
   repairReadFailed?: boolean;
+  repairReportingAllowed?: boolean;
+  repairOnly?: boolean;
   requestedRepairUnavailable?: boolean;
   leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
   primaryLease?: boolean;
@@ -370,8 +472,10 @@ export function RentClient(
     | { state: "unavailable" }
     | RentOkProps,
 ) {
-  const [tab, setTab] = useState<TabId>(
-    props.state === "ok" && props.initialRepairs ? "repairs" : "pay",
+  const [selectedTab, setTab] = useState<TabId>(
+    props.state === "ok" && (props.initialRepairs || props.repairOnly)
+      ? "repairs"
+      : "pay",
   );
   const [billPeriod, setBillPeriod] = useState(
     props.state === "ok" ? props.initialPeriod : undefined,
@@ -452,7 +556,6 @@ export function RentClient(
   const {
     leaseId,
     leaseOptions = [],
-    primaryLease = true,
     issuedBilling = false,
     hasPlanProposal = false,
     hasTaxInvoices = false,
@@ -481,10 +584,15 @@ export function RentClient(
     today,
   } = props;
 
+  const tab = props.repairOnly ? "repairs" : selectedTab;
+  const visibleTabs = props.repairOnly
+    ? rentTabs.filter(({ id }) => id === "repairs")
+    : rentTabs;
   const liveLease =
     leaseStatus === "active" &&
     leaseStart <= today &&
     (!leaseEnd || leaseEnd >= today);
+  const canReportRepair = liveLease && props.repairReportingAllowed !== false;
   const closedLease =
     leaseStatus === "expired" ||
     leaseStatus === "terminated" ||
@@ -590,12 +698,32 @@ export function RentClient(
           </p>
         )}
 
+      {props.repairOnly && (
+        <div className="flex flex-wrap items-center gap-x-3 rounded-lg border border-gray-200 bg-white px-4 py-2 text-sm text-gray-700">
+          <p role="status">
+            {canReportRepair
+              ? "Rent details couldn’t load. You can still report and track repairs."
+              : "Rent details couldn’t load. You can still track repairs."}
+          </p>
+          <button
+            type="button"
+            onClick={() => {
+              setTab("repairs");
+              router.refresh();
+            }}
+            className="min-h-11 font-semibold text-brand-700 hover:underline"
+          >
+            Reload rent details
+          </button>
+        </div>
+      )}
+
       <div
         role="tablist"
         aria-label="My home"
         className="flex w-full border-b border-gray-200 sm:w-fit sm:gap-1"
       >
-        {rentTabs.map((t, index) => (
+        {visibleTabs.map((t, index) => (
           <button
             key={t.id}
             type="button"
@@ -606,14 +734,14 @@ export function RentClient(
             tabIndex={tab === t.id ? 0 : -1}
             onClick={() => setTab(t.id)}
             onKeyDown={(event) => {
-              const count = rentTabs.length;
+              const count = visibleTabs.length;
               const destinations: Record<string, number> = {
                 ArrowLeft: (index + count - 1) % count,
                 ArrowRight: (index + 1) % count,
                 Home: 0,
                 End: count - 1,
               };
-              const next = rentTabs[destinations[event.key]];
+              const next = visibleTabs[destinations[event.key]];
               if (!next) return;
               event.preventDefault();
               setTab(next.id);
@@ -1066,8 +1194,22 @@ export function RentClient(
         {/* ---------------- repairs ---------------- */}
         {showingRepairs && (
           <section className="bg-white rounded-xl border border-gray-200 overflow-hidden">
-            {liveLease && primaryLease && (
-              <RepairForm onDone={() => router.refresh()} />
+            {canReportRepair ? (
+              <RepairForm
+                key={leaseId}
+                leaseId={leaseId}
+                home={
+                  [unitNumber ? `Unit ${unitNumber}` : null, buildingName]
+                    .filter(Boolean)
+                    .join(" · ") || "this home"
+                }
+                onOpen={() => setTab("repairs")}
+                onDone={() => router.refresh()}
+              />
+            ) : (
+              <p className="border-b border-gray-200 px-5 py-4 text-sm text-gray-700">
+                Contact your landlord to report a new repair for this home.
+              </p>
             )}
             {props.repairReadFailed && (
               <div className="px-5 py-3 text-sm text-gray-700">

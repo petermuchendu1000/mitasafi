@@ -1,5 +1,6 @@
 import { renderNotice } from "../render";
 import type { PlannedNotice } from "../plan";
+import { siteUrl } from "@/lib/site/urls";
 
 function notice(over: Partial<PlannedNotice> = {}): PlannedNotice {
   return {
@@ -188,5 +189,58 @@ describe("the application notice", () => {
     const r = applied({ area: "" });
     expect(r.text).toContain("has applied for 2 bed in Kilimani.");
     expect(r.text).not.toContain(", .");
+  });
+});
+
+describe("the repair notice", () => {
+  const requestId = "e3fd48a6-82dc-45ce-a2b6-334cee5163ec";
+  const repair = (over: Partial<PlannedNotice> = {}) =>
+    renderNotice(
+      notice({
+        kind: "maintenance_submitted",
+        recipientKind: "landlord",
+        subjectType: "maintenance_request",
+        subjectId: requestId,
+        data: {
+          unit: "B14",
+          building: "Acacia Court",
+          category: "locks_security",
+          urgency: "high",
+          title: "Private report title",
+          description: "Private report description",
+          accessInstructions: "Private access instructions",
+          tenant: "Private renter name",
+        },
+        ...over,
+      }),
+    );
+
+  it("links to the saved repair and keeps report details within the dashboard", () => {
+    const result = repair();
+    const href = siteUrl(`/dashboard/landlord/maintenance/${requestId}`);
+    expect(result.subject).toBe("New repair request");
+    expect(result.text).toContain(href);
+    expect(result.html).toContain(`href="${href}"`);
+    expect(result.text).toContain("B14, Acacia Court");
+    expect(result.text).toContain("Category: Locks & security");
+    expect(result.text).toContain("Urgency: High");
+    expect(result.html).toContain("Locks &amp; security");
+    for (const part of [result.subject, result.text, result.html]) {
+      expect(part).not.toContain("Private");
+    }
+  });
+
+  it("escapes property names and retains a present building without a unit", () => {
+    const result = repair({ data: { building: "Cedar <Court>" } });
+    expect(result.text).toContain("at Cedar <Court>.");
+    expect(result.html).toContain("at Cedar &lt;Court&gt;.");
+  });
+
+  it("uses the maintenance queue when an older notice has no request identifier", () => {
+    const result = repair({ subjectId: null, data: {} });
+    expect(result.text).toContain("at one of your properties.");
+    expect(result.html).toContain(
+      `href="${siteUrl("/dashboard/landlord/maintenance")}"`,
+    );
   });
 });
