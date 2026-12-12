@@ -1,4 +1,8 @@
-import { isAdminRoute } from "@/lib/security/route-access";
+import {
+  normalizeTeamWorkspaceQuery,
+  teamWorkspaceHref,
+} from "@/lib/landlord/team-workspace-url";
+import { isAdminRoute, propertyTeamPath } from "@/lib/security/route-access";
 
 /**
  * URL Sanitization Utilities
@@ -59,6 +63,21 @@ export function sanitizeRedirectUrl(
 
   // These destinations have fixed paths and typed filters. Keep punctuation
   // encoded as query data across sign-in and authentication callbacks.
+  const [withoutFragment] = url.split("#", 1);
+  if (withoutFragment.split("?", 1)[0] === propertyTeamPath) {
+    const input = new URLSearchParams(withoutFragment.slice(propertyTeamPath.length));
+    const value = (name: string) => {
+      const entries = input.getAll(name);
+      return entries.length === 1 ? entries[0] : entries;
+    };
+    return teamWorkspaceHref(
+      normalizeTeamWorkspaceQuery({
+        assignment: value("assignment"),
+        properties: value("properties"),
+        repairs: value("repairs"),
+      }),
+    );
+  }
   const queryStart = url.indexOf("?");
   const path = queryStart === -1 ? url : url.slice(0, queryStart);
   if (

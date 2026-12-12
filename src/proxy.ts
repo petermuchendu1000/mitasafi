@@ -31,6 +31,7 @@ import {
   isAuthRoute,
   isAdminRoute,
   isRoleIndependentAccountRoute,
+  propertyTeamPath,
   rentalApplicationsPath,
 } from "@/lib/security/route-access";
 
@@ -183,7 +184,9 @@ export async function proxy(request: NextRequest) {
     const redirectUrl = new URL("/login", request.url);
     const destination = isAccountData
       ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
-      : isAdminRoute(pathname) || pathname === rentalApplicationsPath
+      : isAdminRoute(pathname) ||
+          pathname === rentalApplicationsPath ||
+          pathname === propertyTeamPath
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
         : pathname;
     redirectUrl.searchParams.set("redirectTo", destination);
@@ -233,8 +236,17 @@ export async function proxy(request: NextRequest) {
     const roleParam = request.nextUrl.searchParams.get("role");
     const intentParam = request.nextUrl.searchParams.get("intent");
     const redirectToParam = request.nextUrl.searchParams.get("redirectTo");
+    const loginDestination =
+      pathname === "/login" && redirectToParam
+        ? sanitizeRedirectUrl(redirectToParam)
+        : null;
+    const destinationPath = loginDestination?.split("?", 1)[0];
 
-    if (isAdministrator && pathname === "/login") {
+    if (
+      isAdministrator &&
+      pathname === "/login" &&
+      destinationPath !== propertyTeamPath
+    ) {
       const destination = sanitizeRedirectUrl(redirectToParam, "/admin");
       if (isAdminRoute(destination.split("?")[0]) || !hasRoles) {
         perf.end("auth-route-logic", { action: "admin-redirect" });
@@ -250,15 +262,16 @@ export async function proxy(request: NextRequest) {
       }
     }
 
-    if (pathname === "/login" && redirectToParam) {
-      const destination = sanitizeRedirectUrl(redirectToParam);
-      if (destination.split("?", 1)[0] === rentalApplicationsPath) {
-        perf.end("auth-route-logic", { action: "rental-applications-redirect" });
-        return withSession(
-          NextResponse.redirect(new URL(destination, request.url)),
-          supabaseResponse,
-        );
-      }
+    if (
+      loginDestination &&
+      (destinationPath === rentalApplicationsPath ||
+        destinationPath === propertyTeamPath)
+    ) {
+      perf.end("auth-route-logic", { action: "account-destination-redirect" });
+      return withSession(
+        NextResponse.redirect(new URL(loginDestination, request.url)),
+        supabaseResponse,
+      );
     }
 
     // Allow access to signup if showWarning=true (role upgrade flow)

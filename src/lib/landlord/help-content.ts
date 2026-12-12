@@ -16,6 +16,8 @@
  *   condition next to the instruction.
  */
 
+import { propertyTeamPath } from "@/lib/security/route-access";
+
 export interface HelpLink {
   label: string;
   href: string;
@@ -231,10 +233,12 @@ export const HELP_SECTIONS: HelpSection[] = [
         answer: [
           "Turn on Caretakers and staff in Settings under General. Open Users, choose New user and enter the phone number your team member has verified for signing in to their MitaSafi account.",
           "If the record is awaiting a match, ask them to check their sign-in phone. Edit and save the record again once that number is verified. A change to a linked phone ends that link and requires a separate save to check the new number.",
+          "Once the record is linked, use Share workspace link in Users. The team member signs in with their verified phone to open the link.",
         ],
         links: [
           { label: "Open Settings", href: "/dashboard/landlord/settings" },
           { label: "Open Users", href: "/dashboard/landlord/users" },
+          { label: "Team workspace", href: propertyTeamPath },
         ],
         keywords: ["staff", "caretaker", "manager", "agent", "invite", "team"],
       },
@@ -243,7 +247,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         question: "Where do I review a caretaker’s access?",
         answer: [
           "Open Users to review each team member’s assignment. Existing records stay visible when team setup is off. You can still pause or remove a team member there.",
-          "A linked account needs a current verified sign-in phone to use its assigned data permissions. The landlord dashboard is available to landlord accounts.",
+          "The team workspace shows property and repair information allowed by their assignment. Team members with permission to edit repairs can update progress.",
         ],
         links: [{ label: "Users", href: "/dashboard/landlord/users" }],
         keywords: [
@@ -443,8 +447,8 @@ export const FEATURE_LIMITS: { what: string; why: string }[] = [
     why: "The renter’s repair form accepts a written description, preferred time and access instructions. Share photos directly when you arrange the work.",
   },
   {
-    what: "Staff invitations",
-    why: "Team records use a matching verified sign-in phone on an existing MitaSafi account. Give the person the signup link yourself if they need an account, then save their team record to check the link.",
+    what: "Team account linking",
+    why: "Team records use a matching verified sign-in phone on an existing MitaSafi account. Share the signup link if someone needs an account, then save their team record to check the link.",
   },
   {
     what: "Late fees added to what a tenant owes",

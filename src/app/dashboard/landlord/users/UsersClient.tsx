@@ -10,6 +10,9 @@ import {
   type FormEvent,
 } from "react";
 import { ArrowUpRight, ChevronDown, UserPlus } from "lucide-react";
+import { ShareButton } from "@/components/services/ShareButton";
+import { propertyTeamPath } from "@/lib/security/route-access";
+import { siteUrl } from "@/lib/site/urls";
 import {
   CATEGORY_MODES,
   MAINTENANCE_CATEGORIES,
@@ -360,10 +363,25 @@ export function UsersClient({
       {!showEditor ? (
         <div className="space-y-4">
           {staff.length > 0 && (
-            <p className="max-w-xl text-sm leading-relaxed text-gray-600">
-              Access requires a matching verified MitaSafi phone number. Only
-              landlord accounts can open the landlord dashboard.
-            </p>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-gray-200 bg-white p-4">
+              <div className="max-w-xl">
+                <h2 className="text-sm font-semibold text-gray-900">Team workspace</h2>
+                <p className="mt-1 text-sm leading-relaxed text-gray-600">
+                  Share this link with your team. They sign in with the
+                  verified MitaSafi phone number you entered for them.
+                </p>
+              </div>
+              <div className="ml-auto">
+                <ShareButton
+                  title="MitaSafi team workspace"
+                  text="Use your verified MitaSafi phone to open the team workspace."
+                  url={siteUrl(propertyTeamPath)}
+                  itemLabel="team workspace"
+                  buttonLabel="Share workspace link"
+                  className={secondaryButton}
+                />
+              </div>
+            </div>
           )}
           {staff.length === 0 ? (
             <div className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">

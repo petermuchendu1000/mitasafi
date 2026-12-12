@@ -132,7 +132,10 @@ describe("auth callback redirects to the public origin", () => {
     });
   });
 
-  it("preserves the safe destination after a session exchange fails", async () => {
+  it.each([
+    "/dashboard/searches",
+    "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",
+  ])("preserves %s after a session exchange fails", async (redirectTo) => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
       exchangeCodeForSession.mockRejectedValueOnce(
@@ -143,14 +146,14 @@ describe("auth callback redirects to the public origin", () => {
         undefined,
         new URLSearchParams({
           code: "short-lived-code",
-          redirectTo: "/dashboard/searches",
+          redirectTo,
         }),
       );
       const destination = new URL(location);
       expect(destination.pathname).toBe("/login");
       expect(Object.fromEntries(destination.searchParams)).toEqual({
         error: "auth_failed",
-        redirectTo: "/dashboard/searches",
+        redirectTo,
       });
     } finally {
       log.mockRestore();

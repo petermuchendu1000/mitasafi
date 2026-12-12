@@ -18,6 +18,7 @@ import {
   isAuthRoute,
   isTenantHomeRoute,
   isRoleIndependentAccountRoute,
+  propertyTeamPath,
   publicRoutes,
   protectedRoutes,
 } from '@/lib/security/route-access';
@@ -145,6 +146,19 @@ describe('rental application history route boundary', () => {
 
   it.each(['/dashboard/applications/other', '/dashboard/applications-admin', '/dashboard/landlord/applications'])(
     'does not extend the exception to %s',
+    (route) => expect(isRoleIndependentAccountRoute(route)).toBe(false),
+  );
+});
+
+describe("property team route boundary", () => {
+  it("requires a session and checks team access in the workspace", () => {
+    expect(isProtectedRoute(propertyTeamPath)).toBe(true);
+    expect(isPublicRoute(propertyTeamPath)).toBe(false);
+    expect(isRoleIndependentAccountRoute(propertyTeamPath)).toBe(true);
+  });
+
+  it.each(["/dashboard/team-admin", "/dashboard/team/other", "/dashboard/landlord/users"])(
+    "preserves marketplace role routing for %s",
     (route) => expect(isRoleIndependentAccountRoute(route)).toBe(false),
   );
 });

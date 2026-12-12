@@ -24,6 +24,7 @@ import { getPrimaryRoleByHierarchy } from "@/types/db-helpers";
 import { getCustomerDashboardData } from "@/lib/services/dashboard";
 import { getCachedRoles } from "@/lib/cache/queries";
 import { productRoles, normalizeRoleParam } from "@/lib/identity/roles";
+import { propertyTeamPath } from "@/lib/security/route-access";
 import { tenantHomePath } from "@/lib/tenant/account-link";
 import { applicationsPath } from "./applications/history";
 import {
@@ -92,7 +93,15 @@ export default async function DashboardPage({
       .select("id")
       .eq("applicant_id", user.id)
       .limit(1);
-    redirect(applications?.length ? applicationsPath : "/signup");
+    if (applications?.length) redirect(applicationsPath);
+
+    const { data: assignments } = await supabase
+      .from("property_staff")
+      .select("id")
+      .eq("user_id", user.id)
+      .eq("status", "active")
+      .limit(1);
+    redirect(assignments?.length ? propertyTeamPath : "/signup");
   }
 
   // ── Role Routing ──────────────────────────────────────────────────────

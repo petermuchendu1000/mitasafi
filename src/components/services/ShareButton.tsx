@@ -16,10 +16,11 @@ interface ShareButtonProps {
   text: string;
   url: string;
   className?: string;
-  itemLabel?: "profile" | "service";
+  itemLabel?: "profile" | "service" | "team workspace";
+  buttonLabel?: string;
 }
 
-export function ShareButton({ title, text, url, className, itemLabel = "profile" }: ShareButtonProps) {
+export function ShareButton({ title, text, url, className, itemLabel = "profile", buttonLabel = "Share" }: ShareButtonProps) {
   const [copied, setCopied] = useState(false);
   const [showLink, setShowLink] = useState(false);
 
@@ -46,9 +47,9 @@ export function ShareButton({ title, text, url, className, itemLabel = "profile"
     <div className="relative">
       <button type="button" onClick={handleShare} className={cn("flex min-h-11 items-center gap-1.5 text-sm", className)}>
         <Share2 size={17} aria-hidden="true" />
-        <span>{copied ? "Link copied" : "Share"}</span>
+        <span>{copied ? "Link copied" : buttonLabel}</span>
       </button>
-      <span role="status" className="sr-only">{copied ? (itemLabel === "profile" ? "Profile link copied" : "Service link copied") : ""}</span>
+      <span role="status" className="sr-only">{copied ? `${itemLabel.charAt(0).toUpperCase()}${itemLabel.slice(1)} link copied` : ""}</span>
       {showLink && (
         <label className="absolute right-0 top-full z-10 grid max-w-[85vw] w-64 gap-2 rounded-lg border border-gray-200 bg-white p-3 text-sm">
           Copy {itemLabel} link

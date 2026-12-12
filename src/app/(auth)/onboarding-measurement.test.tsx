@@ -202,6 +202,7 @@ test.each([
   "/dashboard/searches",
   "/dashboard/notifications",
   "/dashboard/rent/utilities",
+  "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",
 ])(
   "an existing roleless phone account can continue to %s",
   async (destination) => {
@@ -217,6 +218,7 @@ test.each([
   "/dashboard/provider/settings",
   "/dashboard/searches-internal",
   "/dashboard/rentals",
+  "/dashboard/team-admin",
 ])(
   "a roleless phone account still goes through role setup before %s",
   async (destination) => {

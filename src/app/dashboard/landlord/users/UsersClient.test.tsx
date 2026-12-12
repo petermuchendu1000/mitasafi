@@ -5,6 +5,8 @@ import {
   saveStaffMember,
   setStaffStatus,
 } from "../settings/actions";
+import { propertyTeamPath } from "@/lib/security/route-access";
+import { siteUrl } from "@/lib/site/urls";
 import { UsersClient, type StaffRow } from "./UsersClient";
 
 jest.mock("../settings/actions", () => ({
@@ -123,8 +125,9 @@ it("shows effective choices in the editor and preserves the maintenance scope", 
     fireEvent.click(screen.getByRole("button", { name: "Save user" }));
   });
 
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "Saved. Awaiting account link.",
+  expect(screen.getByText("Saved. Awaiting account link.")).toHaveAttribute(
+    "role",
+    "status",
   );
   const submitted = jest.mocked(saveStaffMember).mock.calls[0][1];
   expect(submitted.levels.access_invoice).toBe("view");
@@ -155,8 +158,26 @@ it("raises a pause failure and confirms removal before applying it", async () =>
   await act(async () => {
     fireEvent.click(screen.getByRole("button", { name: "Remove user" }));
   });
-  expect(screen.getByRole("status")).toHaveTextContent(
-    "John Kamau was removed.",
-  );
+  expect(screen.getByText("John Kamau was removed.")).toHaveAttribute("role", "status");
   expect(removeStaffMember).toHaveBeenCalledWith(paused.id);
+});
+
+it("shares a generic workspace link while existing access stays active with setup off", async () => {
+  const savedClipboard = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  Object.defineProperty(window.navigator, "clipboard", {
+    configurable: true,
+    value: { writeText },
+  });
+  try {
+    open(false);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Share workspace link" }));
+    });
+    expect(writeText).toHaveBeenCalledWith(siteUrl(propertyTeamPath));
+    expect(screen.getByText("Team workspace link copied")).toHaveAttribute("role", "status");
+  } finally {
+    if (savedClipboard) Object.defineProperty(window.navigator, "clipboard", savedClipboard);
+    else Reflect.deleteProperty(window.navigator, "clipboard");
+  }
 });
