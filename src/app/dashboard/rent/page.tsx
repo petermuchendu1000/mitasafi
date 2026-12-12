@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: "My home | MitaSafi" };
 
 const rowsPerRead = 200;
 const repairColumns =
-  "id, lease_id, title, category, status, urgency, reported_at, completed_at, scheduled_date, scheduled_time_slot, visit_version, visit_response";
+  "id, lease_id, title, category, status, urgency, reported_at, completed_at, scheduled_date, scheduled_time_slot, visit_version, visit_response, completion_version, completion_response";
 
 function daysTo(from: string, to: string) {
   return (Date.parse(to) - Date.parse(from)) / 86_400_000;
@@ -425,6 +425,17 @@ export default async function RentPage({
                     m.visit_response === "confirmed" ||
                     m.visit_response === "change_requested"
                       ? m.visit_response
+                      : null,
+                }
+              : undefined,
+          completion:
+            m.lease_id === lease.id && m.completion_version
+              ? {
+                  version: m.completion_version,
+                  response:
+                    m.completion_response === "fixed" ||
+                    m.completion_response === "needs_attention"
+                      ? m.completion_response
                       : null,
                 }
               : undefined,

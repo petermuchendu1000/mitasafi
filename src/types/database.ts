@@ -3592,6 +3592,9 @@ export type Database = {
           category: string;
           completed_at: string | null;
           completion_photos: string[] | null;
+          completion_responded_at: string | null;
+          completion_response: "fixed" | "needs_attention" | null;
+          completion_version: string;
           cost_paid_by: string | null;
           created_at: string | null;
           description: string;
@@ -3631,6 +3634,9 @@ export type Database = {
           category: string;
           completed_at?: string | null;
           completion_photos?: string[] | null;
+          completion_responded_at?: string | null;
+          completion_response?: "fixed" | "needs_attention" | null;
+          completion_version?: string;
           cost_paid_by?: string | null;
           created_at?: string | null;
           description: string;
@@ -3676,6 +3682,9 @@ export type Database = {
           category?: string;
           completed_at?: string | null;
           completion_photos?: string[] | null;
+          completion_responded_at?: string | null;
+          completion_response?: "fixed" | "needs_attention" | null;
+          completion_version?: string;
           cost_paid_by?: string | null;
           created_at?: string | null;
           description?: string;
@@ -8474,6 +8483,16 @@ export type Database = {
           p_displayed_status: string | null;
           p_displayed_updated_at: string | null;
           p_next_status: "in_progress" | "completed";
+        };
+        Returns: Json;
+      };
+      respond_to_repair_completion: {
+        Args: {
+          p_actor_id: string;
+          p_request_id: string;
+          p_lease_id: string;
+          p_completion_version: string;
+          p_response: "fixed" | "needs_attention";
         };
         Returns: Json;
       };

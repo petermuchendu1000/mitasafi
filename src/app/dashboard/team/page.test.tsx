@@ -77,6 +77,7 @@ const repair: TeamRepair = {
   updatedAt: timestamp,
   dueDate: "2026-12-14",
   completedAt: null,
+  completionResponse: null,
   visit: null,
 };
 const workspace = {
@@ -370,12 +371,40 @@ it("explains maintenance with no assigned categories and lets an empty later pro
   ).toHaveAttribute("href", `/dashboard/team?assignment=${teamId}`);
 });
 
+it("shows a recorded outcome to scoped view-only staff without adding repair controls", async () => {
+  jest.mocked(listTeamAssignments).mockResolvedValue({
+    assignments: [{ ...assignment, maintenanceAccess: "view" }],
+    error: false,
+  });
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{ ...repair, completionResponse: "needs_attention" }],
+  });
+  const view = render(await PropertyTeamPage({}));
+  const card = within(screen.getByRole("listitem", { name: repair.title }));
+  expect(
+    card.getByText("Renter reported the repair still needs attention"),
+  ).toBeVisible();
+  expect(card.queryByRole("button", { name: "Start repair" })).toBeNull();
+  expect(card.queryByRole("button", { name: "Mark complete" })).toBeNull();
+
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{ ...repair, status: "closed", completionResponse: "fixed" }],
+  });
+  view.rerender(await PropertyTeamPage({}));
+  expect(card.getByText("Renter confirmed the repair is fixed")).toBeVisible();
+  expect(card.queryByRole("button", { name: "Reopen request" })).toBeNull();
+  expect(updateTeamRepairStatus).not.toHaveBeenCalled();
+});
+
 it("confirms a completion, reports a saved result and refreshes the assigned repair", async () => {
   jest.mocked(readTeamWorkspace).mockResolvedValue({
     ...workspace,
     repairs: [
       {
         ...repair,
+        completionResponse: "needs_attention",
         visit: {
           date: "2026-12-16",
           timeSlot: "morning",
@@ -389,6 +418,9 @@ it("confirms a completion, reports a saved result and refreshes the assigned rep
     .mockResolvedValue({ ok: true, status: "completed", renterNotified: true });
   render(await PropertyTeamPage({}));
   expect(screen.getByText("Renter confirmed the visit")).toBeVisible();
+  expect(
+    screen.getByText("Renter reported the repair still needs attention"),
+  ).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
   expect(screen.getByRole("group")).toHaveAccessibleDescription(
@@ -419,6 +451,9 @@ it("confirms a completion, reports a saved result and refreshes the assigned rep
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();
   expect(screen.queryByText("Repair visit")).toBeNull();
+  expect(
+    screen.queryByText("Renter reported the repair still needs attention"),
+  ).toBeNull();
 });
 
 it("records a start without a renter notification and unlocks completion after refresh", async () => {

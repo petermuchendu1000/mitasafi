@@ -19,6 +19,7 @@ import {
   repairToday,
 } from "@/lib/landlord/repair-workflow";
 import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
+import { canRespondToRepairCompletionDate } from "@/lib/repairs/completion";
 import { canRespondOnRepairVisitDate } from "@/lib/repairs/visit";
 import { createClient } from "@/lib/supabase/server";
 import { RepairWorkflow } from "./repair-workflow";
@@ -51,7 +52,7 @@ async function readRequest(
     const { data, error } = await supabase
       .from("maintenance_requests")
       .select(
-        "id,unit_id,tenant_id,lease_id,title,description,category,urgency,status,reported_at,acknowledged_at,scheduled_date,scheduled_time_slot,visit_response,completed_at,updated_at,preferred_time,access_instructions,assigned_to,due_date",
+        "id,unit_id,tenant_id,lease_id,title,description,category,urgency,status,reported_at,acknowledged_at,scheduled_date,scheduled_time_slot,visit_response,completed_at,completion_response,completion_responded_at,updated_at,preferred_time,access_instructions,assigned_to,due_date",
       )
       .eq("id", requestId)
       .eq("landlord_id", landlordId)
@@ -103,33 +104,23 @@ type RepairRequest = Extract<
   { state: "ready" }
 >["request"];
 
-async function awaitsRenterReply(
+async function readRenterReplyLease(
   supabase: Client,
   landlordId: string,
   buildingId: string | null,
   request: RepairRequest,
   today: string,
 ) {
-  if (
-    !request.lease_id ||
-    !request.tenant_id ||
-    request.visit_response ||
-    !canRespondOnRepairVisitDate(
-      request.scheduled_date,
-      request.status,
-      null,
-      today,
-    )
-  ) {
-    return false;
-  }
+  if (!request.lease_id || !request.tenant_id) return null;
 
   try {
     // Check the reporting lease and its current account under the landlord's
     // existing read permissions without returning that account's identity.
     const lease = supabase
       .from("leases")
-      .select("end_date,tenant:tenants!leases_tenant_id_fkey!inner(id)")
+      .select(
+        "start_date,end_date,tenant:tenants!leases_tenant_id_fkey!inner(id)",
+      )
       .eq("id", request.lease_id)
       .eq("tenant_id", request.tenant_id)
       .eq("landlord_id", landlordId)
@@ -138,24 +129,18 @@ async function awaitsRenterReply(
       .lte("start_date", today)
       .eq("tenant.created_by", landlordId)
       .neq("tenant.user_id", landlordId)
-      .or("status.is.null,status.neq.blacklisted", { referencedTable: "tenant" });
+      .or("status.is.null,status.neq.blacklisted", {
+        referencedTable: "tenant",
+      });
     const { data, error } = await (
       buildingId
         ? lease.eq("building_id", buildingId)
         : lease.is("building_id", null)
     ).maybeSingle();
-    return (
-      !error &&
-      data !== null &&
-      canRespondOnRepairVisitDate(
-        request.scheduled_date,
-        request.status,
-        data.end_date,
-        today,
-      )
-    );
+    if (error || !data || (data.end_date && data.end_date < today)) return null;
+    return data;
   } catch {
-    return false;
+    return null;
   }
 }
 
@@ -210,15 +195,53 @@ export default async function LandlordRepairPage({
   const { request } = result;
   const location = await readLocation(supabase, user.id, request.unit_id);
   const today = repairToday();
-  const awaitingRenterReply = location?.canManage
-    ? await awaitsRenterReply(
-        supabase,
-        user.id,
-        location.building?.id ?? null,
-        request,
-        today,
-      )
-    : false;
+  const possibleVisitReply =
+    !request.visit_response &&
+    canRespondOnRepairVisitDate(
+      request.scheduled_date,
+      request.status,
+      null,
+      today,
+    );
+  const possibleCompletionReply =
+    !request.completion_response &&
+    Boolean(request.completed_at) &&
+    (request.status === "completed" || request.status === "closed");
+  const replyLease =
+    location?.canManage && (possibleVisitReply || possibleCompletionReply)
+      ? await readRenterReplyLease(
+          supabase,
+          user.id,
+          location.building?.id ?? null,
+          request,
+          today,
+        )
+      : null;
+  const awaitingRenterReply =
+    possibleVisitReply &&
+    replyLease !== null &&
+    canRespondOnRepairVisitDate(
+      request.scheduled_date,
+      request.status,
+      replyLease.end_date,
+      today,
+    );
+  const awaitingCompletionReply =
+    possibleCompletionReply &&
+    replyLease !== null &&
+    canRespondToRepairCompletionDate(
+      request.status,
+      request.completed_at,
+      replyLease.start_date,
+      replyLease.end_date,
+      today,
+    );
+  const completionReplyDate = request.completion_responded_at
+    ? {
+        value: request.completion_responded_at,
+        label: requestDate(request.completion_responded_at),
+      }
+    : null;
   const unitLabel = location?.unitNumber ? `Unit ${location.unitNumber}` : null;
   const buildingName = location?.building?.name;
   const unitHref =
@@ -359,6 +382,9 @@ export default async function LandlordRepairPage({
           scheduledTimeSlot={request.scheduled_time_slot}
           visitResponse={request.visit_response}
           awaitingRenterReply={awaitingRenterReply}
+          completionResponse={request.completion_response}
+          completionReplyDate={completionReplyDate}
+          awaitingCompletionReply={awaitingCompletionReply}
           earliestVisit={today}
           hasTenant={request.tenant_id != null}
         />

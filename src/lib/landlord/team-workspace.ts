@@ -1,5 +1,6 @@
 import "server-only";
 
+import type { RepairCompletionResponse } from "@/lib/repairs/completion";
 import type { RepairVisitResponse } from "@/lib/repairs/visit";
 import type { createClient } from "@/lib/supabase/server";
 import type { RepairScheduleSlot } from "./repair-workflow";
@@ -41,6 +42,7 @@ export type TeamRepair = {
   updatedAt: string | null;
   dueDate: string | null;
   completedAt: string | null;
+  completionResponse: RepairCompletionResponse | null;
   visit: {
     date: string;
     timeSlot: RepairScheduleSlot | null;
@@ -62,7 +64,7 @@ const pageSize = 20;
 const assignmentColumns =
   "id,landlord_id,staff_role,all_properties,building_ids,access_property,access_maintenance,maintenance_category_mode,maintenance_categories";
 const repairColumns =
-  "id,unit_id,title,description,category,urgency,status,reported_at,updated_at,due_date,completed_at,scheduled_date,scheduled_time_slot,visit_response,unit:units!maintenance_requests_unit_id_fkey!inner(unit_number,building_id,building:buildings!units_building_id_fkey(name))";
+  "id,unit_id,title,description,category,urgency,status,reported_at,updated_at,due_date,completed_at,completion_response,scheduled_date,scheduled_time_slot,visit_response,unit:units!maintenance_requests_unit_id_fkey!inner(unit_number,building_id,building:buildings!units_building_id_fkey(name))";
 
 function accessLevel(value: string): TeamAccess {
   return value === "view" || value === "all" ? value : "none";
@@ -171,11 +173,14 @@ function toRepair(row: RepairRow): TeamRepair {
     updatedAt: row.updated_at,
     dueDate: row.due_date,
     completedAt: row.completed_at,
+    completionResponse: row.completion_response,
     visit: row.scheduled_date
       ? {
           date: row.scheduled_date,
           timeSlot:
-            timeSlot === "morning" || timeSlot === "afternoon" ? timeSlot : null,
+            timeSlot === "morning" || timeSlot === "afternoon"
+              ? timeSlot
+              : null,
           response: row.visit_response,
         }
       : null,

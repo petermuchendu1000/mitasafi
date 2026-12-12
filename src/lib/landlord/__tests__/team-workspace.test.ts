@@ -50,6 +50,7 @@ const repairRow = {
   updated_at: "2026-11-20T08:00:00Z",
   due_date: null,
   completed_at: null,
+  completion_response: "needs_attention",
   scheduled_date: "2026-12-15",
   scheduled_time_slot: "morning",
   visit_response: "change_requested",
@@ -156,6 +157,7 @@ it("loads scoped repair context without opening the properties panel", async () 
       updatedAt: repairRow.updated_at,
       dueDate: null,
       completedAt: null,
+      completionResponse: "needs_attention",
       visit: {
         date: repairRow.scheduled_date,
         timeSlot: "morning",
@@ -186,8 +188,9 @@ it("loads scoped repair context without opening the properties panel", async () 
   expect(request.searchParams.get("select")).toContain(
     "scheduled_date,scheduled_time_slot,visit_response",
   );
+  expect(request.searchParams.get("select")).toContain("completion_response");
   expect(request.searchParams.get("select")).not.toMatch(
-    /cost|tenant_|assigned_|instructions/,
+    /cost|tenant_|assigned_|instructions|completion_version|completion_responded_at/,
   );
 });
 

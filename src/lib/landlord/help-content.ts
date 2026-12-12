@@ -352,6 +352,7 @@ export const HELP_SECTIONS: HelpSection[] = [
           "Open Maintenance to review the reported issue, urgency and status. Use search or the Open, Urgent and Closed filters to narrow the list. If you manage several properties, you can also filter by property.",
           "Choose Manage request to acknowledge the repair, schedule or clear a visit, and update the work as it progresses. A linked renter on the active lease sees your updates in My Home and receives an in-app notification.",
           "From My Home, the renter can confirm the scheduled visit or ask for another time. Open the repair to see their response. If they need another time, save the new visit date or window to ask them to respond again.",
+          "After you or your team mark a repair complete, the renter on the linked active lease can confirm it is fixed or report that it still needs attention. That response closes or reopens the same request, and a notification takes you to their response.",
         ],
         links: [
           {

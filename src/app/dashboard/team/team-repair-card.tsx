@@ -111,6 +111,10 @@ export function TeamRepairCard({
   const visitDate = visit ? new Date(visit.date) : null;
   const activeVisit = repairWorkflowActions(status).includes("schedule");
   const visitResponse = visit?.response;
+  const completionResponse =
+    waitingForRefresh && status === "completed"
+      ? null
+      : repair.completionResponse;
 
   useEffect(() => {
     if (confirming) cancelButton.current?.focus();
@@ -245,6 +249,15 @@ export function TeamRepairCard({
           </div>
         )}
       <RepairPhotos requestId={repair.id} allowChanges={false} />
+      {completionResponse && (
+        <p
+          className={`border-t border-gray-200 pt-3 text-sm font-medium ${completionResponse === "needs_attention" ? "text-amber-900" : "text-brand-700"}`}
+        >
+          {completionResponse === "needs_attention"
+            ? "Renter reported the repair still needs attention"
+            : "Renter confirmed the repair is fixed"}
+        </p>
+      )}
       {canEdit &&
         !needsReload &&
         transitions.length > 0 &&

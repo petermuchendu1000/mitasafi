@@ -20,6 +20,7 @@ import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
 import { labelFor, maintenanceStatusLabels } from "@/lib/landlord/labels";
 import { OPEN_MAINTENANCE_STATUSES } from "@/lib/landlord/portfolio";
+import { canRespondToRepairCompletionDate } from "@/lib/repairs/completion";
 import { canRespondOnRepairVisitDate } from "@/lib/repairs/visit";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { tenantClaimPath } from "@/lib/tenant/account-link";
@@ -32,6 +33,10 @@ import {
 } from "@/lib/tenant/repairs";
 import { RentCheckout } from "./RentCheckout";
 import { IssuedRentStatement } from "./IssuedRentStatement";
+import {
+  RepairCompletion,
+  type TenantRepairCompletion,
+} from "./RepairCompletion";
 import { RepairVisit, type TenantVisitResponse } from "./RepairVisit";
 import {
   formatRentAmount,
@@ -82,6 +87,7 @@ export interface TenantRepair {
   scheduledDate: string | null;
   scheduledTimeSlot: string | null;
   visit?: TenantVisitResponse;
+  completion?: TenantRepairCompletion;
 }
 
 /**
@@ -1251,6 +1257,15 @@ export function RentClient(
                     status === "completed" || status === "closed"
                       ? m.completedAt
                       : null;
+                  const canRespondToCompletion =
+                    canReportRepair &&
+                    canRespondToRepairCompletionDate(
+                      m.status,
+                      completionDate,
+                      leaseStart,
+                      leaseEnd,
+                      today,
+                    );
                   return (
                     <li
                       key={m.id}
@@ -1302,6 +1317,17 @@ export function RentClient(
                           </time>
                         </p>
                       )}
+                      {m.completion &&
+                        (canRespondToCompletion || m.completion.response) && (
+                          <RepairCompletion
+                            key={m.completion.version}
+                            requestId={m.id}
+                            leaseId={leaseId}
+                            completion={m.completion}
+                            canRespond={canRespondToCompletion}
+                            alreadyClosed={status === "closed"}
+                          />
+                        )}
                       {m.supportsPhotos === true && (
                         <div className="mt-3">
                           <RepairPhotos

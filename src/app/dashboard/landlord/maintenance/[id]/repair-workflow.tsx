@@ -19,6 +19,7 @@ import {
   type RepairScheduleSlot,
   type RepairWorkflowOperation,
 } from "@/lib/landlord/repair-workflow";
+import type { RepairCompletionResponse } from "@/lib/repairs/completion";
 import type { RepairVisitResponse } from "@/lib/repairs/visit";
 import { updateLandlordRepair } from "../actions";
 
@@ -93,6 +94,9 @@ export function RepairWorkflow({
   scheduledTimeSlot,
   visitResponse,
   awaitingRenterReply,
+  completionResponse,
+  completionReplyDate,
+  awaitingCompletionReply,
   earliestVisit,
   hasTenant,
 }: {
@@ -103,6 +107,9 @@ export function RepairWorkflow({
   scheduledTimeSlot: string | null;
   visitResponse: RepairVisitResponse | null;
   awaitingRenterReply: boolean;
+  completionResponse: RepairCompletionResponse | null;
+  completionReplyDate: { value: string; label: string } | null;
+  awaitingCompletionReply: boolean;
   earliestVisit: string;
   hasTenant: boolean;
 }) {
@@ -121,6 +128,9 @@ export function RepairWorkflow({
     Boolean(scheduledDate) && operations.includes("schedule");
   const needsNewVisit =
     showVisitResponse && visitResponse === "change_requested";
+  const showCompletionOutcome = Boolean(
+    completionResponse || awaitingCompletionReply,
+  );
   const currentPanel = panel?.revision === revision ? panel.operation : null;
   const confirmation =
     currentPanel && isConfirmed(currentPanel)
@@ -326,7 +336,9 @@ export function RepairWorkflow({
                       : "Renter confirmed the date"}
                   </p>
                 ) : awaitingRenterReply ? (
-                  <p className="text-gray-600">Awaiting the renter’s response</p>
+                  <p className="text-gray-600">
+                    Awaiting the renter’s response
+                  </p>
                 ) : null}
               </div>
             )}
@@ -424,7 +436,9 @@ export function RepairWorkflow({
         )}
       </section>
       <section
-        className="min-w-0 space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
+        id={showCompletionOutcome ? undefined : "repair-outcome"}
+        tabIndex={showCompletionOutcome ? undefined : -1}
+        className="min-w-0 scroll-mt-24 space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
         aria-labelledby="repair-progress-title"
       >
         <h2
@@ -433,6 +447,48 @@ export function RepairWorkflow({
         >
           Update status
         </h2>
+        {showCompletionOutcome && (
+          <section
+            id="repair-outcome"
+            tabIndex={-1}
+            aria-labelledby="repair-outcome-title"
+            className="min-w-0 scroll-mt-24 space-y-1 border-b border-gray-200 pb-4 text-sm"
+          >
+            <h3
+              id="repair-outcome-title"
+              className="font-semibold text-gray-950"
+            >
+              Renter’s response
+            </h3>
+            {completionResponse === "needs_attention" ? (
+              <>
+                <p className="font-semibold text-amber-900">
+                  Renter reported the repair still needs attention
+                </p>
+                {operations.includes("schedule") && (
+                  <p className="text-gray-600">
+                    Arrange a follow-up visit or continue work from this
+                    request.
+                  </p>
+                )}
+              </>
+            ) : completionResponse === "fixed" ? (
+              <p className="font-medium text-brand-700">
+                Renter confirmed the repair is fixed
+              </p>
+            ) : (
+              <p className="text-gray-600">Awaiting the renter’s response</p>
+            )}
+            {completionResponse && completionReplyDate && (
+              <p className="text-gray-600">
+                Recorded{" "}
+                <time dateTime={completionReplyDate.value}>
+                  {completionReplyDate.label}
+                </time>
+              </p>
+            )}
+          </section>
+        )}
         {confirmationPanel && currentPanel !== "clear_schedule" ? (
           confirmationPanel
         ) : currentStatusActions.length ? (

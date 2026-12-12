@@ -22,6 +22,16 @@ jest.mock("../repair-visit-actions", () => ({
   respondToRepairVisit: (input: Parameters<RespondToVisit>[0]) =>
     respondToRepairVisit(input),
 }));
+type RespondToCompletion =
+  typeof import("../repair-completion-actions").respondToRepairCompletion;
+const respondToRepairCompletion = jest.fn<
+  ReturnType<RespondToCompletion>,
+  Parameters<RespondToCompletion>
+>();
+jest.mock("../repair-completion-actions", () => ({
+  respondToRepairCompletion: (input: Parameters<RespondToCompletion>[0]) =>
+    respondToRepairCompletion(input),
+}));
 const push = jest.fn();
 const refresh = jest.fn();
 jest.mock("next/navigation", () => ({
@@ -739,6 +749,7 @@ describe("empty states", () => {
 
 describe("repair updates", () => {
   const visitVersion = "c55dd35d-1eba-4363-b655-3eb2511a0569";
+  const completionVersion = "6d7f34b6-ecf5-44fc-978a-29389579c253";
   const repair = {
     id: "d410c717-ef4b-44f4-8f8d-4dfd27dbeecb",
     title: "Kitchen tap leaking",
@@ -754,9 +765,16 @@ describe("repair updates", () => {
     ...repair,
     visit: { version: visitVersion, response: null },
   };
+  const completedRepair = {
+    ...scheduledRepair,
+    status: "completed",
+    completedAt: "2026-11-19T21:30:00Z",
+    completion: { version: completionVersion, response: null },
+  };
 
   beforeEach(() => {
     respondToRepairVisit.mockReset();
+    respondToRepairCompletion.mockReset();
     refresh.mockClear();
   });
 
@@ -999,6 +1017,233 @@ describe("repair updates", () => {
     expect(within(request).getByText("Closed")).toBeVisible();
     expect(within(request).getByText("23 Nov 2026")).toBeVisible();
     expect(within(request).queryByText(/afternoon/i)).toBeNull();
+  });
+
+  it("closes the exact completion only after the renter confirms the consequence", async () => {
+    respondToRepairCompletion.mockResolvedValueOnce({
+      success: true,
+      response: "fixed",
+    });
+    const options = { initialRepairs: true, leaseStart: "2026-11-20" };
+    const { rerender } = ok({ ...options, maintenance: [completedRepair] });
+    const outcome = screen.getByRole("region", {
+      name: "Is the repair fixed?",
+    });
+    const choose = within(outcome).getByRole("button", {
+      name: "Yes, it’s fixed",
+    });
+    fireEvent.click(choose);
+    const close = within(outcome).getByRole("button", { name: "Close repair" });
+    expect(close).toHaveFocus();
+    expect(close).toHaveAccessibleDescription(
+      "This closes the repair and notifies your landlord.",
+    );
+    expect(respondToRepairCompletion).not.toHaveBeenCalled();
+
+    fireEvent.click(within(outcome).getByRole("button", { name: "Cancel" }));
+    expect(
+      within(outcome).getByRole("button", { name: "Yes, it’s fixed" }),
+    ).toHaveFocus();
+    fireEvent.click(
+      within(outcome).getByRole("button", { name: "Yes, it’s fixed" }),
+    );
+    fireEvent.click(
+      within(outcome).getByRole("button", { name: "Close repair" }),
+    );
+    expect(await within(outcome).findByText("Confirmed fixed")).toHaveFocus();
+    expect(respondToRepairCompletion).toHaveBeenCalledWith({
+      requestId: repair.id,
+      leaseId: ownLeaseId,
+      completionVersion,
+      response: "fixed",
+    });
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RentClient
+        {...okProps({
+          ...options,
+          maintenance: [
+            {
+              ...completedRepair,
+              status: "closed",
+              completion: { version: completionVersion, response: "fixed" },
+            },
+          ],
+        })}
+      />,
+    );
+    const request = screen.getByText(repair.title).closest("li")!;
+    expect(within(request).getByText("Closed")).toBeVisible();
+    expect(within(request).getByText("20 Nov 2026")).toBeVisible();
+    expect(within(outcome).queryByRole("button")).toBeNull();
+  });
+
+  it("reopens the request, retains the result during follow-up and resets for the next completion", async () => {
+    respondToRepairCompletion.mockResolvedValueOnce({
+      success: true,
+      response: "needs_attention",
+    });
+    const options = { initialRepairs: true };
+    const { rerender } = ok({
+      ...options,
+      maintenance: [{ ...completedRepair, status: "closed" }],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Yes, it’s fixed" }));
+    expect(
+      screen.getByRole("button", { name: "Confirm it’s fixed" }),
+    ).toHaveAccessibleDescription(
+      "This confirms the repair is fixed and notifies your landlord.",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    fireEvent.click(
+      screen.getByRole("button", { name: "Still needs attention" }),
+    );
+    const reopen = screen.getByRole("button", { name: "Reopen repair" });
+    expect(reopen).toHaveAccessibleDescription(
+      "This reopens the repair and notifies your landlord.",
+    );
+    fireEvent.click(reopen);
+    expect(await screen.findByText("Reopened for follow-up")).toHaveFocus();
+    expect(respondToRepairCompletion).toHaveBeenCalledWith({
+      requestId: repair.id,
+      leaseId: ownLeaseId,
+      completionVersion,
+      response: "needs_attention",
+    });
+    rerender(
+      <RentClient
+        {...okProps({
+          ...options,
+          maintenance: [
+            {
+              ...completedRepair,
+              status: "in_progress",
+              completedAt: null,
+              scheduledDate: null,
+              completion: {
+                version: completionVersion,
+                response: "needs_attention",
+              },
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("Reopened for follow-up")).toBeVisible();
+    expect(screen.queryByRole("region", { name: "Repair visit" })).toBeNull();
+    rerender(
+      <RentClient
+        {...okProps({
+          ...options,
+          maintenance: [
+            {
+              ...completedRepair,
+              completion: {
+                version: "435a950c-093a-4e4a-ad6e-be9792d8b563",
+                response: null,
+              },
+            },
+          ],
+        })}
+      />,
+    );
+    expect(
+      screen.getByRole("button", { name: "Still needs attention" }),
+    ).toBeVisible();
+    expect(screen.queryByText("Reopened for follow-up")).toBeNull();
+  });
+
+  it("keeps a network retry on the exact completion and offers reload for a stale round", async () => {
+    let reject!: (error: Error) => void;
+    respondToRepairCompletion
+      .mockReturnValueOnce(
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+      )
+      .mockResolvedValueOnce({
+        success: false,
+        reason: "changed",
+        error: "Reload this repair.",
+      });
+    ok({ initialRepairs: true, maintenance: [completedRepair] });
+    const outcome = screen.getByRole("region", {
+      name: "Is the repair fixed?",
+    });
+    fireEvent.click(
+      within(outcome).getByRole("button", { name: "Still needs attention" }),
+    );
+    const reopen = within(outcome).getByRole("button", {
+      name: "Reopen repair",
+    });
+    fireEvent.click(reopen);
+    expect(outcome).toHaveAttribute("aria-busy", "true");
+    expect(reopen).toBeDisabled();
+    fireEvent.click(reopen);
+    expect(respondToRepairCompletion).toHaveBeenCalledTimes(1);
+
+    await act(async () => reject(new Error("Connection lost")));
+    expect(within(outcome).getByRole("alert")).toHaveTextContent("Try again.");
+    fireEvent.click(reopen);
+    const reload = await within(outcome).findByRole("button", {
+      name: "Reload repair",
+    });
+    expect(reload).toHaveFocus();
+    expect(
+      within(outcome).queryByRole("button", { name: "Reopen repair" }),
+    ).toBeNull();
+    expect(respondToRepairCompletion.mock.calls[1]).toEqual(
+      respondToRepairCompletion.mock.calls[0],
+    );
+    fireEvent.click(reload);
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ["ended lease", { leaseStatus: "terminated" }, completedRepair],
+    ["wrong lease route", { repairReportingAllowed: false }, completedRepair],
+    ["legacy repair", {}, { ...completedRepair, completion: undefined }],
+    ["missing completion date", {}, { ...completedRepair, completedAt: null }],
+    [
+      "before the lease",
+      {},
+      { ...completedRepair, completedAt: "2026-05-01T12:00:00Z" },
+    ],
+    [
+      "future Nairobi day",
+      {},
+      { ...completedRepair, completedAt: "2026-11-20T21:30:00Z" },
+    ],
+  ] satisfies [string, Partial<OkProps>, OkProps["maintenance"][number]][])(
+    "keeps a %s read-only",
+    (_label, override, request) => {
+      ok({ initialRepairs: true, maintenance: [request], ...override });
+      expect(screen.getByText(request.title!)).toBeVisible();
+      expect(
+        screen.queryByRole("button", { name: "Yes, it’s fixed" }),
+      ).toBeNull();
+      expect(
+        screen.queryByRole("button", { name: "Still needs attention" }),
+      ).toBeNull();
+    },
+  );
+
+  it("shows a recorded repair outcome without identifying who responded", () => {
+    ok({
+      initialRepairs: true,
+      leaseStatus: "terminated",
+      maintenance: [
+        {
+          ...completedRepair,
+          status: "closed",
+          completion: { version: completionVersion, response: "fixed" },
+        },
+      ],
+    });
+    const outcome = screen.getByRole("region", { name: "Repair outcome" });
+    expect(within(outcome).getByText("Confirmed fixed")).toBeVisible();
+    expect(within(outcome).queryByRole("button")).toBeNull();
   });
 
   it("distinguishes a failed repair read from an empty history", () => {

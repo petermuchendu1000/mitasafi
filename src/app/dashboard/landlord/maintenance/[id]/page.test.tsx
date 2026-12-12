@@ -35,6 +35,8 @@ const request = {
   scheduled_time_slot: null,
   visit_response: null,
   completed_at: null,
+  completion_response: null,
+  completion_responded_at: null,
   updated_at: revision,
   preferred_time: "After 9 in the morning",
   access_instructions: "Call before entering the unit.",
@@ -53,8 +55,20 @@ jest.mock("next/navigation", () => ({
 }));
 jest.mock("@/lib/cache/queries", () => ({ getCachedRoles: jest.fn() }));
 jest.mock("@/components/dashboard/repair-photos", () => ({
-  RepairPhotos: ({ requestId, allowChanges }: { requestId: string; allowChanges: boolean }) => (
-    <div data-testid="repair-photos" data-request={requestId} data-editable={allowChanges}>Photos</div>
+  RepairPhotos: ({
+    requestId,
+    allowChanges,
+  }: {
+    requestId: string;
+    allowChanges: boolean;
+  }) => (
+    <div
+      data-testid="repair-photos"
+      data-request={requestId}
+      data-editable={allowChanges}
+    >
+      Photos
+    </div>
   ),
 }));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
@@ -153,10 +167,14 @@ it("loads the owned request and only links an owned unit and building", async ()
 
 it("opens a read-only photo panel for the verified request location", async () => {
   const view = render(await open());
-  expect(screen.getByTestId("repair-photos"))
-    .toHaveAttribute("data-request", requestId);
-  expect(screen.getByTestId("repair-photos"))
-    .toHaveAttribute("data-editable", "false");
+  expect(screen.getByTestId("repair-photos")).toHaveAttribute(
+    "data-request",
+    requestId,
+  );
+  expect(screen.getByTestId("repair-photos")).toHaveAttribute(
+    "data-editable",
+    "false",
+  );
   view.unmount();
   units.maybeSingle.mockResolvedValueOnce({ data: null, error: null });
   render(await open());
@@ -242,7 +260,7 @@ it("saves the visit with the exact displayed revision and shows only the saved s
     error: null,
   });
   view.rerender(await open());
-  expect(screen.getByText("15 Dec 2026")).toBeVisible();
+  expect(await screen.findByText("15 Dec 2026")).toBeVisible();
   expect(screen.getByText(/Afternoon/)).toBeVisible();
   expect(
     screen.getByRole("button", { name: "Reschedule visit" }),
@@ -292,7 +310,9 @@ it("shows a response is pending only for the exact eligible reporting lease", as
   const view = render(await open());
   const visit = screen.getByRole("region", { name: "Repair visit" });
   expect(visit).toHaveAttribute("id", "repair-visit");
-  expect(within(visit).getByText("Awaiting the renter’s response")).toBeVisible();
+  expect(
+    within(visit).getByText("Awaiting the renter’s response"),
+  ).toBeVisible();
   expect(within(visit).getByText(/Time to be arranged/)).toBeVisible();
   expect(leases.eq.mock.calls).toEqual([
     ["id", reportingLease],
@@ -306,7 +326,7 @@ it("shows a response is pending only for the exact eligible reporting lease", as
   expect(leases.neq).toHaveBeenCalledWith("tenant.user_id", owner);
   expect(leases.lte).toHaveBeenCalledWith("start_date", "2026-12-12");
   expect(leases.select).toHaveBeenCalledWith(
-    "end_date,tenant:tenants!leases_tenant_id_fkey!inner(id)",
+    "start_date,end_date,tenant:tenants!leases_tenant_id_fkey!inner(id)",
   );
 
   for (const result of [
@@ -317,7 +337,9 @@ it("shows a response is pending only for the exact eligible reporting lease", as
     leases.maybeSingle.mockResolvedValue(result);
     view.rerender(await open());
     expect(screen.queryByText("Awaiting the renter’s response")).toBeNull();
-    expect(screen.getByRole("button", { name: "Reschedule visit" })).toBeVisible();
+    expect(
+      screen.getByRole("button", { name: "Reschedule visit" }),
+    ).toBeVisible();
   }
 
   leases.maybeSingle.mockClear();
@@ -342,9 +364,15 @@ it("shows the current response and keeps rescheduling in the same visit panel", 
   });
   const view = render(await open());
   const visit = screen.getByRole("region", { name: "Repair visit" });
-  expect(within(visit).getByText("Renter asked for another time")).toBeVisible();
-  expect(within(visit).getByText(/current visit stays scheduled/)).toBeVisible();
-  const reschedule = within(visit).getByRole("button", { name: "Reschedule visit" });
+  expect(
+    within(visit).getByText("Renter asked for another time"),
+  ).toBeVisible();
+  expect(
+    within(visit).getByText(/current visit stays scheduled/),
+  ).toBeVisible();
+  const reschedule = within(visit).getByRole("button", {
+    name: "Reschedule visit",
+  });
   expect(reschedule).toHaveClass("action-primary");
   fireEvent.click(reschedule);
   expect(within(visit).getByLabelText("Visit date")).toHaveFocus();
@@ -418,3 +446,101 @@ it("offers completed-request actions, including verified reopening", async () =>
     operation: "reopen",
   });
 });
+
+it("shows a pending outcome only while the exact reporting lease can receive a response", async () => {
+  const completed = {
+    ...request,
+    status: "closed",
+    completed_at: "2026-12-11T22:15:00Z",
+  };
+  requests.maybeSingle.mockResolvedValue({ data: completed, error: null });
+  leases.maybeSingle.mockResolvedValue({
+    data: { start_date: "2026-12-12", end_date: "2026-12-12" },
+    error: null,
+  });
+  const view = render(await open());
+  const reply = screen.getByRole("region", { name: "Renter’s response" });
+  expect(reply).toHaveAttribute("id", "repair-outcome");
+  expect(
+    within(reply).getByText("Awaiting the renter’s response"),
+  ).toBeVisible();
+  expect(leases.eq).toHaveBeenCalledWith("id", reportingLease);
+  expect(leases.eq).toHaveBeenCalledWith("tenant_id", request.tenant_id);
+  expect(leases.eq).toHaveBeenCalledWith("building_id", building);
+  expect(screen.getByRole("button", { name: "Reopen request" })).toBeVisible();
+
+  for (const lease of [
+    { start_date: "2026-12-13", end_date: null },
+    { start_date: "2026-11-01", end_date: "2026-12-11" },
+    null,
+  ]) {
+    leases.maybeSingle.mockResolvedValue({ data: lease, error: null });
+    view.rerender(await open());
+    expect(
+      screen.queryByRole("region", { name: "Renter’s response" }),
+    ).toBeNull();
+    expect(
+      screen.getByRole("button", { name: "Reopen request" }),
+    ).toBeVisible();
+  }
+
+  expect(screen.getByRole("region", { name: "Update status" })).toHaveAttribute(
+    "id",
+    "repair-outcome",
+  );
+  leases.maybeSingle.mockClear();
+  requests.maybeSingle.mockResolvedValue({
+    data: { ...completed, lease_id: null },
+    error: null,
+  });
+  view.rerender(await open());
+  expect(
+    screen.queryByRole("region", { name: "Renter’s response" }),
+  ).toBeNull();
+  expect(leases.maybeSingle).not.toHaveBeenCalled();
+});
+
+it.each([
+  ["fixed", "closed", "Renter confirmed the repair is fixed", "Reopen request"],
+  [
+    "needs_attention",
+    "acknowledged",
+    "Renter reported the repair still needs attention",
+    "Start repair",
+  ],
+] as const)(
+  "shows the recorded %s outcome on its notification anchor",
+  async (response, status, label, action) => {
+    const recordedAt = "2026-12-11T22:30:00Z";
+    requests.maybeSingle.mockResolvedValue({
+      data: {
+        ...request,
+        status,
+        completion_response: response,
+        completion_responded_at: recordedAt,
+      },
+      error: null,
+    });
+    const view = render(await open());
+    const reply = screen.getByRole("region", { name: "Renter’s response" });
+    expect(reply).toHaveAttribute("id", "repair-outcome");
+    expect(within(reply).getByText(label)).toBeVisible();
+    expect(within(reply).getByText("12 Dec 2026")).toHaveAttribute(
+      "datetime",
+      recordedAt,
+    );
+    expect(
+      within(screen.getByRole("region", { name: "Update status" })).getByRole(
+        "button",
+        { name: action },
+      ),
+    ).toBeVisible();
+    expect(leases.maybeSingle).not.toHaveBeenCalled();
+
+    units.maybeSingle.mockResolvedValue({ data: null, error: null });
+    view.rerender(await open());
+    expect(
+      screen.queryByRole("region", { name: "Renter’s response" }),
+    ).toBeNull();
+  },
+);
