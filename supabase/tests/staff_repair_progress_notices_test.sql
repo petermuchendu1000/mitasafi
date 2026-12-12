@@ -24,6 +24,7 @@ DECLARE
   detached_repair uuid := gen_random_uuid();
   direct_repair uuid := gen_random_uuid();
   owner_repair uuid := gen_random_uuid();
+  phone_repair uuid := gen_random_uuid();
   visit_version uuid := gen_random_uuid();
   today date := (clock_timestamp() AT TIME ZONE 'Africa/Nairobi')::date;
   initial_rev timestamptz := '2026-01-01 03:04:05.678901+03';
@@ -271,6 +272,27 @@ BEGIN
   IF result->>'status' IS DISTINCT FROM 'updated' OR result->>'renter_notified' IS DISTINCT FROM 'false'
     OR (SELECT count(*) FROM public.notifications WHERE entity_id=direct_repair AND metadata->>'event'=event_name) <> 1
   THEN RAISE EXCEPTION 'An unlinked renter received a subsequent notice or blocked the valid repair update.'; END IF;
+  passed := passed + 1;
+
+  -- A new verified assignment can exist before the old roster row is edited.
+  -- The direct writer must accept the valid assignment and ignore the stale one.
+  UPDATE public.tenants SET user_id=renter WHERE id=tenant_id;
+  UPDATE auth.users SET phone='254711999405', phone_confirmed_at=now() WHERE id=actor;
+  INSERT INTO public.property_staff
+    (id,landlord_id,first_name,last_name,email,phone,building_ids,access_maintenance)
+  VALUES ('ffffffff-ffff-ffff-ffff-ffffffffffff',owner_id,'Current','Staff',
+    'progress-staff@test.invalid','+254711999405',ARRAY[building_id],'all');
+  INSERT INTO public.maintenance_requests
+    (id,unit_id,landlord_id,tenant_id,lease_id,category,title,description,status)
+  VALUES (phone_repair,unit_id,owner_id,tenant_id,current_lease,'plumbing','New leak','Water leaks','open');
+  PERFORM set_config('request.jwt.claim.sub', actor::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.maintenance_requests SET status='in_progress' WHERE id=phone_repair;
+  GET DIAGNOSTICS seen=ROW_COUNT;
+  RESET ROLE;
+  IF seen<>1 OR (SELECT count(*) FROM public.notifications WHERE entity_id=phone_repair
+    AND metadata->>'event'=event_name AND user_id=renter)<>1
+  THEN RAISE EXCEPTION 'A stale staff phone hid a different current assignment from the direct writer.'; END IF;
   passed := passed + 1;
 
   RAISE EXCEPTION 'STAFF_REPAIR_PROGRESS_RESULT pass=% fail=0', passed;
