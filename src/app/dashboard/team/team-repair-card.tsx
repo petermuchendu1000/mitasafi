@@ -1,5 +1,6 @@
 "use client";
 
+import { CalendarDays } from "lucide-react";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState, useTransition } from "react";
 import { RepairPhotos } from "@/components/dashboard/repair-photos";
@@ -9,6 +10,10 @@ import {
   maintenanceStatusLabels,
   maintenanceUrgencyLabels,
 } from "@/lib/landlord/labels";
+import {
+  repairSlotLabel,
+  repairWorkflowActions,
+} from "@/lib/landlord/repair-workflow";
 import { teamRepairTargets } from "@/lib/landlord/team-repair-status";
 import type { TeamRepair } from "@/lib/landlord/team-workspace";
 import { updateTeamRepairStatus } from "./actions";
@@ -90,6 +95,10 @@ export function TeamRepairCard({
   const blocked = pending || waitingForRefresh;
   const saved =
     result?.ok && (waitingForRefresh || repair.status === result.status);
+  const visit = repair.visit;
+  const visitDate = visit ? new Date(visit.date) : null;
+  const activeVisit = repairWorkflowActions(status).includes("schedule");
+  const visitResponse = activeVisit ? visit?.response : null;
 
   useEffect(() => {
     if (confirming) cancelButton.current?.focus();
@@ -180,6 +189,35 @@ export function TeamRepairCard({
           )}
         <RepairDate label="Completed" value={repair.completedAt} />
       </dl>
+      {visit && visitDate && !Number.isNaN(visitDate.valueOf()) && (
+        <div className="flex min-w-0 items-start gap-2 border-t border-gray-200 pt-3">
+          <CalendarDays
+            className="mt-0.5 size-4 shrink-0 text-brand-700"
+            aria-hidden="true"
+          />
+          <div className="min-w-0 space-y-1 text-sm text-gray-700">
+            <p className="font-semibold text-gray-950">Repair visit</p>
+            <p>
+              <time dateTime={visit.date}>{date.format(visitDate)}</time>
+              {visit.timeSlot
+                ? ` · ${repairSlotLabel(visit.timeSlot)}`
+                : " · Time to be arranged"}
+            </p>
+            {visitResponse === "change_requested" && (
+              <p className="font-medium text-gray-950">
+                Renter asked for another time
+              </p>
+            )}
+            {visitResponse === "confirmed" && (
+              <p className="font-medium text-brand-700">
+                {visit.timeSlot
+                  ? "Renter confirmed the visit"
+                  : "Renter confirmed the date"}
+              </p>
+            )}
+          </div>
+        </div>
+      )}
       <RepairPhotos requestId={repair.id} allowChanges={false} />
       {canEdit &&
         !needsReload &&

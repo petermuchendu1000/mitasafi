@@ -17,11 +17,13 @@ const owner = "b12d5042-bb45-434b-b1bc-98ee562baa51";
 const requestId = "bf4c220e-3c62-4b28-a5aa-094a71f0be09";
 const unit = "b8bdc074-ccda-42aa-a8ba-67349efaaf2d";
 const building = "4ed6d634-2976-4358-afbb-ad93b67f697f";
+const reportingLease = "5859c908-0c9f-4c21-8ca2-3de49a36fa35";
 const revision = "2026-12-11T22:30:00Z";
 const request = {
   id: requestId,
   unit_id: unit,
   tenant_id: "350b2dd0-d53e-4d93-a47a-a4654ee453ed",
+  lease_id: reportingLease,
   title: "Kitchen tap is leaking",
   description: "Water collects below the sink after the tap is turned off.",
   category: "plumbing",
@@ -31,6 +33,7 @@ const request = {
   acknowledged_at: "2026-12-11T22:10:00Z",
   scheduled_date: null,
   scheduled_time_slot: null,
+  visit_response: null,
   completed_at: null,
   updated_at: revision,
   preferred_time: "After 9 in the morning",
@@ -65,6 +68,10 @@ function query(data: unknown) {
   return {
     select: jest.fn().mockReturnThis(),
     eq: jest.fn().mockReturnThis(),
+    is: jest.fn().mockReturnThis(),
+    lte: jest.fn().mockReturnThis(),
+    neq: jest.fn().mockReturnThis(),
+    or: jest.fn().mockReturnThis(),
     maybeSingle: jest.fn().mockResolvedValue({ data, error: null }),
   };
 }
@@ -72,6 +79,7 @@ function query(data: unknown) {
 let requests: ReturnType<typeof query>;
 let units: ReturnType<typeof query>;
 let buildings: ReturnType<typeof query>;
+let leases: ReturnType<typeof query>;
 
 function open(id = requestId) {
   return LandlordRepairPage({ params: Promise.resolve({ id }) });
@@ -82,10 +90,12 @@ beforeEach(() => {
   requests = query(request);
   units = query({ id: unit, unit_number: "4B", building_id: building });
   buildings = query({ id: building, name: "Mwembe Court" });
+  leases = query(null);
   const tables: Record<string, ReturnType<typeof query>> = {
     maintenance_requests: requests,
     units,
     buildings,
+    leases,
   };
   from.mockImplementation((table: string) => tables[table]);
   getUser.mockResolvedValue({ data: { user: { id: owner } }, error: null });
@@ -268,6 +278,91 @@ it("shows a legacy slot and confirms clearing it without sending date values", a
     displayedUpdatedAt: revision,
     operation: "clear_schedule",
   });
+});
+
+it("shows a response is pending only for the exact eligible reporting lease", async () => {
+  requests.maybeSingle.mockResolvedValue({
+    data: { ...request, scheduled_date: "2026-12-15" },
+    error: null,
+  });
+  leases.maybeSingle.mockResolvedValue({
+    data: { end_date: "2026-12-15" },
+    error: null,
+  });
+  const view = render(await open());
+  const visit = screen.getByRole("region", { name: "Repair visit" });
+  expect(visit).toHaveAttribute("id", "repair-visit");
+  expect(within(visit).getByText("Awaiting the renter’s response")).toBeVisible();
+  expect(within(visit).getByText(/Time to be arranged/)).toBeVisible();
+  expect(leases.eq.mock.calls).toEqual([
+    ["id", reportingLease],
+    ["tenant_id", request.tenant_id],
+    ["landlord_id", owner],
+    ["unit_id", unit],
+    ["status", "active"],
+    ["tenant.created_by", owner],
+    ["building_id", building],
+  ]);
+  expect(leases.neq).toHaveBeenCalledWith("tenant.user_id", owner);
+  expect(leases.lte).toHaveBeenCalledWith("start_date", "2026-12-12");
+  expect(leases.select).toHaveBeenCalledWith(
+    "end_date,tenant:tenants!leases_tenant_id_fkey!inner(id)",
+  );
+
+  for (const result of [
+    { data: { end_date: "2026-12-14" }, error: null },
+    { data: null, error: null },
+    { data: null, error: { message: "Lease unavailable" } },
+  ]) {
+    leases.maybeSingle.mockResolvedValue(result);
+    view.rerender(await open());
+    expect(screen.queryByText("Awaiting the renter’s response")).toBeNull();
+    expect(screen.getByRole("button", { name: "Reschedule visit" })).toBeVisible();
+  }
+
+  leases.maybeSingle.mockClear();
+  requests.maybeSingle.mockResolvedValue({
+    data: { ...request, lease_id: null, scheduled_date: "2026-12-15" },
+    error: null,
+  });
+  view.rerender(await open());
+  expect(leases.maybeSingle).not.toHaveBeenCalled();
+  expect(screen.queryByText("Awaiting the renter’s response")).toBeNull();
+});
+
+it("shows the current response and keeps rescheduling in the same visit panel", async () => {
+  requests.maybeSingle.mockResolvedValue({
+    data: {
+      ...request,
+      scheduled_date: "2026-12-15",
+      scheduled_time_slot: "morning",
+      visit_response: "change_requested",
+    },
+    error: null,
+  });
+  const view = render(await open());
+  const visit = screen.getByRole("region", { name: "Repair visit" });
+  expect(within(visit).getByText("Renter asked for another time")).toBeVisible();
+  expect(within(visit).getByText(/current visit stays scheduled/)).toBeVisible();
+  const reschedule = within(visit).getByRole("button", { name: "Reschedule visit" });
+  expect(reschedule).toHaveClass("action-primary");
+  fireEvent.click(reschedule);
+  expect(within(visit).getByLabelText("Visit date")).toHaveFocus();
+  expect(within(visit).getByLabelText("Visit date")).toHaveValue("2026-12-15");
+
+  requests.maybeSingle.mockResolvedValue({
+    data: {
+      ...request,
+      updated_at: "2026-12-12T10:00:00Z",
+      scheduled_date: "2026-12-16",
+      visit_response: "confirmed",
+    },
+    error: null,
+  });
+  view.rerender(await open());
+  expect(screen.getByText("Renter confirmed the date")).toBeVisible();
+  expect(screen.queryByText("Renter asked for another time")).toBeNull();
+  expect(from).not.toHaveBeenCalledWith("leases");
 });
 
 it("requires confirmation, restores keyboard focus and suppresses stale writes", async () => {

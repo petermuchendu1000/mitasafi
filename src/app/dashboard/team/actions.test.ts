@@ -37,6 +37,7 @@ const repair = {
   updatedAt: "2026-12-10T09:15:00.123456+00:00",
   dueDate: null,
   completedAt: null,
+  visit: null,
 };
 
 const assignmentRow = { ...assignment, buildingIds: [...assignment.buildingIds], maintenanceCategories: [...assignment.maintenanceCategories] };

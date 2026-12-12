@@ -65,6 +65,7 @@ const repair: TeamRepair = {
   updatedAt: timestamp,
   dueDate: "2026-12-14",
   completedAt: null,
+  visit: null,
 };
 const workspace = {
   properties: [
@@ -285,11 +286,43 @@ it("shows repair scope context without a property section or repair controls", a
     ],
     error: false,
   });
-  render(await PropertyTeamPage({}));
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{
+      ...repair,
+      visit: {
+        date: "2026-12-15",
+        timeSlot: "afternoon",
+        response: "change_requested",
+      },
+    }],
+  });
+  const view = render(await PropertyTeamPage({}));
   expect(screen.queryByRole("heading", { name: "Properties" })).toBeNull();
   expect(screen.getByText("View only")).toBeVisible();
   expect(screen.getByText("Mwembe Court · Unit 4B")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();
+  const card = within(screen.getByRole("listitem", { name: repair.title }));
+  expect(card.getByText("Repair visit")).toBeVisible();
+  expect(card.getByText("15 Dec 2026")).toBeVisible();
+  expect(card.getByText(/Afternoon/)).toBeVisible();
+  expect(card.getByText("Renter asked for another time")).toBeVisible();
+  expect(card.queryByRole("button", { name: /reschedule/i })).toBeNull();
+
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{
+      ...repair,
+      visit: {
+        date: "2026-12-16",
+        timeSlot: null,
+        response: "confirmed",
+      },
+    }],
+  });
+  view.rerender(await PropertyTeamPage({}));
+  expect(screen.getByText("Renter confirmed the date")).toBeVisible();
+  expect(screen.getByText(/Time to be arranged/)).toBeVisible();
 });
 
 it("explains maintenance with no assigned categories and lets an empty later property page reset", async () => {

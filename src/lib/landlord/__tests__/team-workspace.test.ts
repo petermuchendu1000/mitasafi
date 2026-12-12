@@ -51,6 +51,9 @@ const repairRow = {
   updated_at: "2026-11-20T08:00:00Z",
   due_date: null,
   completed_at: null,
+  scheduled_date: "2026-12-15",
+  scheduled_time_slot: "morning",
+  visit_response: "change_requested",
   unit: {
     unit_number: "A1",
     building_id: buildingId,
@@ -154,6 +157,11 @@ it("loads scoped repair context without opening the properties panel", async () 
       updatedAt: repairRow.updated_at,
       dueDate: null,
       completedAt: null,
+      visit: {
+        date: repairRow.scheduled_date,
+        timeSlot: "morning",
+        response: "change_requested",
+      },
     },
   ]);
   expect(requests).toHaveLength(1);
@@ -175,6 +183,9 @@ it("loads scoped repair context without opening the properties panel", async () 
   expect(request.searchParams.get("offset")).toBe("20");
   expect(request.searchParams.get("select")).toContain(
     "units!maintenance_requests_unit_id_fkey!inner",
+  );
+  expect(request.searchParams.get("select")).toContain(
+    "scheduled_date,scheduled_time_slot,visit_response",
   );
   expect(request.searchParams.get("select")).not.toMatch(
     /cost|tenant_|assigned_|instructions/,

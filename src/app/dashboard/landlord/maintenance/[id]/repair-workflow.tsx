@@ -19,6 +19,7 @@ import {
   type RepairScheduleSlot,
   type RepairWorkflowOperation,
 } from "@/lib/landlord/repair-workflow";
+import type { RepairVisitResponse } from "@/lib/repairs/visit";
 import { updateLandlordRepair } from "../actions";
 
 const controls =
@@ -90,6 +91,8 @@ export function RepairWorkflow({
   updatedAt,
   scheduledDate,
   scheduledTimeSlot,
+  visitResponse,
+  awaitingRenterReply,
   earliestVisit,
   hasTenant,
 }: {
@@ -98,6 +101,8 @@ export function RepairWorkflow({
   updatedAt: string | null;
   scheduledDate: string | null;
   scheduledTimeSlot: string | null;
+  visitResponse: RepairVisitResponse | null;
+  awaitingRenterReply: boolean;
   earliestVisit: string;
   hasTenant: boolean;
 }) {
@@ -112,6 +117,10 @@ export function RepairWorkflow({
     scheduledTimeSlot,
   ]);
   const operations = repairWorkflowActions(status);
+  const showVisitResponse =
+    Boolean(scheduledDate) && operations.includes("schedule");
+  const needsNewVisit =
+    showVisitResponse && visitResponse === "change_requested";
   const currentPanel = panel?.revision === revision ? panel.operation : null;
   const confirmation =
     currentPanel && isConfirmed(currentPanel)
@@ -270,7 +279,8 @@ export function RepairWorkflow({
   return (
     <div ref={workflow} className="space-y-5 sm:space-y-6">
       <section
-        className="min-w-0 space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
+        id="repair-visit"
+        className="min-w-0 scroll-mt-24 space-y-4 rounded-xl border border-gray-200 bg-white p-4 sm:p-6"
         aria-labelledby="repair-visit-title"
       >
         <div className="flex min-w-0 items-start gap-3">
@@ -292,12 +302,34 @@ export function RepairWorkflow({
                   <time dateTime={scheduledDate}>
                     {formatShortDate(scheduledDate)}
                   </time>
-                  {shownSlot && ` · ${shownSlot}`}
+                  {shownSlot ? ` · ${shownSlot}` : " · Time to be arranged"}
                 </>
               ) : (
                 "No date scheduled"
               )}
             </p>
+            {showVisitResponse && (visitResponse || awaitingRenterReply) && (
+              <div className="mt-2 space-y-1 text-sm">
+                {needsNewVisit ? (
+                  <>
+                    <p className="font-semibold text-gray-950">
+                      Renter asked for another time
+                    </p>
+                    <p className="text-gray-600">
+                      The current visit stays scheduled until you change it.
+                    </p>
+                  </>
+                ) : visitResponse === "confirmed" ? (
+                  <p className="font-medium text-brand-700">
+                    {shownSlot
+                      ? "Renter confirmed the visit"
+                      : "Renter confirmed the date"}
+                  </p>
+                ) : awaitingRenterReply ? (
+                  <p className="text-gray-600">Awaiting the renter’s response</p>
+                ) : null}
+              </div>
+            )}
           </div>
         </div>
         {currentPanel === "schedule" ? (
@@ -369,7 +401,7 @@ export function RepairWorkflow({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
-                className={secondary}
+                className={needsNewVisit ? primary : secondary}
                 disabled={busy}
                 data-repair-operation="schedule"
                 onClick={() => openPanel("schedule")}

@@ -3616,6 +3616,9 @@ export type Database = {
           unit_id: string;
           updated_at: string | null;
           urgency: string | null;
+          visit_responded_at: string | null;
+          visit_response: "confirmed" | "change_requested" | null;
+          visit_version: string;
           work_performed: string | null;
         };
         Insert: {
@@ -3658,6 +3661,9 @@ export type Database = {
           unit_id?: string;
           updated_at?: string | null;
           urgency?: string | null;
+          visit_responded_at?: string | null;
+          visit_response?: "confirmed" | "change_requested" | null;
+          visit_version?: string;
           work_performed?: string | null;
         };
         Update: {
@@ -3694,6 +3700,9 @@ export type Database = {
           unit_id?: string;
           updated_at?: string | null;
           urgency?: string | null;
+          visit_responded_at?: string | null;
+          visit_response?: "confirmed" | "change_requested" | null;
+          visit_version?: string;
           work_performed?: string | null;
         };
         Relationships: [
@@ -8445,6 +8454,16 @@ export type Database = {
       };
       remove_repair_photo: {
         Args: { p_actor_id: string; p_request_id: string; p_photo_id: string };
+        Returns: Json;
+      };
+      respond_to_repair_visit: {
+        Args: {
+          p_actor_id: string;
+          p_request_id: string;
+          p_lease_id: string;
+          p_visit_version: string;
+          p_response: "confirmed" | "change_requested";
+        };
         Returns: Json;
       };
       activate_landlord_rent_billing: {

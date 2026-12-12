@@ -23,7 +23,7 @@ export const metadata: Metadata = { title: "My home | MitaSafi" };
 
 const rowsPerRead = 200;
 const repairColumns =
-  "id, lease_id, title, category, status, urgency, reported_at, completed_at, scheduled_date, scheduled_time_slot";
+  "id, lease_id, title, category, status, urgency, reported_at, completed_at, scheduled_date, scheduled_time_slot, visit_version, visit_response";
 
 function daysTo(from: string, to: string) {
   return (Date.parse(to) - Date.parse(from)) / 86_400_000;
@@ -417,6 +417,17 @@ export default async function RentPage({
           supportsPhotos: Boolean(m.lease_id),
           scheduledDate: m.scheduled_date,
           scheduledTimeSlot: m.scheduled_time_slot,
+          visit:
+            m.lease_id === lease.id && m.visit_version
+              ? {
+                  version: m.visit_version,
+                  response:
+                    m.visit_response === "confirmed" ||
+                    m.visit_response === "change_requested"
+                      ? m.visit_response
+                      : null,
+                }
+              : undefined,
         }))}
         today={day}
       />

@@ -12,6 +12,16 @@ const submitRepairRequest = jest.fn<Promise<RepairResult>, [RepairInput]>();
 jest.mock("../actions", () => ({
   submitRepairRequest: (input: RepairInput) => submitRepairRequest(input),
 }));
+type RespondToVisit =
+  typeof import("../repair-visit-actions").respondToRepairVisit;
+const respondToRepairVisit = jest.fn<
+  ReturnType<RespondToVisit>,
+  Parameters<RespondToVisit>
+>();
+jest.mock("../repair-visit-actions", () => ({
+  respondToRepairVisit: (input: Parameters<RespondToVisit>[0]) =>
+    respondToRepairVisit(input),
+}));
 const push = jest.fn();
 const refresh = jest.fn();
 jest.mock("next/navigation", () => ({
@@ -728,6 +738,7 @@ describe("empty states", () => {
 });
 
 describe("repair updates", () => {
+  const visitVersion = "c55dd35d-1eba-4363-b655-3eb2511a0569";
   const repair = {
     id: "d410c717-ef4b-44f4-8f8d-4dfd27dbeecb",
     title: "Kitchen tap leaking",
@@ -739,6 +750,15 @@ describe("repair updates", () => {
     scheduledDate: "2026-11-22",
     scheduledTimeSlot: "afternoon",
   };
+  const scheduledRepair = {
+    ...repair,
+    visit: { version: visitVersion, response: null },
+  };
+
+  beforeEach(() => {
+    respondToRepairVisit.mockReset();
+    refresh.mockClear();
+  });
 
   it("opens Repairs directly and shows the scheduled visit on the linked request", () => {
     ok({
@@ -758,7 +778,211 @@ describe("repair updates", () => {
       repair.scheduledDate,
     );
     expect(within(request).getByText(/afternoon/i)).toBeVisible();
+    expect(
+      within(request).queryByRole("button", { name: "Confirm visit" }),
+    ).toBeNull();
   });
+
+  it("confirms the exact visit and lets the renter request another time", async () => {
+    respondToRepairVisit
+      .mockResolvedValueOnce({ success: true, response: "confirmed" })
+      .mockResolvedValueOnce({ success: true, response: "change_requested" });
+    ok({
+      initialRepairs: true,
+      highlightedRepairId: repair.id,
+      maintenance: [scheduledRepair],
+    });
+    const visit = screen.getByRole("region", { name: "Repair visit" });
+    const confirm = within(visit).getByRole("button", {
+      name: "Confirm visit",
+    });
+    expect(confirm).toHaveAccessibleDescription(
+      "Entry permission is separate.",
+    );
+    fireEvent.click(confirm);
+    const confirmed = await within(visit).findByText("Visit confirmed");
+    expect(confirmed).toHaveFocus();
+    expect(respondToRepairVisit).toHaveBeenNthCalledWith(1, {
+      requestId: repair.id,
+      leaseId: ownLeaseId,
+      visitVersion,
+      response: "confirmed",
+    });
+    expect(
+      within(visit).queryByRole("button", { name: "Confirm visit" }),
+    ).toBeNull();
+
+    fireEvent.click(
+      within(visit).getByRole("button", { name: "Request another time" }),
+    );
+    expect(
+      await within(visit).findByText("Another time requested"),
+    ).toHaveFocus();
+    expect(respondToRepairVisit).toHaveBeenNthCalledWith(2, {
+      requestId: repair.id,
+      leaseId: ownLeaseId,
+      visitVersion,
+      response: "change_requested",
+    });
+    expect(within(visit).getByText("22 Nov 2026")).toBeVisible();
+    expect(within(visit).getByText(/visit stays scheduled/i)).toBeVisible();
+    expect(within(visit).queryByRole("button")).toBeNull();
+    expect(refresh).toHaveBeenCalledTimes(2);
+  });
+
+  it("lets the renter confirm the day when a time window is still to be arranged", async () => {
+    respondToRepairVisit.mockResolvedValueOnce({
+      success: true,
+      response: "confirmed",
+    });
+    ok({
+      initialRepairs: true,
+      maintenance: [{ ...scheduledRepair, scheduledTimeSlot: null }],
+    });
+    const visit = screen.getByRole("region", { name: "Repair visit" });
+    expect(within(visit).getByText("Time to be arranged.")).toBeVisible();
+    fireEvent.click(
+      within(visit).getByRole("button", { name: "Confirm date" }),
+    );
+    expect(await within(visit).findByText("Date confirmed")).toBeVisible();
+    expect(within(visit).getByText("Time to be arranged.")).toBeVisible();
+  });
+
+  it("blocks duplicate clicks during the response and retries after a connection loss", async () => {
+    let reject!: (error: Error) => void;
+    respondToRepairVisit
+      .mockReturnValueOnce(
+        new Promise((_, fail) => {
+          reject = fail;
+        }),
+      )
+      .mockResolvedValueOnce({ success: true, response: "confirmed" });
+    ok({ initialRepairs: true, maintenance: [scheduledRepair] });
+    const visit = screen.getByRole("region", { name: "Repair visit" });
+    const confirm = within(visit).getByRole("button", {
+      name: "Confirm visit",
+    });
+    fireEvent.click(confirm);
+    expect(visit).toHaveAttribute("aria-busy", "true");
+    expect(confirm).toBeDisabled();
+    expect(
+      within(visit).getByRole("button", { name: "Request another time" }),
+    ).toBeDisabled();
+    fireEvent.click(confirm);
+    expect(respondToRepairVisit).toHaveBeenCalledTimes(1);
+
+    await act(async () => reject(new Error("Connection lost")));
+    expect(within(visit).getByRole("alert")).toHaveTextContent("Try again.");
+    expect(confirm).toBeEnabled();
+    fireEvent.click(confirm);
+    expect(await within(visit).findByText("Visit confirmed")).toBeVisible();
+    expect(respondToRepairVisit.mock.calls[1]).toEqual(
+      respondToRepairVisit.mock.calls[0],
+    );
+  });
+
+  it("reloads a stale visit and clears old response controls when a new visit arrives", async () => {
+    respondToRepairVisit.mockResolvedValueOnce({
+      success: false,
+      reason: "changed",
+      error: "The repair visit changed. Reload to see the latest details.",
+    });
+    const options = { initialRepairs: true, maintenance: [scheduledRepair] };
+    const { rerender } = ok(options);
+    const visit = screen.getByRole("region", { name: "Repair visit" });
+    fireEvent.click(
+      within(visit).getByRole("button", { name: "Confirm visit" }),
+    );
+    const reload = await within(visit).findByRole("button", {
+      name: "Reload visit",
+    });
+    expect(reload).toHaveFocus();
+    expect(
+      within(visit).queryByRole("button", { name: "Confirm visit" }),
+    ).toBeNull();
+    fireEvent.click(reload);
+    expect(refresh).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <RentClient
+        {...okProps({
+          ...options,
+          maintenance: [
+            {
+              ...scheduledRepair,
+              scheduledDate: "2026-11-24",
+              visit: {
+                version: "658fbacf-db7e-4b68-a627-aaf0caec8802",
+                response: null,
+              },
+            },
+          ],
+        })}
+      />,
+    );
+    expect(screen.getByText("24 Nov 2026")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Confirm visit" })).toBeEnabled();
+    expect(screen.queryByRole("button", { name: "Reload visit" })).toBeNull();
+  });
+
+  it("keeps an acknowledged response through a progress update and resets it for a new window", async () => {
+    respondToRepairVisit.mockResolvedValueOnce({
+      success: true,
+      response: "confirmed",
+    });
+    const { rerender } = ok({
+      initialRepairs: true,
+      maintenance: [scheduledRepair],
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Confirm visit" }));
+    expect(await screen.findByText("Visit confirmed")).toBeVisible();
+
+    const reread = (visit: OkProps["maintenance"][number]) =>
+      rerender(
+        <RentClient
+          {...okProps({ initialRepairs: true, maintenance: [visit] })}
+        />,
+      );
+    reread({ ...scheduledRepair, status: "in_progress" });
+    expect(screen.getByText("Visit confirmed")).toBeVisible();
+
+    reread({
+      ...scheduledRepair,
+      status: "in_progress",
+      scheduledTimeSlot: "morning",
+      visit: {
+        version: "658fbacf-db7e-4b68-a627-aaf0caec8802",
+        response: null,
+      },
+    });
+    expect(screen.getByText(/morning/i)).toBeVisible();
+    expect(screen.queryByText("Visit confirmed")).toBeNull();
+    expect(screen.getByRole("button", { name: "Confirm visit" })).toBeEnabled();
+  });
+
+  it.each([
+    ["past visit", { today: "2026-11-23" }],
+    ["visit beyond the lease", { leaseEnd: "2026-11-21" }],
+    ["ended lease", { leaseStatus: "terminated" }],
+    ["wrong lease route", { repairReportingAllowed: false }],
+  ] satisfies [string, Partial<OkProps>][])(
+    "keeps a %s read-only",
+    (_label, override) => {
+      ok({
+        initialRepairs: true,
+        maintenance: [
+          {
+            ...scheduledRepair,
+            visit: { version: visitVersion, response: "confirmed" },
+          },
+        ],
+        ...override,
+      });
+      const visit = screen.getByRole("region", { name: "Repair visit" });
+      expect(within(visit).getByText("Visit confirmed")).toBeVisible();
+      expect(within(visit).queryByRole("button")).toBeNull();
+    },
+  );
 
   it("shows a completed repair date in place of the historical visit", () => {
     ok({

@@ -350,6 +350,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         answer: [
           "Open Maintenance to review the reported issue, urgency and status. Use search or the Open, Urgent and Closed filters to narrow the list. If you manage several properties, you can also filter by property.",
           "Choose Manage request to acknowledge the repair, schedule or clear a visit, and update the work as it progresses. A linked renter on the active lease sees your updates in My Home and receives an in-app notification.",
+          "From My Home, the renter can confirm the scheduled visit or ask for another time. Open the repair to see their response. If they need another time, save the new visit date or window to ask them to respond again.",
         ],
         links: [
           {
@@ -446,8 +447,8 @@ export const FEATURE_LIMITS: { what: string; why: string }[] = [
     why: "Some preferences can be saved before their alerts are available. Tenant rent updates are managed separately under My home.",
   },
   {
-    what: "Repair photos",
-    why: "The renter’s repair form accepts a written description, preferred time and access instructions. Share photos directly when you arrange the work.",
+    what: "Repair photo limits",
+    why: "Renters can add up to three still JPG, PNG or WebP photos of up to 5 MB each after saving a repair from the linked lease.",
   },
   {
     what: "Team account linking",

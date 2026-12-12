@@ -10,6 +10,7 @@ const unitId = "27961eb3-f00d-4869-93db-5266cb3912eb";
 const landlordId = "0a835771-34d4-447c-acd8-70146539e79e";
 const reportId = "cdbfa777-6b91-4b59-bd5f-44d29588fb67";
 const oldReportId = "d6dd5afe-d14a-4994-b780-ee5f001dc60b";
+const visitVersion = "6ef82864-b6f0-4ce8-82fc-afcf8a941bef";
 const readBilling = jest.fn();
 const scopes: string[] = [];
 
@@ -84,8 +85,21 @@ const records: Record<string, Row[]> = {
   ],
   payments: [],
   maintenance_requests: [
-    { ...repair, lease_id: selectedId },
-    { ...repair, id: oldReportId, lease_id: null, title: "Old request" },
+    {
+      ...repair,
+      lease_id: selectedId,
+      scheduled_date: "2098-12-18",
+      scheduled_time_slot: "morning",
+      visit_version: visitVersion,
+      visit_response: "confirmed",
+    },
+    {
+      ...repair,
+      id: oldReportId,
+      lease_id: null,
+      title: "Old request",
+      visit_version: "05b801bc-5057-4561-98fb-4945da1c0e0e",
+    },
     {
       ...repair,
       id: "other-lease-request",
@@ -173,7 +187,13 @@ it("reads the exact secondary lease plus legacy repairs for its verified home", 
     reportId,
     oldReportId,
   ]);
-  expect(props().maintenance.map(({ supportsPhotos }) => supportsPhotos)).toEqual([true, false]);
+  expect(
+    props().maintenance.map(({ supportsPhotos }) => supportsPhotos),
+  ).toEqual([true, false]);
+  expect(props().maintenance.map(({ visit }) => visit)).toEqual([
+    { version: visitVersion, response: "confirmed" },
+    undefined,
+  ]);
   expect(scopes).toEqual([
     `lease_id.eq.${selectedId},lease_id.is.null`,
     `lease_id.eq.${selectedId},lease_id.is.null`,

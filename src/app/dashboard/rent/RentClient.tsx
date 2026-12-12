@@ -18,9 +18,9 @@ import type { Statement } from "@/lib/landlord/statement";
 import { tenantRentEtimsPath } from "@/lib/landlord/rent-etims";
 import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
-import { repairSlotLabel } from "@/lib/landlord/repair-workflow";
 import { labelFor, maintenanceStatusLabels } from "@/lib/landlord/labels";
 import { OPEN_MAINTENANCE_STATUSES } from "@/lib/landlord/portfolio";
+import { canRespondOnRepairVisitDate } from "@/lib/repairs/visit";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { tenantClaimPath } from "@/lib/tenant/account-link";
 import { submitRepairRequest } from "./actions";
@@ -32,6 +32,7 @@ import {
 } from "@/lib/tenant/repairs";
 import { RentCheckout } from "./RentCheckout";
 import { IssuedRentStatement } from "./IssuedRentStatement";
+import { RepairVisit, type TenantVisitResponse } from "./RepairVisit";
 import {
   formatRentAmount,
   formatRentDate,
@@ -80,6 +81,7 @@ export interface TenantRepair {
   completedAt: string | null;
   scheduledDate: string | null;
   scheduledTimeSlot: string | null;
+  visit?: TenantVisitResponse;
 }
 
 /**
@@ -1274,14 +1276,23 @@ export function RentClient(
                           .join(" · ")}
                       </p>
                       {visitDate && (
-                        <p className="mt-2 break-words text-sm text-gray-800">
-                          <span className="font-medium">Visit</span>{" "}
-                          <time dateTime={visitDate}>
-                            {formatRentDate(visitDate)}
-                          </time>
-                          {m.scheduledTimeSlot &&
-                            ` · ${repairSlotLabel(m.scheduledTimeSlot)}`}
-                        </p>
+                        <RepairVisit
+                          key={m.visit?.version}
+                          requestId={m.id}
+                          leaseId={leaseId}
+                          date={visitDate}
+                          slot={m.scheduledTimeSlot}
+                          visit={m.visit}
+                          canRespond={
+                            canReportRepair &&
+                            canRespondOnRepairVisitDate(
+                              visitDate,
+                              status,
+                              leaseEnd,
+                              today,
+                            )
+                          }
+                        />
                       )}
                       {completionDate && (
                         <p className="mt-2 text-sm text-gray-800">
