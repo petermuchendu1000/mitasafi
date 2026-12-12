@@ -78,9 +78,9 @@ instruction a tenant should follow. What is **not** built:
 - **Notification delivery.** No scheduled email or SMS exists, so the
   preferences decide what _will_ be sent, not what is.
 - **Billing fees are not charged.** No processing fee is added at checkout.
-- **Staff acceptance flow.** A staff member is linked when a MitaSafi account
-  already exists on their phone number. There is no invitation email, and no
-  way for someone to accept an invitation and create an account from it.
+- **Staff invitation delivery.** Landlords create and share one-time staff
+  invitation codes from Users. Recipients verify the assigned sign-in phone
+  and accept in MitaSafi. Landlords share the link and code directly.
 - **HOA tools** and **Internet services** (both in Innago) — US-specific,
   deliberately not carried over.
 

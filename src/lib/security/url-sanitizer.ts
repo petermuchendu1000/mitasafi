@@ -2,7 +2,11 @@ import {
   normalizeTeamWorkspaceQuery,
   teamWorkspaceHref,
 } from "@/lib/landlord/team-workspace-url";
-import { isAdminRoute, propertyTeamPath } from "@/lib/security/route-access";
+import {
+  isAdminRoute,
+  propertyTeamClaimPath,
+  propertyTeamPath,
+} from "@/lib/security/route-access";
 
 /**
  * URL Sanitization Utilities
@@ -64,7 +68,10 @@ export function sanitizeRedirectUrl(
   // These destinations have fixed paths and typed filters. Keep punctuation
   // encoded as query data across sign-in and authentication callbacks.
   const [withoutFragment] = url.split("#", 1);
-  if (withoutFragment.split("?", 1)[0] === propertyTeamPath) {
+  const [pathname] = withoutFragment.split("?", 1);
+  // The invitation code belongs in the form body, with no URL parameters.
+  if (pathname === propertyTeamClaimPath) return propertyTeamClaimPath;
+  if (pathname === propertyTeamPath) {
     const input = new URLSearchParams(withoutFragment.slice(propertyTeamPath.length));
     const value = (name: string) => {
       const entries = input.getAll(name);
@@ -169,6 +176,8 @@ export function sanitizeRedirectUrl(
 
     // Sanitize query params before preserving the continuation.
     const cleanPath = urlObj.pathname;
+    // Only an exact claim path can opt into its distinct authentication flow.
+    if (cleanPath === propertyTeamClaimPath) return fallback;
 
     // Rebuild with only safe query params
     const safeParams = new URLSearchParams();
@@ -217,7 +226,7 @@ export function buildSafeRedirectUrl(
   // Validate base path
   const safePath = sanitizeRedirectUrl(basePath, "/dashboard");
 
-  if (!params) return safePath;
+  if (!params || safePath === propertyTeamClaimPath) return safePath;
 
   // Build query string with safe params only
   const searchParams = new URLSearchParams();

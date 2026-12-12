@@ -22,6 +22,7 @@ import {
   type RoleQueryClient,
 } from "@/lib/identity/roles";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { propertyTeamClaimPath } from "@/lib/security/route-access";
 import { SITE_URL } from "@/lib/site/urls";
 
 function loginPath(
@@ -118,6 +119,27 @@ export async function GET(request: Request) {
 
     const { user } = exchange.data;
     if (user) {
+      const cookieStore = await cookies();
+      const pendingRedirectCookie = cookieStore.get("pendingRedirect");
+      const finalRedirect = readPendingRedirect(
+        pendingRedirectCookie?.value,
+        redirectTo,
+      );
+
+      // Team invitation acceptance owns its own phone proof and profile setup.
+      // A pending marketplace role from another flow must never change this account.
+      if (
+        redirectTo === propertyTeamClaimPath ||
+        finalRedirect === propertyTeamClaimPath
+      ) {
+        const response = NextResponse.redirect(
+          `${origin}${propertyTeamClaimPath}`,
+        );
+        response.cookies.delete("pendingRole");
+        response.cookies.delete("pendingRedirect");
+        return response;
+      }
+
       // Check if user has a profile
       const { data: profileData } = await supabase
         .from("profiles")
@@ -139,17 +161,8 @@ export async function GET(request: Request) {
       const currentRoles: UserRole[] = productRoleNames(activeRoles);
 
       // Check for pending role from signup flow (cookie takes priority, URL param as fallback)
-      const cookieStore = await cookies();
       const pendingRoleCookie = cookieStore.get("pendingRole");
       const pendingRole = pendingRoleCookie?.value || roleParam; // 'tenant' | 'landlord' | 'provider'
-
-      // Check for pending redirect URL from signup flow
-      // SECURITY: Sanitize cookie-based redirects too - users can modify cookies
-      const pendingRedirectCookie = cookieStore.get("pendingRedirect");
-      const finalRedirect = readPendingRedirect(
-        pendingRedirectCookie?.value,
-        redirectTo,
-      );
 
       // pendingRole comes from a COOKIE the user can edit, and from a query
       // parameter. The previous code cast it straight to UserRole with

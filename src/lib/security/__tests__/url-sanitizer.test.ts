@@ -15,9 +15,11 @@
 import { execSync } from "child_process";
 import { existsSync, readFileSync } from "fs";
 import {
+  buildSafeRedirectUrl,
   sanitizeRedirectUrl,
   isValidRedirectUrl,
 } from "@/lib/security/url-sanitizer";
+import { propertyTeamClaimPath } from "@/lib/security/route-access";
 
 const FALLBACK = "/dashboard";
 
@@ -129,6 +131,26 @@ describe("sanitizeRedirectUrl allows", () => {
 });
 
 describe("sanitizeRedirectUrl filters query parameters", () => {
+  it("keeps only the exact property team claim pathname", () => {
+    expect(
+      sanitizeRedirectUrl(
+        `${propertyTeamClaimPath}?code=private-code#fragment`,
+      ),
+    ).toBe(propertyTeamClaimPath);
+    expect(sanitizeRedirectUrl(`${propertyTeamClaimPath}#fragment`)).toBe(
+      propertyTeamClaimPath,
+    );
+    expect(
+      buildSafeRedirectUrl(propertyTeamClaimPath, { code: "private-code" }),
+    ).toBe(propertyTeamClaimPath);
+    expect(
+      sanitizeRedirectUrl("/dashboard/team/%63laim?code=private-code"),
+    ).toBe(FALLBACK);
+    expect(
+      sanitizeRedirectUrl(`${propertyTeamClaimPath}-tools?view=list`),
+    ).toBe(`${propertyTeamClaimPath}-tools?view=list`);
+  });
+
   it("keeps ordinary ones", () => {
     expect(sanitizeRedirectUrl("/properties?location=juja&maxPrice=5000")).toBe(
       "/properties?location=juja&maxPrice=5000",

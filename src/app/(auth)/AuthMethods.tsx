@@ -53,7 +53,7 @@ export function AuthMethods({
   phone: string;
   phoneError: string | null;
   busy: boolean;
-  onGoogle: () => void;
+  onGoogle?: () => void;
   onChange: ChangeEventHandler<HTMLInputElement>;
   onBlur: () => void;
   onSubmit: FormEventHandler<HTMLFormElement>;
@@ -66,11 +66,22 @@ export function AuthMethods({
 
   return (
     <div className={styles.methods}>
-      <button type="button" className={styles.secondary} onClick={onGoogle} disabled={busy}>
-        <GoogleMark />
-        Continue with Google
-      </button>
-      <div className={styles.divider}><span>or use your phone</span></div>
+      {onGoogle && (
+        <>
+          <button
+            type="button"
+            className={styles.secondary}
+            onClick={onGoogle}
+            disabled={busy}
+          >
+            <GoogleMark />
+            Continue with Google
+          </button>
+          <div className={styles.divider}>
+            <span>or use your phone</span>
+          </div>
+        </>
+      )}
       <form className={styles.form} onSubmit={onSubmit}>
         <div className={styles.field}>
           <label htmlFor="phone">Mobile number</label>

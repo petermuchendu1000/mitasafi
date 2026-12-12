@@ -16,7 +16,7 @@
  *   condition next to the instruction.
  */
 
-import { propertyTeamPath } from "@/lib/security/route-access";
+import { propertyTeamClaimPath, propertyTeamPath } from "@/lib/security/route-access";
 
 export interface HelpLink {
   label: string;
@@ -231,13 +231,15 @@ export const HELP_SECTIONS: HelpSection[] = [
         id: "add-caretaker",
         question: "How do I add a caretaker?",
         answer: [
-          "Turn on Caretakers and staff in Settings under General. Open Users, choose New user and enter the phone number your team member has verified for signing in to their MitaSafi account.",
-          "If the record is awaiting a match, ask them to check their sign-in phone. Edit and save the record again once that number is verified. A change to a linked phone ends that link and requires a separate save to check the new number.",
-          "Once the record is linked, use Share workspace link in Users. The team member signs in with their verified phone to open the link.",
+          "Turn on Caretakers and staff in Settings under General. In Users, choose New user, enter the person’s sign-in phone number and choose their permissions.",
+          "If the record is awaiting an account link, choose Create invite. Share the code and the invite link with the team member. They use the phone number you entered and can set up a MitaSafi account as part of accepting.",
+          "The code expires after 48 hours. You can replace or cancel it in Users. Changing the team member’s details or permissions clears their pending code.",
+          "Once the record is linked, use Share workspace link in Users so the team member can return to their properties and repairs.",
         ],
         links: [
           { label: "Open Settings", href: "/dashboard/landlord/settings" },
           { label: "Open Users", href: "/dashboard/landlord/users" },
+          { label: "Accept a team invitation", href: propertyTeamClaimPath },
           { label: "Team workspace", href: propertyTeamPath },
         ],
         keywords: ["staff", "caretaker", "manager", "agent", "invite", "team"],

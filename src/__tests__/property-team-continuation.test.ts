@@ -2,13 +2,18 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { readActiveRoles, type RoleName } from "@/lib/identity/roles";
-import { propertyTeamPath } from "@/lib/security/route-access";
+import {
+  propertyTeamClaimPath,
+  propertyTeamPath,
+} from "@/lib/security/route-access";
 import { updateSession } from "@/lib/supabase/middleware";
 import { proxy } from "@/proxy";
 
 jest.mock("@/lib/supabase/middleware", () => ({ updateSession: jest.fn() }));
 jest.mock("@/lib/identity/roles", () => ({
-  ...jest.requireActual<typeof import("@/lib/identity/roles")>("@/lib/identity/roles"),
+  ...jest.requireActual<typeof import("@/lib/identity/roles")>(
+    "@/lib/identity/roles",
+  ),
   readActiveRoles: jest.fn(),
 }));
 
@@ -63,7 +68,12 @@ it("keeps only canonical workspace query data in an explicit sign-in link", asyn
   );
 });
 
-const roleCases: [RoleName[]][] = [[[]], [["landlord"]], [["service_provider"]], [["admin"]]];
+const roleCases: [RoleName[]][] = [
+  [[]],
+  [["landlord"]],
+  [["service_provider"]],
+  [["admin"]],
+];
 it.each(roleCases)(
   "returns the signed-in account with roles %j to its explicit workspace destination",
   async (roles) => {
@@ -86,6 +96,72 @@ it("lets the page check the assignment of a signed-in roleless account", async (
 
 it("keeps the ordinary role check for a lookalike route", async () => {
   session(true);
-  const response = await proxy(new NextRequest(`${origin}${propertyTeamPath}-settings`));
+  const response = await proxy(
+    new NextRequest(`${origin}${propertyTeamPath}-settings`),
+  );
   expect(response.headers.get("location")).toBe(`${origin}/signup`);
 });
+
+it("redirects a signed-out team invite to login with the bare claim path", async () => {
+  session(false);
+  const response = await proxy(
+    new NextRequest(
+      `${origin}${propertyTeamClaimPath}?code=private-code#fragment`,
+    ),
+  );
+  const login = new URL(response.headers.get("location")!);
+  expect(login.pathname).toBe("/login");
+  expect(Object.fromEntries(login.searchParams)).toEqual({
+    redirectTo: propertyTeamClaimPath,
+  });
+  expect(response.cookies.get("team-session")?.value).toBe("refreshed");
+});
+
+it.each(["/login", "/signup"])(
+  "ignores marketplace role hints on signed-in claim entry through %s",
+  async (authPath) => {
+    session(true, ["admin"]);
+    const url = new URL(authPath, origin);
+    url.searchParams.set(
+      "redirectTo",
+      `${propertyTeamClaimPath}?code=private-code#fragment`,
+    );
+    url.searchParams.set("role", "landlord");
+    url.searchParams.set("showWarning", "true");
+    const response = await proxy(new NextRequest(url));
+    expect(response.headers.get("location")).toBe(
+      origin + propertyTeamClaimPath,
+    );
+    expect(response.cookies.get("team-session")?.value).toBe("refreshed");
+    expect(readActiveRoles).not.toHaveBeenCalled();
+  },
+);
+
+it("allows the exact claim without roles and strips unused URL parameters", async () => {
+  session(true);
+  const response = await proxy(new NextRequest(origin + propertyTeamClaimPath));
+  expect(response.status).toBe(200);
+  expect(response.headers.has("location")).toBe(false);
+
+  const flight = await proxy(
+    new NextRequest(`${origin}${propertyTeamClaimPath}?_rsc=next-cache-key`),
+  );
+  expect(flight.status).toBe(200);
+  expect(flight.headers.has("location")).toBe(false);
+
+  const dirty = await proxy(
+    new NextRequest(`${origin}${propertyTeamClaimPath}?code=private-code`),
+  );
+  expect(dirty.headers.get("location")).toBe(origin + propertyTeamClaimPath);
+  expect(readActiveRoles).not.toHaveBeenCalled();
+});
+
+it.each([`${propertyTeamClaimPath}-tools`, `${propertyTeamClaimPath}/history`])(
+  "keeps role checks for %s",
+  async (path) => {
+    session(true);
+    const response = await proxy(new NextRequest(origin + path));
+    expect(response.headers.get("location")).toBe(`${origin}/signup`);
+    expect(readActiveRoles).toHaveBeenCalledTimes(1);
+  },
+);

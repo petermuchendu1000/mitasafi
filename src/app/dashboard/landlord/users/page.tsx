@@ -1,7 +1,9 @@
 import type { Metadata } from "next";
 import { redirect } from "next/navigation";
+import { z } from "zod";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   effectiveStaffLevel,
@@ -10,6 +12,27 @@ import {
 import { ReloadUsersButton, UsersClient } from "./UsersClient";
 
 export const metadata: Metadata = { title: "Users | MitaSafi" };
+
+const inviteListSchema = z.array(z.object({
+  staff_id: z.string().uuid(),
+  expires_at: z.string().datetime({ offset: true }),
+}));
+
+async function readInviteExpiries(landlordId: string) {
+  try {
+    const { data, error } = await createAdminClient().rpc(
+      "list_property_staff_invites",
+      { p_actor_id: landlordId },
+    );
+    if (error) return null;
+    const parsed = inviteListSchema.safeParse(data);
+    return parsed.success
+      ? new Map(parsed.data.map((invite) => [invite.staff_id, invite.expires_at]))
+      : null;
+  } catch {
+    return null;
+  }
+}
 
 function UsersUnavailable() {
   return (
@@ -60,11 +83,20 @@ export default async function UsersPage() {
   if (staff.error || buildings.error || settings.error)
     return <UsersUnavailable />;
 
+  const staffEnabled = settings.data?.enable_staff_access ?? false;
+  const roster = staff.data ?? [];
+  const inviteExpiries = staffEnabled && roster.some(
+    (member) => member.status === "invited" && member.user_id === null,
+  )
+    ? await readInviteExpiries(userId)
+    : new Map<string, string>();
+
   return (
     <UsersClient
-      staffEnabled={settings.data?.enable_staff_access ?? false}
+      staffEnabled={staffEnabled}
+      inviteLookupFailed={inviteExpiries === null}
       buildings={buildings.data ?? []}
-      staff={(staff.data ?? []).map((s) => ({
+      staff={roster.map((s) => ({
         id: s.id,
         firstName: s.first_name ?? "",
         lastName: s.last_name ?? "",
@@ -91,6 +123,7 @@ export default async function UsersPage() {
           }),
         ),
         linked: s.user_id !== null,
+        inviteExpiresAt: inviteExpiries?.get(s.id) ?? null,
       }))}
     />
   );

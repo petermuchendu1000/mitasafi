@@ -45,6 +45,10 @@ const INTERNAL_URL = "http://0.0.0.0:3000/auth/callback";
 const NEUTRAL_ORIGIN = "https://example.test";
 
 const exchangeCodeForSession = jest.fn();
+const readCookie = jest.fn();
+jest.mock("next/headers", () => ({
+  cookies: async () => ({ get: readCookie }),
+}));
 jest.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({ auth: { exchangeCodeForSession } }),
 }));
@@ -135,6 +139,7 @@ describe("auth callback redirects to the public origin", () => {
   it.each([
     "/dashboard/searches",
     "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",
+    "/dashboard/team/claim",
   ])("preserves %s after a session exchange fails", async (redirectTo) => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
@@ -158,5 +163,29 @@ describe("auth callback redirects to the public origin", () => {
     } finally {
       log.mockRestore();
     }
+  });
+
+  it("returns a team claim session without applying a pending marketplace role", async () => {
+    readCookie.mockImplementation((name: string) => {
+      if (name === "pendingRole") return { value: "provider" };
+      if (name === "pendingRedirect")
+        return { value: "%2Fdashboard%2Fprovider" };
+    });
+    exchangeCodeForSession.mockResolvedValueOnce({
+      data: { user: { id: "staff-account" }, session: {} },
+      error: null,
+    });
+
+    const { location } = await callWith(
+      NEUTRAL_ORIGIN,
+      undefined,
+      new URLSearchParams({
+        code: "short-lived-authentication-code",
+        role: "landlord",
+        redirectTo: "/dashboard/team/claim?code=discard-me#discard-this-too",
+      }),
+    );
+    expect(location).toBe(`${NEUTRAL_ORIGIN}/dashboard/team/claim`);
+    expect(readCookie).not.toHaveBeenCalledWith("pendingRole");
   });
 });

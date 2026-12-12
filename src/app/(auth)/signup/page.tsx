@@ -25,6 +25,7 @@ import {
 // The open-redirect control, from the one module that owns it. See the note in
 // login/page.tsx: this file held a byte-identical private copy.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { propertyTeamClaimPath } from "@/lib/security/route-access";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
 import { trackAuthFailure, useOnboardingView } from "../onboarding-measurement";
 import {
@@ -59,18 +60,16 @@ function SignupPageContent() {
   useOnboardingView("signup_view");
   const searchParams = useSearchParams();
   const router = useRouter();
+  const redirectTo = sanitizeRedirectUrl(searchParams.get("redirectTo"));
+  const claimingTeam = redirectTo === propertyTeamClaimPath;
   // Only set role if explicitly passed as landlord or provider
-  const roleParam = searchParams.get("role");
+  const roleParam = claimingTeam ? null : searchParams.get("role");
   const initialRole: SignupRole =
     roleParam === "landlord"
       ? "landlord"
       : roleParam === "provider" || roleParam === "service_provider"
         ? "provider"
         : null;
-
-  // SECURITY: Sanitize redirect URL to prevent open redirect attacks
-  const redirectToRaw = searchParams.get("redirectTo") || "/dashboard";
-  const redirectTo = sanitizeRedirectUrl(redirectToRaw);
 
   const intent = searchParams.get("intent"); // 'list' | 'manage' | null
 
@@ -121,6 +120,8 @@ function SignupPageContent() {
 
   // Handle showWarning=true from auth callback (Google OAuth role upgrade flow)
   useEffect(() => {
+    if (claimingTeam) return;
+
     const showWarning = searchParams.get("showWarning") === "true";
     const pendingRoleFromUrl = searchParams.get("role") as SignupRole;
 
@@ -160,7 +161,7 @@ function SignupPageContent() {
 
       checkRolesAndShowWarning();
     }
-  }, [searchParams, supabase, router, redirectTo]);
+  }, [searchParams, supabase, router, redirectTo, claimingTeam]);
 
   // Validate phone number
   const phoneValidation = validateKenyanPhone(phoneNumber);
@@ -293,7 +294,10 @@ function SignupPageContent() {
       if (error) {
         trackAuthFailure("signup", error);
         setError(error.message);
-      } else if (data.user) {
+      } else if (claimingTeam && data.user && data.session) {
+        // Complete the profile only when the team claim validates both proofs.
+        router.push(propertyTeamClaimPath);
+      } else if (data.user && !claimingTeam) {
         // null = no role needed; this user is browsing and saving listings.
         const userRole: UserRole | null = normalizeRoleParam(selectedRole);
 
@@ -426,6 +430,7 @@ function SignupPageContent() {
         }
       } else {
         trackGrowth("onboarding", "signup_unavailable");
+        if (claimingTeam) setError("Verification failed. Please try again.");
       }
     } catch {
       trackGrowth("onboarding", "signup_unavailable");
@@ -600,12 +605,12 @@ function SignupPageContent() {
   };
 
   return (
-    <AuthPanel mode="signup">
+    <AuthPanel mode="signup" claimingTeam={claimingTeam}>
       <section
         key={
-          welcomeBack
+          !claimingTeam && welcomeBack
             ? "welcome"
-            : roleUpgradeWarning
+            : !claimingTeam && roleUpgradeWarning
               ? "upgrade"
               : otpSent
                 ? "code"
@@ -613,13 +618,13 @@ function SignupPageContent() {
         }
         className={styles.screen}
       >
-        {welcomeBack ? (
+        {!claimingTeam && welcomeBack ? (
           <AuthHeading title="Welcome back">
             <span className={styles.status} role="status">
               <AuthSpinner /> Taking you to your account…
             </span>
           </AuthHeading>
-        ) : roleUpgradeWarning ? (
+        ) : !claimingTeam && roleUpgradeWarning ? (
           <>
             <AuthHeading title={roleUpgradeWarning.title}>
               {roleUpgradeWarning.message}
@@ -664,6 +669,10 @@ function SignupPageContent() {
               <AuthHeading title="Check your phone">
                 Enter the 6-digit code sent to{" "}
                 <strong>+254 {phoneNumber}</strong>.
+              </AuthHeading>
+            ) : claimingTeam ? (
+              <AuthHeading title="Create an account to join your property team">
+                Use the mobile number on your invitation.
               </AuthHeading>
             ) : (
               <>
@@ -717,7 +726,7 @@ function SignupPageContent() {
                 phoneError={phoneError}
                 busy={isLoading}
                 restoreFocus={restorePhoneFocus}
-                onGoogle={handleGoogleSignup}
+                onGoogle={claimingTeam ? undefined : handleGoogleSignup}
                 onChange={handlePhoneChange}
                 onBlur={() => phoneNumber && setTouched(true)}
                 onSubmit={handlePhoneSubmit}

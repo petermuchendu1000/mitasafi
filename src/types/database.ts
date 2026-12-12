@@ -8381,6 +8381,22 @@ export type Database = {
         Args: { p_actor_id: string; p_code: string };
         Returns: Json;
       };
+      issue_property_staff_invite: {
+        Args: { p_actor_id: string; p_staff_id: string; p_expected_expires_at: string | null };
+        Returns: Json;
+      };
+      list_property_staff_invites: {
+        Args: { p_actor_id: string };
+        Returns: Json;
+      };
+      revoke_property_staff_invite: {
+        Args: { p_actor_id: string; p_staff_id: string; p_expected_expires_at: string };
+        Returns: Json;
+      };
+      claim_property_staff_invite: {
+        Args: { p_actor_id: string; p_code: string };
+        Returns: Json;
+      };
       activate_landlord_rent_billing: {
         Args: { p_actor_id: string; p_first_period: string };
         Returns: Json;

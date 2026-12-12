@@ -1,15 +1,17 @@
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import type { AnchorHTMLAttributes } from "react";
 import {
+  manageStaffInvite,
   removeStaffMember,
   saveStaffMember,
   setStaffStatus,
 } from "../settings/actions";
-import { propertyTeamPath } from "@/lib/security/route-access";
+import { propertyTeamClaimPath, propertyTeamPath } from "@/lib/security/route-access";
 import { siteUrl } from "@/lib/site/urls";
 import { UsersClient, type StaffRow } from "./UsersClient";
 
 jest.mock("../settings/actions", () => ({
+  manageStaffInvite: jest.fn(),
   removeStaffMember: jest.fn(),
   saveStaffMember: jest.fn(),
   setStaffStatus: jest.fn(),
@@ -38,6 +40,7 @@ const member: StaffRow = {
   categoryMode: "specific",
   maintenanceCategories: ["plumbing"],
   linked: true,
+  inviteExpiresAt: null,
 };
 
 const paused = {
@@ -55,12 +58,16 @@ const pending = {
 };
 
 function open(staffEnabled = true, staff = [member, paused, pending]) {
-  return render(
+  return render(users(staffEnabled, staff));
+}
+
+function users(staffEnabled: boolean, staff: StaffRow[]) {
+  return (
     <UsersClient
       staffEnabled={staffEnabled}
       staff={staff}
       buildings={[{ id: "property", name: "Acacia Court" }]}
-    />,
+    />
   );
 }
 
@@ -90,6 +97,7 @@ it("keeps scoped permission summaries and revocation controls when setup is off"
   expect(
     screen.queryByRole("button", { name: "Restore John Kamau" }),
   ).not.toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: /Create invite|Cancel invite/ })).not.toBeInTheDocument();
 });
 
 it("shows effective choices in the editor and preserves the maintenance scope", async () => {
@@ -180,4 +188,79 @@ it("shares a generic workspace link while existing access stays active with setu
     if (savedClipboard) Object.defineProperty(window.navigator, "clipboard", savedClipboard);
     else Reflect.deleteProperty(window.navigator, "clipboard");
   }
+});
+
+it("reveals a new code once and shares a separate generic invite link", async () => {
+  const code = "0123456789ABCDEF0123456789ABCDEF";
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const writeText = jest.fn().mockResolvedValue(undefined);
+  const savedClipboard = Object.getOwnPropertyDescriptor(window.navigator, "clipboard");
+  Object.defineProperty(window.navigator, "clipboard", { configurable: true, value: { writeText } });
+  jest.mocked(manageStaffInvite).mockResolvedValue({ status: "issued", code, expiresAt });
+  try {
+    const page = open(true, [member, paused, pending]);
+    expect(screen.getAllByRole("button", { name: /Create invite/ })).toHaveLength(1);
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Create invite for Jane Achieng" }));
+    });
+    expect(manageStaffInvite).toHaveBeenCalledWith(pending.id, "issue", null);
+    page.rerender(users(true, [{ ...pending, inviteExpiresAt: expiresAt }, member, paused]));
+    expect(screen.getByText("Share the code and invite link with Jane Achieng.")).toHaveFocus();
+    expect(screen.getByRole("textbox", { name: "Invite code" })).toHaveValue("01234567 89ABCDEF 01234567 89ABCDEF");
+    await act(async () => {
+      fireEvent.click(screen.getByRole("button", { name: "Copy code" }));
+      fireEvent.click(screen.getByRole("button", { name: "Share invite link" }));
+    });
+    expect(writeText.mock.calls).toEqual([[code], [siteUrl(propertyTeamClaimPath)]]);
+    fireEvent.click(screen.getByRole("button", { name: "Hide code" }));
+    expect(screen.queryByRole("textbox", { name: "Invite code" })).not.toBeInTheDocument();
+    expect(screen.getByText("Invite ready")).toBeVisible();
+  } finally {
+    if (savedClipboard) Object.defineProperty(window.navigator, "clipboard", savedClipboard);
+    else Reflect.deleteProperty(window.navigator, "clipboard");
+  }
+});
+
+it("confirms replacement and cancellation before voiding the current code", async () => {
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const replacement = "FEDCBA9876543210FEDCBA9876543210";
+  const replacementExpiry = new Date(Date.now() + 7_200_000).toISOString();
+  jest.mocked(manageStaffInvite)
+    .mockResolvedValueOnce({ status: "issued", code: replacement, expiresAt: replacementExpiry })
+    .mockResolvedValueOnce({ status: "revoked" });
+  const page = open(true, [{ ...pending, inviteExpiresAt: expiresAt }]);
+  expect(screen.queryByRole("textbox", { name: "Invite code" })).not.toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Replace code for Jane Achieng" }));
+  expect(screen.getByText("Replacing the code cancels the current one.")).toHaveFocus();
+  expect(manageStaffInvite).not.toHaveBeenCalled();
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Replace invite code" }));
+  });
+  expect(manageStaffInvite).toHaveBeenCalledWith(pending.id, "issue", expiresAt);
+  page.rerender(users(true, [{ ...pending, inviteExpiresAt: replacementExpiry }]));
+  expect(screen.getByRole("textbox", { name: "Invite code" })).toHaveValue("FEDCBA98 76543210 FEDCBA98 76543210");
+  fireEvent.click(screen.getByRole("button", { name: "Cancel invite for Jane Achieng" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Go back" }));
+  });
+  expect(manageStaffInvite).toHaveBeenCalledTimes(1);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel invite for Jane Achieng" }));
+  await act(async () => {
+    fireEvent.click(screen.getByRole("button", { name: "Cancel this invite" }));
+  });
+  expect(manageStaffInvite).toHaveBeenLastCalledWith(pending.id, "revoke", replacementExpiry);
+  expect(screen.getByText("Invite cancelled.")).toHaveAttribute("role", "status");
+  expect(screen.queryByRole("textbox", { name: "Invite code" })).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Create invite for Jane Achieng" })).toBeEnabled();
+});
+
+it("drops a pending confirmation if the displayed invite changes", () => {
+  const expiresAt = new Date(Date.now() + 3_600_000).toISOString();
+  const replacementExpiry = new Date(Date.now() + 7_200_000).toISOString();
+  const page = open(true, [{ ...pending, inviteExpiresAt: expiresAt }]);
+  fireEvent.click(screen.getByRole("button", { name: "Cancel invite for Jane Achieng" }));
+  expect(screen.getByRole("button", { name: "Cancel this invite" })).toBeVisible();
+  page.rerender(users(true, [{ ...pending, inviteExpiresAt: replacementExpiry }]));
+  expect(screen.queryByRole("button", { name: "Cancel this invite" })).not.toBeInTheDocument();
+  expect(manageStaffInvite).not.toHaveBeenCalled();
 });

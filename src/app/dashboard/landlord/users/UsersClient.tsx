@@ -30,6 +30,7 @@ import {
   setStaffStatus,
   type StaffInput,
 } from "../settings/actions";
+import { StaffInviteControls } from "./staff-invite-controls";
 
 export interface StaffRow {
   id: string;
@@ -46,6 +47,7 @@ export interface StaffRow {
   categoryMode: "all" | "specific";
   maintenanceCategories: string[];
   linked: boolean;
+  inviteExpiresAt: string | null;
 }
 
 export interface BuildingRef {
@@ -165,10 +167,12 @@ export function UsersClient({
   staff,
   buildings,
   staffEnabled,
+  inviteLookupFailed = false,
 }: {
   staff: StaffRow[];
   buildings: BuildingRef[];
   staffEnabled: boolean;
+  inviteLookupFailed?: boolean;
 }) {
   const [editing, setEditing] = useState<string | null>(null);
   const [draft, setDraft] = useState<StaffInput>(EMPTY);
@@ -331,8 +335,8 @@ export function UsersClient({
             Team setup is off.
           </p>
           <p className="mt-1 text-sm text-gray-600">
-            Existing permissions still apply. You can pause or remove people
-            here.
+            Existing permissions still apply. You can pause or remove people here.
+            Invite codes can be used once team setup is back on and before they expire.
           </p>
           <Link
             href="/dashboard/landlord/settings"
@@ -340,6 +344,14 @@ export function UsersClient({
           >
             Open Settings <ArrowUpRight aria-hidden="true" className="size-4" />
           </Link>
+        </div>
+      )}
+      {inviteLookupFailed && !showEditor && (
+        <div className="flex flex-wrap items-center justify-between gap-x-4 rounded-lg border border-gray-200 px-4 py-2">
+          <p role="alert" className="text-sm text-gray-700">
+            Invite status is temporarily unavailable.
+          </p>
+          <ReloadUsersButton />
         </div>
       )}
 
@@ -480,13 +492,20 @@ export function UsersClient({
                               .join(", ") || "None selected"}
                           </p>
                         )}
-                      {!paused && !linked && staffEnabled && (
-                        <p className="text-xs text-gray-600">
-                          After they verify their number, edit and save this
-                          user to check for a match.
-                        </p>
-                      )}
                     </div>
+                    {staffEnabled &&
+                      !inviteLookupFailed &&
+                      member.status === "invited" &&
+                      !member.linked && (
+                        <StaffInviteControls
+                          id={member.id}
+                          name={member.fullName}
+                          expiresAt={member.inviteExpiresAt}
+                          busy={busy}
+                          start={start}
+                          buttonClass={secondaryButton}
+                        />
+                      )}
                     <div className="mt-4 flex flex-wrap gap-2 border-t border-gray-100 pt-3">
                       {removing === member.id ? (
                         <div className="space-y-2">
@@ -604,7 +623,7 @@ export function UsersClient({
                       id="user-phone-hint"
                       className="mt-1 text-xs leading-relaxed text-gray-600"
                     >
-                      Use the number they’ve verified on their MitaSafi account.
+                      They’ll verify this number to accept an invite.
                     </p>
                   )}
                   {fieldErrors[key] && (

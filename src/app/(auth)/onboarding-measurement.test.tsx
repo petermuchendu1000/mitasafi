@@ -2,6 +2,7 @@ import { StrictMode } from "react";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { trackGrowth } from "@/lib/analytics/use-growth";
 import { readActiveRoles } from "@/lib/identity/roles";
+import { propertyTeamClaimPath } from "@/lib/security/route-access";
 import LoginPage from "./login/page";
 import SignupPage from "./signup/page";
 import { ProviderTypeForm } from "./onboarding/provider-type/ProviderTypeForm";
@@ -51,6 +52,7 @@ const auth = {
   signInWithOtp: jest.fn(),
   verifyOtp: jest.fn(),
   signInWithOAuth: jest.fn(),
+  getUser: jest.fn(),
   signOut: jest.fn(),
 };
 const single = jest.fn();
@@ -219,6 +221,8 @@ test.each([
   "/dashboard/searches-internal",
   "/dashboard/rentals",
   "/dashboard/team-admin",
+  `${propertyTeamClaimPath}-tools`,
+  `${propertyTeamClaimPath}/history`,
 ])(
   "a roleless phone account still goes through role setup before %s",
   async (destination) => {
@@ -231,6 +235,130 @@ test.each([
         "/signup?redirectTo=" + encodeURIComponent(destination),
       ),
     );
+  },
+);
+
+test("team invite signup verifies a phone-only session before continuing without a marketplace role", async () => {
+  params.set(
+    "redirectTo",
+    `${propertyTeamClaimPath}?code=private-code#private-fragment`,
+  );
+  params.set("role", "landlord");
+  params.set("intent", "manage");
+  params.set("showWarning", "true");
+  auth.verifyOtp.mockResolvedValueOnce({
+    data: {
+      user: { id: "staff-account" },
+      session: { access_token: "session" },
+    },
+    error: null,
+  });
+
+  render(<SignupPage />);
+  expect(
+    screen.getByRole("heading", {
+      name: "Create an account to join your property team",
+    }),
+  ).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Continue with Google" }),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Landlord" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Log in" })).toHaveAttribute(
+    "href",
+    `/login?redirectTo=${encodeURIComponent(propertyTeamClaimPath)}`,
+  );
+  expect(
+    screen.getByRole("link", { name: "Terms of Service" }),
+  ).toHaveAttribute("href", "/terms");
+  expect(screen.getByRole("link", { name: "Privacy Policy" })).toHaveAttribute(
+    "href",
+    "/privacy",
+  );
+
+  await requestCode();
+  expect(auth.signInWithOtp).toHaveBeenCalledWith({ phone: "+254712345678" });
+  expect(screen.getByRole("link", { name: "Terms of Service" })).toBeVisible();
+  verifyCode("Verify and continue");
+  await waitFor(() =>
+    expect(router.push).toHaveBeenCalledWith(propertyTeamClaimPath),
+  );
+  expect(auth.getUser).not.toHaveBeenCalled();
+  expect(readActiveRoles).not.toHaveBeenCalled();
+  expect(single).not.toHaveBeenCalled();
+  expect(rpc).not.toHaveBeenCalled();
+  expect(upsert).not.toHaveBeenCalled();
+  expect(events()).not.toContain("signup_account_ready");
+});
+
+test.each([true, false])(
+  "team invite login preserves a verified session with profile present: %s",
+  async (hasProfile) => {
+    params.set("redirectTo", propertyTeamClaimPath);
+    single.mockResolvedValueOnce({
+      data: hasProfile ? { id: "staff-account" } : null,
+      error: null,
+    });
+    auth.verifyOtp.mockResolvedValueOnce({
+      data: {
+        user: { id: "staff-account" },
+        session: { access_token: "session" },
+      },
+      error: null,
+    });
+
+    render(<LoginPage />);
+    expect(
+      screen.getByRole("heading", {
+        name: "Log in to join your property team",
+      }),
+    ).toBeVisible();
+    expect(
+      screen.getByRole("link", { name: "Create an account" }),
+    ).toHaveAttribute(
+      "href",
+      `/signup?redirectTo=${encodeURIComponent(propertyTeamClaimPath)}`,
+    );
+    expect(
+      screen.queryByRole("button", { name: "Continue with Google" }),
+    ).not.toBeInTheDocument();
+    await requestCode();
+    expect(auth.signInWithOtp).toHaveBeenCalledWith({
+      phone: "+254712345678",
+      options: { shouldCreateUser: false },
+    });
+    verifyCode("Verify and log in");
+    await waitFor(() =>
+      expect(router.push).toHaveBeenCalledWith(propertyTeamClaimPath),
+    );
+    expect(auth.signOut).not.toHaveBeenCalled();
+    expect(readActiveRoles).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
+  },
+);
+
+test.each([
+  [LoginPage, "Verify and log in"],
+  [SignupPage, "Verify and continue"],
+] as const)(
+  "a team invite OTP result without a session cannot continue in %p",
+  async (Page, button) => {
+    params.set("redirectTo", propertyTeamClaimPath);
+    auth.verifyOtp.mockResolvedValueOnce({
+      data: { user: { id: "staff-account" }, session: null },
+      error: null,
+    });
+
+    render(<Page />);
+    await requestCode();
+    verifyCode(button);
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Verification failed. Please try again.",
+    );
+    expect(router.push).not.toHaveBeenCalled();
+    expect(rpc).not.toHaveBeenCalled();
   },
 );
 

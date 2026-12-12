@@ -21,6 +21,7 @@ import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import {
   isPublicRoute,
   isRoleIndependentAccountRoute,
+  propertyTeamClaimPath,
 } from "@/lib/security/route-access";
 import { AuthPanel, AuthHeading, AuthLoading } from "../AuthPanel";
 import { trackAuthFailure, useOnboardingView } from "../onboarding-measurement";
@@ -62,6 +63,7 @@ function LoginPageContent() {
   const searchParams = useSearchParams();
   // SECURITY: Sanitize redirect URL to prevent open redirect attacks
   const redirectTo = sanitizeRedirectUrl(searchParams.get("redirectTo"));
+  const claimingTeam = redirectTo === propertyTeamClaimPath;
 
   // 🔍 PERFORMANCE: Track component performance
   usePageLoadPerformance();
@@ -214,7 +216,12 @@ function LoginPageContent() {
                 ? "That code has expired. Request a new code."
                 : "That code didn’t work. Check the latest text or request a new code.",
           });
-        } else if (data.user) {
+        } else if (claimingTeam && data.user && data.session) {
+          // The claim checks the verified number and may finish creating a
+          // phone-only profile. Keep this session even when no profile exists.
+          trackGrowth("onboarding", "signin_success");
+          router.push(propertyTeamClaimPath);
+        } else if (data.user && !claimingTeam) {
           // One shared read. A user with no roles is a normal state -- they
           // are browsing and saving listings -- so an empty list is not an
           // error here.
@@ -344,7 +351,7 @@ function LoginPageContent() {
   };
 
   return (
-    <AuthPanel mode="login">
+    <AuthPanel mode="login" claimingTeam={claimingTeam}>
       <section
         key={noAccountFound ? "no-account" : otpSent ? "code" : "login"}
         className={styles.screen}
@@ -402,8 +409,12 @@ function LoginPageContent() {
           </>
         ) : (
           <>
-            <AuthHeading title="Welcome back">
-              Log in with Google or a code sent to your phone.
+            <AuthHeading
+              title={claimingTeam ? "Log in to join your property team" : "Welcome back"}
+            >
+              {claimingTeam
+                ? "Use the mobile number on your invitation."
+                : "Log in with Google or a code sent to your phone."}
             </AuthHeading>
             {failure && <AuthError>{failure.message}</AuthError>}
             <AuthMethods
@@ -411,7 +422,7 @@ function LoginPageContent() {
               phoneError={phoneError}
               busy={isLoading}
               restoreFocus={restorePhoneFocus}
-              onGoogle={handleGoogleLogin}
+              onGoogle={claimingTeam ? undefined : handleGoogleLogin}
               onChange={handlePhoneChange}
               onBlur={() => phoneNumber && setTouched(true)}
               onSubmit={handlePhoneSubmit}

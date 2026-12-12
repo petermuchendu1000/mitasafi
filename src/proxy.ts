@@ -31,6 +31,7 @@ import {
   isAuthRoute,
   isAdminRoute,
   isRoleIndependentAccountRoute,
+  propertyTeamClaimPath,
   propertyTeamPath,
   rentalApplicationsPath,
 } from "@/lib/security/route-access";
@@ -195,6 +196,19 @@ export async function proxy(request: NextRequest) {
     return withSession(NextResponse.redirect(redirectUrl), supabaseResponse);
   }
 
+  // Invite codes belong in the claim form. Normalize direct page visits too.
+  if (
+    user &&
+    pathname === propertyTeamClaimPath &&
+    (request.method === "GET" || request.method === "HEAD") &&
+    [...request.nextUrl.searchParams.keys()].some((key) => key !== "_rsc")
+  ) {
+    return withSession(
+      NextResponse.redirect(new URL(propertyTeamClaimPath, request.url)),
+      supabaseResponse,
+    );
+  }
+
   // PERFORMANCE: Only fetch roles ONCE if needed for auth routes OR protected routes
   let userRoles: UserRole[] = [];
   let rolesFetched = false;
@@ -226,6 +240,21 @@ export async function proxy(request: NextRequest) {
   // Authenticated user trying to access auth routes (login/signup)
   if (isAuth && user) {
     perf.start("auth-route-logic");
+    const redirectToParam = request.nextUrl.searchParams.get("redirectTo");
+    const authDestination = redirectToParam
+      ? sanitizeRedirectUrl(redirectToParam)
+      : null;
+    if (
+      (pathname === "/login" || pathname === "/signup") &&
+      authDestination === propertyTeamClaimPath
+    ) {
+      perf.end("auth-route-logic", { action: "team-claim-redirect" });
+      return withSession(
+        NextResponse.redirect(new URL(propertyTeamClaimPath, request.url)),
+        supabaseResponse,
+      );
+    }
+
     // Check if user has any active roles
     const roles = await getUserRoles();
     const hasRoles = roles.length > 0;
@@ -235,11 +264,7 @@ export async function proxy(request: NextRequest) {
       request.nextUrl.searchParams.get("showWarning") === "true";
     const roleParam = request.nextUrl.searchParams.get("role");
     const intentParam = request.nextUrl.searchParams.get("intent");
-    const redirectToParam = request.nextUrl.searchParams.get("redirectTo");
-    const loginDestination =
-      pathname === "/login" && redirectToParam
-        ? sanitizeRedirectUrl(redirectToParam)
-        : null;
+    const loginDestination = pathname === "/login" ? authDestination : null;
     const destinationPath = loginDestination?.split("?", 1)[0];
 
     if (

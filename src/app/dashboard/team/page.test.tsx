@@ -224,6 +224,9 @@ it("distinguishes an account with no active assignment from a read failure", asy
   expect(
     screen.getByRole("heading", { name: "No active team assignment" }),
   ).toBeVisible();
+  expect(
+    screen.getByRole("link", { name: "Use an invite code" }),
+  ).toHaveAttribute("href", "/dashboard/team/claim");
   expect(screen.queryByRole("link", { name: "Account dashboard" })).toBeNull();
   view.unmount();
   jest
@@ -274,9 +277,7 @@ it("shows repair scope context without a property section or repair controls", a
     error: false,
   });
   render(await PropertyTeamPage({}));
-  expect(
-    screen.queryByRole("heading", { name: "Properties" }),
-  ).toBeNull();
+  expect(screen.queryByRole("heading", { name: "Properties" })).toBeNull();
   expect(screen.getByText("View only")).toBeVisible();
   expect(screen.getByText("Mwembe Court · Unit 4B")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();

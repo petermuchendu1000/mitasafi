@@ -21,7 +21,10 @@ import {
   type TeamWorkspaceLocation,
   type TeamWorkspaceQuery,
 } from "@/lib/landlord/team-workspace-url";
-import { propertyTeamPath } from "@/lib/security/route-access";
+import {
+  propertyTeamClaimPath,
+  propertyTeamPath,
+} from "@/lib/security/route-access";
 import { createClient } from "@/lib/supabase/server";
 import { RefreshTeamWorkspace, TeamRepairCard } from "./team-repair-card";
 
@@ -169,9 +172,16 @@ export default async function PropertyTeamPage({
             No active team assignment
           </h2>
           <p>
-            Ask the landlord to check the verified phone number on your account
-            against your team record.
+            Ask your landlord for an invite code or have them check the phone
+            number on your team record.
           </p>
+          <Link
+            href={propertyTeamClaimPath}
+            prefetch={false}
+            className={navigationLink}
+          >
+            Use an invite code
+          </Link>
         </WorkspaceMessage>
       </TeamFrame>
     );

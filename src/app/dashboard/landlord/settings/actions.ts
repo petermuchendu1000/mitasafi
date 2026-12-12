@@ -20,6 +20,7 @@ import { revalidatePath } from "next/cache";
 import { z } from "zod";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
 import { hasRole } from "@/lib/identity/roles";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { submitAccountErasureRequest } from "@/lib/erasure/request";
 import { legacyOverdueSummaryStatus } from "@/lib/landlord/rent-status";
@@ -387,6 +388,73 @@ export async function removeStaffMember(staffId: string): Promise<SaveResult> {
   if (!data) return missingStaff;
   revalidatePath(usersPath);
   return { success: true };
+}
+
+type StaffInviteResult =
+  | { status: "issued"; code: string; expiresAt: string }
+  | { status: "revoked" }
+  | { status: "error"; error: string };
+
+const staffInviteResultSchema = z.object({ status: z.string() });
+const staffInviteExpirySchema = z.string().datetime({ offset: true });
+const staffInviteChangeSchema = z.discriminatedUnion("operation", [
+  z.object({ operation: z.literal("issue"), expectedExpiresAt: staffInviteExpirySchema.nullable() }),
+  z.object({ operation: z.literal("revoke"), expectedExpiresAt: staffInviteExpirySchema }),
+]);
+const issuedStaffInviteSchema = z.object({
+  status: z.literal("issued"),
+  code: z.string().regex(/^[0-9A-F]{32}$/),
+  expires_at: staffInviteExpirySchema,
+});
+const inviteRetry: StaffInviteResult = {
+  status: "error",
+  error: "Couldn’t confirm the invite change. Refresh Users and check its status.",
+};
+
+export async function manageStaffInvite(
+  staffId: string,
+  operation: "issue" | "revoke",
+  expectedExpiresAt: string | null,
+): Promise<StaffInviteResult> {
+  const request = staffInviteChangeSchema.safeParse({ operation, expectedExpiresAt });
+  if (!staffIdSchema.safeParse(staffId).success || !request.success) {
+    return inviteRetry;
+  }
+  const change = request.data;
+
+  try {
+    const landlordId = await activeTeamLandlord();
+    if (!landlordId) return { status: "error", error: teamSessionError.error };
+
+    const admin = createAdminClient();
+    const args = { p_actor_id: landlordId, p_staff_id: staffId };
+    const result =
+      change.operation === "issue"
+        ? await admin.rpc("issue_property_staff_invite", { ...args, p_expected_expires_at: change.expectedExpiresAt })
+        : await admin.rpc("revoke_property_staff_invite", { ...args, p_expected_expires_at: change.expectedExpiresAt });
+    if (result.error) return inviteRetry;
+    const outcome = staffInviteResultSchema.safeParse(result.data).data?.status;
+    if (outcome === "stale") {
+      return { status: "error", error: "This invite changed. Refresh Users to see the current code status." };
+    }
+
+    if (change.operation === "issue") {
+      const invite = issuedStaffInviteSchema.safeParse(result.data);
+      if (invite.success) {
+        revalidatePath(usersPath);
+        return { status: "issued", code: invite.data.code, expiresAt: invite.data.expires_at };
+      }
+      if (outcome === "too_soon") {
+        return { status: "error", error: "Wait a few seconds before creating another code." };
+      }
+    } else if (outcome === "revoked") {
+      revalidatePath(usersPath);
+      return { status: "revoked" };
+    }
+    return inviteRetry;
+  } catch {
+    return inviteRetry;
+  }
 }
 
 // ===========================================================================

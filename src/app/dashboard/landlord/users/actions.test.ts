@@ -1,7 +1,9 @@
 import { revalidatePath } from "next/cache";
 import { getCachedRoles, getCachedUser } from "@/lib/cache/queries";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
+  manageStaffInvite,
   removeStaffMember,
   saveStaffMember,
   setStaffStatus,
@@ -14,9 +16,11 @@ jest.mock("@/lib/cache/queries", () => ({
   getCachedUser: jest.fn(),
 }));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
+jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 
 const owner = "00000000-0000-4000-8000-000000000001";
 const staffId = "00000000-0000-4000-8000-000000000002";
+const currentInviteExpiry = "2027-01-01T04:00:00.123456+00:00";
 const input: StaffInput = {
   firstName: "Asha",
   lastName: "Mwangi",
@@ -88,6 +92,69 @@ it("requires an active landlord before changing a team record", async () => {
     error: expect.stringContaining("active landlord"),
   });
   expect(from).not.toHaveBeenCalled();
+});
+
+it("requires valid inputs and an authenticated active landlord before issuing or cancelling codes", async () => {
+  expect(await manageStaffInvite("invalid-id", "issue", null)).toMatchObject({ status: "error" });
+  expect(await manageStaffInvite(staffId, "bogus" as "issue", null)).toMatchObject({ status: "error" });
+  expect(await manageStaffInvite(staffId, "issue", "2027-01-01T04:00:00")).toMatchObject({ status: "error" });
+  expect(await manageStaffInvite(staffId, "revoke", null)).toMatchObject({ status: "error" });
+  jest.mocked(getCachedRoles).mockResolvedValue({ roles: [{ role: "admin", isVerified: true }], error: null });
+  for (const operation of ["issue", "revoke"] as const) {
+    expect(await manageStaffInvite(staffId, operation, currentInviteExpiry)).toMatchObject({
+      status: "error",
+      error: expect.stringContaining("active landlord"),
+    });
+  }
+  expect(createAdminClient).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+function inviteRpc() {
+  const rpc = jest.fn();
+  jest.mocked(createAdminClient).mockReturnValue({ rpc } as unknown as ReturnType<typeof createAdminClient>);
+  return rpc;
+}
+
+it("returns only fresh codes and revalidates the roster after a successful mutation", async () => {
+  const code = "0123456789ABCDEF0123456789ABCDEF";
+  const expiresAt = "2027-01-01T04:00:00+00:00";
+  const rpc = inviteRpc()
+    .mockResolvedValueOnce({ data: { status: "issued", code, expires_at: expiresAt, code_digest: "private" }, error: null })
+    .mockResolvedValueOnce({ data: { status: "issued", code, expires_at: expiresAt }, error: null })
+    .mockResolvedValueOnce({ data: { status: "revoked", code }, error: null });
+  expect(await manageStaffInvite(staffId, "issue", null)).toEqual({ status: "issued", code, expiresAt });
+  expect(await manageStaffInvite(staffId, "issue", currentInviteExpiry)).toEqual({ status: "issued", code, expiresAt });
+  expect(await manageStaffInvite(staffId, "revoke", currentInviteExpiry)).toEqual({ status: "revoked" });
+  expect(rpc.mock.calls).toEqual([
+    ["issue_property_staff_invite", { p_actor_id: owner, p_staff_id: staffId, p_expected_expires_at: null }],
+    ["issue_property_staff_invite", { p_actor_id: owner, p_staff_id: staffId, p_expected_expires_at: currentInviteExpiry }],
+    ["revoke_property_staff_invite", { p_actor_id: owner, p_staff_id: staffId, p_expected_expires_at: currentInviteExpiry }],
+  ]);
+  expect(jest.mocked(revalidatePath).mock.calls).toEqual(Array(3).fill(["/dashboard/landlord/users"]));
+});
+
+it("does not expose code or engine details from failed or malformed invite replies", async () => {
+  const rpc = inviteRpc()
+    .mockResolvedValueOnce({ data: { status: "issued", code: "bad code", expires_at: "invalid" }, error: null })
+    .mockResolvedValueOnce({ data: { status: "too_soon", code: "bogus" }, error: null })
+    .mockResolvedValueOnce({ data: { status: "stale", code: "bogus" }, error: null })
+    .mockResolvedValueOnce({ data: null, error: { message: "private" } });
+  expect(await manageStaffInvite(staffId, "issue", null)).toEqual({
+    status: "error",
+    error: "Couldn’t confirm the invite change. Refresh Users and check its status.",
+  });
+  expect(await manageStaffInvite(staffId, "issue", null)).toEqual({
+    status: "error",
+    error: "Wait a few seconds before creating another code.",
+  });
+  expect(await manageStaffInvite(staffId, "revoke", currentInviteExpiry)).toEqual({
+    status: "error",
+    error: "This invite changed. Refresh Users to see the current code status.",
+  });
+  expect(await manageStaffInvite(staffId, "revoke", currentInviteExpiry)).toMatchObject({ status: "error" });
+  expect(rpc).toHaveBeenCalledTimes(4);
+  expect(revalidatePath).not.toHaveBeenCalled();
 });
 
 it("writes only live permissions and returns the stored identity outcome", async () => {

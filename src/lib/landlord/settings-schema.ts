@@ -31,7 +31,7 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
     key: "enable_staff_access",
     label: "Caretakers and staff",
     description:
-      "Add, edit and restore team members in Users. Pause or remove existing team members any time.",
+      "Invite, edit and restore team members in Users. Pause or remove existing team members any time.",
     inForce: true,
   },
   {

@@ -16,7 +16,7 @@ interface ShareButtonProps {
   text: string;
   url: string;
   className?: string;
-  itemLabel?: "profile" | "service" | "team workspace";
+  itemLabel?: "profile" | "service" | "team workspace" | "team invitation";
   buttonLabel?: string;
 }
 
