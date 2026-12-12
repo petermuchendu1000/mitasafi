@@ -35,6 +35,11 @@ interface NotificationsPageClientProps {
   initialNotifications: Notification[];
 }
 
+const noticeSummary =
+  "flex min-h-11 min-w-0 flex-1 items-start gap-2 rounded-md sm:gap-4";
+const noticeButton =
+  "inline-flex size-11 shrink-0 items-center justify-center rounded-lg text-gray-600 transition-colors hover:bg-gray-100 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700";
+
 // =============================================================================
 // ICON & LINK RESOLUTION
 // =============================================================================
@@ -150,6 +155,7 @@ export function NotificationsPageClient({
     unreadCount,
     isLoading,
     isConnected,
+    connectionStatus,
     markAsRead,
     markAllAsRead,
     deleteNotification,
@@ -165,9 +171,9 @@ export function NotificationsPageClient({
   });
 
   return (
-    <div className="max-w-4xl mx-auto">
+    <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6 sm:py-8">
       {/* Header */}
-      <div className="flex items-center justify-between mb-6">
+      <div className="mb-6 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
           <h1 className="text-2xl font-semibold text-gray-900">
             Notifications
@@ -177,7 +183,7 @@ export function NotificationsPageClient({
           </p>
         </div>
 
-        <div className="flex items-center gap-3">
+        <div className="flex flex-wrap items-center gap-2 sm:gap-3">
           {/* Connection indicator */}
           <span
             className={`flex items-center gap-1.5 text-xs px-2 py-1 rounded-full ${
@@ -189,7 +195,11 @@ export function NotificationsPageClient({
             <span
               className={`w-2 h-2 rounded-full ${isConnected ? "bg-green-500" : "bg-yellow-500"}`}
             />
-            {isConnected ? "Live" : "Connecting..."}
+            {isConnected
+              ? "Live"
+              : connectionStatus === "connecting"
+                ? "Connecting…"
+                : "Live updates paused"}
           </span>
 
           {unreadCount > 0 && (
@@ -205,11 +215,12 @@ export function NotificationsPageClient({
       </div>
 
       {/* Filter tabs */}
-      <div className="flex gap-1 p-1 bg-gray-100 rounded-lg mb-6 w-fit">
+      <div className="mb-6 flex w-fit max-w-full flex-wrap gap-1 rounded-lg bg-gray-100 p-1">
         {(["all", "unread", "read"] as const).map((f) => (
           <button
             key={f}
             onClick={() => setFilter(f)}
+            aria-pressed={filter === f}
             className={`px-4 min-h-[44px] text-sm font-medium rounded-md transition-colors ${
               filter === f
                 ? "bg-white text-gray-900 shadow-sm"
@@ -248,19 +259,10 @@ export function NotificationsPageClient({
               const link = getNotificationLink(notification);
               const isUnread = !notification.read_at;
 
-              const content = (
-                <div
-                  className={`flex gap-4 px-6 py-4 hover:bg-gray-50 transition-colors ${
-                    isUnread ? "bg-emerald-50/30" : ""
-                  }`}
-                >
-                  {/* Icon */}
-                  <div className="flex-shrink-0 mt-0.5">
-                    <div
-                      className={`p-2 rounded-full ${isUnread ? "bg-white shadow-sm" : "bg-gray-100"}`}
-                    >
-                      {getNotificationIcon(notification.type)}
-                    </div>
+              const summary = (
+                <>
+                  <div className="mt-0.5 shrink-0" aria-hidden="true">
+                    {getNotificationIcon(notification.type)}
                   </div>
 
                   {/* Content */}
@@ -271,7 +273,9 @@ export function NotificationsPageClient({
                       {notification.title}
                     </p>
                     {notification.message && (
-                      <p className={`text-sm text-gray-500 mt-1 [overflow-wrap:anywhere]${notification.type === "system_announcement" ? " whitespace-pre-wrap" : ""}`}>
+                      <p
+                        className={`text-sm text-gray-500 mt-1 [overflow-wrap:anywhere]${notification.type === "system_announcement" ? " whitespace-pre-wrap" : ""}`}
+                      >
                         {notification.message}
                       </p>
                     )}
@@ -281,51 +285,49 @@ export function NotificationsPageClient({
                       })}
                     </p>
                   </div>
-
-                  {/* Actions */}
-                  <div className="flex-shrink-0 flex items-start gap-2">
-                    {isUnread && (
-                      <button
-                        onClick={(e) => {
-                          e.preventDefault();
-                          e.stopPropagation();
-                          markAsRead(notification.id);
-                        }}
-                        className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-emerald-600 transition-colors"
-                        title="Mark as read"
-                      >
-                        <Check className="h-4 w-4" />
-                      </button>
-                    )}
-                    <button
-                      onClick={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        deleteNotification(notification.id);
-                      }}
-                      className="p-2 rounded-lg hover:bg-gray-100 text-gray-400 hover:text-red-500 transition-colors"
-                      title="Delete"
-                    >
-                      <Trash2 className="h-4 w-4" />
-                    </button>
-                  </div>
-                </div>
+                </>
               );
 
               return (
-                <li key={notification.id}>
+                <li
+                  key={notification.id}
+                  className={`flex items-start gap-1 px-3 py-3 transition-colors hover:bg-gray-50 sm:gap-3 sm:px-6 sm:py-4 ${isUnread ? "bg-emerald-50/30" : ""}`}
+                >
                   {link ? (
                     <Link
                       href={link}
+                      className={`${noticeSummary} focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700`}
                       onClick={() => {
                         if (isUnread) markAsRead(notification.id);
                       }}
                     >
-                      {content}
+                      {summary}
                     </Link>
                   ) : (
-                    content
+                    <div className={noticeSummary}>{summary}</div>
                   )}
+                  <div className="flex shrink-0 items-start sm:gap-2">
+                    {isUnread && (
+                      <button
+                        type="button"
+                        onClick={() => markAsRead(notification.id)}
+                        className={`${noticeButton} hover:text-emerald-700`}
+                        aria-label="Mark as read"
+                        title="Mark as read"
+                      >
+                        <Check className="size-4" aria-hidden="true" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => deleteNotification(notification.id)}
+                      className={`${noticeButton} hover:text-red-700`}
+                      aria-label="Delete notification"
+                      title="Delete notification"
+                    >
+                      <Trash2 className="size-4" aria-hidden="true" />
+                    </button>
+                  </div>
                 </li>
               );
             })}

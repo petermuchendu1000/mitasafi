@@ -21,8 +21,20 @@ jest.mock("next/navigation", () => ({
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 jest.mock("@/lib/cache/queries", () => ({ getCachedRoles: jest.fn() }));
 jest.mock("@/components/dashboard/repair-photos", () => ({
-  RepairPhotos: ({ requestId, allowChanges }: { requestId: string; allowChanges: boolean }) => (
-    <div data-testid="repair-photos" data-request={requestId} data-editable={allowChanges}>Photos</div>
+  RepairPhotos: ({
+    requestId,
+    allowChanges,
+  }: {
+    requestId: string;
+    allowChanges: boolean;
+  }) => (
+    <div
+      data-testid="repair-photos"
+      data-request={requestId}
+      data-editable={allowChanges}
+    >
+      Photos
+    </div>
   ),
 }));
 jest.mock("@/lib/landlord/team-workspace", () => ({
@@ -125,10 +137,14 @@ it("renders the signed-in team's property and repair records without owner links
     screen.getByRole("heading", { name: "Property team", level: 1 }),
   ).toBeVisible();
   const item = screen.getByRole("listitem", { name: "Kitchen tap leaking" });
-  expect(within(item).getByTestId("repair-photos"))
-    .toHaveAttribute("data-request", maintenanceId);
-  expect(within(item).getByTestId("repair-photos"))
-    .toHaveAttribute("data-editable", "false");
+  expect(within(item).getByTestId("repair-photos")).toHaveAttribute(
+    "data-request",
+    maintenanceId,
+  );
+  expect(within(item).getByTestId("repair-photos")).toHaveAttribute(
+    "data-editable",
+    "false",
+  );
   expect(within(item).getByText("Mwembe Court · Unit 4B")).toBeVisible();
   expect(within(item).getByText("Acknowledged")).toBeVisible();
   expect(within(item).getByText("12 Dec 2026")).toBeVisible();
@@ -288,20 +304,24 @@ it("shows repair scope context without a property section or repair controls", a
   });
   jest.mocked(readTeamWorkspace).mockResolvedValue({
     ...workspace,
-    repairs: [{
-      ...repair,
-      visit: {
-        date: "2026-12-15",
-        timeSlot: "afternoon",
-        response: "change_requested",
+    repairs: [
+      {
+        ...repair,
+        visit: {
+          date: "2026-12-15",
+          timeSlot: "afternoon",
+          response: "change_requested",
+        },
       },
-    }],
+    ],
   });
   const view = render(await PropertyTeamPage({}));
   expect(screen.queryByRole("heading", { name: "Properties" })).toBeNull();
   expect(screen.getByText("View only")).toBeVisible();
   expect(screen.getByText("Mwembe Court · Unit 4B")).toBeVisible();
   expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();
+  expect(screen.queryByRole("button", { name: "Start repair" })).toBeNull();
+  expect(screen.queryByRole("status")).toBeNull();
   const card = within(screen.getByRole("listitem", { name: repair.title }));
   expect(card.getByText("Repair visit")).toBeVisible();
   expect(card.getByText("15 Dec 2026")).toBeVisible();
@@ -311,14 +331,16 @@ it("shows repair scope context without a property section or repair controls", a
 
   jest.mocked(readTeamWorkspace).mockResolvedValue({
     ...workspace,
-    repairs: [{
-      ...repair,
-      visit: {
-        date: "2026-12-16",
-        timeSlot: null,
-        response: "confirmed",
+    repairs: [
+      {
+        ...repair,
+        visit: {
+          date: "2026-12-16",
+          timeSlot: null,
+          response: "confirmed",
+        },
       },
-    }],
+    ],
   });
   view.rerender(await PropertyTeamPage({}));
   expect(screen.getByText("Renter confirmed the date")).toBeVisible();
@@ -349,12 +371,30 @@ it("explains maintenance with no assigned categories and lets an empty later pro
 });
 
 it("confirms a completion, reports a saved result and refreshes the assigned repair", async () => {
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [
+      {
+        ...repair,
+        visit: {
+          date: "2026-12-16",
+          timeSlot: "morning",
+          response: "confirmed",
+        },
+      },
+    ],
+  });
   jest
     .mocked(updateTeamRepairStatus)
-    .mockResolvedValue({ ok: true, status: "completed" });
+    .mockResolvedValue({ ok: true, status: "completed", renterNotified: true });
   render(await PropertyTeamPage({}));
+  expect(screen.getByText("Renter confirmed the visit")).toBeVisible();
   fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
   expect(screen.getByRole("button", { name: "Cancel" })).toHaveFocus();
+  expect(screen.getByRole("group")).toHaveAccessibleDescription(
+    "Confirm that the work is finished. The renter may see this update in MitaSafi.",
+  );
+  expect(screen.queryByRole("status")).toBeNull();
   expect(updateTeamRepairStatus).not.toHaveBeenCalled();
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
   expect(screen.getByRole("button", { name: "Mark complete" })).toHaveFocus();
@@ -372,8 +412,121 @@ it("confirms a completion, reports a saved result and refreshes the assigned rep
   expect(screen.getByRole("status")).toHaveTextContent(
     "Repair marked complete.",
   );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Update added to the renter’s notifications.",
+  );
+  expect(screen.getByRole("status")).toHaveFocus();
   expect(refresh).toHaveBeenCalledTimes(1);
   expect(screen.queryByRole("button", { name: "Mark complete" })).toBeNull();
+  expect(screen.queryByText("Repair visit")).toBeNull();
+});
+
+it("records a start without a renter notification and unlocks completion after refresh", async () => {
+  jest.mocked(updateTeamRepairStatus).mockResolvedValue({
+    ok: true,
+    status: "in_progress",
+    renterNotified: false,
+  });
+  const view = render(await PropertyTeamPage({}));
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Start repair" })),
+  );
+
+  const receipt = screen.getByRole("status");
+  expect(receipt).toHaveTextContent("Repair marked in progress.");
+  expect(receipt).toHaveTextContent("No renter notification was sent.");
+  expect(receipt).not.toHaveTextContent(
+    "Update added to the renter’s notifications.",
+  );
+  expect(screen.getByRole("button", { name: "Mark complete" })).toBeDisabled();
+
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [
+      { ...repair, status: "in_progress", updatedAt: "2026-12-12T09:15:00Z" },
+    ],
+  });
+  view.rerender(await PropertyTeamPage({}));
+  expect(screen.getByRole("button", { name: "Mark complete" })).toBeEnabled();
+  expect(screen.queryByRole("button", { name: "Reload repairs" })).toBeNull();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "No renter notification was sent.",
+  );
+});
+
+it("blocks duplicate taps and drops a pending response overwritten by a newer revision", async () => {
+  let resolveStart: (
+    outcome: Awaited<ReturnType<typeof updateTeamRepairStatus>>,
+  ) => void = jest.fn();
+  jest.mocked(updateTeamRepairStatus).mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        resolveStart = resolve;
+      }),
+  );
+  const view = render(await PropertyTeamPage({}));
+  const start = screen.getByRole("button", { name: "Start repair" });
+  act(() => {
+    fireEvent.click(start);
+    fireEvent.click(start);
+  });
+  expect(updateTeamRepairStatus).toHaveBeenCalledTimes(1);
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeDisabled();
+  expect(screen.getByRole("button", { name: "Mark complete" })).toBeDisabled();
+  expect(screen.queryByRole("status")).toBeNull();
+
+  const updatedAt = "2026-12-12T09:15:00Z";
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{ ...repair, status: "in_progress", updatedAt }],
+  });
+  view.rerender(await PropertyTeamPage({}));
+  const complete = screen.getByRole("button", { name: "Mark complete" });
+  expect(complete).toBeEnabled();
+  jest.mocked(updateTeamRepairStatus).mockResolvedValueOnce({
+    ok: true,
+    status: "completed",
+    renterNotified: true,
+  });
+  fireEvent.click(complete);
+  await act(async () =>
+    fireEvent.click(screen.getByRole("button", { name: "Confirm completion" })),
+  );
+  await act(async () =>
+    resolveStart({ ok: false, error: "Old revision", reload: true }),
+  );
+
+  expect(updateTeamRepairStatus).toHaveBeenLastCalledWith(
+    teamId,
+    maintenanceId,
+    "in_progress",
+    updatedAt,
+    "completed",
+  );
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Repair marked complete.",
+  );
+  expect(screen.queryByRole("alert")).toBeNull();
+  expect(refresh).toHaveBeenCalledTimes(1);
+});
+
+it("requires a new confirmation when the repair changes while the prompt is open", async () => {
+  const view = render(await PropertyTeamPage({}));
+  fireEvent.click(screen.getByRole("button", { name: "Mark complete" }));
+  expect(
+    screen.getByRole("button", { name: "Confirm completion" }),
+  ).toBeVisible();
+
+  jest.mocked(readTeamWorkspace).mockResolvedValue({
+    ...workspace,
+    repairs: [{ ...repair, updatedAt: "2026-12-12T09:15:00Z" }],
+  });
+  view.rerender(await PropertyTeamPage({}));
+  expect(
+    screen.queryByRole("button", { name: "Confirm completion" }),
+  ).toBeNull();
+  expect(screen.getByRole("button", { name: "Mark complete" })).toBeEnabled();
+  expect(updateTeamRepairStatus).not.toHaveBeenCalled();
 });
 
 it("rejects a stale repair snapshot on screen and prompts a reload before another mutation", async () => {

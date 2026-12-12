@@ -1,142 +1,152 @@
 import { revalidatePath } from "next/cache";
-import { findTeamRepair, listTeamAssignments } from "@/lib/landlord/team-workspace";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { updateTeamRepairStatus } from "./actions";
 
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
-jest.mock("@/lib/landlord/team-workspace", () => ({
-  listTeamAssignments: jest.fn(),
-  findTeamRepair: jest.fn(),
-}));
+jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 
-const assignment = {
-  id: "f128be2d-690e-43fb-bd4e-6a2c22b7f443",
-  landlordId: "99e07eae-cc96-4094-8566-c6aafc195318",
-  role: "caretaker",
-  allProperties: false,
-  buildingIds: ["33a56e88-1c9d-47b7-84ff-c8efc43d91e4"],
-  propertyAccess: "none",
-  maintenanceAccess: "all",
-  maintenanceCategoryMode: "specific",
-  maintenanceCategories: ["plumbing"],
-} as const;
+const actorId = "550d052a-b33c-4c08-98de-7118c787b2c0";
+const assignmentId = "f128be2d-690e-43fb-bd4e-6a2c22b7f443";
+const repairId = "5d095bb8-b83e-4cc0-96a0-b891f2fd7b04";
+const buildingId = "33a56e88-1c9d-47b7-84ff-c8efc43d91e4";
+const revision = "2026-12-10T09:15:00.123456+00:00";
 
-const repair = {
-  id: "5d095bb8-b83e-4cc0-96a0-b891f2fd7b04",
-  unitId: "22406045-8e1d-43e2-b3a2-c964275c9d8d",
-  unitNumber: "A1",
-  buildingId: assignment.buildingIds[0],
-  buildingName: "Cedar House",
-  title: "Leaking tap",
-  description: "The kitchen tap leaks.",
-  category: "plumbing",
-  urgency: "normal",
-  status: "open",
-  reportedAt: "2026-12-10T09:00:00+00:00",
-  updatedAt: "2026-12-10T09:15:00.123456+00:00",
-  dueDate: null,
-  completedAt: null,
-  visit: null,
-};
-
-const assignmentRow = { ...assignment, buildingIds: [...assignment.buildingIds], maintenanceCategories: [...assignment.maintenanceCategories] };
-const assignments = jest.mocked(listTeamAssignments);
-const findRepair = jest.mocked(findTeamRepair);
-const getClient = jest.mocked(createClient);
-
-function mockClient(
-  saved: { id: string; status: string } | null = { id: repair.id, status: "in_progress" },
-  error: { code: string } | null = null,
-  user: { id: string } | null = { id: "signed-in-staff" },
-) {
-  const query = {
-    update: jest.fn().mockReturnThis(),
-    eq: jest.fn().mockReturnThis(),
-    is: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    maybeSingle: jest.fn().mockResolvedValue({ data: saved, error }),
-  };
-  const client = {
-    auth: { getUser: jest.fn().mockResolvedValue({ data: { user }, error: null }) },
-    from: jest.fn().mockReturnValue(query),
-  };
-  getClient.mockResolvedValue(client as unknown as Awaited<ReturnType<typeof createClient>>);
-  return { client, query };
-}
+const getUser = jest.fn();
+const rpc = jest.fn();
 
 beforeEach(() => {
-  jest.clearAllMocks();
-  assignments.mockResolvedValue({ assignments: [assignmentRow], error: false });
-  findRepair.mockResolvedValue({ repair, error: false });
-  mockClient();
+  jest.resetAllMocks();
+  getUser.mockResolvedValue({ data: { user: { id: actorId } }, error: null });
+  rpc.mockResolvedValue({
+    data: { status: "updated", building_id: buildingId, renter_notified: true },
+    error: null,
+  });
+  jest.mocked(createClient).mockResolvedValue({
+    auth: { getUser },
+  } as unknown as Awaited<ReturnType<typeof createClient>>);
+  jest.mocked(createAdminClient).mockReturnValue({
+    rpc,
+  } as unknown as ReturnType<typeof createAdminClient>);
 });
 
-it("saves status with owner, unit, category and revision guards", async () => {
-  const { client, query } = mockClient();
+it("submits one atomic update with the session actor, selected assignment, and exact revision", async () => {
+  await expect(
+    updateTeamRepairStatus(
+      assignmentId,
+      repairId,
+      "open",
+      revision,
+      "in_progress",
+    ),
+  ).resolves.toEqual({ ok: true, status: "in_progress", renterNotified: true });
 
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, repair.status, repair.updatedAt, "in_progress"))
-    .resolves.toEqual({ ok: true, status: "in_progress" });
-  expect(assignments).toHaveBeenCalledWith(client, "signed-in-staff");
-  expect(findRepair).toHaveBeenCalledWith(client, assignmentRow, repair.id);
-  expect(query.update).toHaveBeenCalledWith({ status: "in_progress" });
-  expect(query.eq.mock.calls).toEqual([
-    ["id", repair.id], ["landlord_id", assignment.landlordId], ["unit_id", repair.unitId],
-    ["category", repair.category], ["status", repair.status], ["updated_at", repair.updatedAt],
+  expect(rpc).toHaveBeenCalledTimes(1);
+  expect(rpc).toHaveBeenCalledWith("update_staff_repair_progress", {
+    p_actor_id: actorId,
+    p_assignment_id: assignmentId,
+    p_request_id: repairId,
+    p_displayed_status: "open",
+    p_displayed_updated_at: revision,
+    p_next_status: "in_progress",
+  });
+  expect(jest.mocked(revalidatePath).mock.calls.map(([path]) => path)).toEqual([
+    "/dashboard/team",
+    "/dashboard/landlord/maintenance",
+    `/dashboard/landlord/maintenance/${repairId}`,
+    "/dashboard/landlord",
+    "/dashboard/rent",
+    "/dashboard/notifications",
+    `/dashboard/landlord/buildings/${buildingId}`,
   ]);
-  expect(query.select).toHaveBeenCalledWith("id,status");
-  expect(revalidatePath).toHaveBeenCalledWith("/dashboard/team");
-  expect(revalidatePath).toHaveBeenCalledWith("/dashboard/landlord/maintenance");
+});
+
+it("preserves a legacy nullable snapshot and shows no renter delivery for an unlinked repair", async () => {
+  rpc.mockResolvedValueOnce({
+    data: { status: "updated", building_id: null, renter_notified: false },
+    error: null,
+  });
+  await expect(
+    updateTeamRepairStatus(assignmentId, repairId, null, null, "completed"),
+  ).resolves.toEqual({ ok: true, status: "completed", renterNotified: false });
+  expect(rpc).toHaveBeenCalledWith(
+    "update_staff_repair_progress",
+    expect.objectContaining({
+      p_displayed_status: null,
+      p_displayed_updated_at: null,
+      p_next_status: "completed",
+    }),
+  );
   expect(revalidatePath).toHaveBeenCalledWith("/dashboard/rent");
+  expect(revalidatePath).not.toHaveBeenCalledWith("/dashboard/notifications");
 });
 
-it("completes a legacy open request with an explicit completion time", async () => {
-  const { query } = mockClient({ id: repair.id, status: "completed" });
-  findRepair.mockResolvedValue({ repair: { ...repair, status: null, updatedAt: null }, error: false });
-
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, null, null, "completed"))
-    .resolves.toEqual({ ok: true, status: "completed" });
-  expect(query.update).toHaveBeenCalledWith({ status: "completed", completed_at: expect.any(String) });
-  expect(query.is.mock.calls).toEqual([["status", null], ["updated_at", null]]);
+it("rejects invalid input and closed repairs before creating a client", async () => {
+  await expect(
+    updateTeamRepairStatus(
+      assignmentId,
+      repairId,
+      "closed",
+      revision,
+      "completed",
+    ),
+  ).resolves.toMatchObject({ ok: false, reload: true });
+  await expect(
+    updateTeamRepairStatus("invalid", repairId, "open", revision, "completed"),
+  ).resolves.toMatchObject({ ok: false, reload: true });
+  expect(createClient).not.toHaveBeenCalled();
+  expect(createAdminClient).not.toHaveBeenCalled();
 });
 
-it("requires an authenticated session and an active edit assignment", async () => {
-  const denied = mockClient(null, null, null);
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, "open", repair.updatedAt, "completed"))
-    .resolves.toMatchObject({ ok: false });
-  expect(assignments).not.toHaveBeenCalled();
-  expect(denied.query.update).not.toHaveBeenCalled();
-
-  const viewer = mockClient();
-  assignments.mockResolvedValue({ assignments: [{ ...assignmentRow, maintenanceAccess: "view" }], error: false });
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, "open", repair.updatedAt, "completed"))
-    .resolves.toMatchObject({ ok: false, reload: true });
-  expect(findRepair).not.toHaveBeenCalled();
-  expect(viewer.query.update).not.toHaveBeenCalled();
-});
-
-it("does not write a request outside the selected scope or with a stale revision", async () => {
-  const { query } = mockClient();
-  findRepair.mockResolvedValueOnce({ repair: null, error: false })
-    .mockResolvedValueOnce({ repair: { ...repair, status: "assigned" }, error: false });
+it("does not create an admin client for a signed-out or unverified session", async () => {
+  getUser
+    .mockResolvedValueOnce({ data: { user: null }, error: null })
+    .mockResolvedValueOnce({
+      data: { user: { id: actorId } },
+      error: new Error("auth failed"),
+    });
   for (let attempt = 0; attempt < 2; attempt++) {
-    await expect(updateTeamRepairStatus(assignment.id, repair.id, "open", repair.updatedAt, "completed"))
-      .resolves.toMatchObject({ ok: false, reload: true });
+    await expect(
+      updateTeamRepairStatus(
+        assignmentId,
+        repairId,
+        "open",
+        revision,
+        "completed",
+      ),
+    ).resolves.toMatchObject({
+      ok: false,
+      reload: true,
+      error: expect.stringMatching(/Sign in again/),
+    });
   }
-  expect(query.update).not.toHaveBeenCalled();
-});
-
-it.each([null, { code: "42501" }])("does not claim success when the write recheck fails", async (error) => {
-  mockClient(null, error);
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, "open", repair.updatedAt, "completed"))
-    .resolves.toMatchObject({ ok: false, reload: true });
+  expect(createAdminClient).not.toHaveBeenCalled();
   expect(revalidatePath).not.toHaveBeenCalled();
 });
 
-it("rejects closed requests and invalid IDs before touching the database", async () => {
-  await expect(updateTeamRepairStatus(assignment.id, repair.id, "closed", repair.updatedAt, "completed"))
-    .resolves.toMatchObject({ ok: false });
-  await expect(updateTeamRepairStatus("invalid", repair.id, "open", repair.updatedAt, "completed"))
-    .resolves.toMatchObject({ ok: false });
-  expect(getClient).not.toHaveBeenCalled();
-});
+it.each([
+  { data: { status: "changed" }, error: null },
+  { data: { status: "unavailable" }, error: null },
+  { data: { status: "updated", building_id: buildingId }, error: null },
+  {
+    data: { status: "updated", renter_notified: true, building_id: "bad" },
+    error: null,
+  },
+  { data: null, error: { code: "42501" } },
+])(
+  "does not claim delivery or refresh when the database cannot confirm a valid update",
+  async (result) => {
+    rpc.mockResolvedValueOnce(result);
+    await expect(
+      updateTeamRepairStatus(
+        assignmentId,
+        repairId,
+        "open",
+        revision,
+        "completed",
+      ),
+    ).resolves.toMatchObject({ ok: false, reload: true });
+    expect(revalidatePath).not.toHaveBeenCalled();
+  },
+);

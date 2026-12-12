@@ -2,33 +2,51 @@
 
 import { revalidatePath } from "next/cache";
 import { z } from "zod";
-import { teamRepairTargets, type TeamRepairTarget } from "@/lib/landlord/team-repair-status";
-import { landlordRepairHref } from "@/lib/landlord/repair-workflow";
-import { findTeamRepair, listTeamAssignments } from "@/lib/landlord/team-workspace";
+import {
+  teamRepairTargets,
+  type TeamRepairTarget,
+} from "@/lib/landlord/team-repair-status";
+import {
+  landlordRepairHref,
+  landlordRepairPath,
+} from "@/lib/landlord/repair-workflow";
 import { propertyTeamPath } from "@/lib/security/route-access";
+import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 
 type TeamRepairResult =
-  | { ok: true; status: TeamRepairTarget }
+  | { ok: true; status: TeamRepairTarget; renterNotified: boolean }
   | { ok: false; error: string; reload?: true };
 
+const uuid = z.string().uuid();
 const updateInput = z.object({
-  assignmentId: z.string().uuid(),
-  repairId: z.string().uuid(),
-  displayedStatus: z.string().nullable(),
+  assignmentId: uuid,
+  repairId: uuid,
+  displayedStatus: z.string().max(32).nullable(),
   displayedUpdatedAt: z.string().datetime({ offset: true }).nullable(),
   nextStatus: z.enum(["in_progress", "completed"]),
 });
+const updateResult = z.discriminatedUnion("status", [
+  z.object({
+    status: z.literal("updated"),
+    renter_notified: z.boolean(),
+    building_id: uuid.nullable(),
+  }),
+  z.object({ status: z.literal("changed") }),
+  z.object({ status: z.literal("unavailable") }),
+]);
 
 const changed = {
   ok: false,
-  error: "This request or your access may have changed. Refresh the workspace to continue.",
+  error:
+    "This request or your access may have changed. Refresh the workspace to continue.",
   reload: true,
 } as const;
 
 const failed = {
   ok: false,
-  error: "We couldn’t confirm the update. Refresh the workspace to check the request.",
+  error:
+    "We couldn’t confirm the update. Refresh the workspace to check the request.",
   reload: true,
 } as const;
 
@@ -39,51 +57,67 @@ export async function updateTeamRepairStatus(
   displayedUpdatedAt: string | null,
   nextStatus: TeamRepairTarget,
 ): Promise<TeamRepairResult> {
-  const input = updateInput.safeParse({ assignmentId, repairId, displayedStatus, displayedUpdatedAt, nextStatus });
-  if (!input.success || !teamRepairTargets(displayedStatus).includes(nextStatus)) return changed;
+  const input = updateInput.safeParse({
+    assignmentId,
+    repairId,
+    displayedStatus,
+    displayedUpdatedAt,
+    nextStatus,
+  });
+  if (
+    !input.success ||
+    !teamRepairTargets(displayedStatus).includes(nextStatus)
+  )
+    return changed;
 
   try {
     const supabase = await createClient();
-    const { data: { user }, error: authError } = await supabase.auth.getUser();
+    const {
+      data: { user },
+      error: authError,
+    } = await supabase.auth.getUser();
     if (authError || !user) {
-      return { ok: false, error: "Sign in again to update this request.", reload: true };
+      return {
+        ok: false,
+        error: "Sign in again to update this request.",
+        reload: true,
+      };
     }
 
-    const { assignments, error: assignmentError } = await listTeamAssignments(supabase, user.id);
-    if (assignmentError) return failed;
-    const assignment = assignments.find(({ id }) => id === input.data.assignmentId);
-    if (!assignment || assignment.maintenanceAccess !== "all") return changed;
-
-    const { repair, error: repairError } = await findTeamRepair(supabase, assignment, input.data.repairId);
-    if (repairError) return failed;
-    if (!repair || repair.status !== displayedStatus || repair.updatedAt !== displayedUpdatedAt) return changed;
-
-    const patch = nextStatus === "completed"
-      ? { status: nextStatus, completed_at: new Date().toISOString() }
-      : { status: nextStatus };
-    let query = supabase.from("maintenance_requests").update(patch)
-      .eq("id", repair.id)
-      .eq("landlord_id", assignment.landlordId)
-      .eq("unit_id", repair.unitId)
-      .eq("category", repair.category);
-    query = displayedStatus === null ? query.is("status", null) : query.eq("status", displayedStatus);
-    query = displayedUpdatedAt === null
-      ? query.is("updated_at", null)
-      : query.eq("updated_at", displayedUpdatedAt);
-
-    // The signed-in database session rechecks current staff access at write time.
-    const { data: saved, error } = await query.select("id,status").maybeSingle();
+    // The database rechecks the exact assignment, repair revision and recipient
+    // before committing the progress update and any notification together.
+    const { data, error } = await createAdminClient().rpc(
+      "update_staff_repair_progress",
+      {
+        p_actor_id: user.id,
+        p_assignment_id: input.data.assignmentId,
+        p_request_id: input.data.repairId,
+        p_displayed_status: input.data.displayedStatus,
+        p_displayed_updated_at: input.data.displayedUpdatedAt,
+        p_next_status: input.data.nextStatus,
+      },
+    );
     if (error) return error.code === "42501" ? changed : failed;
-    if (!saved) return changed;
-    if (saved.id !== repair.id || saved.status !== nextStatus) return failed;
+    const result = updateResult.safeParse(data);
+    if (!result.success || result.data.status === "unavailable") return failed;
+    if (result.data.status === "changed") return changed;
 
     revalidatePath(propertyTeamPath);
-    revalidatePath("/dashboard/landlord/maintenance");
-    revalidatePath(landlordRepairHref(repair.id));
+    revalidatePath(landlordRepairPath);
+    revalidatePath(landlordRepairHref(input.data.repairId));
     revalidatePath("/dashboard/landlord");
     revalidatePath("/dashboard/rent");
-    if (repair.buildingId) revalidatePath(`/dashboard/landlord/buildings/${repair.buildingId}`);
-    return { ok: true, status: nextStatus };
+    if (result.data.renter_notified) revalidatePath("/dashboard/notifications");
+    if (result.data.building_id) {
+      revalidatePath(
+        `/dashboard/landlord/buildings/${result.data.building_id}`,
+      );
+    }
+    return {
+      ok: true,
+      status: nextStatus,
+      renterNotified: result.data.renter_notified,
+    };
   } catch {
     return failed;
   }

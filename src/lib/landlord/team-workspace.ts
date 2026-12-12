@@ -255,17 +255,3 @@ export async function readTeamWorkspace(
   ]);
   return { ...properties, ...repairs };
 }
-
-export async function findTeamRepair(
-  supabase: SessionClient,
-  assignment: TeamAssignment,
-  repairId: string,
-): Promise<{ repair: TeamRepair | null; error: boolean }> {
-  const query = repairQuery(supabase, assignment);
-  if (!query) return { repair: null, error: false };
-  const { data, error } = await query.eq("id", repairId).maybeSingle();
-  return {
-    repair: error || !data ? null : toRepair(data),
-    error: Boolean(error),
-  };
-}

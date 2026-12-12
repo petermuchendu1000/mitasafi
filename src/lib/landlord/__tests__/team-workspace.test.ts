@@ -3,7 +3,6 @@
 import { createClient } from "@supabase/supabase-js";
 import type { Database } from "@/types/database";
 import {
-  findTeamRepair,
   listTeamAssignments,
   readTeamWorkspace,
   type TeamAssignment,
@@ -282,26 +281,9 @@ it.each([
       hasMoreProperties: false,
       hasMoreRepairs: false,
     });
-    await expect(findTeamRepair(client, scoped, repairId)).resolves.toEqual({
-      repair: null,
-      error: false,
-    });
     expect(requests).toEqual([]);
   },
 );
-
-it("uses the same repair scope for the action's verified row lookup", async () => {
-  const { client, requests } = fixtureClient(Response.json([]));
-  await expect(findTeamRepair(client, assignment, repairId)).resolves.toEqual({
-    repair: null,
-    error: false,
-  });
-  expect(requests[0].searchParams.get("id")).toBe(`eq.${repairId}`);
-  expect(requests[0].searchParams.get("unit.building_id")).toBe(
-    `in.(${buildingId})`,
-  );
-  expect(requests[0].searchParams.get("category")).toBe("in.(plumbing)");
-});
 
 it("keeps a failed property read distinct from a successful repair page", async () => {
   const { client } = fixtureClient(

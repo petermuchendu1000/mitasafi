@@ -8466,6 +8466,17 @@ export type Database = {
         };
         Returns: Json;
       };
+      update_staff_repair_progress: {
+        Args: {
+          p_actor_id: string;
+          p_assignment_id: string;
+          p_request_id: string;
+          p_displayed_status: string | null;
+          p_displayed_updated_at: string | null;
+          p_next_status: "in_progress" | "completed";
+        };
+        Returns: Json;
+      };
       activate_landlord_rent_billing: {
         Args: { p_actor_id: string; p_first_period: string };
         Returns: Json;

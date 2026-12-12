@@ -2,7 +2,7 @@
 
 import { CalendarDays } from "lucide-react";
 import { useRouter } from "next/navigation";
-import { useEffect, useId, useRef, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { RepairPhotos } from "@/components/dashboard/repair-photos";
 import {
   labelFor,
@@ -14,7 +14,10 @@ import {
   repairSlotLabel,
   repairWorkflowActions,
 } from "@/lib/landlord/repair-workflow";
-import { teamRepairTargets } from "@/lib/landlord/team-repair-status";
+import {
+  teamRepairTargets,
+  type TeamRepairTarget,
+} from "@/lib/landlord/team-repair-status";
 import type { TeamRepair } from "@/lib/landlord/team-workspace";
 import { updateTeamRepairStatus } from "./actions";
 
@@ -59,6 +62,7 @@ export function RefreshTeamWorkspace({
 }
 
 type Result = Awaited<ReturnType<typeof updateTeamRepairStatus>>;
+type Submission = { revision: string; target: TeamRepairTarget };
 
 export function TeamRepairCard({
   assignmentId,
@@ -70,35 +74,43 @@ export function TeamRepairCard({
   canEdit: boolean;
 }) {
   const router = useRouter();
-  const [confirming, setConfirming] = useState(false);
-  const [pending, startTransition] = useTransition();
+  const revision = JSON.stringify([repair.status, repair.updatedAt]);
+  const [confirmationRevision, setConfirmationRevision] = useState<
+    string | null
+  >(null);
+  const [submission, setSubmission] = useState<Submission | null>(null);
   const [feedback, setFeedback] = useState<{
     outcome: Result;
-    fromStatus: TeamRepair["status"];
-    fromUpdatedAt: TeamRepair["updatedAt"];
+    revision: string;
   } | null>(null);
+  const inFlight = useRef<Submission | null>(null);
   const titleId = useId();
   const confirmationId = useId();
   const finishButton = useRef<HTMLButtonElement>(null);
   const cancelButton = useRef<HTMLButtonElement>(null);
-  const feedbackText = useRef<HTMLParagraphElement>(null);
+  const feedbackText = useRef<HTMLDivElement>(null);
   const returnFocus = useRef(false);
 
-  const sameSnapshot =
-    feedback?.fromStatus === repair.status &&
-    feedback?.fromUpdatedAt === repair.updatedAt;
-  const result = feedback?.outcome;
+  const sameSnapshot = feedback?.revision === revision;
+  const result = canEdit ? feedback?.outcome : null;
   const waitingForRefresh = result?.ok && sameSnapshot;
   const status = waitingForRefresh ? result.status : repair.status;
   const transitions = canEdit ? teamRepairTargets(status) : [];
   const needsReload = result?.ok === false && result.reload && sameSnapshot;
+  const pending = submission?.revision === revision;
   const blocked = pending || waitingForRefresh;
-  const saved =
-    result?.ok && (waitingForRefresh || repair.status === result.status);
+  const confirming =
+    confirmationRevision === revision && transitions.includes("completed");
+  const receipt =
+    result?.ok && (waitingForRefresh || repair.status === result.status)
+      ? result
+      : null;
+  const error = result?.ok === false && sameSnapshot ? result : null;
+  const message = receipt ?? error;
   const visit = repair.visit;
   const visitDate = visit ? new Date(visit.date) : null;
   const activeVisit = repairWorkflowActions(status).includes("schedule");
-  const visitResponse = activeVisit ? visit?.response : null;
+  const visitResponse = visit?.response;
 
   useEffect(() => {
     if (confirming) cancelButton.current?.focus();
@@ -109,39 +121,50 @@ export function TeamRepairCard({
   }, [confirming]);
 
   useEffect(() => {
-    if (feedback) feedbackText.current?.focus({ preventScroll: true });
-  }, [feedback]);
+    if (message) feedbackText.current?.focus({ preventScroll: true });
+  }, [message]);
 
-  function save(target: "in_progress" | "completed") {
+  async function save(target: TeamRepairTarget) {
+    if (
+      blocked ||
+      needsReload ||
+      !transitions.includes(target) ||
+      inFlight.current?.revision === revision
+    )
+      return;
+
+    const request = { revision, target };
+    inFlight.current = request;
+    setSubmission(request);
     setFeedback(null);
-    const snapshot = {
-      fromStatus: repair.status,
-      fromUpdatedAt: repair.updatedAt,
-    };
-    startTransition(async () => {
-      let outcome: Result;
-      try {
-        outcome = await updateTeamRepairStatus(
-          assignmentId,
-          repair.id,
-          repair.status,
-          repair.updatedAt,
-          target,
-        );
-      } catch {
-        outcome = {
-          ok: false,
-          error:
-            "We couldn’t confirm the update. Reload to check the request before trying again.",
-          reload: true,
-        };
-      }
-      setFeedback({ ...snapshot, outcome });
-      if (outcome.ok) {
-        setConfirming(false);
-        router.refresh();
-      }
-    });
+    let outcome: Result;
+    try {
+      outcome = await updateTeamRepairStatus(
+        assignmentId,
+        repair.id,
+        repair.status,
+        repair.updatedAt,
+        target,
+      );
+    } catch {
+      outcome = {
+        ok: false,
+        error:
+          "We couldn’t confirm the update. Reload to check the request before trying again.",
+        reload: true,
+      };
+    }
+    if (inFlight.current !== request) return;
+
+    inFlight.current = null;
+    setSubmission(null);
+    setFeedback({ revision, outcome });
+    if (outcome.ok) {
+      setConfirmationRevision((current) =>
+        current === revision ? null : current,
+      );
+      router.refresh();
+    }
   }
 
   return (
@@ -189,35 +212,38 @@ export function TeamRepairCard({
           )}
         <RepairDate label="Completed" value={repair.completedAt} />
       </dl>
-      {visit && visitDate && !Number.isNaN(visitDate.valueOf()) && (
-        <div className="flex min-w-0 items-start gap-2 border-t border-gray-200 pt-3">
-          <CalendarDays
-            className="mt-0.5 size-4 shrink-0 text-brand-700"
-            aria-hidden="true"
-          />
-          <div className="min-w-0 space-y-1 text-sm text-gray-700">
-            <p className="font-semibold text-gray-950">Repair visit</p>
-            <p>
-              <time dateTime={visit.date}>{date.format(visitDate)}</time>
-              {visit.timeSlot
-                ? ` · ${repairSlotLabel(visit.timeSlot)}`
-                : " · Time to be arranged"}
-            </p>
-            {visitResponse === "change_requested" && (
-              <p className="font-medium text-gray-950">
-                Renter asked for another time
-              </p>
-            )}
-            {visitResponse === "confirmed" && (
-              <p className="font-medium text-brand-700">
+      {activeVisit &&
+        visit &&
+        visitDate &&
+        !Number.isNaN(visitDate.valueOf()) && (
+          <div className="flex min-w-0 items-start gap-2 border-t border-gray-200 pt-3">
+            <CalendarDays
+              className="mt-0.5 size-4 shrink-0 text-brand-700"
+              aria-hidden="true"
+            />
+            <div className="min-w-0 space-y-1 text-sm text-gray-700">
+              <p className="font-semibold text-gray-950">Repair visit</p>
+              <p>
+                <time dateTime={visit.date}>{date.format(visitDate)}</time>
                 {visit.timeSlot
-                  ? "Renter confirmed the visit"
-                  : "Renter confirmed the date"}
+                  ? ` · ${repairSlotLabel(visit.timeSlot)}`
+                  : " · Time to be arranged"}
               </p>
-            )}
+              {visitResponse === "change_requested" && (
+                <p className="font-medium text-gray-950">
+                  Renter asked for another time
+                </p>
+              )}
+              {visitResponse === "confirmed" && (
+                <p className="font-medium text-brand-700">
+                  {visit.timeSlot
+                    ? "Renter confirmed the visit"
+                    : "Renter confirmed the date"}
+                </p>
+              )}
+            </div>
           </div>
-        </div>
-      )}
+        )}
       <RepairPhotos requestId={repair.id} allowChanges={false} />
       {canEdit &&
         !needsReload &&
@@ -229,7 +255,8 @@ export function TeamRepairCard({
             className="space-y-3 border-t border-gray-100 pt-3"
           >
             <p id={confirmationId} className="text-sm text-gray-700">
-              Confirm that the repair is complete.
+              Confirm that the work is finished. The renter may see this update
+              in MitaSafi.
             </p>
             <div className="flex flex-wrap gap-2">
               <button
@@ -239,7 +266,7 @@ export function TeamRepairCard({
                 disabled={blocked}
                 onClick={() => {
                   returnFocus.current = true;
-                  setConfirming(false);
+                  setConfirmationRevision(null);
                 }}
               >
                 Cancel
@@ -248,9 +275,11 @@ export function TeamRepairCard({
                 className={repairButton}
                 type="button"
                 disabled={blocked}
-                onClick={() => save("completed")}
+                onClick={() => void save("completed")}
               >
-                {pending ? "Saving…" : "Confirm completion"}
+                {pending && submission.target === "completed"
+                  ? "Saving…"
+                  : "Confirm completion"}
               </button>
             </div>
           </div>
@@ -261,9 +290,11 @@ export function TeamRepairCard({
                 className={repairButton}
                 type="button"
                 disabled={blocked}
-                onClick={() => save("in_progress")}
+                onClick={() => void save("in_progress")}
               >
-                {pending ? "Saving…" : "Start repair"}
+                {pending && submission.target === "in_progress"
+                  ? "Saving…"
+                  : "Start repair"}
               </button>
             )}
             {transitions.includes("completed") && (
@@ -272,38 +303,45 @@ export function TeamRepairCard({
                 className={repairButton}
                 type="button"
                 disabled={blocked}
-                onClick={() => setConfirming(true)}
+                onClick={() => setConfirmationRevision(revision)}
               >
                 Mark complete
               </button>
             )}
           </div>
         ))}
-      {saved && (
-        <p
+      {receipt && (
+        <div
           ref={feedbackText}
           tabIndex={-1}
           role="status"
-          className="text-sm font-medium text-gray-800"
+          className="space-y-1 border-t border-gray-100 pt-3 text-sm"
         >
-          {result.status === "completed"
-            ? "Repair marked complete."
-            : "Repair marked in progress."}
-        </p>
+          <p className="font-medium text-gray-950">
+            {receipt.status === "completed"
+              ? "Repair marked complete."
+              : "Repair marked in progress."}
+          </p>
+          <p className="text-gray-700">
+            {receipt.renterNotified === true
+              ? "Update added to the renter’s notifications."
+              : "No renter notification was sent."}
+          </p>
+        </div>
       )}
       {waitingForRefresh && !pending && (
         <RefreshTeamWorkspace label="Reload repairs" />
       )}
-      {result?.ok === false && sameSnapshot && (
+      {error && (
         <div className="space-y-2">
-          <p
+          <div
             ref={feedbackText}
             tabIndex={-1}
             role="alert"
             className="text-sm text-red-800"
           >
-            {result.error}
-          </p>
+            {error.error}
+          </div>
           {needsReload && <RefreshTeamWorkspace label="Reload repairs" />}
         </div>
       )}

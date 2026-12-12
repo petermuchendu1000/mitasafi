@@ -250,6 +250,7 @@ export const HELP_SECTIONS: HelpSection[] = [
         answer: [
           "Open Users to review each team member’s assignment. Existing records stay visible when team setup is off. You can still pause or remove a team member there.",
           "The team workspace shows property and repair information allowed by their assignment. Team members with permission to edit repairs can update progress.",
+          "When staff start or complete a repair, MitaSafi adds an in-app notification for the renter on the linked active lease. Staff can see whether the update was added to the renter’s notifications.",
         ],
         links: [{ label: "Users", href: "/dashboard/landlord/users" }],
         keywords: [
