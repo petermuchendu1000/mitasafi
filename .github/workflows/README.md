@@ -204,6 +204,12 @@ Apply the recurring laundry migration and deploy the app before enabling the fea
 
 The worker reports generated and skipped requests and whether more are due. A retry selects only unprocessed times. Late slots are skipped so an outage does not create a batch of past pickup requests. Verify first submission, request generation, and pause/resume with synthetic accounts before live activation.
 
+## Building notice retention
+
+Building notices expire from resident and owner content views after 30 days. Withdrawal clears the text in the write transaction. The retention worker clears stored text after expiry and deletes the remaining receipt at 90 days from publication. It returns aggregate counts.
+
+After an approved rollout, apply the building notice migration and deploy the matching app. Enable `BUILDING_NOTICES_PRUNE_CRON_ENABLED=true` in GitHub to run `building-notice-retention.yml` daily at 03:11 Nairobi time using the existing `SITE_URL` and `CRON_SECRET` secrets. The same workflow has a manual run for recovery. Each run processes up to four batches of 500 candidates and reports whether more remain. If it reports a backlog after four batches, run it again after reviewing the job output. Notice text becomes unavailable to both views at the expiry time while a backlog is cleared.
+
 ## Service provider withdrawals
 
 The provider wallet holds the requested amount when a withdrawal is created. An authorized MitaSafi admin can queue an eligible M-Pesa withdrawal from its detail page. Eligibility requires the requested number to match the provider's currently verified account phone and the full amount to remain held. Requests outside the automatic flow use the existing evidence-based admin review.

@@ -378,6 +378,7 @@ export default async function RentPage({
         leaseStatus={lease.status ?? "draft"}
         noticePeriodMonths={lease.notice_period_months ?? null}
         residentContact={residentContact}
+        buildingNoticesAvailable={Boolean(building && repairLeaseMatches)}
         leaseDocumentUrl={leaseDocumentUrl}
         depositAmount={shaped.deposit_amount}
         summary={summary}

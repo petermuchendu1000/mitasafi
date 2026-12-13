@@ -207,6 +207,7 @@ test.each([
   "/dashboard/bookings/laundry",
   "/dashboard/bookings/b7246fcd-2c9d-446e-a92d-0f25e63f1953/quote",
   "/dashboard/rent/utilities",
+  "/dashboard/rent/building-notices/c721addf-2fe9-4ded-98a0-1a4c8407d991",
   "/dashboard/rent?lease=c721addf-2fe9-4ded-98a0-1a4c8407d991",
   customerServicesOverviewPath,
   "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",

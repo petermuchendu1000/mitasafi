@@ -13,6 +13,7 @@ const path = "/dashboard/rent";
 const origin = "https://mitasafi.example.test";
 const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
 const booking = "/dashboard/bookings/b7246fcd-2c9d-446e-a92d-0f25e63f1953";
+const noticeCursor = "571abb83-4143-433c-8551-ad08035fe2d3";
 
 beforeEach(() => {
   jest.mocked(updateSession).mockResolvedValue({
@@ -64,6 +65,9 @@ it.each([
   customerServicesOverviewPath,
   "/dashboard/rent?lease=" + lease,
   "/dashboard/rent?lease=",
+  `/dashboard/rent/building-notices/${lease}`,
+  `/dashboard/rent/building-notices/${lease}?before=${noticeCursor}`,
+  `/dashboard/landlord/buildings/${lease}/notices?before=${noticeCursor}`,
   "/dashboard/bookings?tab=completed&page=2",
   "/dashboard/bookings/laundry",
   `${booking}/quote`,
@@ -83,6 +87,20 @@ it.each([
   expect(response.status).toBe(307);
   expect(response.headers.get("location")).toBe(origin + destination);
   expect(response.cookies.get("session-test")?.value).toBe("refreshed");
+});
+
+it.each([
+  [`/dashboard/rent/building-notices/${lease}`, "", ""],
+  [`/dashboard/rent/building-notices/${lease}`, `?before=${noticeCursor}&unrelated=drop`, `?before=${noticeCursor}`],
+  [`/dashboard/landlord/buildings/${lease}/notices`, `?before=${noticeCursor}`, `?before=${noticeCursor}`],
+  [`/dashboard/rent/building-notices/${lease}`, `?before=invalid&before=${noticeCursor}`, ""],
+])("keeps an exact Building notices board and its safe cursor for %s%s", async (pathname, query, expected) => {
+  const response = await proxy(new NextRequest(origin + pathname + query));
+
+  expect(response.status).toBe(307);
+  const login = new URL(response.headers.get("location")!);
+  expect(login.pathname).toBe("/login");
+  expect(login.searchParams.get("redirectTo")).toBe(pathname + expected);
 });
 
 it.each([

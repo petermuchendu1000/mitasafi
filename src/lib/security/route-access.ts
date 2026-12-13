@@ -12,6 +12,7 @@
 
 import { tenantHomePath } from "@/lib/tenant/account-link";
 import { accountDataPath } from "@/lib/account-data/options";
+import { sanitizeUUID } from "@/lib/security/sanitize";
 
 export const rentalApplicationsPath = '/dashboard/applications';
 export const propertyTeamPath = '/dashboard/team';
@@ -78,6 +79,12 @@ export function isAdminRoute(pathname: string): boolean {
 /** Rent pages authorize access to a home separately from marketplace roles. */
 export function isTenantHomeRoute(pathname: string): boolean {
   return pathname === tenantHomePath || pathname.startsWith(`${tenantHomePath}/`);
+}
+
+export function isBuildingNoticeBoardRoute(pathname: string): boolean {
+  const match = /^(?:\/dashboard\/rent\/building-notices\/([^/]+)|\/dashboard\/landlord\/buildings\/([^/]+)\/notices)$/.exec(pathname);
+  const id = match?.[1] ?? match?.[2];
+  return Boolean(id && id.trim() === id && sanitizeUUID(id));
 }
 
 /** Booking pages verify the signed-in account against each booking. */
