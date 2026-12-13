@@ -35,6 +35,7 @@ import {
 } from "@/lib/landlord/rent-status";
 import { LIVE_LEASE_STATUSES } from "@/lib/landlord/portfolio";
 import { initialOf } from "@/lib/landlord/tenant-directory";
+import { readOwnedLeaseAgreementRevisions } from "@/lib/landlord/lease-agreements";
 import {
   tenantAccountAccess,
   type TenantAccountAccess,
@@ -142,7 +143,7 @@ export default async function TenantDetailPage({
   const leaseIds = leases.map((l) => l.id);
   const unitIds = [...new Set(leases.map((l) => l.unit_id))];
 
-  const [{ data: paymentRows }, { data: unitRows }, { data: maintenanceRows }] =
+  const [{ data: paymentRows }, { data: unitRows }, { data: maintenanceRows }, agreementRevisions] =
     await Promise.all([
       leaseIds.length
         ? supabase
@@ -172,6 +173,7 @@ export default async function TenantDetailPage({
         .eq("landlord_id", landlordId)
         .order("reported_at", { ascending: false })
         .limit(100),
+      readOwnedLeaseAgreementRevisions(user.id, leaseIds),
     ]);
 
   const payments = paymentRows ?? [];
@@ -310,6 +312,7 @@ export default async function TenantDetailPage({
         : undefined;
       return {
         id: l.id,
+        agreementRevision: agreementRevisions.get(l.id) ?? null,
         unitId: l.unit_id,
         unitNumber: unit?.unit_number ?? "—",
         buildingId: unit?.building_id ?? null,

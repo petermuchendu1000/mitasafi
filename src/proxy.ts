@@ -25,7 +25,7 @@ import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
 import { accountDataHref, accountDataPath, accountDataSource } from "@/lib/account-data/options";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
-import { tenantHomePath } from "@/lib/tenant/account-link";
+import { isCustomerServicesView, tenantHomePath } from "@/lib/tenant/account-link";
 import {
   isPublicRoute,
   isProtectedRoute,
@@ -184,13 +184,13 @@ export async function proxy(request: NextRequest) {
   ) {
     perf.start("redirect-to-login");
     const redirectUrl = new URL("/login", request.url);
-    const [tenantTab, ...otherTenantTabs] = request.nextUrl.searchParams.getAll("tab");
     const destination = isAccountData
       ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
       : isAdminRoute(pathname) ||
           pathname === rentalApplicationsPath ||
           pathname === propertyTeamPath ||
-          (pathname === tenantHomePath && tenantTab === "repairs" && otherTenantTabs.length === 0)
+          pathname === tenantHomePath ||
+          (pathname === "/dashboard" && request.nextUrl.searchParams.has("view"))
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
         : pathname;
     redirectUrl.searchParams.set("redirectTo", destination);
@@ -254,6 +254,18 @@ export async function proxy(request: NextRequest) {
       perf.end("auth-route-logic", { action: "team-claim-redirect" });
       return withSession(
         NextResponse.redirect(new URL(propertyTeamClaimPath, request.url)),
+        supabaseResponse,
+      );
+    }
+
+    if (
+      pathname === "/login" && authDestination &&
+      (authDestination.split("?", 1)[0] === tenantHomePath ||
+        isCustomerServicesView(authDestination))
+    ) {
+      perf.end("auth-route-logic", { action: "account-destination-redirect" });
+      return withSession(
+        NextResponse.redirect(new URL(authDestination, request.url)),
         supabaseResponse,
       );
     }

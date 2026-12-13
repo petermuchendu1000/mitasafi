@@ -46,6 +46,7 @@ import {
   formatShortDate,
 } from "@/components/dashboard/landlord/MaintenanceRequestCard";
 import type { TenantProfileData } from "./types";
+import { LeaseAgreementControl } from "./LeaseAgreementControl";
 import type { TenantAccountAccess } from "./account-access-model";
 import { TenantAccountAccessPanel } from "./TenantAccountAccess";
 
@@ -643,6 +644,10 @@ export function TenantProfile({
                       <p className="text-xs text-gray-500">per month</p>
                     </div>
                   </div>
+                  <LeaseAgreementControl
+                    leaseId={l.id}
+                    agreementRevision={l.agreementRevision}
+                  />
                 </div>
               ))
             )}

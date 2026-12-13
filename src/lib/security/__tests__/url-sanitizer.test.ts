@@ -37,7 +37,32 @@ it("keeps the exact owned repair destination across authentication", () => {
     sanitizeRedirectUrl(
       `/dashboard/rent?tab=repairs&lease=invalid&repair=${repair}&repair=${lease}`,
     ),
-  ).toBe("/dashboard/rent?tab=repairs");
+  ).toBe("/dashboard/rent?lease=&tab=repairs");
+});
+
+it("keeps a valid My Home selection with or without a billing period", () => {
+  const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
+  const target = "/dashboard/rent?lease=" + lease;
+  expect(sanitizeRedirectUrl(target + "&unrelated=drop#unknown")).toBe(target);
+  expect(sanitizeRedirectUrl(target + "&period=2026-12")).toBe(
+    target + "&period=2026-12#rent-payment-heading",
+  );
+  expect(sanitizeRedirectUrl(target + "&period=2026-13")).toBe(target);
+});
+
+it("keeps invalid and duplicated lease selections unavailable through repeated sanitization", () => {
+  const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
+  const destination = sanitizeRedirectUrl(
+    "/dashboard/rent?lease=" + lease + "&lease=%3Cinvalid%3E&period=2026-12",
+  );
+  expect(destination).toBe("/dashboard/rent?lease=");
+  expect(sanitizeRedirectUrl(destination)).toBe(destination);
+});
+
+it("restores a selected repair history page after sign-in", () => {
+  const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
+  const target = "/dashboard/rent?lease=" + lease + "&tab=repairs&repairPage=3";
+  expect(sanitizeRedirectUrl(target)).toBe(target + "#repair-history-heading");
 });
 
 describe("sanitizeRedirectUrl rejects", () => {

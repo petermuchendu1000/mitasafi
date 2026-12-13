@@ -99,6 +99,142 @@ const okProps = (over: Partial<OkProps> = {}): OkProps => ({
 const ok = (over: Partial<OkProps> = {}) =>
   render(<RentClient {...okProps(over)} />);
 
+describe("My Home repair overview", () => {
+  it("links each pending response to the exact repair within the selected home", () => {
+    const { rerender } = ok({
+      leaseId: secondLeaseId,
+      awaitingRepairResponse: [
+        {
+          id: repairId,
+          title: "Shower tap",
+          kind: "visit",
+          date: "2026-11-23",
+          slot: "morning",
+        },
+        {
+          id: "recent-fix",
+          title: "Broken latch",
+          kind: "completion",
+          date: "2026-11-18",
+        },
+      ],
+    });
+    const overview = screen.getByRole("region", {
+      name: "Repairs awaiting your response",
+    });
+    expect(
+      within(overview).getByRole("link", {
+        name: /Respond to visit for Shower tap/i,
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/dashboard/rent?lease=${secondLeaseId}&tab=repairs&repair=${repairId}#repair-${repairId}`,
+    );
+    expect(
+      within(overview).getByRole("link", {
+        name: /Give repair feedback for Broken latch/i,
+      }),
+    ).toHaveAttribute(
+      "href",
+      `/dashboard/rent?lease=${secondLeaseId}&tab=repairs&repair=recent-fix#repair-recent-fix`,
+    );
+    expect(within(overview).getByText("23 Nov 2026")).toBeVisible();
+
+    rerender(<RentClient {...okProps({ leaseId: secondLeaseId })} />);
+    expect(overview).not.toBeInTheDocument();
+  });
+
+  it("focuses the linked repair and exposes native, expandable report details and history paging", () => {
+    const historyHref = `/dashboard/rent?lease=${ownLeaseId}&tab=repairs&repairPage=1#repair-history-heading`;
+    ok({
+      initialRepairs: true,
+      highlightedRepairId: repairId,
+      repairHistory: { page: 0, nextHref: historyHref },
+      maintenance: [
+        {
+          id: repairId,
+          title: "Shower tap",
+          description:
+            "Water drips from the shower tap after closing the valve.",
+          category: "plumbing",
+          status: "open",
+          urgency: "normal",
+          reportedAt: "2026-11-18T15:00:00Z",
+          completedAt: null,
+          scheduledDate: null,
+          scheduledTimeSlot: null,
+        },
+      ],
+    });
+    const repair = screen.getByText("Shower tap").closest("li");
+    expect(repair).toHaveFocus();
+    const summary = screen.getByText("Reported details");
+    const details = summary.closest("details");
+    expect(details).not.toHaveAttribute("open");
+    fireEvent.click(summary);
+    expect(details).toHaveAttribute("open");
+    expect(screen.getByText(/Water drips from the shower tap/)).toBeVisible();
+    expect(
+      within(
+        screen.getByRole("navigation", { name: "Repair history pages" }),
+      ).getByRole("link", { name: "Older repairs" }),
+    ).toHaveAttribute("href", historyHref);
+  });
+
+  it("distinguishes homes with identical unit labels and offers missing-lease recovery", () => {
+    const { rerender } = ok({
+      leaseOptions: [
+        {
+          id: ownLeaseId,
+          unitNumber: "A1",
+          buildingLabel: "Kilimani Heights",
+          startsOn: "2026-06-01",
+        },
+        {
+          id: secondLeaseId,
+          unitNumber: "A1",
+          buildingLabel: "Home Park · Lavington",
+          startsOn: "2026-06-01",
+        },
+      ],
+    });
+    expect(
+      screen.getByRole("option", { name: /Unit A1 · Kilimani Heights ·/ }),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByRole("option", { name: /Unit A1 · Home Park · Lavington ·/ }),
+    ).toBeInTheDocument();
+
+    rerender(<RentClient state="lease-unavailable" />);
+    expect(
+      screen.getByRole("heading", { name: "This lease is unavailable" }),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Choose a home" })).toHaveAttribute(
+      "href",
+      "/dashboard/rent",
+    );
+    expect(screen.queryByRole("tab", { name: "Pay" })).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Report a repair" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("offers the published phone in the lease and the emergency repair instructions", () => {
+    ok({ residentContact: { name: "Property desk", phone: "+254711111111" } });
+    fireEvent.click(screen.getByRole("tab", { name: "Lease" }));
+    const contact = screen.getByRole("region", { name: "Landlord contact" });
+    expect(within(contact).getByText("Property desk")).toBeVisible();
+    expect(
+      within(contact).getByRole("link", { name: "Call +254711111111" }),
+    ).toHaveAttribute("href", "tel:+254711111111");
+    fireEvent.click(screen.getByRole("tab", { name: "Repairs" }));
+    fireEvent.click(screen.getByRole("button", { name: "Report a repair" }));
+    expect(
+      screen.getByRole("link", { name: "call Property desk at +254711111111" }),
+    ).toHaveAttribute("href", "tel:+254711111111");
+  });
+});
+
 describe("tenant record permissions", () => {
   const originalRandomUUID = Object.getOwnPropertyDescriptor(
     crypto,

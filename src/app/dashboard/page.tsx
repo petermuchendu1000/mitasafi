@@ -4,7 +4,7 @@
  * Server component that serves as the main entry point for authenticated users:
  *   1. Redirects providers → /dashboard/provider
  *   2. Redirects landlords → /dashboard/landlord
- *   3. Renders the full customer dashboard for tenants
+ *   3. Opens My Home for linked residents, with an explicit Services view
  *
  * Customer dashboard includes:
  *   - Active bookings widget (top 3 with status + next action)
@@ -19,6 +19,8 @@
 
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
+import { readOwnedRows } from "@/lib/supabase/read-owned-rows";
+import { formatCivil, nairobiToday } from "@/lib/landlord/rent-status";
 import type { UserRole } from "@/types/db-helpers";
 import { getPrimaryRoleByHierarchy } from "@/types/db-helpers";
 import { getCustomerDashboardData } from "@/lib/services/dashboard";
@@ -45,6 +47,7 @@ export default async function DashboardPage({
   searchParams,
 }: DashboardPageProps) {
   const params = await searchParams;
+  const servicesRequested = params.view === "services";
   const activeRoleParam =
     typeof params.activeRole === "string" ? params.activeRole : undefined;
   const supabase = await createClient();
@@ -86,22 +89,24 @@ export default async function DashboardPage({
 
   if (userRoles.length === 0) {
     const { data: homes } = await supabase.from("tenant_self").select("id").limit(1);
-    if (homes?.length) redirect(tenantHomePath);
+    if (homes?.length && !servicesRequested) redirect(tenantHomePath);
 
-    const { data: applications } = await supabase
-      .from("rental_applications")
-      .select("id")
-      .eq("applicant_id", user.id)
-      .limit(1);
-    if (applications?.length) redirect(applicationsPath);
+    if (!homes?.length) {
+      const { data: applications } = await supabase
+        .from("rental_applications")
+        .select("id")
+        .eq("applicant_id", user.id)
+        .limit(1);
+      if (applications?.length) redirect(applicationsPath);
 
-    const { data: assignments } = await supabase
-      .from("property_staff")
-      .select("id")
-      .eq("user_id", user.id)
-      .eq("status", "active")
-      .limit(1);
-    redirect(assignments?.length ? propertyTeamPath : "/signup");
+      const { data: assignments } = await supabase
+        .from("property_staff")
+        .select("id")
+        .eq("user_id", user.id)
+        .eq("status", "active")
+        .limit(1);
+      redirect(assignments?.length ? propertyTeamPath : "/signup");
+    }
   }
 
   // ── Role Routing ──────────────────────────────────────────────────────
@@ -113,16 +118,38 @@ export default async function DashboardPage({
   // actually holds it. The previous form cast the raw parameter to UserRole in
   // order to look it up, so the type was asserted before anything checked it.
   const requestedRole = normalizeRoleParam(activeRoleParam);
-  const primaryRole: UserRole =
-    requestedRole && allRoles.includes(requestedRole)
+  const primaryRole = allRoles.length
+    ? requestedRole && allRoles.includes(requestedRole)
       ? requestedRole
-      : getPrimaryRoleByHierarchy(allRoles);
+      : getPrimaryRoleByHierarchy(allRoles)
+    : null;
 
   if (primaryRole === "landlord") {
     redirect("/dashboard/landlord");
   }
   if (primaryRole === "service_provider") {
     redirect("/dashboard/provider");
+  }
+
+  if (primaryRole === "tenant" && !servicesRequested) {
+    const linkedRows = await readOwnedRows((after) => {
+      const query = supabase.from("tenant_self").select("id").order("id").limit(200);
+      return after ? query.gt("id", after) : query;
+    });
+    const tenantIds = linkedRows?.flatMap(({ id }) => id ? [id] : []) ?? [];
+
+    if (tenantIds.length) {
+      const day = formatCivil(nairobiToday());
+      const { data: currentLeases } = await supabase
+        .from("leases")
+        .select("id")
+        .in("tenant_id", tenantIds)
+        .eq("status", "active")
+        .lte("start_date", day)
+        .or("end_date.is.null,end_date.gte." + day)
+        .limit(1);
+      if (currentLeases?.length) redirect(tenantHomePath);
+    }
   }
 
   // ── Customer Dashboard Data ───────────────────────────────────────────

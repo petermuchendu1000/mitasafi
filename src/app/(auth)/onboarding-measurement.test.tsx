@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { trackGrowth } from "@/lib/analytics/use-growth";
 import { readActiveRoles } from "@/lib/identity/roles";
 import { propertyTeamClaimPath } from "@/lib/security/route-access";
+import { customerServicesOverviewPath } from "@/lib/tenant/account-link";
 import LoginPage from "./login/page";
 import SignupPage from "./signup/page";
 import { ProviderTypeForm } from "./onboarding/provider-type/ProviderTypeForm";
@@ -204,6 +205,8 @@ test.each([
   "/dashboard/searches",
   "/dashboard/notifications",
   "/dashboard/rent/utilities",
+  "/dashboard/rent?lease=c721addf-2fe9-4ded-98a0-1a4c8407d991",
+  customerServicesOverviewPath,
   "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",
 ])(
   "an existing roleless phone account can continue to %s",

@@ -18,6 +18,7 @@ import {
 // stronger: it also blocks double-encoding, refuses /api/ and the auth routes,
 // filters query parameters, and allows /service-providers and /onboarding.
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { isCustomerServicesView } from "@/lib/tenant/account-link";
 import {
   isPublicRoute,
   isRoleIndependentAccountRoute,
@@ -263,6 +264,7 @@ function LoginPageContent() {
               const canContinue =
                 isPublicRoute(destination) ||
                 isRoleIndependentAccountRoute(destination) ||
+                isCustomerServicesView(redirectTo) ||
                 destination === "/saved";
               const signupUrl =
                 redirectTo !== "/dashboard"

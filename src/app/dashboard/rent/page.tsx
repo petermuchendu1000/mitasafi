@@ -10,20 +10,20 @@ import {
 } from "@/lib/landlord/rent-status";
 import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
 import { tenancySummary } from "@/lib/tenant/summary";
-import { tenantRepairHref, tenantRepairNavigation } from "@/lib/tenant/repairs";
+import { tenantHomeReturnPath, tenantHomeSelection } from "@/lib/tenant/home-navigation";
+import { getMyHomeContact } from "@/lib/tenant/resident-contact";
+import { getLeaseAgreementHref } from "@/lib/landlord/lease-agreements";
 import { readTenantRentBilling } from "@/lib/payments/palpluss-rent";
-import { rentPlanId } from "@/lib/landlord/rent-payment-plans";
 import { getCustomerUnreadMessageCount } from "@/lib/services/dashboard";
 import { CustomerDashboardShell } from "@/components/dashboard/services";
 import { RentClient } from "./RentClient";
 import { readTenantPaymentPlans } from "./payment-plans/read";
 import { readTenantTaxInvoices } from "./tax-invoices/read";
+import { readTenantRepairOverview } from "./repair-overview";
 
 export const metadata: Metadata = { title: "My home | MitaSafi" };
 
 const rowsPerRead = 200;
-const repairColumns =
-  "id, lease_id, title, category, status, urgency, reported_at, completed_at, scheduled_date, scheduled_time_slot, visit_version, visit_response, completion_version, completion_response";
 
 function daysTo(from: string, to: string) {
   return (Date.parse(to) - Date.parse(from)) / 86_400_000;
@@ -48,31 +48,23 @@ export default async function RentPage({
     period?: string | string[];
     tab?: string | string[];
     repair?: string | string[];
+    repairPage?: string | string[];
   }>;
 }) {
-  const query = await searchParams;
-  const parsedLease = rentPlanId.safeParse(query?.lease);
-  const requestedLease = parsedLease.success
-    ? parsedLease.data.toLowerCase()
-    : undefined;
-  const repairNavigation = tenantRepairNavigation(query);
-  const repairsTab = repairNavigation !== null;
-  const requestedRepair = repairNavigation?.repair;
-  const requestedPeriod =
-    typeof query?.period === "string" &&
-    /^\d{4}-(0[1-9]|1[0-2])$/.test(query.period)
-      ? query.period
-      : undefined;
+  const selection = tenantHomeSelection(await searchParams);
+  const {
+    leaseId: requestedLease,
+    period: requestedPeriod,
+    repairId: requestedRepair,
+    repairsTab,
+    hasExplicitLease,
+  } = selection;
   const supabase = await createClient();
   const {
     data: { user },
   } = await supabase.auth.getUser();
   if (!user) {
-    const destination = repairNavigation
-      ? tenantRepairHref(repairNavigation)
-      : requestedLease && requestedPeriod
-        ? `/dashboard/rent?${new URLSearchParams({ lease: requestedLease, period: requestedPeriod })}#rent-payment-heading`
-        : "/dashboard/rent";
+    const destination = tenantHomeReturnPath(selection);
     redirect(`/login?redirectTo=${encodeURIComponent(destination)}`);
   }
 
@@ -102,7 +94,9 @@ export default async function RentPage({
     avatarUrl: profile?.avatar_url ?? null,
     unreadMessageCount,
   };
-  const statusPage = (state: "unavailable" | "not-a-tenant" | "no-lease") => (
+  const statusPage = (
+    state: "unavailable" | "not-a-tenant" | "no-lease" | "lease-unavailable",
+  ) => (
     <CustomerDashboardShell profile={shell}>
       <RentClient state={state} />
     </CustomerDashboardShell>
@@ -145,27 +139,25 @@ export default async function RentPage({
   const currentLease = leases
     .sort((a, b) => b.start_date.localeCompare(a.start_date))
     .find((row) => isCurrentLease(row, day));
-  const lease =
-    (requestedLease ? leases.find((row) => row.id === requestedLease) : null) ??
-    currentLease ??
-    leases[0];
-  const repairScope = () =>
-    supabase
-      .from("maintenance_requests")
-      .select(repairColumns)
-      .eq("tenant_id", lease.tenant_id)
-      .eq("unit_id", lease.unit_id)
-      .eq("landlord_id", lease.landlord_id)
-      .or(`lease_id.eq.${lease.id},lease_id.is.null`);
+  const selectedLease = leases.find((row) => row.id === requestedLease);
+  if (hasExplicitLease && !selectedLease && !repairsTab) {
+    return statusPage("lease-unavailable");
+  }
+  const lease = selectedLease ?? currentLease ?? leases[0];
+  const end = effectiveEnd(lease);
+  const leaseIsCurrent = isCurrentLease(lease, day);
+  const repairLeaseMatches = !hasExplicitLease || Boolean(selectedLease);
+  const repairPage = selectedLease ? selection.repairPage : undefined;
 
   const [
     unitRows,
     payments,
-    { data: maintenance, error: maintenanceError },
-    selectedRepair,
+    repairs,
     checkout,
     paymentPlans,
     taxInvoices,
+    residentContact,
+    leaseDocumentUrl,
   ] = await Promise.all([
     readOwnedRows((after) => {
       const query = supabase
@@ -187,37 +179,41 @@ export default async function RentPage({
         .limit(rowsPerRead);
       return after ? query.gt("id", after) : query;
     }),
-    repairScope()
-      .order("reported_at", { ascending: false })
-      .order("id", { ascending: false })
-      .limit(20),
-    requestedRepair && (!requestedLease || requestedLease === lease.id)
-      ? repairScope().eq("id", requestedRepair).maybeSingle()
-      : Promise.resolve(null),
+    readTenantRepairOverview(supabase, {
+      lease,
+      day,
+      leaseEnd: end,
+      canRespond: leaseIsCurrent && repairLeaseMatches,
+      requestedRepair: repairLeaseMatches ? requestedRepair : undefined,
+      repairPage,
+    }),
     readTenantRentBilling(user.id, lease.id).catch(() => null),
     readTenantPaymentPlans(user.id, undefined, 800),
     readTenantTaxInvoices(user.id, 1, 0, 800),
+    leaseIsCurrent && repairLeaseMatches
+      ? getMyHomeContact(user.id, lease.id)
+      : null,
+    getLeaseAgreementHref(user.id, lease.id, lease.lease_document_url ?? null),
   ]);
   if (!unitRows) return statusPage("unavailable");
   const repairOnly = !payments || !checkout;
-  const highlightedRepair = selectedRepair?.data ?? null;
-  const repairRows = highlightedRepair
-    ? [
-        highlightedRepair,
-        ...(maintenance ?? []).filter(({ id }) => id !== highlightedRepair.id),
-      ]
-    : (maintenance ?? []);
-
   const units = new Map(unitRows.map((unit) => [unit.id, unit]));
   const unit = units.get(lease.unit_id);
-  const [{ data: building }, receipts] = await Promise.all([
-    unit?.building_id
-      ? supabase
-          .from("buildings")
-          .select("name, area, access_instructions")
-          .eq("id", unit.building_id)
-          .maybeSingle()
-      : { data: null },
+  const buildingIds = [
+    ...new Set(unitRows.flatMap(({ building_id }) => building_id ? [building_id] : [])),
+  ];
+  const [buildingRows, receipts] = await Promise.all([
+    buildingIds.length
+      ? readOwnedRows((after) => {
+          const query = supabase
+            .from("buildings")
+            .select("id, name, area, access_instructions")
+            .in("id", buildingIds)
+            .order("id")
+            .limit(rowsPerRead);
+          return after ? query.gt("id", after) : query;
+        })
+      : [],
     payments?.some(
       (payment) =>
         payment.payment_type === "rent" &&
@@ -241,11 +237,12 @@ export default async function RentPage({
         })().catch(() => null)
       : null,
   ]);
+  const buildings = new Map(buildingRows?.map((row) => [row.id, row]));
+  const building = unit?.building_id ? buildings.get(unit.building_id) : undefined;
   const receiptIds = new Map(
     receipts?.map(({ id, payment_id }) => [payment_id, id]),
   );
 
-  const end = effectiveEnd(lease);
   const issued =
     !repairOnly && checkout?.billing?.active ? checkout.billing : null;
   const currentBill = issued?.bills.find(
@@ -334,29 +331,30 @@ export default async function RentPage({
   return (
     <CustomerDashboardShell profile={shell}>
       <RentClient
-        key={`${lease.id}:${requestedPeriod ?? "current"}:${repairsTab ? (requestedRepair ?? "repairs") : "rent"}`}
+        key={`${lease.id}:${requestedPeriod ?? "current"}:${repairsTab ? (requestedRepair ?? "repairs") : "rent"}:${repairPage ?? 0}`}
         state="ok"
         leaseId={lease.id}
         initialPeriod={checkoutPeriod}
         initialRepairs={repairsTab || repairOnly}
         repairOnly={repairOnly}
-        repairReportingAllowed={Boolean(
-          unit &&
-          isCurrentLease(lease, day) &&
-          ((!repairsTab && !repairOnly) ||
-            query?.lease === undefined ||
-            requestedLease === lease.id),
-        )}
-        highlightedRepairId={highlightedRepair?.id}
-        repairReadFailed={Boolean(maintenanceError || selectedRepair?.error)}
-        requestedRepairUnavailable={Boolean(
-          requestedRepair && !highlightedRepair && !selectedRepair?.error,
-        )}
-        leaseOptions={leases.map((item) => ({
-          id: item.id,
-          unitNumber: units.get(item.unit_id)?.unit_number ?? null,
-          startsOn: item.start_date,
-        }))}
+        repairReportingAllowed={Boolean(unit && leaseIsCurrent && repairLeaseMatches)}
+        {...repairs}
+        requestedRepairUnavailable={
+          repairs.requestedRepairUnavailable || Boolean(requestedRepair && !repairLeaseMatches)
+        }
+        leaseOptions={leases.map((item) => {
+          const optionUnit = units.get(item.unit_id);
+          const optionBuilding = optionUnit?.building_id
+            ? buildings.get(optionUnit.building_id)
+            : undefined;
+          return {
+            id: item.id,
+            unitNumber: optionUnit?.unit_number ?? null,
+            buildingLabel:
+              [optionBuilding?.name, optionBuilding?.area].filter(Boolean).join(", ") || null,
+            startsOn: item.start_date,
+          };
+        })}
         primaryLease={currentLease?.id === lease.id}
         tenantPhone={tenants.get(lease.tenant_id)?.phone ?? null}
         currency={currency}
@@ -379,7 +377,8 @@ export default async function RentPage({
         leaseEnd={end}
         leaseStatus={lease.status ?? "draft"}
         noticePeriodMonths={lease.notice_period_months ?? null}
-        leaseDocumentUrl={lease.lease_document_url ?? null}
+        residentContact={residentContact}
+        leaseDocumentUrl={leaseDocumentUrl}
         depositAmount={shaped.deposit_amount}
         summary={summary}
         statement={statement}
@@ -406,40 +405,6 @@ export default async function RentPage({
                 : (unit?.currency ?? ""),
           };
         })}
-        maintenance={repairRows.map((m) => ({
-          id: m.id,
-          title: m.title,
-          category: m.category,
-          status: m.status,
-          urgency: m.urgency,
-          reportedAt: m.reported_at,
-          completedAt: m.completed_at,
-          supportsPhotos: Boolean(m.lease_id),
-          scheduledDate: m.scheduled_date,
-          scheduledTimeSlot: m.scheduled_time_slot,
-          visit:
-            m.lease_id === lease.id && m.visit_version
-              ? {
-                  version: m.visit_version,
-                  response:
-                    m.visit_response === "confirmed" ||
-                    m.visit_response === "change_requested"
-                      ? m.visit_response
-                      : null,
-                }
-              : undefined,
-          completion:
-            m.lease_id === lease.id && m.completion_version
-              ? {
-                  version: m.completion_version,
-                  response:
-                    m.completion_response === "fixed" ||
-                    m.completion_response === "needs_attention"
-                      ? m.completion_response
-                      : null,
-                }
-              : undefined,
-        }))}
         today={day}
       />
     </CustomerDashboardShell>
