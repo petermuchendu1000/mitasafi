@@ -29,7 +29,9 @@ import fs from "fs";
 import path from "path";
 
 const root = process.cwd();
-const read = (p: string) => fs.readFileSync(path.join(root, p), "utf8");
+// Keep end-of-line comment matching identical in LF and CRLF checkouts.
+const read = (p: string) =>
+  fs.readFileSync(path.join(root, p), "utf8").replace(/\r\n/g, "\n");
 
 /**
  * Strip TS/JS comments. Without this, a comment EXPLAINING the defect reads as

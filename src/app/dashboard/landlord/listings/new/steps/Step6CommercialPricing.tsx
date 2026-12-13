@@ -18,6 +18,7 @@ import { cn } from "@/lib/utils";
 import { ChevronDown, Calendar, Info, Plus, X } from "lucide-react";
 import { useWizard } from "../context";
 import { FieldError, fieldErrorProps } from "../FieldError";
+import { getDateDaysFromNow } from "../availability-utils";
 import { formatAmount, parseAmount } from "../utils";
 import {
   COMMERCIAL_PRICING_MODELS,
@@ -208,7 +209,7 @@ export function Step6CommercialPricing() {
 
   const currencySymbol =
     CURRENCY_OPTIONS.find((c) => c.id === currency)?.symbol || "KSh";
-  const today = new Date().toISOString().split("T")[0];
+  const today = getDateDaysFromNow(0);
 
   // Get appropriate rent label based on pricing model
   const getRentLabel = () => {

@@ -28,6 +28,7 @@ import {
   CreditCard,
 } from "lucide-react";
 import { useWizard } from "../context";
+import { getDateDaysFromNow, parseAvailabilityDate } from "../availability-utils";
 import { FieldError, fieldErrorProps } from "../FieldError";
 import { useStep7Content } from "../useWizardContent";
 import { PROPERTY_TYPES, NAIROBI_AREAS, AMENITY_CATEGORIES } from "../types";
@@ -137,8 +138,8 @@ export function Step7Review() {
 
   // Format date
   const formatDate = (dateString: string | null) => {
-    if (!dateString) return "Not set";
-    const date = new Date(dateString);
+    const date = parseAvailabilityDate(dateString);
+    if (!date) return "Not set";
     return date.toLocaleDateString("en-KE", {
       day: "numeric",
       month: "long",
@@ -321,7 +322,7 @@ export function Step7Review() {
 
     // Availability
     if (availableFrom) {
-      const today = new Date().toISOString().split("T")[0];
+      const today = getDateDaysFromNow(0);
       if (availableFrom <= today) {
         paragraphs.push(
           "Available now — you could move in as soon as you're ready.",

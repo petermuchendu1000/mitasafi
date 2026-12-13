@@ -80,6 +80,7 @@ describe.each(Object.entries(SHELLS))(
   "%s renders exactly one <main>, in its shell",
   (tree, shell) => {
     const treeAbs = path.join(root, tree);
+    const shellAbs = path.join(root, shell);
 
     it("the shell itself renders a <main>", () => {
       expect(rendersMain(shell)).toBe(true);
@@ -87,8 +88,8 @@ describe.each(Object.entries(SHELLS))(
 
     it("no other file in the tree renders a <main>", () => {
       const offenders = walk(treeAbs)
+        .filter((abs) => abs !== shellAbs)
         .map((abs) => path.relative(root, abs))
-        .filter((rel) => rel !== shell)
         .filter(rendersMain);
 
       // Named, so a failure says which file to open rather than just a count.
