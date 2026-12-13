@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
 import { NextRequest, NextResponse } from "next/server";
+import { isRoleIndependentAccountRoute } from "@/lib/security/route-access";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
 import { customerServicesOverviewPath } from "@/lib/tenant/account-link";
 import { updateSession } from "@/lib/supabase/middleware";
@@ -11,6 +12,7 @@ jest.mock("@/lib/supabase/middleware", () => ({ updateSession: jest.fn() }));
 const path = "/dashboard/rent";
 const origin = "https://mitasafi.example.test";
 const lease = "c721addf-2fe9-4ded-98a0-1a4c8407d991";
+const booking = "/dashboard/bookings/b7246fcd-2c9d-446e-a92d-0f25e63f1953";
 
 beforeEach(() => {
   jest.mocked(updateSession).mockResolvedValue({
@@ -62,6 +64,9 @@ it.each([
   customerServicesOverviewPath,
   "/dashboard/rent?lease=" + lease,
   "/dashboard/rent?lease=",
+  "/dashboard/bookings?tab=completed&page=2",
+  "/dashboard/bookings/laundry",
+  `${booking}/quote`,
 ])("restores an explicit destination for a session already signed in at %s", async (destination) => {
   const sessionResponse = NextResponse.next();
   sessionResponse.cookies.set("session-test", "refreshed");
@@ -78,4 +83,38 @@ it.each([
   expect(response.status).toBe(307);
   expect(response.headers.get("location")).toBe(origin + destination);
   expect(response.cookies.get("session-test")?.value).toBe("refreshed");
+});
+
+it.each([
+  "/dashboard/bookings?tab=completed&page=2",
+  "/dashboard/bookings/laundry",
+  booking,
+  `${booking}/quote`,
+  `${booking}/payment`,
+  `${booking}/dispute`,
+  `${booking}/review`,
+])("allows the owned booking path %s after session verification", async (destination) => {
+  const url = new URL(destination, origin);
+  const signedOut = await proxy(new NextRequest(url));
+  expect(signedOut.status).toBe(307);
+  const login = new URL(signedOut.headers.get("location")!);
+  expect(login.pathname).toBe("/login");
+  expect(login.searchParams.get("redirectTo")).toBe(destination);
+
+  jest.mocked(updateSession).mockResolvedValueOnce({
+    supabaseResponse: NextResponse.next(),
+    user: { id: "customer-without-role" },
+    supabase: null,
+  } as unknown as Awaited<ReturnType<typeof updateSession>>);
+  const signedIn = await proxy(new NextRequest(url));
+  expect(signedIn.headers.get("x-middleware-next")).toBe("1");
+});
+
+it.each([
+  "/dashboard/bookings/unknown",
+  "/dashboard/bookings/laundry/team",
+  `${booking}/messages`,
+  `${booking}/quote/history`,
+])("keeps the role check for other booking paths such as %s", (pathname) => {
+  expect(isRoleIndependentAccountRoute(pathname)).toBe(false);
 });

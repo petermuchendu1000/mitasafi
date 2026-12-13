@@ -31,6 +31,7 @@ import {
   isProtectedRoute,
   isAuthRoute,
   isAdminRoute,
+  isCustomerBookingAccountRoute,
   isRoleIndependentAccountRoute,
   propertyTeamClaimPath,
   propertyTeamPath,
@@ -190,6 +191,7 @@ export async function proxy(request: NextRequest) {
           pathname === rentalApplicationsPath ||
           pathname === propertyTeamPath ||
           pathname === tenantHomePath ||
+          isCustomerBookingAccountRoute(pathname) ||
           (pathname === "/dashboard" && request.nextUrl.searchParams.has("view"))
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
         : pathname;
@@ -258,9 +260,11 @@ export async function proxy(request: NextRequest) {
       );
     }
 
+    const accountDestination = authDestination?.split(/[?#]/, 1)[0];
     if (
-      pathname === "/login" && authDestination &&
-      (authDestination.split("?", 1)[0] === tenantHomePath ||
+      pathname === "/login" && authDestination && accountDestination &&
+      (accountDestination === tenantHomePath ||
+        isCustomerBookingAccountRoute(accountDestination) ||
         isCustomerServicesView(authDestination))
     ) {
       perf.end("auth-route-logic", { action: "account-destination-redirect" });
