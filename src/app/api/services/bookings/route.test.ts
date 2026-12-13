@@ -2,11 +2,13 @@
 
 import { NextRequest } from "next/server";
 import { createWeeklyLaundryForCustomer } from "@/lib/services/weekly-laundry";
+import { createCommercialLaundryForCustomer } from "@/lib/services/commercial-laundry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { POST } from "./route";
 
 jest.mock("@/lib/services/weekly-laundry", () => ({ createWeeklyLaundryForCustomer: jest.fn() }));
+jest.mock("@/lib/services/commercial-laundry", () => ({ createCommercialLaundryForCustomer: jest.fn() }));
 jest.mock("@/lib/services/bookings", () => ({ getCustomerBookings: jest.fn() }));
 jest.mock("@/lib/notifications/triggers", () => ({ notifyProviderNewBooking: jest.fn() }));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
@@ -35,6 +37,20 @@ const weeklyLaundry = {
 
 const getUser = jest.fn();
 const createSeries = jest.mocked(createWeeklyLaundryForCustomer);
+const createCommercial = jest.mocked(createCommercialLaundryForCustomer);
+const commercialLaundry = {
+  providerServiceId: weeklyLaundry.providerServiceId,
+  requestKey: weeklyLaundry.requestKey,
+  locationId: weeklyLaundry.locationId,
+  description: "Tablecloths and aprons",
+  cadence: "multiple_weekly",
+  quantity: 25,
+  quantityUnit: "pieces",
+  pickupStart: weeklyLaundry.pickupStart,
+  pickupEnd: weeklyLaundry.pickupEnd,
+  returnStart: weeklyLaundry.returnStart,
+  returnEnd: weeklyLaundry.returnEnd,
+};
 
 function request(body: unknown) {
   return new NextRequest("https://example.test/api/services/bookings", {
@@ -84,4 +100,43 @@ it("returns the shared retry-safe state for an unconfirmed request", async () =>
   const response = await POST(request({ weeklyLaundry }));
   expect(response.status).toBe(503);
   expect(await response.json()).toEqual({ error: "Try the same request.", retrySafe: true });
+});
+
+it("submits a commercial first batch with the verified actor through the booking endpoint", async () => {
+  createCommercial.mockResolvedValue({ ok: true, bookingId });
+
+  const response = await POST(request({ commercialLaundry, customerId: "different-user" }));
+
+  expect(response.status).toBe(201);
+  expect(await response.json()).toEqual({ success: true, bookingId });
+  expect(createCommercial).toHaveBeenCalledWith(actor, commercialLaundry);
+  expect(createSeries).not.toHaveBeenCalled();
+  expect(createAdminClient).not.toHaveBeenCalled();
+});
+
+it("rejects a mixed commercial and weekly payload before either write", async () => {
+  const response = await POST(request({ commercialLaundry, weeklyLaundry }));
+
+  expect(response.status).toBe(400);
+  expect(createCommercial).not.toHaveBeenCalled();
+  expect(createSeries).not.toHaveBeenCalled();
+});
+
+it("stops an unstructured request for a commercial offer before any location or booking write", async () => {
+  const providerId = "470d78a2-798b-4349-aa41-9d61d9a9db64";
+  const single = jest.fn()
+    .mockResolvedValueOnce({ data: {
+      provider_id: providerId,
+      is_active: true,
+      service: { slug: "restaurant-linen-laundry", is_active: true, category: { is_active: true }, subcategory_id: null },
+    } })
+    .mockResolvedValueOnce({ data: { user_id: "assigned-provider", is_active: true, account_status: "active" } });
+  const from = jest.fn(() => ({ select: () => ({ eq: () => ({ single }) }) }));
+  jest.mocked(createAdminClient).mockReturnValue({ from } as never);
+
+  const response = await POST(request({ providerServiceId: commercialLaundry.providerServiceId, providerId, locationId: commercialLaundry.locationId }));
+
+  expect(response.status).toBe(400);
+  expect(from.mock.calls).toEqual([["provider_services"], ["service_providers"]]);
+  expect(createCommercial).not.toHaveBeenCalled();
 });

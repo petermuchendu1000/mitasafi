@@ -19,6 +19,7 @@ import Image from "next/image";
 import { ChevronDown, ChevronLeft, Pencil, Phone, Star } from "lucide-react";
 import { FaWhatsapp } from "react-icons/fa";
 import Link from "next/link";
+import { isCommercialLaundryOffer } from "@/lib/services/commercial-laundry-model";
 import {
   getProviderByIdCached,
   getSimilarProviders,
@@ -252,6 +253,7 @@ export default async function ProviderProfilePage({ params }: PageProps) {
     .map((ps) => {
       const psAny = ps as unknown as Record<string, unknown>;
       const cp = psAny.custom_pricing as Record<string, unknown> | null;
+      const commercialLaundry = isCommercialLaundryOffer(ps.service?.slug);
       const imageUrls = Array.isArray(cp?.image_urls)
         ? cp.image_urls.filter(
             (url): url is string =>
@@ -266,8 +268,8 @@ export default async function ProviderProfilePage({ params }: PageProps) {
           ps.service?.subcategory?.category?.name ||
           "",
         subcategory: ps.service?.subcategory?.name || "",
-        priceType: (cp?.type as string) || "fixed",
-        price: typeof cp?.amount === "number" ? cp.amount : null,
+        priceType: commercialLaundry ? "quote_only" : (cp?.type as string) || "fixed",
+        price: !commercialLaundry && typeof cp?.amount === "number" ? cp.amount : null,
         description:
           (cp?.description as string) || ps.service?.description || "",
         imageUrls,

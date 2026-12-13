@@ -18,6 +18,7 @@ import { createClient } from "@/lib/supabase/server";
 import { getVisitFields } from "@/lib/booking-time";
 import { weeklyLaundryServiceSlug } from "@/lib/booking/weekly-laundry";
 import { weeklyLaundryEnabled } from "@/lib/services/weekly-laundry";
+import { isCommercialLaundryOffer } from "@/lib/services/commercial-laundry-model";
 import { getProviderByIdCached } from "@/lib/services/providers";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
 import { getCategoryById } from "@/lib/constants";
@@ -26,6 +27,7 @@ import {
   type ServiceInfo,
   type ProviderInfo,
 } from "@/components/booking/BookingRequestForm";
+import { CommercialLaundryRequestForm } from "@/components/booking/CommercialLaundryRequestForm";
 import type { SavedLocation } from "@/components/booking/LocationPicker";
 import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
@@ -156,6 +158,9 @@ export default async function BookingRequestPage({
 
   // ── 4. Map saved locations ──
   const savedLocations: SavedLocation[] = savedLocationsRaw ?? [];
+  const commercialLaundry = isCommercialLaundryOffer(serviceRow.slug);
+  const dateToday = getVisitFields(new Date()).date;
+  const noticeHours = serviceRow.service_capabilities?.min_booking_notice_hours;
 
   // ── 5. Render ──
   return (
@@ -167,21 +172,38 @@ export default async function BookingRequestPage({
           <Link href={`/services/provider/${provider.id}/service/${selectedPs.id}`} className={styles.link}>
             <ArrowLeft size={17} aria-hidden="true" /> Back to service
           </Link>
-          <h1>{pricing.type === "quote_only" ? "Request a quote" : "Request service"}</h1>
+          <h1>
+            {commercialLaundry
+              ? "Request a commercial laundry quote"
+              : pricing.type === "quote_only"
+                ? "Request a quote"
+                : "Request service"}
+          </h1>
         </div>
       </header>
 
       <main id="request-form" tabIndex={-1} className={styles.wrap}>
         <RequestOpenSignal key={selectedPs.id} />
         <ProviderTouchView key={`reach-${selectedPs.id}`} providerId={provider.id} metric="request_form_open" />
-        <BookingRequestForm
-          service={serviceInfo}
-          provider={providerInfo}
-          savedLocations={savedLocations}
-          dateToday={getVisitFields(new Date()).date}
-          weeklyLaundryAvailable={serviceRow.slug === weeklyLaundryServiceSlug && weeklyLaundryEnabled()}
-          weeklyLaundryNoticeHours={Math.max(serviceRow.service_capabilities?.min_booking_notice_hours ?? 24, 24)}
-        />
+        {commercialLaundry ? (
+          <CommercialLaundryRequestForm
+            providerServiceId={serviceInfo.providerServiceId}
+            serviceName={serviceInfo.name}
+            providerName={providerInfo.businessName}
+            savedLocations={savedLocations}
+            dateToday={dateToday}
+            noticeHours={Math.max(noticeHours ?? 0, 0)}
+          />
+        ) : (
+          <BookingRequestForm
+            service={serviceInfo}
+            provider={providerInfo}
+            savedLocations={savedLocations}
+            dateToday={dateToday}
+            weeklyLaundryAvailable={serviceRow.slug === weeklyLaundryServiceSlug && weeklyLaundryEnabled()}
+            weeklyLaundryNoticeHours={Math.max(noticeHours ?? 0, 24)}
+          />
+        )}
       </main>
     </div>
   );

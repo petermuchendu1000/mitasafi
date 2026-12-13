@@ -6,11 +6,13 @@ import {
 } from "@/lib/cache/queries";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
 import { setAuditContext } from "@/lib/services/audit-context";
+import { getCommercialLaundryRequestForBooking } from "@/lib/services/commercial-laundry";
 import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { acceptBooking } from "./actions";
 import { JobActionButtons } from "./JobActionButtons";
 import ProviderJobDetailPage from "./page";
+import { QuoteForm } from "./quote/QuoteForm";
 import ProviderQuotePage from "./quote/page";
 
 jest.mock("server-only", () => ({}), { virtual: true });
@@ -54,6 +56,12 @@ jest.mock("@/lib/services/bookings", () => ({
 jest.mock("@/lib/services/weekly-laundry", () => ({
   readWeeklyLaundryBooking: jest.fn(),
 }));
+jest.mock("@/lib/services/commercial-laundry", () => ({
+  isCommercialLaundryBooking: jest.requireActual(
+    "@/lib/services/commercial-laundry-model",
+  ).isCommercialLaundryBooking,
+  getCommercialLaundryRequestForBooking: jest.fn(),
+}));
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 jest.mock("@/lib/services/audit-context", () => ({
   setAuditContext: jest.fn(),
@@ -68,7 +76,7 @@ jest.mock("@/lib/notifications/triggers", () => ({
   notifyCustomerBookingCancelled: jest.fn(),
 }));
 jest.mock("./quote/QuoteForm", () => ({
-  QuoteForm: () => <div>Quote editor</div>,
+  QuoteForm: jest.fn(),
 }));
 
 const actorId = "00000000-0000-4000-8000-000000000001";
@@ -93,8 +101,27 @@ const weeklyVisit = {
   return_start: "2026-12-18T13:00:00Z",
   return_end: "2026-12-18T14:00:00Z",
 };
+const commercialRequest = {
+  cadence: "multiple_weekly",
+  description: "Wash café linens.\nKeep stained cloths separate.",
+  quantity: 185,
+  quantityUnit: "pieces",
+  pickupStart: "2026-12-17T21:00:00Z",
+  pickupEnd: "2026-12-17T22:00:00Z",
+  returnStart: "2026-12-19T13:00:00Z",
+  returnEnd: "2026-12-19T14:00:00Z",
+} as const;
+const commercialBooking = {
+  ...booking,
+  service: { name: "Recurring Linen and Towel Laundry" },
+  metadata: {
+    commercial_laundry_request: true,
+    location_summary: "Sample Café, Kilimani",
+  },
+  customer_notes: commercialRequest.description,
+};
 
-function setBooking(value: Partial<typeof booking> = {}) {
+function setBooking(value: Record<string, unknown> = {}) {
   jest.mocked(getBookingWithQuotes).mockResolvedValue({
     booking: { ...booking, ...value },
     error: null,
@@ -122,6 +149,10 @@ beforeEach(() => {
     },
   } as Awaited<ReturnType<typeof getProviderWithProfile>>);
   jest.mocked(readWeeklyLaundryBooking).mockResolvedValue(weeklyVisit);
+  jest
+    .mocked(getCommercialLaundryRequestForBooking)
+    .mockResolvedValue(commercialRequest);
+  jest.mocked(QuoteForm).mockImplementation(() => <div>Quote editor</div>);
   setBooking();
 });
 
@@ -204,7 +235,7 @@ it("uses quote-first on submitted visits and keeps confirmation after quote acce
   expect(screen.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
 });
 
-it("blocks a stale direct-accept invocation before pricing or mutating a weekly visit", async () => {
+function mockOwnedBookingForAction(row: Record<string, unknown>) {
   const provider = {
     business_name: "Sample Provider",
     is_active: true,
@@ -215,7 +246,7 @@ it("blocks a stale direct-accept invocation before pricing or mutating a weekly 
     select: () => ({
       eq: () => ({
         single: async () => ({
-          data: table === "bookings" ? booking : provider,
+          data: table === "bookings" ? row : provider,
           error: null,
         }),
       }),
@@ -226,7 +257,11 @@ it("blocks a stale direct-accept invocation before pricing or mutating a weekly 
     .mockReturnValue({ from } as unknown as ReturnType<
       typeof createAdminClient
     >);
+  return from;
+}
 
+it("blocks a stale direct-accept invocation before pricing or mutating a weekly visit", async () => {
+  const from = mockOwnedBookingForAction(booking);
   await expect(acceptBooking(bookingId)).resolves.toMatchObject({
     success: false,
     error: expect.stringContaining(
@@ -234,5 +269,144 @@ it("blocks a stale direct-accept invocation before pricing or mutating a weekly 
     ),
   });
   expect(from.mock.calls).toEqual([["bookings"], ["service_providers"]]);
+  expect(setAuditContext).not.toHaveBeenCalled();
+});
+
+it("shows an assigned commercial first batch, preferred Nairobi windows and the quote path", async () => {
+  setBooking(commercialBooking);
+  render(await ProviderJobDetailPage({ params }));
+
+  expect(getCommercialLaundryRequestForBooking).toHaveBeenCalledWith(
+    bookingId,
+    actorId,
+  );
+  expect(readWeeklyLaundryBooking).not.toHaveBeenCalled();
+  expect(screen.getByText("Sample Café, Kilimani")).toBeVisible();
+  expect(screen.getByText("Multiple times a week")).toBeVisible();
+  expect(screen.getByText("185 pieces")).toBeVisible();
+  expect(screen.getByText("Preferred pickup")).toBeVisible();
+  expect(screen.getByText("Preferred return")).toBeVisible();
+  expect(screen.getByText(/18 Dec.* EAT/)).toBeVisible();
+  expect(screen.getByText(/19 Dec.* EAT/)).toBeVisible();
+  expect(screen.getAllByText(/Wash café linens/)).toHaveLength(1);
+  expect(screen.queryByText("Scheduled for")).not.toBeInTheDocument();
+  expect(screen.getByRole("link", { name: "Send a quote" })).toHaveAttribute(
+    "href",
+    `/dashboard/provider/jobs/${bookingId}/quote`,
+  );
+  expect(
+    screen.queryByRole("button", { name: "Accept job" }),
+  ).not.toBeInTheDocument();
+});
+
+it("keeps marker-only detail and the quote form available during a protected read failure", async () => {
+  setBooking(commercialBooking);
+  jest.mocked(getCommercialLaundryRequestForBooking).mockResolvedValue(null);
+  const job = render(await ProviderJobDetailPage({ params }));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Couldn’t load the commercial laundry details",
+  );
+  expect(screen.getByText("Sample Café, Kilimani")).toBeVisible();
+  expect(screen.getByRole("link", { name: "Send a quote" })).toBeVisible();
+  expect(
+    screen.queryByRole("button", { name: "Accept job" }),
+  ).not.toBeInTheDocument();
+  job.unmount();
+
+  render(await ProviderQuotePage({ params }));
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Couldn’t load the commercial laundry details",
+  );
+  expect(screen.getByText("Quote editor")).toBeVisible();
+});
+
+it("denies a customer's view through the provider routes before reading commercial scope", async () => {
+  setBooking({
+    ...commercialBooking,
+    customer_id: actorId,
+    provider_id: "another-provider",
+  });
+  await expect(ProviderJobDetailPage({ params })).rejects.toThrow("not found");
+  await expect(ProviderQuotePage({ params })).rejects.toThrow("not found");
+  expect(getCommercialLaundryRequestForBooking).not.toHaveBeenCalled();
+});
+
+it("opens the normal quote revision editor with existing commercial quote data and feedback", async () => {
+  const breakdown = [
+    { label: "Collection and laundry", amount: 9400, quantity: 1 },
+  ];
+  setBooking({
+    ...commercialBooking,
+    status: "quote_rejected",
+    quotes: [
+      {
+        status: "rejected",
+        quoted_price: 9400,
+        breakdown,
+        description: "First batch of linens",
+        validity_days: 4,
+        customer_response: "Please use the kitchen entrance.",
+      },
+    ],
+  });
+  render(await ProviderQuotePage({ params }));
+
+  expect(screen.getByRole("heading", { name: "Revise quote" })).toBeVisible();
+  expect(screen.getByText("This quote covers the first batch.")).toBeVisible();
+  expect(screen.getByText("Please use the kitchen entrance.")).toBeVisible();
+  expect(screen.getByText("185 pieces")).toBeVisible();
+  expect(jest.mocked(QuoteForm).mock.lastCall?.[0]).toEqual({
+    bookingId,
+    isRevision: true,
+    initialData: {
+      quotedPrice: 9400,
+      breakdown,
+      description: "First batch of linens",
+      validityDays: 4,
+    },
+  });
+});
+
+it("preserves confirmation after quote acceptance and omits erased customer requirements", async () => {
+  jest.mocked(getCommercialLaundryRequestForBooking).mockResolvedValue({
+    ...commercialRequest,
+    description: null,
+    quantity: 35.25,
+    quantityUnit: "kg",
+  });
+  setBooking({
+    ...commercialBooking,
+    status: "quote_accepted",
+    customer_notes: null,
+  });
+  render(await ProviderJobDetailPage({ params }));
+  expect(screen.getByText("35.25 kg")).toBeVisible();
+  expect(screen.queryByText("Items and requirements")).not.toBeInTheDocument();
+  expect(screen.getByRole("button", { name: "Confirm booking" })).toBeEnabled();
+  expect(
+    screen.queryByRole("button", { name: "Accept job" }),
+  ).not.toBeInTheDocument();
+});
+
+it("preserves ordinary direct acceptance when an older booking for this service has no commercial marker", async () => {
+  setBooking({
+    ...commercialBooking,
+    metadata: { location_summary: "Sample Café, Kilimani" },
+  });
+  render(await ProviderJobDetailPage({ params }));
+  expect(getCommercialLaundryRequestForBooking).not.toHaveBeenCalled();
+  expect(screen.getByRole("button", { name: "Accept job" })).toBeEnabled();
+  expect(screen.getByRole("link", { name: "Send quote" })).toBeVisible();
+});
+
+it("refuses direct acceptance of a marked commercial request before reading details, pricing or writing", async () => {
+  const from = mockOwnedBookingForAction(commercialBooking);
+  jest.mocked(getCommercialLaundryRequestForBooking).mockResolvedValue(null);
+  await expect(acceptBooking(bookingId)).resolves.toMatchObject({
+    success: false,
+    error: expect.stringContaining("Send a quote for the first batch"),
+  });
+  expect(from.mock.calls).toEqual([["bookings"], ["service_providers"]]);
+  expect(getCommercialLaundryRequestForBooking).not.toHaveBeenCalled();
   expect(setAuditContext).not.toHaveBeenCalled();
 });

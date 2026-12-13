@@ -12,6 +12,7 @@ import { ServiceImageGallery } from "@/components/services/ServiceImageGallery";
 import { ShareButton } from "@/components/services/ShareButton";
 import { ProviderContactLink, ProviderTouchView } from "@/lib/analytics/use-provider-touch";
 import { formatRating } from "@/lib/constants";
+import { isCommercialLaundryOffer } from "@/lib/services/commercial-laundry-model";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
 import { getProviderByIdCached } from "@/lib/services/providers";
 import { siteUrl } from "@/lib/site/urls";
@@ -25,6 +26,7 @@ interface PageProps {
 
 function getListingDetails(service: ProviderServiceWithDetails) {
   const pricing = service.custom_pricing;
+  const commercialLaundry = isCommercialLaundryOffer(service.service?.slug);
   const data = pricing && typeof pricing === "object" && !Array.isArray(pricing) ? pricing : null;
   const description = service.service?.description?.trim() || "";
   const providerDescription = typeof data?.description === "string" ? data.description.trim() : "";
@@ -39,7 +41,8 @@ function getListingDetails(service: ProviderServiceWithDetails) {
     description: providerDescription || description,
     hasProviderDescription: !!providerDescription,
     generalDescription: description,
-    pricing: getServiceListingPrice(pricing),
+    commercialLaundry,
+    pricing: getServiceListingPrice(commercialLaundry ? null : pricing),
     images,
   };
 }
@@ -76,7 +79,8 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
   const areas = provider.service_areas?.slice(0, 3).join(", ");
   const description = listing.description
     ? listing.description.replace(/\s+/g, " ").slice(0, 160)
-    : (listing.name + " from " + provider.business_name + (areas ? " in " + areas : "") + ". See pricing and request the service on MitaSafi.").slice(0, 160);
+    : (listing.name + " from " + provider.business_name + (areas ? " in " + areas : "") +
+      (listing.commercialLaundry ? ". Request a quote for your first batch on MitaSafi." : ". See pricing and request the service on MitaSafi.")).slice(0, 160);
 
   return {
     title,
@@ -123,9 +127,11 @@ export default async function ServiceDetailPage({ params }: PageProps) {
   const hasResponseTime = (provider.response_time_minutes ?? 0) > 0;
   const { type: priceType, amount: price, label: priceDisplay } = listing.pricing;
   const requestLabel = priceType === "quote_only" ? "Request a quote" : "Request service";
-  const priceNote = priceType === "starting_from"
-    ? "Final price depends on the job details."
-    : priceType === "quote_only" ? "Review the provider’s quote before accepting." : null;
+  const priceNote = listing.commercialLaundry
+    ? "Review the price and schedule for your first batch before approving."
+    : priceType === "starting_from"
+      ? "Final price depends on the job details."
+      : priceType === "quote_only" ? "Review the provider’s quote before accepting." : null;
   const reviewCount = provider.total_reviews ?? 0;
   const reviewLabel = reviewCount === 1 ? "1 review" : reviewCount.toLocaleString("en-KE") + " reviews";
   const reviewExcerpts = (writtenReviews ?? []).flatMap((review) => {

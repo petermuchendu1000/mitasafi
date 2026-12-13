@@ -9265,6 +9265,28 @@ export type Database = {
         };
         Returns: Json;
       };
+      create_commercial_laundry_request: {
+        Args: {
+          p_actor: string
+          p_provider_service_id: string
+          p_request_key: string
+          p_location_id: string | null
+          p_new_location: Json
+          p_description: string
+          p_cadence: string
+          p_quantity: number
+          p_quantity_unit: string
+          p_pickup_start: string
+          p_pickup_end: string
+          p_return_start: string
+          p_return_end: string
+        }
+        Returns: Json
+      }
+      read_commercial_laundry_request: {
+        Args: { p_actor: string; p_booking_id: string }
+        Returns: Json
+      }
       read_lease_conversation: {
         Args: {
           p_actor: string

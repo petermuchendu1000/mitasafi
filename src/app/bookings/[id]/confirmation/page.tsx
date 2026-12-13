@@ -8,6 +8,7 @@ import homeStyles from "@/components/landing/HomePage.module.css";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
 import { weeklyLaundryPath } from "@/lib/booking/weekly-laundry";
+import { isCommercialLaundryBooking } from "@/lib/services/commercial-laundry-model";
 import { createClient } from "@/lib/supabase/server";
 import type { BookingStatus } from "@/types/bookings";
 import styles from "./confirmation.module.css";
@@ -118,6 +119,7 @@ export default async function BookingConfirmationPage({ params }: PageProps) {
   if (error || !booking) notFound();
 
   const isCustomer = booking.customer_id === user.id;
+  const commercialLaundry = isCommercialLaundryBooking(booking.metadata);
   const status = getRequestState(booking.status, isCustomer);
   const StatusIcon = status.icon;
   const serviceName = booking.service?.name ?? "Home service";
@@ -135,13 +137,15 @@ export default async function BookingConfirmationPage({ params }: PageProps) {
   ].includes(booking.status);
   const timing = hasConfirmedTime
     ? scheduledAt
-    : isRequestStage
+    : isRequestStage && !commercialLaundry
       ? booking.booking_flow_type === "emergency"
         ? "Urgent request"
         : booking.metadata?.is_flexible
           ? "Flexible"
           : scheduledAt
       : null;
+  const awaitingCommercialQuote = commercialLaundry && isCustomer &&
+    (booking.status === "submitted" || booking.status === "provider_viewed" || booking.status === "quote_pending");
   const canReviewQuote = isCustomer && booking.status === "quote_sent";
   const bookingPath = isCustomer
     ? "/dashboard/bookings/" + booking.id
@@ -199,7 +203,11 @@ export default async function BookingConfirmationPage({ params }: PageProps) {
             )}
           </dl>
 
-          <p className={styles.note}>{status.note}</p>
+          <p className={styles.note}>
+            {awaitingCommercialQuote
+              ? "Your first-batch request was sent. The provider will send a quote for you to review before you confirm."
+              : status.note}
+          </p>
           <div className={styles.actions}>
             <Link
               href={canReviewQuote ? bookingPath + "/quote" : bookingPath}
