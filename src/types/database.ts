@@ -8433,6 +8433,35 @@ export type Database = {
       };
     };
     Functions: {
+      admin_list_users: {
+        Args: {
+          p_admin: string;
+          p_query: string;
+          p_category: string;
+          p_status: string;
+          p_page: number;
+        };
+        Returns: Json;
+      };
+      admin_get_user: {
+        Args: { p_admin: string; p_user_id: string };
+        Returns: Json;
+      };
+      admin_manage_user_sign_in: {
+        Args: {
+          p_admin: string;
+          p_user_id: string;
+          p_action: string;
+          p_days: number | null;
+          p_expected_version: string | null;
+          p_reason: string;
+        };
+        Returns: Json;
+      };
+      admin_note_user: {
+        Args: { p_admin: string; p_user_id: string; p_note: string };
+        Returns: Json;
+      };
       count_due_social_publications: { Args: never; Returns: number };
       claim_social_publications: {
         Args: { p_limit: number };

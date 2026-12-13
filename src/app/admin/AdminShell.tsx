@@ -6,6 +6,7 @@ import {
   ChartNoAxesCombined,
   ClipboardCheck,
   ClipboardList,
+  ContactRound,
   CreditCard,
   FolderTree,
   Flag,
@@ -33,6 +34,7 @@ interface AdminShellProps {
 
 const navItems = [
   { href: "/admin", label: "Dashboard", icon: LayoutDashboard },
+  { href: "/admin/users", label: "Users", icon: ContactRound, prefetch: false },
   {
     href: "/admin/verifications",
     label: "Verifications",

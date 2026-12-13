@@ -16,6 +16,12 @@ import {
   landlordInquiryInboxPath,
 } from "@/lib/listings/inquiry-navigation";
 import { sanitizeUUID } from "@/lib/security/sanitize";
+import {
+  adminUserHref,
+  adminUsersHref,
+  adminUsersPath,
+  normalizeAdminUserSearch,
+} from "@/lib/services/admin-user-directory-model";
 import { isRentalApplicationContinuation, rentalApplicationIntentParam } from "@/lib/listings/application-intent";
 import {
   customerServicesOverviewPath,
@@ -132,6 +138,20 @@ export function sanitizeRedirectUrl(
     const before = cursor.length === 1 ? sanitizeUUID(cursor[0]) : null;
     return before ? `${pathname}?before=${before}` : pathname;
   }
+  const accountPart = pathname.startsWith(adminUsersPath + "/")
+    ? pathname.slice(adminUsersPath.length + 1)
+    : null;
+  const accountId = accountPart?.length === 36 ? sanitizeUUID(accountPart) : null;
+  if (pathname === adminUsersPath || accountId) {
+    const input = new URLSearchParams(withoutFragment.slice(pathname.length));
+    const search = normalizeAdminUserSearch({
+      q: input.getAll("q"),
+      category: input.getAll("category"),
+      status: input.getAll("status"),
+      page: input.getAll("page"),
+    });
+    return accountId ? adminUserHref(accountId, search) : adminUsersHref(search);
+  }
   const queryStart = url.indexOf("?");
   const path = queryStart === -1 ? url : url.slice(0, queryStart);
   if (
@@ -143,6 +163,13 @@ export function sanitizeRedirectUrl(
     );
     const output = new URLSearchParams();
     const catalog = path === "/admin/services";
+    const providerValues = input.getAll("provider");
+    const providerId = !catalog && providerValues.length === 1
+      ? sanitizeUUID(providerValues[0])
+      : null;
+    if (providerId) {
+      return path + "?" + new URLSearchParams({ provider: providerId });
+    }
     const kind = input.get("kind");
     if (
       catalog &&

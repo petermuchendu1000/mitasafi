@@ -34,6 +34,7 @@ export async function getAdminProviders(input: {
   page: number;
   query: string;
   status: z.infer<typeof statusFilter>;
+  providerId?: string;
 }): Promise<ProviderPage> {
   const failed: ProviderPage = {
     items: [],
@@ -47,6 +48,7 @@ export async function getAdminProviders(input: {
       page: z.number().int().min(1).max(1_000_000),
       query: z.string().trim().max(100),
       status: statusFilter,
+      providerId: z.string().uuid().optional(),
     })
     .safeParse(input);
   if (!criteria.success) return failed;
@@ -55,7 +57,7 @@ export async function getAdminProviders(input: {
     const { error: authError } = await requireAdmin();
     if (authError) return failed;
 
-    const { page, query, status } = criteria.data;
+    const { page, query, status, providerId } = criteria.data;
     const admin = createAdminClient();
     const start = (page - 1) * pageSize;
     const selection = admin
@@ -64,6 +66,8 @@ export async function getAdminProviders(input: {
         "id, business_name, primary_location, account_status, account_status_changed_at, is_active, total_jobs_completed, total_reviews, average_rating, is_verified",
         { count: "exact" },
       );
+
+    if (providerId) selection.eq("id", providerId);
 
     if (query) {
       const literal = query

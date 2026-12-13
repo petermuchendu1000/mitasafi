@@ -21,6 +21,7 @@ This record follows the work from the entry screen to the person who receives th
 | A resident and owner exchange messages about an active lease | The owner turns on Resident messages in Settings. A linked resident opens the exact home’s conversation. Either participant can send text and the recipient gets an in-app notification linking to the same lease. [Resident messages release](https://github.com/petermuchendu1000/mitasafi/pull/14) · [Resident messages](LEASE_MESSAGES.md) |
 | An administrator approves and schedules a brand post | The publishing queue stores approvals, the Nairobi schedule and dispatch receipts. Synthetic validation covers overlapping workers and response ambiguity. Live Buffer activation awaits the brand-account selection and connection. [Social publishing release](https://github.com/petermuchendu1000/mitasafi/pull/6) · [Social publishing runbook](SOCIAL_PUBLISHING.md) |
 | A customer with a sign-in can open their service messages | Bookings opens the exact Messages inbox for signed-in customers, including accounts without a marketplace role. The conversation still checks whether the account participates in the booking. |
+| An administrator can find and manage users across the platform | Users supports category and status filters, exact account lookup, private support notes, and reasoned sign-in controls. Roleless accounts, linked renters, property staff and users with multiple roles are included. [Admin user management](ADMIN_USER_MANAGEMENT.md) |
 
 ## How a change closes
 
