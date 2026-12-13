@@ -59,3 +59,20 @@ it("rejects a past visit at submit time before reaching the action", async () =>
   expect(await screen.findByRole("alert")).toHaveTextContent("Choose a future date and start time.");
   expect(scheduleJob).not.toHaveBeenCalled();
 });
+
+it("focuses the committed alert on repeated identical contention feedback", async () => {
+  const message = "That time slot is no longer available. Choose another time.";
+  jest.mocked(scheduleJob).mockResolvedValue({ success: false, error: message });
+  render(<ScheduleJobForm bookingId={bookingId} expectedUpdatedAt={updatedAt} today="2099-12-13" />);
+  enterVisitTime();
+
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+  const submit = await screen.findByRole("button", { name: "Confirm visit time" });
+  submit.focus();
+  fireEvent.click(submit);
+
+  await waitFor(() => expect(scheduleJob).toHaveBeenCalledTimes(2));
+  await waitFor(() => expect(screen.getByRole("alert")).toHaveFocus());
+  expect(screen.getByRole("alert")).toHaveTextContent(message);
+  expect(screen.getByLabelText("Start time")).toHaveValue("09:30");
+});
