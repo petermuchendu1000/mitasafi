@@ -9,6 +9,7 @@ import {
   CreditCard,
   FolderTree,
   Flag,
+  Inbox,
   LayoutDashboard,
   LogOut,
   Megaphone,
@@ -41,6 +42,7 @@ const navItems = [
   { href: "/admin/providers", label: "Providers", icon: Users },
   { href: "/admin/services", label: "Catalog", icon: FolderTree },
   { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
+  { href: "/admin/contact-review", label: "Contact review", icon: Inbox, prefetch: false },
   { href: "/admin/payments", label: "Payments", icon: CreditCard },
   { href: "/admin/payouts", label: "Payouts", icon: Wallet },
   {

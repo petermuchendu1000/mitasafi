@@ -170,7 +170,9 @@ Sign-in and sign-in method cases go to Support through the same private queue. E
 
 The app attempts delivery after the response. `contact-delivery.yml` calls the bearer-protected worker every five minutes to retry messages still due and run queue cleanup. It uses the existing `SITE_URL` and `CRON_SECRET` GitHub secrets. The deployed app needs the matching `CRON_SECRET`, `RESEND_API_KEY`, and the public-contact migration. Verify the forwarding rules for both configured inboxes during rollout.
 
-`sent` counts messages accepted by Resend. The mail body and the `contact_reference` tag carry the visitor’s reference for investigation. `queued` counts messages scheduled for another attempt. `failed`, `expired`, and storage errors fail the scheduled run, which reports aggregate counts. An authorized operator can inspect the private queue by reference and handle a terminal failure after checking provider evidence.
+`sent` counts messages accepted by Resend. The mail body and the `contact_reference` tag carry the visitor’s reference for investigation. `queued` counts messages scheduled for another attempt. `failed`, `expired`, and storage errors fail the scheduled run, which reports aggregate counts.
+
+Open **Admin → Contact review** to inspect failed handoffs. Enter the visitor’s full reference to open a specific case. Compare the reference with the inbox or provider evidence and record **Needs follow-up** or **Handled**. Cases marked for follow-up stay in the Follow-up view and can move to Handled once addressed. Reviews record the operator and time. Use the existing support workflow for correspondence and verify identity before making account or financial changes.
 
 Retries use the same provider key and stop within 23 hours of submission, inside Resend’s documented 24-hour deduplication window. Successful rows clear the original name, email, and message. The batch worker purges remaining queue records once they reach seven days. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)
 

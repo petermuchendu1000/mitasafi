@@ -8513,6 +8513,39 @@ export type Database = {
         Args: { p_submission_id: string; p_lease_token: string; p_outcome: string };
         Returns: Json;
       };
+      list_public_contact_support_review: {
+        Args: { p_admin_id: string; p_state: string; p_limit?: number; p_after_at?: string; p_after_id?: string };
+        Returns: Array<{
+          submission_id: string;
+          topic: string;
+          accepted_at: string;
+          attempt_count: number;
+          review_outcome: string | null;
+          reviewed_at: string | null;
+        }>;
+      };
+      get_public_contact_support_review: {
+        Args: { p_admin_id: string; p_submission_id: string };
+        Returns: Array<{
+          submission_id: string;
+          topic: string;
+          status: string;
+          accepted_at: string;
+          available_at: string | null;
+          sent_at: string | null;
+          attempt_count: number;
+          review_outcome: string | null;
+          reviewed_at: string | null;
+          reviewed_by: string | null;
+          name: string | null;
+          email: string | null;
+          message: string | null;
+        }>;
+      };
+      record_public_contact_support_review: {
+        Args: { p_admin_id: string; p_submission_id: string; p_expected_state: string; p_outcome: string };
+        Returns: Json;
+      };
       get_tenant_account_link: {
         Args: { p_actor_id: string; p_tenant_id: string };
         Returns: Json;

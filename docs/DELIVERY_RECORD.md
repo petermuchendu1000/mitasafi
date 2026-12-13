@@ -1,0 +1,27 @@
+# MitaSafi delivery record
+
+This record follows the work from the entry screen to the person who receives the result. It records verified gaps and release evidence without assigning a completion percentage to the project.
+
+## Current delivery
+
+| Journey | Source and verification |
+| --- | --- |
+| A customer receives, accepts and pays the revised provider price | The quote booking handoff records the agreed version and preserves that price through confirmation and completion. The quote regression uses a synthetic payment reservation. [Quote decline](https://github.com/petermuchendu1000/mitasafi/pull/4) · [Versioned acceptance](https://github.com/petermuchendu1000/mitasafi/pull/5) · [Quote send and completion](https://github.com/petermuchendu1000/mitasafi/pull/6) |
+| A linked resident reaches the right home and completes resident tasks | My Home routes linked residents, preserves selected leases at sign-in, shows pending repairs and older history, and handles owner-published contacts and private lease PDFs. The PostgreSQL access tests include an unrelated actor and an unlinked tenant. [Acceptance record](MY_HOME_DELIVERY.md) · [My Home release](https://github.com/petermuchendu1000/mitasafi/pull/8) |
+| A landlord records a decision and the applicant receives it | Shortlisted, approved, and declined decisions create an applicant-owned in-app notice in the decision transaction. The link opens the exact application even when newer applications have moved it off the first page. [Application decision release](https://github.com/petermuchendu1000/mitasafi/pull/9) |
+| An assigned provider schedules a follow-up | A rejected replacement preserves the original visit. The winning transaction records one active reservation and one customer receipt. Separate PostgreSQL sessions exercised both a competing booking and an exact retry. [Provider scheduling release](https://github.com/petermuchendu1000/mitasafi/pull/10) |
+| An administrator investigates a failed contact handoff | Contact review opens the submitted reference, offers a private follow-up or handled state, and audits each staff action. The retained message expires with the original intake record. [Contact delivery runbook](../.github/workflows/README.md#public-contact-delivery) |
+| An administrator approves and schedules a brand post | The publishing queue stores approvals, the Nairobi schedule and dispatch receipts. Synthetic validation covers overlapping workers and response ambiguity. Live Buffer activation awaits the brand-account selection and connection. [Social publishing release](https://github.com/petermuchendu1000/mitasafi/pull/6) · [Social publishing runbook](SOCIAL_PUBLISHING.md) |
+
+## How a change closes
+
+1. Follow the actual entry point through validation, authorization, database state, and the downstream role. Identify which part previously failed and add a check that would have exposed the failure.
+2. Exercise success, invalid or stale input, a repeat request, and a different actor. If work can overlap, reproduce the race using two isolated database sessions. Use synthetic credentials or provider sandboxes for payment and delivery checks.
+3. Check affected interfaces by keyboard and at 320, 390 and 1,440 pixels. Capture the consequential states, including how a person recovers.
+4. Pass the repository checks, then verify the exact merge commit with GitHub Actions. Verify production separately after approval for the relevant migrations, rollout, and external actions. [GitHub Actions](https://github.com/petermuchendu1000/mitasafi/actions)
+
+## Verified gaps that remain
+
+- Recurring service bookings still need a usable series flow. The rule schema exists. The customer entry, booking generation, and pause or resume control still need an end-to-end implementation. [Recurring laundry journey](END_TO_END_JOURNEY_2_RECURRING_LAUNDRY.md)
+- The marketplace messages feature links customers and service providers. General landlord and resident messaging is a distinct product workflow. My Home currently shares the building contact and handles repair-specific responses. [Resident experience design](TENANT_03_EXPERIENCE_DESIGN.md)
+- Production rollout evidence is separate for payments, contact delivery, listing waitlist and automated social publishing. A hosted CI pass proves the source and simulated database checks for its exact revision. [Rent collections](PALPLUSS_COLLECTIONS.md) · [Worker runbook](../.github/workflows/README.md)
