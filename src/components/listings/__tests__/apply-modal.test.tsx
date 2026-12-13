@@ -18,13 +18,14 @@ jest.mock("@/app/listings/[slug]/actions", () => ({
 
 const submitApplication = jest.mocked(submitRentalApplication);
 const applicationId = "f128be2d-690e-43fb-bd4e-6a2c22b7f443";
+const listingId = "cdd58d81-4954-4c0c-8905-80264b517652";
 
 const open = (over: Partial<React.ComponentProps<typeof ApplyModal>> = {}) =>
   render(
     <ApplyModal
       isOpen
       onClose={() => {}}
-      listingId="L1"
+      listingId={listingId}
       listingTitle="2 bedroom in Kilimani"
       isAuthenticated
       {...over}
@@ -76,7 +77,10 @@ it("says who sees the income and that nothing scores it", () => {
 
 it("asks an unauthenticated visitor to sign in rather than showing the form", () => {
   open({ isAuthenticated: false });
-  expect(screen.getByText(/Sign in to apply/i)).toBeInTheDocument();
+  const href = screen.getByRole("link", { name: "Sign in to apply" }).getAttribute("href");
+  expect(new URL(href!, "https://example.test").searchParams.get("redirectTo")).toBe(
+    `/listings/${listingId}?openApply=true`,
+  );
   expect(screen.queryByLabelText("Your name")).toBeNull();
 });
 
@@ -87,8 +91,9 @@ it("links directly to the saved application from the receipt", async () => {
 
   expect(await screen.findByRole("link", { name: "View application" })).toHaveAttribute(
     "href",
-    `/dashboard/applications#application-${applicationId}`,
+    `/dashboard/applications?application=${applicationId}`,
   );
+  expect(screen.getByRole("status")).toHaveFocus();
 });
 
 it("offers the application list if a submission could not be confirmed", async () => {

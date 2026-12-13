@@ -31,7 +31,9 @@ import {
   type ListingStatusUpdate,
 } from "@/hooks/useRealtimeListingStatus";
 import { cn } from "@/lib/utils";
+import { fetchSavedListingCards } from "@/lib/saved-listings/batch";
 import {
+  readSavedListings,
   writeSavedListings,
   type SavedListing,
 } from "@/lib/saved-listings/store";
@@ -85,6 +87,7 @@ export default function SavedListingsPage() {
   const [listings, setListings] = useState<LegacyListingCard[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [loadAttempt, setLoadAttempt] = useState(0);
   // Subscribed, not copied. This was state written from a mount effect and again from
   // the realtime handler below; both were restatements of what lib/notifications owns.
   const notificationCount = useUnreadNotificationCount();
@@ -146,7 +149,7 @@ export default function SavedListingsPage() {
       // stops. The write can therefore notify, which is what makes the Navbar count and
       // the cards agree with this page.
       writeSavedListings(
-        savedIds.map((s) =>
+        readSavedListings().map((s) =>
           s.listingId === update.id
             ? { ...s, lastKnownStatus: update.status }
             : s,
@@ -171,12 +174,11 @@ export default function SavedListingsPage() {
       const updatedSaved = [...savedList];
       let hasChanges = false;
 
-      // Track fetched IDs
-      const fetchedIds = new Set(fetchedListings.map((l) => l.id));
+      const fetchedById = new Map(fetchedListings.map((listing) => [listing.id, listing]));
 
       // Check each saved listing
       savedList.forEach((saved, index) => {
-        const listing = fetchedListings.find((l) => l.id === saved.listingId);
+        const listing = fetchedById.get(saved.listingId);
 
         if (listing) {
           // Get current and previous status
@@ -209,7 +211,7 @@ export default function SavedListingsPage() {
             updatedSaved[index] = { ...saved, lastKnownStatus: currentStatus };
             hasChanges = true;
           }
-        } else if (!fetchedIds.has(saved.listingId)) {
+        } else {
           // Listing was deleted by landlord
           if (saved.lastKnownStatus !== "deleted") {
             // Create notification for deletion
@@ -242,9 +244,14 @@ export default function SavedListingsPage() {
 
   // Fetch listing details for saved IDs
   useEffect(() => {
+    const controller = new AbortController();
+    const isOutdated = () =>
+      controller.signal.aborted || readSavedListings() !== savedIds;
+
     const fetchListings = async () => {
       if (savedIds.length === 0) {
         setListings([]);
+        setError(null);
         setIsLoading(false);
         return;
       }
@@ -254,31 +261,23 @@ export default function SavedListingsPage() {
 
       try {
         const ids = savedIds.map((s) => s.listingId);
-        const response = await fetch(
-          `/api/listings/batch?ids=${ids.join(",")}`,
-        );
-
-        if (!response.ok) {
-          throw new Error("Failed to fetch listings");
-        }
-
-        const data = await response.json();
-        const fetchedListings = data.listings || [];
-
-        // Check for status changes
-        checkStatusChanges(savedIds, fetchedListings);
+        const fetchedListings = await fetchSavedListingCards(ids, controller.signal);
+        if (isOutdated()) return;
 
         setListings(fetchedListings);
-      } catch (err) {
-        console.error("Failed to fetch saved listings:", err);
-        setError("Failed to load saved listings");
-      } finally {
         setIsLoading(false);
+        checkStatusChanges(savedIds, fetchedListings);
+      } catch {
+        if (isOutdated()) return;
+        setError("Couldn’t load all saved properties.");
+        setIsLoading(false);
+        controller.abort();
       }
     };
 
-    fetchListings();
-  }, [savedIds, checkStatusChanges]);
+    void fetchListings();
+    return () => controller.abort();
+  }, [savedIds, checkStatusChanges, loadAttempt]);
 
   // The effect that used to live here subscribed to the store and called
   // setSavedIds([...readSavedListings()]). useSavedListings does the subscribing now,
@@ -288,8 +287,9 @@ export default function SavedListingsPage() {
   // visit to this page. subscribeSavedListings removes exactly what it adds, and that
   // symmetry is asserted in lib/saved-listings/__tests__/store.test.ts.
 
-  // Count of actual available listings
-  const availableCount = listings.length;
+  const savedCount = savedIds.length;
+  const savedListingIds = new Set(listingIdsToMonitor);
+  const visibleListings = listings.filter(({ id }) => savedListingIds.has(id));
 
   return (
     <>
@@ -304,9 +304,9 @@ export default function SavedListingsPage() {
                   Saved Properties
                 </h1>
                 <p className="text-gray-500 mt-1">
-                  {availableCount === 0
+                  {savedCount === 0
                     ? "No saved properties"
-                    : `${availableCount} ${availableCount === 1 ? "property" : "properties"}`}
+                    : `${savedCount} ${savedCount === 1 ? "property" : "properties"}`}
                 </p>
               </div>
 
@@ -354,7 +354,19 @@ export default function SavedListingsPage() {
         {/* Content */}
         <section className="py-8">
           <Container>
-            {isLoading ? (
+            {error && (
+              <div className="mb-5 text-center">
+                <p className="text-gray-600 mb-3" role="alert">{error}</p>
+                <button
+                  type="button"
+                  onClick={() => setLoadAttempt((attempt) => attempt + 1)}
+                  className="min-h-11 text-gray-900 hover:text-gray-700 font-medium"
+                >
+                  Try again
+                </button>
+              </div>
+            )}
+            {isLoading && visibleListings.length === 0 ? (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
                 {Array.from({ length: Math.min(savedIds.length || 3, 6) }).map(
                   (_, i) => (
@@ -362,21 +374,11 @@ export default function SavedListingsPage() {
                   ),
                 )}
               </div>
-            ) : error ? (
-              <div className="text-center py-16">
-                <p className="text-gray-600 mb-4">{error}</p>
-                <button
-                  onClick={() => window.location.reload()}
-                  className="text-gray-900 hover:text-gray-700 font-medium"
-                >
-                  Try again
-                </button>
-              </div>
-            ) : listings.length === 0 ? (
-              <EmptyState />
+            ) : visibleListings.length === 0 ? (
+              error ? null : <EmptyState />
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {listings.map((listing) => (
+                {visibleListings.map((listing) => (
                   <div key={listing.id} className="min-w-0">
                     <ListingCard
                       listing={transformToCardData(listing)}

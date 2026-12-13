@@ -25,6 +25,7 @@ import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
 import { accountDataHref, accountDataPath, accountDataSource } from "@/lib/account-data/options";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { isRentalApplicationContinuation } from "@/lib/listings/application-intent";
 import { landlordInquiryInboxPath } from "@/lib/listings/inquiry-navigation";
 import { isCustomerServicesView, tenantHomePath } from "@/lib/tenant/account-link";
 import {
@@ -274,6 +275,7 @@ export async function proxy(request: NextRequest) {
         isBuildingNoticeBoardRoute(accountDestination) ||
         isLeaseConversationRoute(accountDestination) ||
         isCustomerBookingAccountRoute(accountDestination) ||
+        isRentalApplicationContinuation(authDestination) ||
         isCustomerServicesView(authDestination))
     ) {
       perf.end("auth-route-logic", { action: "account-destination-redirect" });

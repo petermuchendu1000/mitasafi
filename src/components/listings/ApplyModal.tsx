@@ -14,10 +14,12 @@
  * wizards were fixed to follow — and the error is announced, not just coloured.
  */
 
-import { useId, useState, useTransition } from "react";
+import { useEffect, useId, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { X } from "lucide-react";
 import { RentalTouchOpen } from "@/lib/analytics/use-rental-touch";
+import { applicationDecisionHref } from "@/app/dashboard/applications/history";
+import { rentalApplicationEntryHref } from "@/lib/listings/application-intent";
 import {
   submitRentalApplication,
   type ApplicationInput,
@@ -88,10 +90,16 @@ export function ApplyModal({
   measureReach?: boolean;
 }) {
   const uid = useId();
+  const heading = useRef<HTMLHeadingElement>(null);
+  const receipt = useRef<HTMLParagraphElement>(null);
   const [applicationId, setApplicationId] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [checkApplications, setCheckApplications] = useState(false);
   const [pending, startTransition] = useTransition();
+
+  useEffect(() => {
+    if (isOpen) (applicationId ? receipt : heading).current?.focus();
+  }, [applicationId, isOpen]);
 
   const [form, setForm] = useState({
     fullName: userName ?? "",
@@ -163,6 +171,8 @@ export function ApplyModal({
           <div>
             <h2
               id={`${uid}-title`}
+              ref={heading}
+              tabIndex={-1}
               className="text-lg font-semibold text-gray-900"
             >
               Apply for this home
@@ -181,14 +191,19 @@ export function ApplyModal({
 
         {applicationId ? (
           <div className="px-6 py-10 text-center">
-            <p role="status" className="text-base font-semibold text-gray-900">
+            <p
+              ref={receipt}
+              tabIndex={-1}
+              role="status"
+              className="text-base font-semibold text-gray-900"
+            >
               Application sent
             </p>
             <p className="mt-2 text-sm text-gray-600">
               The landlord can now review it. You can check its status anytime.
             </p>
             <Link
-              href={`/dashboard/applications#application-${applicationId}`}
+              href={applicationDecisionHref(applicationId)}
               className="mt-6 inline-flex min-h-11 items-center px-4 rounded-lg action-primary text-sm font-medium"
             >
               View application
@@ -200,7 +215,7 @@ export function ApplyModal({
               Sign in to send an application and see when the landlord responds.
             </p>
             <a
-              href={`/login?redirectTo=${encodeURIComponent(`/listings/${listingId}`)}`}
+              href={`/login?redirectTo=${encodeURIComponent(rentalApplicationEntryHref(listingId))}`}
               className="mt-6 inline-flex min-h-11 items-center px-4 rounded-lg action-primary text-sm font-medium"
             >
               Sign in to apply

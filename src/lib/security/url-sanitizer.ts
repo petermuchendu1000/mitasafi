@@ -16,6 +16,7 @@ import {
   landlordInquiryInboxPath,
 } from "@/lib/listings/inquiry-navigation";
 import { sanitizeUUID } from "@/lib/security/sanitize";
+import { isRentalApplicationContinuation, rentalApplicationIntentParam } from "@/lib/listings/application-intent";
 import {
   customerServicesOverviewPath,
   customerServicesViewPath,
@@ -228,6 +229,10 @@ export function sanitizeRedirectUrl(
     // Rebuild with only safe query params
     const safeParams = new URLSearchParams();
     urlObj.searchParams.forEach((value, key) => {
+      if (
+        key === rentalApplicationIntentParam &&
+        !isRentalApplicationContinuation(`${cleanPath}${urlObj.search}`)
+      ) return;
       // Only allow alphanumeric param names and simple values
       if (
         /^[a-zA-Z_][a-zA-Z0-9_]*$/.test(key) &&

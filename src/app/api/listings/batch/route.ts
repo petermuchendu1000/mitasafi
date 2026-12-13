@@ -10,6 +10,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateListingSlug, parseListingPhotos } from "@/lib/listings/types";
+import { savedListingBatchSize } from "@/lib/saved-listings/batch";
 
 export async function GET(request: NextRequest) {
   const searchParams = request.nextUrl.searchParams;
@@ -28,9 +29,9 @@ export async function GET(request: NextRequest) {
     return NextResponse.json({ listings: [] });
   }
 
-  if (ids.length > 50) {
+  if (ids.length > savedListingBatchSize) {
     return NextResponse.json(
-      { error: "Maximum 50 listings per request" },
+      { error: `Maximum ${savedListingBatchSize} listings per request` },
       { status: 400 }
     );
   }

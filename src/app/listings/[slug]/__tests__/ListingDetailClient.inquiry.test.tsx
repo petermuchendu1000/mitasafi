@@ -21,6 +21,7 @@
 
 import { render, act, fireEvent, screen } from "@testing-library/react";
 import { Profiler } from "react";
+import type { Listing } from "@/lib/listings/types";
 
 const searchParams = { value: new URLSearchParams() };
 jest.mock("next/navigation", () => ({
@@ -97,7 +98,7 @@ const LISTING = {
   landlord_name: "Peter Kamau",
   created_at: "2026-10-01T00:00:00.000Z",
   updated_at: "2026-11-01T00:00:00.000Z",
-} as never;
+} as unknown as Listing;
 
 const PRICE_BREAKDOWN = {
   rent: 85000,
@@ -121,7 +122,7 @@ const PRICE_BREAKDOWN = {
  * puts the effect back passed all eight tests. document.body is where Testing Library
  * mounts, and it exists from the first commit onwards.
  */
-function renderPage(isAuthenticated: boolean) {
+function renderPage(isAuthenticated: boolean, listing = LISTING) {
   const commits: string[] = [];
   const tree = () => (
     <Profiler
@@ -131,7 +132,7 @@ function renderPage(isAuthenticated: boolean) {
       }}
     >
       <ListingDetailClient
-        listing={LISTING}
+        listing={listing}
         priceBreakdown={PRICE_BREAKDOWN}
         similarListings={[]}
         isAuthenticated={isAuthenticated}
@@ -146,6 +147,45 @@ beforeEach(() => {
   sessionStorage.clear();
   searchParams.value = new URLSearchParams();
   window.history.replaceState({}, "", "/listings/riverside-court");
+});
+
+describe("continuing the rental application after sign-in", () => {
+  it("opens the application on arrival and clears only its intent when closed", () => {
+    const listingPath = "/listings/riverside-court";
+    window.history.replaceState({}, "", listingPath + "?openApply=true&ref=mobile#price");
+    searchParams.value = new URLSearchParams("openApply=true&ref=mobile");
+    const { commits } = renderPage(true);
+
+    expect(commits[0]).toContain("Send application");
+    expect(screen.getByRole("dialog", { name: "Apply for this home" })).toBeVisible();
+    expect(screen.getByRole("heading", { name: "Apply for this home" })).toHaveFocus();
+    fireEvent.click(screen.getByRole("button", { name: "Close" }));
+    expect(screen.queryByRole("dialog", { name: "Apply for this home" })).toBeNull();
+    expect(window.location.pathname + window.location.search + window.location.hash).toBe(
+      listingPath + "?ref=mobile#price",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Apply" }));
+    expect(screen.getByRole("dialog", { name: "Apply for this home" })).toBeVisible();
+  });
+
+  it.each(["", "openApply=false", "openApply=true&openApply=true", "openApply=true%3Fother"])(
+    "keeps the form closed without a single affirmative continuation (%s)",
+    (query) => {
+      searchParams.value = new URLSearchParams(query);
+      renderPage(true);
+      expect(screen.queryByRole("dialog", { name: "Apply for this home" })).toBeNull();
+    },
+  );
+
+  it("does not open the form for a signed-out visitor or an unavailable listing", () => {
+    searchParams.value = new URLSearchParams("openApply=true");
+    const { view } = renderPage(false);
+    expect(screen.queryByRole("dialog", { name: "Apply for this home" })).toBeNull();
+    view.unmount();
+
+    renderPage(true, { ...LISTING, status: "paused" });
+    expect(screen.queryByRole("dialog", { name: "Apply for this home" })).toBeNull();
+  });
 });
 
 describe("cleaning ?openInquiry out of the address bar", () => {
