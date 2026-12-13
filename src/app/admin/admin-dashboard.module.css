@@ -125,11 +125,12 @@
   background: #fff;
   color: var(--dashboard-ink);
   font: inherit;
-  font-size: 0.875rem;
+  font-size: 1rem;
 }
 
 .searchControls input::placeholder {
   color: #5b6b61;
+  font-size: 0.8125rem;
   opacity: 1;
 }
 
@@ -567,6 +568,12 @@
 .caseList a:focus-visible,
 .shortcutList a:focus-visible {
   outline-offset: -3px;
+}
+
+@container (max-width: 20rem) {
+  .searchControls input {
+    padding-inline: 7px;
+  }
 }
 
 @container (min-width: 35rem) {
