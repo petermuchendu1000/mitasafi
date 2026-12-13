@@ -24,3 +24,7 @@ export function applicationHistoryPage(value: string | string[] | undefined) {
 export function applicationHistoryHref(page: number) {
   return page > 1 ? `${rentalApplicationsPath}?page=${page}` : rentalApplicationsPath;
 }
+
+export function applicationDecisionHref(id: string) {
+  return `${rentalApplicationsPath}?application=${encodeURIComponent(id)}`;
+}

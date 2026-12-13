@@ -31,6 +31,8 @@ const getUser = jest.fn();
 const profileSelect = jest.fn();
 const historySelect = jest.fn();
 const historyScope = jest.fn();
+const decisionScope = jest.fn();
+const decisionLimit = jest.fn();
 const order = jest.fn();
 const range = jest.fn();
 const listingSelect = jest.fn();
@@ -72,7 +74,9 @@ beforeEach(() => {
     }),
   });
   historySelect.mockReturnValue({ eq: historyScope });
-  historyScope.mockReturnValue({ order, limit: anyApplications });
+  historyScope.mockReturnValue({ order, limit: anyApplications, eq: decisionScope });
+  decisionScope.mockReturnValue({ limit: decisionLimit });
+  decisionLimit.mockResolvedValue({ data: [], error: null });
   order.mockReturnValue({ order, range });
   range.mockResolvedValue({ data: [], error: null });
   listingSelect.mockReturnValue({ eq: listingAvailability });
@@ -106,6 +110,47 @@ it("redirects a signed-out viewer to sign in with the history page preserved", a
     ApplicationsPage({ searchParams: Promise.resolve({ page: "2" }) }),
   ).rejects.toThrow("/login?redirectTo=%2Fdashboard%2Fapplications%3Fpage%3D2");
   expect(historySelect).not.toHaveBeenCalled();
+});
+
+it("preserves the selected application across sign-in", async () => {
+  const { id } = application("approved", 62);
+  getUser.mockResolvedValue({ data: { user: null }, error: null });
+
+  await expect(
+    ApplicationsPage({ searchParams: Promise.resolve({ application: id }) }),
+  ).rejects.toThrow(`/login?redirectTo=%2Fdashboard%2Fapplications%3Fapplication%3D${id}`);
+  expect(historySelect).not.toHaveBeenCalled();
+});
+
+it("opens an older decision by exact ID within the applicant's own records", async () => {
+  const selected = application("approved", 62);
+  decisionLimit.mockResolvedValue({ data: [selected], error: null });
+
+  render(await ApplicationsPage({
+    searchParams: Promise.resolve({ application: selected.id, page: "4" }),
+  }));
+
+  expect(historyScope).toHaveBeenCalledWith("applicant_id", actor);
+  expect(decisionScope).toHaveBeenCalledWith("id", selected.id);
+  expect(decisionLimit).toHaveBeenCalledWith(1);
+  expect(range).not.toHaveBeenCalled();
+  expect(screen.getByText("Approved", { selector: "p" })).toBeVisible();
+  expect(screen.getByRole("link", { name: "All applications" })).toHaveAttribute("href", "/dashboard/applications");
+  expect(screen.queryByRole("navigation", { name: "Application history pages" })).toBeNull();
+});
+
+it("presents unavailable and ambiguous links without showing a different application", async () => {
+  const { id } = application("rejected", 62);
+  const targeted = render(await ApplicationsPage({ searchParams: Promise.resolve({ application: id }) }));
+  expect(screen.getByRole("heading", { name: "This application is unavailable" })).toBeVisible();
+  expect(range).not.toHaveBeenCalled();
+  targeted.unmount();
+  decisionScope.mockClear();
+
+  render(await ApplicationsPage({ searchParams: Promise.resolve({ application: [id, id] }) }));
+  expect(screen.getByRole("heading", { name: "This application is unavailable" })).toBeVisible();
+  expect(decisionScope).not.toHaveBeenCalled();
+  expect(range).not.toHaveBeenCalled();
 });
 
 it("reads the signed-in renter's minimum fields and gives each decision its own label", async () => {
