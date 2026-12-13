@@ -22,6 +22,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { weeklyLaundryPath, type WeeklyLaundryRequestInput } from "@/lib/booking/weekly-laundry";
 import { createWeeklyLaundryForCustomer } from "@/lib/services/weekly-laundry";
+import { createCommercialLaundryForCustomer } from "@/lib/services/commercial-laundry";
+import { isCommercialLaundryOffer, type CommercialLaundryRequestInput } from "@/lib/services/commercial-laundry-model";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyProviderNewBooking } from "@/lib/notifications/triggers";
 import {
@@ -136,6 +138,7 @@ export async function createBookingRequest(
         service:services!service_id (
           id,
           name,
+          slug,
           service_type_id,
           ${catalogPublicationSelect},
           service_type:service_types!service_type_id (
@@ -202,6 +205,9 @@ export async function createBookingRequest(
     }
     if (!isCatalogServicePublished(serviceData)) {
       return { success: false, error: unavailableCatalogService };
+    }
+    if (isCommercialLaundryOffer(serviceData.slug)) {
+      return { success: false, error: "Open the commercial laundry request to enter first-batch details." };
     }
 
     const serviceId: string = serviceData.id;
@@ -366,6 +372,26 @@ export async function createBookingRequest(
       error: "An unexpected error occurred. Please try again.",
     };
   }
+}
+
+type CommercialLaundryActionResult =
+  | { ok: true; bookingId: string }
+  | { ok: false; error: string; retrySafe?: boolean };
+
+export async function createCommercialLaundryRequest(input: CommercialLaundryRequestInput): Promise<CommercialLaundryActionResult> {
+  const supabase = await createClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user || user.is_anonymous) {
+    return { ok: false, error: "Please sign in to request a commercial laundry quote." };
+  }
+
+  const result = await createCommercialLaundryForCustomer(user.id, input);
+  if (result.ok) {
+    revalidatePath("/dashboard/bookings");
+    revalidatePath("/dashboard/provider/jobs");
+    return result;
+  }
+  return { ok: false, error: result.error, ...(result.retrySafe && { retrySafe: true }) };
 }
 
 export async function createWeeklyLaundryRequest(input: WeeklyLaundryRequestInput) {

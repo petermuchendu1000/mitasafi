@@ -2,11 +2,16 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { CommercialLaundryRequestDetails } from "@/components/booking/CommercialLaundryRequestDetails";
 import { WeeklyLaundryVisitDetails } from "@/components/booking/WeeklyLaundryVisitDetails";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
 import { QUOTABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
+import {
+  getCommercialLaundryRequestForBooking,
+  isCommercialLaundryBooking,
+} from "@/lib/services/commercial-laundry";
 import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import jobStyles from "../job-detail.module.css";
 import { QuoteForm } from "./QuoteForm";
@@ -38,11 +43,19 @@ export default async function ProviderQuotePage({
   if (provider.account_status === "suspended") redirect(jobPath);
   if (!QUOTABLE_BOOKING_STATUSES.includes(booking.status)) redirect(jobPath);
   const weeklyLaundry = booking.metadata?.weekly_household_laundry === true;
-  const weeklyVisit = weeklyLaundry
-    ? await readWeeklyLaundryBooking(user.id, booking.id)
-    : null;
+  const commercialLaundry = isCommercialLaundryBooking(booking.metadata);
+  const [weeklyVisit, commercialRequest] = await Promise.all([
+    weeklyLaundry ? readWeeklyLaundryBooking(user.id, booking.id) : null,
+    commercialLaundry
+      ? getCommercialLaundryRequestForBooking(booking.id, user.id)
+      : null,
+  ]);
 
   const quote = booking.quotes?.find((item) => !item.superseded_at);
+  const customerNotes =
+    booking.customer_notes === commercialRequest?.description
+      ? null
+      : booking.customer_notes;
   const isRevision =
     booking.status === "quote_rejected" ||
     quote?.status === "rejected" ||
@@ -70,10 +83,11 @@ export default async function ProviderQuotePage({
         </h1>
         <p className={styles.context}>
           <strong>{booking.service?.name || "Home service"}</strong>
-          {booking.metadata?.location_summary && (
+          {!commercialRequest && booking.metadata?.location_summary && (
             <span>{booking.metadata.location_summary}</span>
           )}
         </p>
+        {commercialLaundry && <p>This quote covers the first batch.</p>}
       </header>
 
       {weeklyVisit ? (
@@ -87,12 +101,23 @@ export default async function ProviderQuotePage({
           again.
         </p>
       ) : null}
-      {(booking.customer_notes || quote?.customer_response) && (
+      {commercialRequest ? (
+        <CommercialLaundryRequestDetails
+          request={commercialRequest}
+          site={booking.metadata?.location_summary}
+          className={styles.notes}
+        />
+      ) : commercialLaundry ? (
+        <p role="status">
+          Couldn’t load the commercial laundry details. Reload to try again.
+        </p>
+      ) : null}
+      {(customerNotes || quote?.customer_response) && (
         <dl className={styles.notes}>
-          {booking.customer_notes && (
+          {customerNotes && (
             <div>
               <dt>Customer request</dt>
-              <dd>{booking.customer_notes}</dd>
+              <dd>{customerNotes}</dd>
             </div>
           )}
           {quote?.customer_response && (

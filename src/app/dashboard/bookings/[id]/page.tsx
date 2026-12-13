@@ -26,6 +26,8 @@ import {
 } from "@/lib/constants/booking";
 import { weeklyLaundryPath } from "@/lib/booking/weekly-laundry";
 import { WeeklyLaundryVisitDetails } from "@/components/booking/WeeklyLaundryVisitDetails";
+import { CommercialLaundryRequestDetails } from "@/components/booking/CommercialLaundryRequestDetails";
+import { getCommercialLaundryRequestForBooking, isCommercialLaundryBooking } from "@/lib/services/commercial-laundry";
 import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import { getBookingById } from "@/lib/services/bookings";
 import { getReviewForBooking } from "@/lib/services/reviews";
@@ -151,7 +153,8 @@ export default async function BookingDetailPage({ params }: PageProps) {
   const media = booking.media ?? [];
   const canReportIssue =
     isCustomer && DISPUTABLE_BOOKING_STATUSES.includes(status);
-  const [reviewResult, disputeResult, weeklyLaundry] = await Promise.all([
+  const isCommercialLaundry = isCustomer && isCommercialLaundryBooking(details);
+  const [reviewResult, disputeResult, weeklyLaundry, commercialLaundry] = await Promise.all([
     isCustomer ? getReviewForBooking(bookingId) : null,
     status === "disputed" || DISPUTABLE_BOOKING_STATUSES.includes(status) ||
       history.some((event) => event.to_status === "disputed")
@@ -160,6 +163,7 @@ export default async function BookingDetailPage({ params }: PageProps) {
     isCustomer && details?.weekly_household_laundry === true
       ? readWeeklyLaundryBooking(user.id, bookingId)
       : null,
+    isCommercialLaundry ? getCommercialLaundryRequestForBooking(bookingId, user.id) : null,
   ]);
   const issue = disputeResult?.dispute;
   const hasOpenIssue =
@@ -281,6 +285,16 @@ export default async function BookingDetailPage({ params }: PageProps) {
           </div>
 
           <div className={styles.detailsColumn}>
+            {isCommercialLaundry && (
+              <section className={styles.section} aria-labelledby="commercial-laundry-details">
+                <h2 id="commercial-laundry-details">First-batch laundry request</h2>
+                {commercialLaundry ? (
+                  <CommercialLaundryRequestDetails request={commercialLaundry} className={styles.details} />
+                ) : (
+                  <p>The requested laundry details are unavailable. Your booking status is shown above.</p>
+                )}
+              </section>
+            )}
             {weeklyLaundry && (
               <section className={styles.section} aria-labelledby="weekly-laundry-details">
                 <h2 id="weekly-laundry-details">Weekly laundry</h2>

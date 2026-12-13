@@ -5,7 +5,7 @@ export const weeklyLaundryServiceSlug = "recurring-household-laundry-collection"
 export const weeklyLaundryPath = "/dashboard/bookings/laundry";
 export const weeklyLaundryVisitRange = Array.from({ length: 11 }, (_, index) => index + 2);
 
-const weeklyLaundryAddressSchema = z.object({
+export const laundryRequestAddressSchema = z.object({
   addressLine1: z.string().trim().min(1).max(200),
   addressLine2: z.string().trim().max(200).optional(),
   area: z.string().trim().max(100).optional(),
@@ -31,7 +31,7 @@ export const weeklyLaundryRequestSchema = weeklyLaundryWindowSchema.extend({
   providerServiceId: z.string().uuid(),
   requestKey: z.string().uuid(),
   locationId: z.string().uuid().optional(),
-  address: weeklyLaundryAddressSchema.optional(),
+  address: laundryRequestAddressSchema.optional(),
   itemDescription: z.string().trim().min(1).max(500),
   quantity: weeklyLaundryQuantitySchema,
   occurrences: z.number().int().min(2).max(12),
@@ -46,18 +46,26 @@ type WeeklyLaundryWindow = z.infer<typeof weeklyLaundryWindowSchema>;
 
 export function weeklyLaundryWindowError(window: WeeklyLaundryWindow, now?: number, noticeHours = 24) {
   const pickupStart = Date.parse(window.pickupStart);
-  const pickupEnd = Date.parse(window.pickupEnd);
-  const returnStart = Date.parse(window.returnStart);
   const returnEnd = Date.parse(window.returnEnd);
   if (now !== undefined && pickupStart < now + noticeHours * 60 * 60 * 1000) {
     return "Choose a pickup at least " + noticeHours + " hours from now.";
   }
-  if (pickupEnd <= pickupStart) return "Pick a pickup end time after its start.";
-  if (returnStart <= pickupEnd) return "Start the return window after the pickup window ends.";
-  if (returnEnd <= returnStart) return "Pick a return end time after its start.";
+  const sequenceError = laundryWindowSequenceError(window);
+  if (sequenceError) return sequenceError;
   if (returnEnd >= pickupStart + 7 * 24 * 60 * 60 * 1000) {
     return "End the return window before the next weekly pickup.";
   }
+  return null;
+}
+
+export function laundryWindowSequenceError(window: WeeklyLaundryWindow) {
+  const pickupStart = Date.parse(window.pickupStart);
+  const pickupEnd = Date.parse(window.pickupEnd);
+  const returnStart = Date.parse(window.returnStart);
+  const returnEnd = Date.parse(window.returnEnd);
+  if (pickupEnd <= pickupStart) return "Pick a pickup end time after its start.";
+  if (returnStart <= pickupEnd) return "Start the return window after the pickup window ends.";
+  if (returnEnd <= returnStart) return "Pick a return end time after its start.";
   return null;
 }
 

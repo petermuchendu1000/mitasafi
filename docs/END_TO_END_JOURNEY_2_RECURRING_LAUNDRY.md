@@ -6,6 +6,8 @@ The eligible household laundry offer supports a one-off visit and an opt-in week
 
 The worker starts generating later requests after the first quote-approved visit has been confirmed. Each date is processed once. A paused series stops future requests, and the worker skips expired dates when the series resumes. Existing visits stay available under their normal booking controls. Customers can find the series and its individual requests from Bookings.
 
+Business laundry starts with a first-batch quote for one site. The preferred cadence helps the provider quote the work. [Commercial laundry](COMMERCIAL_LAUNDRY.md)
+
 Laundryheap makes repeat ordering part of the collection flow and lets people find each order from their account. Taskrabbit lets people choose a recurring frequency during booking. MitaSafi uses an explicit weekly choice and a final review so the customer can check the scope before submitting. [Laundryheap repeat orders](https://help.laundryheap.com/en/articles/6265309-what-are-repeat-orders) · [Taskrabbit booking guide](https://support.taskrabbit.com/hc/en-gb/articles/46260422073755-How-Do-I-Hire-a-Tasker)
 
 The worked SQL below is the original design walkthrough. Use the current migration, normal booking entry and worker runbook for release acceptance. [Worker runbook](../.github/workflows/README.md#weekly-household-laundry)

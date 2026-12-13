@@ -14,6 +14,8 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerBookings } from "@/lib/services/bookings";
 import { createWeeklyLaundryForCustomer } from "@/lib/services/weekly-laundry";
+import { createCommercialLaundryForCustomer } from "@/lib/services/commercial-laundry";
+import { isCommercialLaundryOffer } from "@/lib/services/commercial-laundry-model";
 import {
   catalogPublicationSelect,
   isCatalogServicePublished,
@@ -84,6 +86,7 @@ export async function GET(request: NextRequest) {
 
 interface CreateBookingBody {
   weeklyLaundry?: unknown;
+  commercialLaundry?: unknown;
   providerServiceId: string;
   providerId: string;
   locationId?: string;
@@ -143,6 +146,21 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    if (Object.hasOwn(body, "commercialLaundry")) {
+      if (Object.hasOwn(body, "weeklyLaundry")) {
+        return NextResponse.json({ error: "Submit one laundry request at a time." }, { status: 400 });
+      }
+      if (user.is_anonymous) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+      const result = await createCommercialLaundryForCustomer(user.id, body.commercialLaundry);
+      if (!result.ok) {
+        return NextResponse.json(
+          { error: result.error, ...(result.retrySafe && { retrySafe: true }) },
+          { status: result.status },
+        );
+      }
+      return NextResponse.json({ success: true, bookingId: result.bookingId }, { status: 201 });
+    }
+
     if (Object.hasOwn(body, "weeklyLaundry")) {
       const weekly = weeklyLaundryRequestSchema.safeParse(body.weeklyLaundry);
       if (!weekly.success) {
@@ -194,6 +212,7 @@ export async function POST(request: NextRequest) {
         service:services!service_id (
           id,
           name,
+          slug,
           service_type_id,
           ${catalogPublicationSelect},
           service_type:service_types!service_type_id (
@@ -273,6 +292,12 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: unavailableCatalogService },
         { status: 422 },
+      );
+    }
+    if (isCommercialLaundryOffer(serviceData.slug)) {
+      return NextResponse.json(
+        { error: "Send commercialLaundry details to request a first-batch quote." },
+        { status: 400 },
       );
     }
 

@@ -3,6 +3,7 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft, ChevronDown } from "lucide-react";
 import { BookingChat } from "@/components/booking/BookingChat";
+import { CommercialLaundryRequestDetails } from "@/components/booking/CommercialLaundryRequestDetails";
 import { DisputeStatusView } from "@/components/booking/DisputeStatus";
 import { JobPhotos } from "@/components/booking/JobPhotos";
 import { StatusTimeline } from "@/components/booking/StatusTimeline";
@@ -14,6 +15,10 @@ import {
   getBookingStatusConfig,
 } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
+import {
+  getCommercialLaundryRequestForBooking,
+  isCommercialLaundryBooking,
+} from "@/lib/services/commercial-laundry";
 import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BookingQuote, BookingStatus } from "@/types/bookings";
@@ -191,14 +196,19 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
   }
 
   const { status, service, customer, metadata: details } = booking;
+  const commercialLaundry = isCommercialLaundryBooking(details);
   const weeklyLaundry = details?.weekly_household_laundry === true;
-  const [disputeResult, weeklyVisit] = await Promise.all([
+  const requiresAcceptedQuote = commercialLaundry || weeklyLaundry;
+  const [disputeResult, weeklyVisit, commercialRequest] = await Promise.all([
     status === "disputed" ||
     DISPUTABLE_BOOKING_STATUSES.includes(status) ||
     booking.status_history?.some((event) => event.to_status === "disputed")
       ? getDisputeForBooking(bookingId)
       : null,
     weeklyLaundry ? readWeeklyLaundryBooking(user.id, booking.id) : null,
+    commercialLaundry
+      ? getCommercialLaundryRequestForBooking(booking.id, user.id)
+      : null,
   ]);
   const dispute = disputeResult?.dispute;
   const activeDispute =
@@ -208,8 +218,16 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
     title: statusConfig.label,
     note: statusConfig.description,
   };
-  const awaitingWeeklyQuote =
-    weeklyLaundry && (status === "submitted" || status === "provider_viewed");
+  const awaitingFirstQuote =
+    requiresAcceptedQuote &&
+    (status === "submitted" || status === "provider_viewed");
+  const quoteNote = commercialLaundry
+    ? "Send a quote for the first batch. The customer needs to accept it before you can confirm."
+    : "Send a quote for this visit so the customer can review it before you confirm.";
+  const customerNotes =
+    booking.customer_notes === commercialRequest?.description
+      ? null
+      : booking.customer_notes;
   const history = booking.status_history ?? [];
   const media = booking.media ?? [];
   const activeQuote = booking.quotes?.find((quote) => !quote.superseded_at);
@@ -271,9 +289,7 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
           <div className={styles.status}>
             <h2 id="job-status">{current.title}</h2>
             <p>
-              {awaitingWeeklyQuote
-                ? "Send a quote for this visit so the customer can review it before you confirm."
-                : current.note}
+              {awaitingFirstQuote ? quoteNote : current.note}
             </p>
           </div>
           {weeklyVisit ? (
@@ -287,8 +303,19 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
               again.
             </p>
           ) : null}
+          {commercialRequest ? (
+            <CommercialLaundryRequestDetails
+              request={commercialRequest}
+              site={details?.location_summary}
+              className={styles.facts}
+            />
+          ) : commercialLaundry ? (
+            <p className={styles.supporting} role="status">
+              Couldn’t load the commercial laundry details. Reload to try again.
+            </p>
+          ) : null}
           <dl className={styles.facts}>
-            {(!weeklyLaundry || scheduled) && (
+            {(!requiresAcceptedQuote || scheduled) && (
               <div>
                 <dt>
                   {scheduled
@@ -305,9 +332,9 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
                 </dd>
               </div>
             )}
-            {details?.location_summary && (
+            {!commercialRequest && details?.location_summary && (
               <div>
-                <dt>Location</dt>
+                <dt>{commercialLaundry ? "Business site" : "Location"}</dt>
                 <dd>{details.location_summary}</dd>
               </div>
             )}
@@ -327,7 +354,7 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
               hasActiveQuote={Boolean(activeQuote)}
               acceptanceGate={acceptanceGate}
               quotesUnavailable={accountStatus === "suspended"}
-              requiresAcceptedQuote={weeklyLaundry}
+              requiresAcceptedQuote={requiresAcceptedQuote}
             />
           )}
         </section>
@@ -345,8 +372,8 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
           ) : null}
           <section className={styles.section} aria-labelledby="job-request">
             <h2 id="job-request">Request details</h2>
-            {booking.customer_notes && (
-              <p className={styles.notes}>{booking.customer_notes}</p>
+            {customerNotes && (
+              <p className={styles.notes}>{customerNotes}</p>
             )}
             {requestedAt && (
               <p className={styles.supporting}>

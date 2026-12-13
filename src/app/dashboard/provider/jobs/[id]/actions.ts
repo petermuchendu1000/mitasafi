@@ -25,6 +25,7 @@ import {
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import { setAuditContext } from "@/lib/services/audit-context";
+import { isCommercialLaundryBooking } from "@/lib/services/commercial-laundry";
 import type { Json } from "@/types/database";
 
 // =============================================================================
@@ -179,6 +180,13 @@ export async function acceptBooking(bookingId: string): Promise<ActionResult> {
 
     const { userId, providerId, booking, providerName } = verification;
     const metadata = booking.metadata;
+    if (isCommercialLaundryBooking(metadata)) {
+      return {
+        success: false,
+        error:
+          "Send a quote for the first batch. The customer must accept it before you can confirm.",
+      };
+    }
     if (
       metadata &&
       typeof metadata === "object" &&
