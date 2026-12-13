@@ -15,6 +15,11 @@ DECLARE
   new_request uuid;
   pending_quote uuid;
   staged_quote uuid;
+  pristine_booking uuid;
+  pristine_quote uuid;
+  pending_offer_version uuid;
+  staged_offer_version uuid;
+  previous_offer_version uuid;
   changed boolean;
   accepted_price numeric;
   suspended_stamp timestamptz;
@@ -58,8 +63,11 @@ BEGIN
   pass := pass + 1;
 
   IF has_function_privilege('authenticated', 'public.set_service_provider_account_status(uuid,uuid,text,text,text,timestamptz)', 'EXECUTE')
-    OR has_function_privilege('anon', 'public.accept_service_booking_quote(uuid,uuid,uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'FAIL client can invoke a privileged moderation or quote RPC';
+    OR has_function_privilege('anon', 'public.accept_service_booking_quote(uuid,uuid,uuid,uuid)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.accept_service_booking_quote(uuid,uuid,uuid,uuid)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.accept_service_booking_quote(uuid,uuid,uuid,uuid)', 'EXECUTE')
+    OR to_regprocedure('public.accept_service_booking_quote(uuid,uuid,uuid)') IS NOT NULL THEN
+    RAISE EXCEPTION 'FAIL privileged quote RPC permissions or removal of unversioned acceptance';
   END IF;
   pass := pass + 1;
 
@@ -84,9 +92,18 @@ BEGIN
   RETURNING id INTO quoted_booking;
   UPDATE public.bookings SET status = 'quote_pending', quoted_price = 1500,
     pricing_snapshot = '{"total":1500,"currency":"KES"}' WHERE id = quoted_booking;
-  INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status)
-  VALUES (quoted_booking, provider_record, 1500, 'sent') RETURNING id INTO pending_quote;
+  INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status, offer_version)
+  VALUES (quoted_booking, provider_record, 1500, 'sent', gen_random_uuid()) RETURNING id INTO pending_quote;
   UPDATE public.bookings SET status = 'quote_sent' WHERE id = quoted_booking;
+  pending_offer_version := pending_quote;
+
+  UPDATE public.booking_quotes SET status = 'viewed', viewed_at = now(), offer_version = gen_random_uuid()
+  WHERE id = pending_quote;
+  IF NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote
+      AND status = 'viewed' AND offer_version IS NULL) THEN
+    RAISE EXCEPTION 'FAIL insert or viewing changed the fallback version of a pristine quote';
+  END IF;
+  pass := pass + 1;
 
   INSERT INTO public.bookings (customer_id, provider_id, service_id, service_type_id,
     booking_flow_type, status, estimated_duration_minutes)
@@ -96,6 +113,24 @@ BEGIN
     pricing_snapshot = '{"total":1600,"currency":"KES"}' WHERE id = staged_booking;
   INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status)
   VALUES (staged_booking, provider_record, 1600, 'sent') RETURNING id INTO staged_quote;
+  staged_offer_version := staged_quote;
+
+  INSERT INTO public.bookings (customer_id, provider_id, service_id, service_type_id,
+    booking_flow_type, status, estimated_duration_minutes)
+  VALUES (customer_user, provider_record, catalog_service, catalog_type, 'standard', 'submitted', 60)
+  RETURNING id INTO pristine_booking;
+  UPDATE public.bookings SET status = 'quote_pending', quoted_price = 1700,
+    pricing_snapshot = '{"total":1700,"currency":"KES"}' WHERE id = pristine_booking;
+  INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status)
+  VALUES (pristine_booking, provider_record, 1700, 'sent') RETURNING id INTO pristine_quote;
+  UPDATE public.bookings SET status = 'quote_sent' WHERE id = pristine_booking;
+  accepted_price := public.accept_service_booking_quote(pristine_booking, pristine_quote, customer_user, pristine_quote);
+  IF accepted_price IS DISTINCT FROM 1700
+    OR NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pristine_quote
+      AND status = 'accepted' AND offer_version IS NULL) THEN
+    RAISE EXCEPTION 'FAIL the pristine quote could not be accepted using its stable ID fallback';
+  END IF;
+  pass := pass + 1;
 
   INSERT INTO public.bookings (customer_id, provider_id, service_id, service_type_id, booking_flow_type, status)
   VALUES (customer_user, provider_record, catalog_service, catalog_type, 'standard', 'draft')
@@ -223,7 +258,7 @@ BEGIN
   END;
 
   BEGIN
-    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user);
+    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user, pending_offer_version);
     RAISE EXCEPTION 'FAIL customer could accept a quote from a suspended provider';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'This provider is currently unavailable.' THEN RAISE; END IF;
@@ -238,7 +273,7 @@ BEGIN
     pass := pass + 1;
   END;
   BEGIN
-    PERFORM public.accept_service_booking_quote(staged_booking, staged_quote, customer_user);
+    PERFORM public.accept_service_booking_quote(staged_booking, staged_quote, customer_user, staged_offer_version);
     RAISE EXCEPTION 'FAIL a customer could accept an unpublished quote';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'This booking cannot accept a quote in its current state.' THEN RAISE; END IF;
@@ -280,9 +315,13 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  UPDATE public.booking_quotes SET valid_until = now() - interval '1 day' WHERE id = staged_quote;
+  UPDATE public.booking_quotes SET valid_until = now() - interval '1 day' WHERE id = staged_quote
+  RETURNING offer_version INTO staged_offer_version;
+  IF staged_offer_version IS NULL OR staged_offer_version = staged_quote THEN
+    RAISE EXCEPTION 'FAIL expiry changes did not rotate the offer version';
+  END IF;
   BEGIN
-    PERFORM public.accept_service_booking_quote(staged_booking, staged_quote, customer_user);
+    PERFORM public.accept_service_booking_quote(staged_booking, staged_quote, customer_user, staged_offer_version);
     RAISE EXCEPTION 'FAIL a sent quote was accepted after its expiry';
   EXCEPTION WHEN raise_exception THEN
     IF SQLERRM <> 'This quote is no longer available to accept.' THEN RAISE; END IF;
@@ -293,15 +332,67 @@ BEGIN
     pass := pass + 1;
   END;
 
+  previous_offer_version := pending_offer_version;
+  UPDATE public.booking_quotes SET quoted_price = 1650 WHERE id = pending_quote
+  RETURNING offer_version INTO pending_offer_version;
+  IF pending_offer_version IS NULL OR pending_offer_version = previous_offer_version THEN
+    RAISE EXCEPTION 'FAIL changed price did not rotate the offer version';
+  END IF;
+  BEGIN
+    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user, previous_offer_version);
+    RAISE EXCEPTION 'FAIL a stale price could be accepted';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'This quote has changed. Reload to review the latest quote.' THEN RAISE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote
+      AND status = 'viewed' AND responded_at IS NULL AND quoted_price = 1650)
+      OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+        AND status = 'quote_sent' AND agreed_price IS NULL) THEN
+      RAISE EXCEPTION 'FAIL stale price acceptance changed a quote or booking';
+    END IF;
+    pass := pass + 1;
+  END;
+
+  previous_offer_version := pending_offer_version;
+  UPDATE public.booking_quotes SET description = 'Two rooms instead of one'
+  WHERE id = pending_quote RETURNING offer_version INTO pending_offer_version;
+  IF pending_offer_version IS NULL OR pending_offer_version = previous_offer_version THEN
+    RAISE EXCEPTION 'FAIL changed scope did not rotate the offer version at the same price';
+  END IF;
+  BEGIN
+    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user, previous_offer_version);
+    RAISE EXCEPTION 'FAIL stale scope could be accepted at the same price';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'This quote has changed. Reload to review the latest quote.' THEN RAISE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote
+      AND status = 'viewed' AND responded_at IS NULL AND quoted_price = 1650
+      AND description = 'Two rooms instead of one')
+      OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+        AND status = 'quote_sent' AND agreed_price IS NULL)
+      OR EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
+        AND to_status = 'quote_accepted') THEN
+      RAISE EXCEPTION 'FAIL stale scope acceptance changed a quote, booking or audit history';
+    END IF;
+    pass := pass + 1;
+  END;
+
+  UPDATE public.booking_quotes SET description = description, viewed_at = clock_timestamp(),
+    offer_version = gen_random_uuid() WHERE id = pending_quote;
+  IF (SELECT offer_version FROM public.booking_quotes WHERE id = pending_quote)
+    IS DISTINCT FROM pending_offer_version THEN
+    RAISE EXCEPTION 'FAIL viewing or a supplied version invalidated an unchanged offer';
+  END IF;
+  pass := pass + 1;
+
   RESET ROLE;
   ALTER TABLE public.bookings ADD CONSTRAINT provider_admin_test_quote_failure
     CHECK (status <> 'quote_accepted') NOT VALID;
   SET LOCAL ROLE service_role;
   BEGIN
-    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user);
+    PERFORM public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user, pending_offer_version);
     RAISE EXCEPTION 'FAIL test did not exercise a failed booking transition';
   EXCEPTION WHEN check_violation THEN
-    IF NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote AND status = 'sent') THEN
+    IF NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote
+      AND status = 'viewed' AND offer_version = pending_offer_version) THEN
       RAISE EXCEPTION 'FAIL quote acceptance did not roll back after booking update failure';
     END IF;
     pass := pass + 1;
@@ -310,13 +401,47 @@ BEGIN
   ALTER TABLE public.bookings DROP CONSTRAINT provider_admin_test_quote_failure;
   SET LOCAL ROLE service_role;
 
-  accepted_price := public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user);
-  IF accepted_price IS DISTINCT FROM 1500
-    OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking AND status = 'quote_accepted' AND agreed_price = 1500)
-    OR NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote AND status = 'accepted')
+  accepted_price := public.accept_service_booking_quote(quoted_booking, pending_quote, customer_user, pending_offer_version);
+  IF accepted_price IS DISTINCT FROM 1650
+    OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking AND status = 'quote_accepted' AND agreed_price = 1650)
+    OR NOT EXISTS (SELECT 1 FROM public.booking_quotes WHERE id = pending_quote
+      AND status = 'accepted' AND offer_version = pending_offer_version)
     OR NOT EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
       AND to_status = 'quote_accepted' AND changed_by = customer_user AND changed_by_role = 'customer') THEN
     RAISE EXCEPTION 'FAIL quote acceptance did not atomically record the reply, price and customer audit attribution';
+  END IF;
+  pass := pass + 1;
+
+  PERFORM set_config('app.current_user_id', provider_user::text, true);
+  PERFORM set_config('app.current_user_role', 'provider', true);
+  BEGIN
+    UPDATE public.bookings SET status = 'confirmed', agreed_price = quoted_price,
+      provider_responded_at = clock_timestamp()
+    WHERE id = quoted_booking AND provider_id = provider_record
+      AND status = 'quote_accepted' AND quoted_price = 1500;
+    RAISE EXCEPTION 'FAIL provider confirmation overwrote the accepted 1650 with an older quoted price';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Booking confirmation must preserve the accepted quote price.' THEN RAISE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+      AND status = 'quote_accepted' AND quoted_price = 1500 AND agreed_price = 1650
+      AND provider_responded_at IS NULL)
+      OR EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
+        AND to_status = 'confirmed') THEN
+      RAISE EXCEPTION 'FAIL rejected confirmation changed the booking, price or history';
+    END IF;
+    pass := pass + 1;
+  END;
+
+  UPDATE public.bookings SET status = 'confirmed', provider_responded_at = clock_timestamp()
+  WHERE id = quoted_booking AND provider_id = provider_record
+    AND status = 'quote_accepted' AND agreed_price = 1650;
+  IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+      AND status = 'confirmed' AND quoted_price = 1500 AND agreed_price = 1650
+      AND provider_responded_at IS NOT NULL)
+    OR NOT EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
+      AND to_status = 'confirmed' AND changed_by = provider_user AND changed_by_role = 'provider')
+  THEN
+    RAISE EXCEPTION 'FAIL provider could not confirm while preserving the price the customer accepted';
   END IF;
   pass := pass + 1;
 

@@ -469,35 +469,40 @@ export async function confirmBookingAfterQuote(
       };
     }
 
-    if (!booking.quoted_price) {
+    const agreedPrice = booking.agreed_price;
+    if (
+      agreedPrice === null ||
+      !Number.isFinite(agreedPrice) ||
+      agreedPrice <= 0
+    ) {
       return {
         success: false,
-        error: "No quoted price found. Cannot confirm without a price.",
+        error:
+          "This booking has no accepted quote price. Refresh before confirming.",
       };
     }
 
     // Set audit context
     await setAuditContext(admin, userId, "provider");
 
-    // Confirm the booking with the quoted price as agreed price
+    // The customer’s accepted price is already recorded on the booking.
     const { data: updatedBooking, error: updateError } = await admin
       .from("bookings")
       .update({
         status: "confirmed",
-        agreed_price: booking.quoted_price,
         provider_responded_at: new Date().toISOString(),
       })
       .eq("id", bookingId)
       .eq("provider_id", providerId)
       .eq("status", "quote_accepted")
-      .eq("quoted_price", booking.quoted_price)
+      .eq("agreed_price", agreedPrice)
       .select("id, status")
       .maybeSingle();
 
     if (updateError) {
       const blocked = acceptanceError(updateError.message);
       if (blocked) return blocked;
-      console.error("[Jobs] confirmBookingAfterQuote error:", updateError);
+      console.error("[Jobs] Couldn’t confirm the accepted quote.");
       return {
         success: false,
         error: "Failed to confirm booking. Please try again.",
@@ -529,8 +534,8 @@ export async function confirmBookingAfterQuote(
     revalidatePath(`/dashboard/bookings`);
 
     return { success: true };
-  } catch (err) {
-    console.error("[Jobs] confirmBookingAfterQuote unexpected error:", err);
+  } catch {
+    console.error("[Jobs] Quote confirmation failed.");
     return {
       success: false,
       error: "An unexpected error occurred. Please try again.",

@@ -68,7 +68,12 @@ export async function GET(
       return NextResponse.json({ error }, { status: 500 });
     }
 
-    return NextResponse.json({ quotes });
+    return NextResponse.json({
+      quotes: quotes.map((quote) => ({
+        ...quote,
+        offerVersion: quote.offer_version ?? quote.id,
+      })),
+    });
   } catch (err) {
     console.error("[API] GET /quotes error:", err);
     return NextResponse.json(

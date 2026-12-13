@@ -9,6 +9,7 @@ import styles from "./quote-review.module.css";
 interface QuoteActionsProps {
   bookingId: string;
   quoteId: string;
+  offerVersion: string;
   quoteRevision: number;
   total: string;
   acceptBlocked?: boolean;
@@ -19,6 +20,7 @@ interface QuoteActionsProps {
 export function QuoteActions({
   bookingId,
   quoteId,
+  offerVersion,
   quoteRevision,
   total,
   acceptBlocked = false,
@@ -51,7 +53,7 @@ export function QuoteActions({
   } else if (quoteChanged) {
     responseLabel = "Reload quote";
   } else if (submitted) {
-    responseLabel = isAccepting ? "Response saved" : "Quote declined";
+    responseLabel = isAccepting ? "Quote accepted" : "Quote declined";
   }
 
   useEffect(() => {
@@ -88,7 +90,7 @@ export function QuoteActions({
     startTransition(async () => {
       try {
         const result = isAccepting
-          ? await acceptQuote(bookingId, quoteId)
+          ? await acceptQuote(bookingId, quoteId, offerVersion)
           : await rejectQuote(
               bookingId,
               quoteId,
@@ -123,30 +125,42 @@ export function QuoteActions({
           }}
         >
           <h2 id="quote-response" ref={heading} tabIndex={-1}>
-            {declineNeedsCompletion
-              ? "Finish declining this quote"
-              : isAccepting
-                ? "Accept this quote?"
-                : "Decline this quote?"}
+            {quoteChanged
+              ? "Quote changed"
+              : declineNeedsCompletion
+                ? "Finish declining this quote"
+                : isAccepting
+                  ? "Accept this quote?"
+                  : "Decline this quote?"}
           </h2>
-          <p id="quote-response-details">
-            {declineNeedsCompletion
-              ? "Any reason you shared is already saved. Finish the decline so the provider can send a revised quote."
-              : isAccepting
-                ? `You’ll agree to the quoted price of ${total}. The provider still needs to confirm the booking.`
-                : "The provider can read any reason you share and use it to revise their quote."}
-          </p>
-          {responseDecision === "decline" && !declineNeedsCompletion && (
-            <label className={styles.field}>
-              Reason (optional)
-              <textarea
-                value={reason}
-                onChange={(event) => setReason(event.target.value)}
-                rows={3}
-                aria-describedby="quote-response-details"
-                disabled={isPending || submitted || quoteChanged}
-              />
-            </label>
+          {!quoteChanged && (
+            <>
+              <p id="quote-response-details">
+                {declineNeedsCompletion ? (
+                  "Any reason you shared is already saved. Finish the decline so the provider can send a revised quote."
+                ) : isAccepting ? (
+                  <>
+                    You’re agreeing to pay <strong>{total}</strong> for this
+                    service. Your booking stays pending until the provider
+                    confirms it.
+                  </>
+                ) : (
+                  "The provider can read any reason you share and use it to revise their quote."
+                )}
+              </p>
+              {responseDecision === "decline" && !declineNeedsCompletion && (
+                <label className={styles.field}>
+                  Reason (optional)
+                  <textarea
+                    value={reason}
+                    onChange={(event) => setReason(event.target.value)}
+                    rows={3}
+                    aria-describedby="quote-response-details"
+                    disabled={isPending || submitted}
+                  />
+                </label>
+              )}
+            </>
           )}
           <div className={styles.actions}>
             <button
