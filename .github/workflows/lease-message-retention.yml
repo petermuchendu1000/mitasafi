@@ -1,0 +1,40 @@
+name: Prune expired lease messages
+
+on:
+  schedule:
+    - cron: "26 0 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: lease-message-retention
+  cancel-in-progress: false
+
+jobs:
+  prune:
+    if: ${{ vars.LEASE_MESSAGES_PRUNE_CRON_ENABLED == 'true' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Remove expired message bodies and receipts
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          set -euo pipefail
+          [[ "$SITE_URL" == https://* ]]
+          test -n "$CRON_SECRET"
+          for attempt in 1 2 3 4; do
+            result=$(printf 'Authorization: Bearer %s\n' "$CRON_SECRET" | \
+              curl --silent --show-error --fail --max-time 50 \
+                --request POST --header @- "${SITE_URL%/}/api/cron/lease-message-retention")
+            jq -e 'type == "object" and .success == true and (.remaining | type) == "boolean"' <<< "$result" > /dev/null
+            jq -c '{processed, scrubbed, deleted, remaining}' <<< "$result"
+            if jq -e '.remaining == false' <<< "$result" > /dev/null; then
+              exit 0
+            fi
+          done
+          echo '::error::Expired lease messages remain after four batches.'
+          exit 1

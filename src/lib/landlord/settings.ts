@@ -154,6 +154,7 @@ export const SETTING_FIELDS: Record<string, FieldSpec> = {
   accept_partial_payment: { kind: "boolean" },
   accept_future_payments: { kind: "boolean" },
   enable_chat: { kind: "boolean" },
+  lease_messaging_enabled: { kind: "boolean" },
   require_renters_insurance: { kind: "boolean" },
   enable_staff_access: { kind: "boolean" },
 

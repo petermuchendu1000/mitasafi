@@ -210,6 +210,12 @@ Building notices expire from resident and owner content views after 30 days. Wit
 
 After an approved rollout, apply the building notice migration and deploy the matching app. Enable `BUILDING_NOTICES_PRUNE_CRON_ENABLED=true` in GitHub to run `building-notice-retention.yml` daily at 03:11 Nairobi time using the existing `SITE_URL` and `CRON_SECRET` secrets. The same workflow has a manual run for recovery. Each run processes up to four batches of 500 candidates and reports whether more remain. If it reports a backlog after four batches, run it again after reviewing the job output. Notice text becomes unavailable to both views at the expiry time while a backlog is cleared.
 
+## Resident message retention
+
+Conversation views show the past 90 days while both participants retain access to the current lease. The retention worker clears expired message text and removes remaining send receipts at 180 days. Erasure or a change to the lease’s participants clears the affected content in the same database transaction.
+
+After an approved migration and app rollout, enable `LEASE_MESSAGES_PRUNE_CRON_ENABLED=true` in GitHub. `lease-message-retention.yml` uses the existing `SITE_URL` and `CRON_SECRET` secrets and runs daily at 03:26 Nairobi time. Each run processes up to four batches of 500 rows and reports aggregate counts. If it reports a remaining backlog, run the same workflow again after reviewing the counts. Expired message text stays outside the read window while the queue clears. [Resident messages](../../docs/LEASE_MESSAGES.md)
+
 ## Service provider withdrawals
 
 The provider wallet holds the requested amount when a withdrawal is created. An authorized MitaSafi admin can queue an eligible M-Pesa withdrawal from its detail page. Eligibility requires the requested number to match the provider's currently verified account phone and the full amount to remain held. Requests outside the automatic flow use the existing evidence-based admin review.

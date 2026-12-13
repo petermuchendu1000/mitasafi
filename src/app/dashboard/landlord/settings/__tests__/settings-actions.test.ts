@@ -84,6 +84,17 @@ it("leaves dormant values untouched and requires an authenticated account", asyn
   expect(signedOut.from).not.toHaveBeenCalled();
 });
 
+it.each([true, false])("saves an explicit resident messages setting (%s)", async (enabled) => {
+  const { from, upsert } = database();
+
+  expect(await saveLandlordSettings({ lease_messaging_enabled: enabled, enable_chat: !enabled })).toEqual({ success: true });
+  expect(from.mock.calls).toEqual([["landlord_settings"]]);
+  expect(upsert).toHaveBeenCalledWith(
+    { landlord_id: landlordId, lease_messaging_enabled: enabled },
+    { onConflict: "landlord_id" },
+  );
+});
+
 it.each([null, "2027-01-01"])(
   "saves the legacy summary before billing begins (%s)",
   async (startsOn) => {

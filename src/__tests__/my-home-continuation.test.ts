@@ -68,6 +68,8 @@ it.each([
   `/dashboard/rent/building-notices/${lease}`,
   `/dashboard/rent/building-notices/${lease}?before=${noticeCursor}`,
   `/dashboard/landlord/buildings/${lease}/notices?before=${noticeCursor}`,
+  `/dashboard/rent/messages/${lease}?before=${noticeCursor}`,
+  `/dashboard/landlord/leases/${lease}/messages?before=${noticeCursor}`,
   "/dashboard/bookings?tab=completed&page=2",
   "/dashboard/bookings/laundry",
   `${booking}/quote`,
@@ -94,7 +96,10 @@ it.each([
   [`/dashboard/rent/building-notices/${lease}`, `?before=${noticeCursor}&unrelated=drop`, `?before=${noticeCursor}`],
   [`/dashboard/landlord/buildings/${lease}/notices`, `?before=${noticeCursor}`, `?before=${noticeCursor}`],
   [`/dashboard/rent/building-notices/${lease}`, `?before=invalid&before=${noticeCursor}`, ""],
-])("keeps an exact Building notices board and its safe cursor for %s%s", async (pathname, query, expected) => {
+  [`/dashboard/rent/messages/${lease}`, `?before=${noticeCursor}`, `?before=${noticeCursor}`],
+  [`/dashboard/landlord/leases/${lease}/messages`, `?before=${noticeCursor}`, `?before=${noticeCursor}`],
+  [`/dashboard/rent/messages/${lease}`, `?before=${noticeCursor}&before=${noticeCursor}`, ""],
+])("keeps the exact account route and its safe cursor for %s%s", async (pathname, query, expected) => {
   const response = await proxy(new NextRequest(origin + pathname + query));
 
   expect(response.status).toBe(307);

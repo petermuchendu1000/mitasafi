@@ -373,6 +373,19 @@ export const HELP_SECTIONS: HelpSection[] = [
         keywords: ["announcement", "notice", "building", "resident", "withdraw"],
       },
       {
+        id: "resident-messages",
+        question: "How do I message a resident about their lease?",
+        answer: [
+          "Turn on Resident messages under Property preferences in Settings. Open the resident from Tenants and select Lease messages for their current linked home. The resident can also start the conversation from My Home.",
+          "Each message appears on the lease and sends an in-app notification. Use Maintenance to manage an existing repair request.",
+        ],
+        links: [
+          { label: "Open Tenants", href: "/dashboard/landlord/tenants" },
+          { label: "Open Settings", href: "/dashboard/landlord/settings" },
+        ],
+        keywords: ["message", "chat", "resident", "lease"],
+      },
+      {
         id: "notification-delivery",
         question: "Will I get an email when a tenant sends a request?",
         answer: [

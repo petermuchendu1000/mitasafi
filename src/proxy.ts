@@ -33,6 +33,7 @@ import {
   isAdminRoute,
   isBuildingNoticeBoardRoute,
   isCustomerBookingAccountRoute,
+  isLeaseConversationRoute,
   isRoleIndependentAccountRoute,
   isTenantHomeRoute,
   propertyTeamClaimPath,
@@ -194,6 +195,7 @@ export async function proxy(request: NextRequest) {
           pathname === propertyTeamPath ||
           pathname === tenantHomePath ||
           isBuildingNoticeBoardRoute(pathname) ||
+          isLeaseConversationRoute(pathname) ||
           isCustomerBookingAccountRoute(pathname) ||
           (pathname === "/dashboard" && request.nextUrl.searchParams.has("view"))
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
@@ -268,6 +270,7 @@ export async function proxy(request: NextRequest) {
       pathname === "/login" && authDestination && accountDestination &&
       (isTenantHomeRoute(accountDestination) ||
         isBuildingNoticeBoardRoute(accountDestination) ||
+        isLeaseConversationRoute(accountDestination) ||
         isCustomerBookingAccountRoute(accountDestination) ||
         isCustomerServicesView(authDestination))
     ) {

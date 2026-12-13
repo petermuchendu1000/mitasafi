@@ -40,6 +40,7 @@ import {
   tenantAccountAccess,
   type TenantAccountAccess,
 } from "./account-access-model";
+import { tenantLeaseMessageHref } from "./lease-message-entry";
 import { TenantProfile } from "./TenantProfile";
 import type { TenantProfileData } from "./types";
 
@@ -131,7 +132,7 @@ export default async function TenantDetailPage({
       .from("leases")
       // prettier-ignore
       .select(
-        "id, unit_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, payment_method, terminated_at, termination_reason, terminated_by",
+        "id, unit_id, building_id, status, lease_type, start_date, end_date, monthly_rent, rent_due_day, grace_period_days, deposit_amount, deposit_status, deposit_refunded, deposit_deducted, payment_method, terminated_at, termination_reason, terminated_by",
       )
       .eq("tenant_id", id)
       .eq("landlord_id", landlordId)
@@ -313,6 +314,17 @@ export default async function TenantDetailPage({
       return {
         id: l.id,
         agreementRevision: agreementRevisions.get(l.id) ?? null,
+        messagesHref:
+          unit &&
+          unit.building_id === l.building_id &&
+          (!unit.building_id || building)
+            ? tenantLeaseMessageHref(
+                l,
+                accountAccess?.status === "linked",
+                tenant.status,
+                today,
+              )
+            : null,
         unitId: l.unit_id,
         unitNumber: unit?.unit_number ?? "—",
         buildingId: unit?.building_id ?? null,

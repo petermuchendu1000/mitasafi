@@ -5,7 +5,7 @@ export type ToggleKey =
   | "application_screening"
   | "accept_partial_payment"
   | "accept_future_payments"
-  | "enable_chat"
+  | "lease_messaging_enabled"
   | "require_renters_insurance"
   | "enable_staff_access";
 
@@ -59,12 +59,11 @@ export const GENERAL_TOGGLES: ToggleSpec[] = [
       "Saved, but not in effect: there is no advance-payment path in MitaSafi yet.",
   },
   {
-    key: "enable_chat",
-    label: "Chat with tenants",
-    description: "Message tenants directly inside MitaSafi.",
-    inForce: false,
-    notYet:
-      "Saved, but not in effect: landlord-to-tenant messaging has not been built.",
+    key: "lease_messaging_enabled",
+    label: "Resident messages",
+    description:
+      "Exchange in-app messages with linked residents on current leases. Turning this off pauses new messages for both sides.",
+    inForce: true,
   },
   {
     key: "require_renters_insurance",
