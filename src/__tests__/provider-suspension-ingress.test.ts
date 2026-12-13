@@ -13,8 +13,10 @@ import {
   rejectQuote,
 } from "@/app/dashboard/bookings/[id]/quote/actions";
 import { submitQuote } from "@/app/dashboard/provider/jobs/[id]/quote/actions";
+import { confirmBookingAfterQuote } from "@/app/dashboard/provider/jobs/[id]/actions";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
 import {
+  notifyCustomerBookingConfirmed,
   notifyProviderQuoteAccepted,
   notifyProviderQuoteRejected,
 } from "@/lib/notifications/triggers";
@@ -33,6 +35,7 @@ jest.mock("next/server", () => ({
 jest.mock("@/lib/cache/queries");
 jest.mock("@/lib/services/quotes", () => ({ getQuotesByBookingId: jest.fn() }));
 jest.mock("@/lib/notifications/triggers", () => ({
+  notifyCustomerBookingConfirmed: jest.fn(),
   notifyProviderQuoteAccepted: jest.fn(),
   notifyProviderQuoteRejected: jest.fn(),
 }));
@@ -246,6 +249,68 @@ it("returns a reload signal in either entry point when the reviewed offer has ch
     quoteChanged: true,
   });
   expect(notifyProviderQuoteAccepted).not.toHaveBeenCalled();
+});
+
+it("provider confirmation preserves the customer's accepted price when the quote mirror differs", async () => {
+  mockAuth(providerUserId);
+  jest
+    .mocked(getCachedProviderId)
+    .mockResolvedValue({ providerId, error: null });
+  jest
+    .mocked(notifyCustomerBookingConfirmed)
+    .mockResolvedValue({ success: true });
+  const { from, rpc } = mockAdmin("quote_accepted");
+  const defaultLookup = from.getMockImplementation()!;
+  const write = {
+    eq: jest.fn().mockReturnThis(),
+    select: jest.fn().mockReturnThis(),
+    maybeSingle: jest.fn().mockResolvedValue({
+      data: { id: bookingId, status: "confirmed" },
+      error: null,
+    }),
+  };
+  const update = jest.fn().mockReturnValue(write);
+  from.mockImplementation((table) => {
+    if (table === "bookings") {
+      return {
+        ...row({
+          id: bookingId,
+          customer_id: customerId,
+          provider_id: providerId,
+          status: "quote_accepted",
+          quoted_price: 1500,
+          agreed_price: 1650,
+          service_id: serviceId,
+        }),
+        update,
+      };
+    }
+    if (table === "service_providers") {
+      return row({
+        business_name: "Fixture Provider",
+        account_status: "active",
+        is_active: true,
+        is_verified: true,
+      });
+    }
+    return defaultLookup(table);
+  });
+  rpc.mockResolvedValue({ data: null, error: null });
+
+  await expect(confirmBookingAfterQuote(bookingId)).resolves.toEqual({
+    success: true,
+  });
+  expect(update).toHaveBeenCalledWith({
+    status: "confirmed",
+    provider_responded_at: expect.any(String),
+  });
+  expect(write.eq).toHaveBeenCalledWith("agreed_price", 1650);
+  expect(notifyCustomerBookingConfirmed).toHaveBeenCalledWith({
+    bookingId,
+    customerUserId: customerId,
+    providerName: "Fixture Provider",
+    serviceName: "Home cleaning",
+  });
 });
 
 it("declines a reviewed revision even with a suspended provider and uses the saved feedback", async () => {

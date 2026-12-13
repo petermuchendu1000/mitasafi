@@ -412,6 +412,39 @@ BEGIN
   END IF;
   pass := pass + 1;
 
+  PERFORM set_config('app.current_user_id', provider_user::text, true);
+  PERFORM set_config('app.current_user_role', 'provider', true);
+  BEGIN
+    UPDATE public.bookings SET status = 'confirmed', agreed_price = quoted_price,
+      provider_responded_at = clock_timestamp()
+    WHERE id = quoted_booking AND provider_id = provider_record
+      AND status = 'quote_accepted' AND quoted_price = 1500;
+    RAISE EXCEPTION 'FAIL provider confirmation overwrote the accepted 1650 with an older quoted price';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Booking confirmation must preserve the accepted quote price.' THEN RAISE; END IF;
+    IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+      AND status = 'quote_accepted' AND quoted_price = 1500 AND agreed_price = 1650
+      AND provider_responded_at IS NULL)
+      OR EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
+        AND to_status = 'confirmed') THEN
+      RAISE EXCEPTION 'FAIL rejected confirmation changed the booking, price or history';
+    END IF;
+    pass := pass + 1;
+  END;
+
+  UPDATE public.bookings SET status = 'confirmed', provider_responded_at = clock_timestamp()
+  WHERE id = quoted_booking AND provider_id = provider_record
+    AND status = 'quote_accepted' AND agreed_price = 1650;
+  IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking
+      AND status = 'confirmed' AND quoted_price = 1500 AND agreed_price = 1650
+      AND provider_responded_at IS NOT NULL)
+    OR NOT EXISTS (SELECT 1 FROM public.booking_status_history WHERE booking_id = quoted_booking
+      AND to_status = 'confirmed' AND changed_by = provider_user AND changed_by_role = 'provider')
+  THEN
+    RAISE EXCEPTION 'FAIL provider could not confirm while preserving the price the customer accepted';
+  END IF;
+  pass := pass + 1;
+
   RESET ROLE;
   ALTER TABLE public.notifications ADD CONSTRAINT provider_admin_test_notice_failure
     CHECK (title <> 'Provider account suspended') NOT VALID;
