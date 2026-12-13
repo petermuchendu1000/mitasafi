@@ -99,6 +99,26 @@ const okProps = (over: Partial<OkProps> = {}): OkProps => ({
 const ok = (over: Partial<OkProps> = {}) =>
   render(<RentClient {...okProps(over)} />);
 
+it("links landlord messages only for the selected active home with access", () => {
+  const { rerender } = ok({
+    leaseId: secondLeaseId,
+    leaseMessagesAvailable: true,
+  });
+  expect(
+    screen.getByRole("link", { name: "Landlord messages" }),
+  ).toHaveAttribute("href", `/dashboard/rent/messages/${secondLeaseId}`);
+
+  rerender(
+    <RentClient
+      {...okProps({ leaseMessagesAvailable: true, leaseStatus: "terminated" })}
+    />,
+  );
+  expect(screen.queryByRole("link", { name: "Landlord messages" })).toBeNull();
+
+  rerender(<RentClient {...okProps({ leaseMessagesAvailable: false })} />);
+  expect(screen.queryByRole("link", { name: "Landlord messages" })).toBeNull();
+});
+
 describe("My Home building notices", () => {
   it("opens notices for the selected active lease", () => {
     const { rerender } = ok({ buildingNoticesAvailable: true });

@@ -2593,6 +2593,7 @@ export type Database = {
           accept_partial_payment: boolean;
           accept_future_payments: boolean;
           enable_chat: boolean;
+          lease_messaging_enabled: boolean;
           require_renters_insurance: boolean;
           enable_staff_access: boolean;
           late_fee_enabled: boolean;
@@ -2641,6 +2642,7 @@ export type Database = {
           accept_partial_payment?: boolean;
           accept_future_payments?: boolean;
           enable_chat?: boolean;
+          lease_messaging_enabled?: boolean;
           require_renters_insurance?: boolean;
           enable_staff_access?: boolean;
           late_fee_enabled?: boolean;
@@ -2689,6 +2691,7 @@ export type Database = {
           accept_partial_payment?: boolean;
           accept_future_payments?: boolean;
           enable_chat?: boolean;
+          lease_messaging_enabled?: boolean;
           require_renters_insurance?: boolean;
           enable_staff_access?: boolean;
           late_fee_enabled?: boolean;
@@ -9259,6 +9262,23 @@ export type Database = {
         };
         Returns: Json;
       };
+      read_lease_conversation: {
+        Args: {
+          p_actor: string
+          p_lease_id: string
+          p_before_id?: string
+          p_summary_only?: boolean
+        }
+        Returns: Json
+      }
+      send_lease_message: {
+        Args: { p_actor: string; p_lease_id: string; p_request_key: string; p_body: string }
+        Returns: Json
+      }
+      prune_lease_messages: {
+        Args: { p_limit?: number }
+        Returns: Json
+      }
       publish_building_notice: {
         Args: {
           p_actor: string

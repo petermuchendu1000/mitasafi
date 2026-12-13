@@ -376,5 +376,7 @@ The file includes the account’s own profile and activity, with limited booking
 tenancy, and financial summaries. Message bodies, document and attachment
 payloads, security secrets, payment credentials, device telemetry, internal
 metadata, and other people’s contact and private records are excluded.
+Under Profile and settings, sent lease messages include the account’s own send
+times and sender role for the retained activity period. [Resident messages](LEASE_MESSAGES.md)
 Use the privacy contact for a broader access request, assistance with a large
 archive, or information held outside the self-service download.

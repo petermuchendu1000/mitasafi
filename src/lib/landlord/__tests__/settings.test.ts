@@ -122,6 +122,7 @@ describe("settings with active workflows", () => {
       "application_screening",
       "enable_staff_access",
       "accept_partial_payment",
+      "lease_messaging_enabled",
     ]);
   });
 

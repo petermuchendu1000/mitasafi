@@ -10,6 +10,7 @@ import {
   Home,
   FileText,
   Megaphone,
+  MessageSquare,
   Wrench,
   CalendarClock,
   KeyRound,
@@ -536,6 +537,7 @@ export interface RentOkProps {
   repairHistory?: TenantRepairHistory;
   residentContact?: ResidentContact | null;
   buildingNoticesAvailable?: boolean;
+  leaseMessagesAvailable?: boolean;
   leaseOptions?: {
     id: string;
     unitNumber: string | null;
@@ -771,6 +773,14 @@ export function RentClient(
               className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
             >
               <Megaphone size={16} aria-hidden="true" /> Building notices
+            </Link>
+          )}
+          {liveLease && props.leaseMessagesAvailable && (
+            <Link
+              href={`${tenantHomePath}/messages/${encodeURIComponent(leaseId)}`}
+              className="inline-flex min-h-11 w-fit items-center gap-1.5 rounded-sm text-sm font-semibold text-brand-700 hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+            >
+              <MessageSquare size={16} aria-hidden="true" /> Landlord messages
             </Link>
           )}
           {!showingRepairs && <RentUpdatesLink />}

@@ -18,6 +18,7 @@ const oldReportId = "d6dd5afe-d14a-4994-b780-ee5f001dc60b";
 const visitVersion = "6ef82864-b6f0-4ce8-82fc-afcf8a941bef";
 const completionVersion = "41ecbc56-531d-4bf1-9bad-c53e2191a519";
 const readBilling = jest.fn();
+const readConversation = jest.fn();
 const getUser = jest.fn();
 const scopes: string[] = [];
 const buildingScopes: unknown[][] = [];
@@ -38,6 +39,9 @@ jest.mock("@/lib/services/dashboard", () => ({
 }));
 jest.mock("@/lib/tenant/resident-contact", () => ({
   getMyHomeContact: jest.fn(),
+}));
+jest.mock("@/lib/tenant/lease-messages", () => ({
+  readLeaseConversation: (...args: unknown[]) => readConversation(...args),
 }));
 jest.mock("@/lib/landlord/lease-agreements", () => ({
   getLeaseAgreementHref: jest.fn(),
@@ -213,6 +217,7 @@ beforeEach(() => {
   buildingScopes.length = 0;
   getUser.mockResolvedValue({ data: { user: { id: "verified-actor" } } });
   readBilling.mockResolvedValue({ billing: null });
+  readConversation.mockResolvedValue({ outcome: "not_available" });
   jest.mocked(getMyHomeContact).mockResolvedValue(null);
   jest.mocked(getLeaseAgreementHref).mockResolvedValue(null);
 });
@@ -274,6 +279,7 @@ it("keeps a visible future lease read-only", async () => {
     residentContact: null,
   });
   expect(getMyHomeContact).not.toHaveBeenCalled();
+  expect(readConversation).not.toHaveBeenCalled();
 });
 
 it.each(["", "1b4f441e-796a-4efb-afd2-ee5c9b7ff7df"])(
@@ -295,6 +301,7 @@ it.each(["", "1b4f441e-796a-4efb-afd2-ee5c9b7ff7df"])(
       awaitingRepairResponse: [],
     });
     expect(props().maintenance.some(({ id }) => id === reportId)).toBe(false);
+    expect(readConversation).not.toHaveBeenCalled();
   },
 );
 
@@ -381,4 +388,39 @@ it("scopes the contact, agreement, billing, and building labels to selected and 
       buildingLabel: "North Court, Kileleshwa",
     }),
   ]));
+});
+
+it.each([
+  { canSend: true, hasMessages: false },
+  { canSend: false, hasMessages: true },
+])("reads only a conversation summary for the selected, active lease", async (access) => {
+  readConversation.mockResolvedValueOnce({
+    outcome: "ok",
+    participant: "resident",
+    ...access,
+    messages: [{ body: "Private message body" }],
+  });
+
+  render(await RentPage({
+    searchParams: Promise.resolve({ lease: selectedId }),
+  }));
+
+  expect(readConversation).toHaveBeenCalledTimes(1);
+  expect(readConversation).toHaveBeenCalledWith("verified-actor", selectedId, {
+    summaryOnly: true,
+  });
+  expect(props()).toMatchObject({ leaseMessagesAvailable: true });
+  expect(JSON.stringify(props())).not.toContain("Private message body");
+});
+
+it.each([
+  { outcome: "ok", participant: "owner", canSend: true, hasMessages: true },
+  { outcome: "ok", participant: "resident", canSend: false, hasMessages: false },
+  { outcome: "error" },
+])("keeps the conversation entry hidden without resident access", async (access) => {
+  readConversation.mockResolvedValueOnce(access);
+  render(await RentPage({
+    searchParams: Promise.resolve({ lease: selectedId }),
+  }));
+  expect(props()).toMatchObject({ leaseMessagesAvailable: false });
 });

@@ -27,6 +27,7 @@ import {
   Clock,
   TrendingUp,
   Receipt,
+  MessageSquare,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import {
@@ -45,7 +46,7 @@ import {
   MaintenanceRequestCard,
   formatShortDate,
 } from "@/components/dashboard/landlord/MaintenanceRequestCard";
-import type { TenantProfileData } from "./types";
+import type { TenantLease, TenantProfileData } from "./types";
 import { LeaseAgreementControl } from "./LeaseAgreementControl";
 import type { TenantAccountAccess } from "./account-access-model";
 import { TenantAccountAccessPanel } from "./TenantAccountAccess";
@@ -68,6 +69,25 @@ function Row({ label, value }: { label: string; value: React.ReactNode }) {
       <span className="text-gray-500 shrink-0">{label}</span>
       <span className="font-medium text-gray-900 text-right">{value}</span>
     </div>
+  );
+}
+
+function TenantLeaseMessageLink({ lease }: { lease: TenantLease }) {
+  if (!lease.messagesHref) return null;
+  const home = lease.buildingName
+    ? `unit ${lease.unitNumber}, ${lease.buildingName}`
+    : `unit ${lease.unitNumber}`;
+
+  return (
+    <Link
+      href={lease.messagesHref}
+      prefetch={false}
+      aria-label={`Lease messages for ${home}`}
+      className="mt-1 inline-flex min-h-11 items-center gap-2 rounded-md text-sm font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+    >
+      <MessageSquare size={16} aria-hidden="true" />
+      Lease messages
+    </Link>
   );
 }
 
@@ -442,6 +462,7 @@ export function TenantProfile({
                               ? formatShortDate(l.endDate)
                               : "open ended"}
                           </p>
+                          <TenantLeaseMessageLink lease={l} />
                         </div>
                         <div className="text-right">
                           <p className="font-semibold text-gray-900">
@@ -644,6 +665,7 @@ export function TenantProfile({
                       <p className="text-xs text-gray-500">per month</p>
                     </div>
                   </div>
+                  <TenantLeaseMessageLink lease={l} />
                   <LeaseAgreementControl
                     leaseId={l.id}
                     agreementRevision={l.agreementRevision}

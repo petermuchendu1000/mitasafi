@@ -170,7 +170,7 @@ it("offers only applied property preferences even with saved dormant settings", 
       require_renters_insurance: true,
     },
   );
-  expect(screen.getAllByRole("switch")).toHaveLength(3);
+  expect(screen.getAllByRole("switch")).toHaveLength(4);
   expect(
     screen.getByRole("switch", { name: "Listing applications" }),
   ).toBeInTheDocument();
@@ -180,6 +180,7 @@ it("offers only applied property preferences even with saved dormant settings", 
   expect(
     screen.getByRole("switch", { name: "Accept partial payments" }),
   ).toHaveAccessibleDescription(/issued rent bill through M-Pesa/i);
+  expect(screen.getByRole("switch", { name: "Resident messages" })).toHaveAttribute("aria-checked", "false");
 });
 
 it("uses saved caretaker access and directs team changes to Users", async () => {

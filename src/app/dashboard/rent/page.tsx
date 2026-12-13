@@ -11,6 +11,7 @@ import {
 import { buildStatement, type StatementLease } from "@/lib/landlord/statement";
 import { tenancySummary } from "@/lib/tenant/summary";
 import { tenantHomeReturnPath, tenantHomeSelection } from "@/lib/tenant/home-navigation";
+import { readLeaseConversation } from "@/lib/tenant/lease-messages";
 import { getMyHomeContact } from "@/lib/tenant/resident-contact";
 import { getLeaseAgreementHref } from "@/lib/landlord/lease-agreements";
 import { readTenantRentBilling } from "@/lib/payments/palpluss-rent";
@@ -158,6 +159,7 @@ export default async function RentPage({
     taxInvoices,
     residentContact,
     leaseDocumentUrl,
+    leaseConversation,
   ] = await Promise.all([
     readOwnedRows((after) => {
       const query = supabase
@@ -194,8 +196,15 @@ export default async function RentPage({
       ? getMyHomeContact(user.id, lease.id)
       : null,
     getLeaseAgreementHref(user.id, lease.id, lease.lease_document_url ?? null),
+    leaseIsCurrent && repairLeaseMatches
+      ? readLeaseConversation(user.id, lease.id, { summaryOnly: true })
+      : null,
   ]);
   if (!unitRows) return statusPage("unavailable");
+  const leaseMessagesAvailable =
+    leaseConversation?.outcome === "ok" &&
+    leaseConversation.participant === "resident" &&
+    (leaseConversation.canSend || leaseConversation.hasMessages);
   const repairOnly = !payments || !checkout;
   const units = new Map(unitRows.map((unit) => [unit.id, unit]));
   const unit = units.get(lease.unit_id);
@@ -379,6 +388,7 @@ export default async function RentPage({
         noticePeriodMonths={lease.notice_period_months ?? null}
         residentContact={residentContact}
         buildingNoticesAvailable={Boolean(building && repairLeaseMatches)}
+        leaseMessagesAvailable={leaseMessagesAvailable}
         leaseDocumentUrl={leaseDocumentUrl}
         depositAmount={shaped.deposit_amount}
         summary={summary}

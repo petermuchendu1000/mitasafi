@@ -34,6 +34,7 @@ export interface TenantFacts {
 export interface TenantLease {
   id: string;
   agreementRevision: string | null;
+  messagesHref: string | null;
   unitId: string;
   unitNumber: string;
   buildingId: string | null;

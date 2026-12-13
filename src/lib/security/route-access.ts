@@ -87,6 +87,12 @@ export function isBuildingNoticeBoardRoute(pathname: string): boolean {
   return Boolean(id && id.trim() === id && sanitizeUUID(id));
 }
 
+export function isLeaseConversationRoute(pathname: string): boolean {
+  const match = /^(?:\/dashboard\/rent\/messages\/([^/]+)|\/dashboard\/landlord\/leases\/([^/]+)\/messages)$/.exec(pathname);
+  const id = match?.[1] ?? match?.[2];
+  return Boolean(id && id.trim() === id && sanitizeUUID(id));
+}
+
 /** Booking pages verify the signed-in account against each booking. */
 export function isCustomerBookingAccountRoute(pathname: string): boolean {
   return (

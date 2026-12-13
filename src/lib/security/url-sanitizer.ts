@@ -5,6 +5,7 @@ import {
 import {
   isAdminRoute,
   isBuildingNoticeBoardRoute,
+  isLeaseConversationRoute,
   propertyTeamClaimPath,
   propertyTeamPath,
 } from "@/lib/security/route-access";
@@ -110,7 +111,7 @@ export function sanitizeRedirectUrl(
     const input = new URLSearchParams(withoutFragment.slice(pathname.length));
     return tenantHomeReturnPath(tenantHomeSelection(input));
   }
-  if (isBuildingNoticeBoardRoute(pathname)) {
+  if (isBuildingNoticeBoardRoute(pathname) || isLeaseConversationRoute(pathname)) {
     const input = new URLSearchParams(withoutFragment.slice(pathname.length));
     const cursor = input.getAll("before");
     const before = cursor.length === 1 ? sanitizeUUID(cursor[0]) : null;

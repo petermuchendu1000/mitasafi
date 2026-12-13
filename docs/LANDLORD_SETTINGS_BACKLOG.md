@@ -8,7 +8,7 @@ product claims to do something on this list.
 
 | Area                      | State                                                              |
 | ------------------------- | ------------------------------------------------------------------ |
-| Settings: General toggles | Stored. **2 of 7 enforced** — applications screening, staff access |
+| Settings: General toggles | Applications screening, staff access, partial payment, and resident messages are enforced. Other preferences are recorded. |
 | Settings: Notifications   | Stored, all fields editable incl. both overdue-summary days        |
 | Settings: Billing         | Stored (who carries the fee)                                       |
 | Settings: Late fees       | **Multiple rules**, each with its own assignment and summary line  |
@@ -24,9 +24,7 @@ product claims to do something on this list.
 
 - **Tenant repair access** is a recorded-only preference. Renters can submit a
   repair through My Home for a current lease linked to their account.
-- **Accept partial payments** — invoices do not check a flag before accepting an amount.
 - **Accept payments in advance** — no advance-payment path exists.
-- **Chat with tenants** — landlord↔tenant messaging has not been built.
 - **Require renter's insurance** — nowhere to record a policy.
 
 ### Access modules recorded but not enforced
@@ -34,8 +32,8 @@ product claims to do something on this list.
 - **Expenses** — expenses _are_ maintenance costs on the same rows, so
   `access_maintenance` already governs them. A separate level would be a
   second switch on one thing.
-- **Reports** — no reporting module exists.
-- **Messaging** — see above.
+- **Reports** — owner reports are available. Staff reporting access is recorded.
+- **Messaging** — direct lease conversations are for owners and linked residents. Staff messaging access is recorded. [Resident messages](LEASE_MESSAGES.md)
 - **Settings** — staff have no settings surface of their own.
 
 ### The gateway, and what is left of it
