@@ -2896,6 +2896,7 @@ export type Database = {
       };
       leases: {
         Row: {
+          building_id: string | null;
           created_at: string | null;
           deposit_amount: number | null;
           deposit_deducted: number;
@@ -2935,6 +2936,7 @@ export type Database = {
           updated_at: string | null;
         };
         Insert: {
+          building_id?: string | null;
           created_at?: string | null;
           deposit_amount?: number | null;
           deposit_deducted?: number;
@@ -2974,6 +2976,7 @@ export type Database = {
           updated_at?: string | null;
         };
         Update: {
+          building_id?: string | null;
           created_at?: string | null;
           deposit_amount?: number | null;
           deposit_deducted?: number;
