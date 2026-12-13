@@ -1507,6 +1507,13 @@ export type Database = {
           total_completed: number | null;
           total_generated: number | null;
           updated_at: string | null;
+          weekly_laundry_count: number | null;
+          weekly_laundry_last_skip_reason: string | null;
+          weekly_laundry_next_sequence: number | null;
+          weekly_laundry_notice_hours: number | null;
+          weekly_laundry_offer_id: string | null;
+          weekly_laundry_request_digest: string | null;
+          weekly_laundry_request_key: string | null;
         };
         Insert: {
           capacity_policy?: string | null;
@@ -1531,6 +1538,13 @@ export type Database = {
           total_completed?: number | null;
           total_generated?: number | null;
           updated_at?: string | null;
+          weekly_laundry_count?: number | null;
+          weekly_laundry_last_skip_reason?: string | null;
+          weekly_laundry_next_sequence?: number | null;
+          weekly_laundry_notice_hours?: number | null;
+          weekly_laundry_offer_id?: string | null;
+          weekly_laundry_request_digest?: string | null;
+          weekly_laundry_request_key?: string | null;
         };
         Update: {
           capacity_policy?: string | null;
@@ -1555,6 +1569,13 @@ export type Database = {
           total_completed?: number | null;
           total_generated?: number | null;
           updated_at?: string | null;
+          weekly_laundry_count?: number | null;
+          weekly_laundry_last_skip_reason?: string | null;
+          weekly_laundry_next_sequence?: number | null;
+          weekly_laundry_notice_hours?: number | null;
+          weekly_laundry_offer_id?: string | null;
+          weekly_laundry_request_digest?: string | null;
+          weekly_laundry_request_key?: string | null;
         };
         Relationships: [
           {
@@ -8417,6 +8438,34 @@ export type Database = {
           media_url: string | null;
         }[];
       };
+      create_weekly_household_laundry: {
+        Args: {
+          p_acknowledged_risk: boolean;
+          p_customer_id: string;
+          p_item_description: string;
+          p_location_id: string | null;
+          p_new_location?: Json | null;
+          p_occurrences: number;
+          p_offer_id: string;
+          p_pickup_end: string;
+          p_pickup_start: string;
+          p_quantity: number;
+          p_request_key: string;
+          p_return_end: string;
+          p_return_start: string;
+        };
+        Returns: {
+          outcome:
+            | "created"
+            | "existing"
+            | "conflict"
+            | "invalid_request"
+            | "not_available"
+            | "capacity_unavailable";
+          booking_id?: string;
+          series_id?: string;
+        };
+      };
       finish_social_publication: {
         Args: {
           p_id: string;
@@ -8427,9 +8476,55 @@ export type Database = {
         };
         Returns: boolean;
       };
+      generate_due_weekly_household_laundry: {
+        Args: { p_limit?: number };
+        Returns: {
+          generated: number;
+          processed: number;
+          remaining: boolean;
+          skipped: number;
+        };
+      };
       get_social_publications_to_sync: {
         Args: { p_limit: number };
         Returns: { id: string; remote_post_id: string }[];
+      };
+      read_weekly_household_laundry: {
+        Args: { p_booking_id?: string | null; p_customer_id: string };
+        Returns: {
+          booking_id: string;
+          generated_count: number;
+          last_skip_reason: string | null;
+          next_pickup_at: string | null;
+          occurrence_count: number;
+          occurrences: {
+            booking_id: string;
+            occurrence: number;
+            pickup_start: string;
+            status: Database["public"]["Enums"]["booking_status"];
+          }[];
+          provider_name: string;
+          series_id: string;
+          skipped_count: number;
+          state: "waiting_for_first_visit" | "active" | "paused" | "finished";
+        }[];
+      };
+      read_weekly_household_laundry_booking: {
+        Args: { p_actor_id: string; p_booking_id: string };
+        Returns: {
+          item_description: string;
+          occurrence: number;
+          occurrence_count: number;
+          pickup_end: string;
+          pickup_start: string;
+          quantity: number;
+          return_end: string;
+          return_start: string;
+        } | null;
+      };
+      set_weekly_household_laundry_pause: {
+        Args: { p_customer_id: string; p_paused: boolean; p_series_id: string };
+        Returns: { outcome: "paused" | "resumed" | "not_found" | "finished" };
       };
       sync_social_publication: {
         Args: {
@@ -10405,6 +10500,34 @@ export type Database = {
       verify_phone_otp: {
         Args: { p_code: string; p_phone: string; p_user_id: string };
         Returns: Json;
+      };
+      weekly_household_laundry_account_active: {
+        Args: { p_actor_id: string };
+        Returns: boolean;
+      };
+      weekly_household_laundry_confirmed: {
+        Args: { p_booking_id: string };
+        Returns: boolean;
+      };
+      weekly_household_laundry_slot: {
+        Args: { p_initial_at: string; p_sequence: number };
+        Returns: string;
+      };
+      write_weekly_household_laundry_visit: {
+        Args: {
+          p_customer_id: string;
+          p_item_description: string;
+          p_location_id: string;
+          p_offer_id: string;
+          p_parent_booking_id: string | null;
+          p_pickup_end: string;
+          p_pickup_start: string;
+          p_quantity: number;
+          p_return_end: string;
+          p_return_start: string;
+          p_sequence: number;
+        };
+        Returns: string;
       };
     };
     Enums: {

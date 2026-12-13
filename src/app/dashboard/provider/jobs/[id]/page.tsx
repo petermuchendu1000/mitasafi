@@ -6,10 +6,15 @@ import { BookingChat } from "@/components/booking/BookingChat";
 import { DisputeStatusView } from "@/components/booking/DisputeStatus";
 import { JobPhotos } from "@/components/booking/JobPhotos";
 import { StatusTimeline } from "@/components/booking/StatusTimeline";
+import { WeeklyLaundryVisitDetails } from "@/components/booking/WeeklyLaundryVisitDetails";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
-import { DISPUTABLE_BOOKING_STATUSES, getBookingStatusConfig } from "@/lib/constants/booking";
+import {
+  DISPUTABLE_BOOKING_STATUSES,
+  getBookingStatusConfig,
+} from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
+import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import type { BookingQuote, BookingStatus } from "@/types/bookings";
 import { getDisputeForBooking } from "@/app/dashboard/bookings/[id]/dispute/actions";
@@ -186,17 +191,25 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
   }
 
   const { status, service, customer, metadata: details } = booking;
-  const disputeResult = status === "disputed" || DISPUTABLE_BOOKING_STATUSES.includes(status) ||
+  const weeklyLaundry = details?.weekly_household_laundry === true;
+  const [disputeResult, weeklyVisit] = await Promise.all([
+    status === "disputed" ||
+    DISPUTABLE_BOOKING_STATUSES.includes(status) ||
     booking.status_history?.some((event) => event.to_status === "disputed")
-    ? await getDisputeForBooking(bookingId)
-    : null;
+      ? getDisputeForBooking(bookingId)
+      : null,
+    weeklyLaundry ? readWeeklyLaundryBooking(user.id, booking.id) : null,
+  ]);
   const dispute = disputeResult?.dispute;
-  const activeDispute = dispute?.status === "open" || dispute?.status === "investigating";
+  const activeDispute =
+    dispute?.status === "open" || dispute?.status === "investigating";
   const statusConfig = getBookingStatusConfig(status);
   const current = overview[status] ?? {
     title: statusConfig.label,
     note: statusConfig.description,
   };
+  const awaitingWeeklyQuote =
+    weeklyLaundry && (status === "submitted" || status === "provider_viewed");
   const history = booking.status_history ?? [];
   const media = booking.media ?? [];
   const activeQuote = booking.quotes?.find((quote) => !quote.superseded_at);
@@ -257,24 +270,41 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
         <section className={styles.decision} aria-labelledby="job-status">
           <div className={styles.status}>
             <h2 id="job-status">{current.title}</h2>
-            <p>{current.note}</p>
+            <p>
+              {awaitingWeeklyQuote
+                ? "Send a quote for this visit so the customer can review it before you confirm."
+                : current.note}
+            </p>
           </div>
+          {weeklyVisit ? (
+            <WeeklyLaundryVisitDetails
+              visit={weeklyVisit}
+              className={styles.facts}
+            />
+          ) : weeklyLaundry ? (
+            <p className={styles.supporting} role="status">
+              Couldn’t load the requested weekly laundry details. Reload to try
+              again.
+            </p>
+          ) : null}
           <dl className={styles.facts}>
-            <div>
-              <dt>
-                {scheduled
-                  ? cancelled
-                    ? "Original visit time"
-                    : "Scheduled for"
-                  : "Preferred timing"}
-              </dt>
-              <dd>
-                {timing}
-                {visitEnd && (
-                  <span className={styles.supporting}>Ends {visitEnd}</span>
-                )}
-              </dd>
-            </div>
+            {(!weeklyLaundry || scheduled) && (
+              <div>
+                <dt>
+                  {scheduled
+                    ? cancelled
+                      ? "Original visit time"
+                      : "Scheduled for"
+                    : "Preferred timing"}
+                </dt>
+                <dd>
+                  {timing}
+                  {visitEnd && (
+                    <span className={styles.supporting}>Ends {visitEnd}</span>
+                  )}
+                </dd>
+              </div>
+            )}
             {details?.location_summary && (
               <div>
                 <dt>Location</dt>
@@ -290,20 +320,28 @@ export default async function ProviderJobDetailPage({ params }: PageProps) {
               </div>
             )}
           </dl>
-          {!activeDispute && <JobActionButtons
-            bookingId={booking.id}
-            bookingStatus={status}
-            hasActiveQuote={Boolean(activeQuote)}
-            acceptanceGate={acceptanceGate}
-            quotesUnavailable={accountStatus === "suspended"}
-          />}
+          {!activeDispute && (
+            <JobActionButtons
+              bookingId={booking.id}
+              bookingStatus={status}
+              hasActiveQuote={Boolean(activeQuote)}
+              acceptanceGate={acceptanceGate}
+              quotesUnavailable={accountStatus === "suspended"}
+              requiresAcceptedQuote={weeklyLaundry}
+            />
+          )}
         </section>
 
         <div className={styles.context}>
           {dispute ? (
-            <DisputeStatusView dispute={dispute} photos={disputeResult?.photos} />
+            <DisputeStatusView
+              dispute={dispute}
+              photos={disputeResult?.photos}
+            />
           ) : disputeResult?.error ? (
-            <p className={styles.supporting} role="status">Couldn’t load issue updates. Reload to try again.</p>
+            <p className={styles.supporting} role="status">
+              Couldn’t load issue updates. Reload to try again.
+            </p>
           ) : null}
           <section className={styles.section} aria-labelledby="job-request">
             <h2 id="job-request">Request details</h2>

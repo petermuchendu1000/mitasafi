@@ -9,9 +9,11 @@
  */
 
 import { NextRequest, NextResponse } from "next/server";
+import { weeklyLaundryRequestSchema } from "@/lib/booking/weekly-laundry";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { getCustomerBookings } from "@/lib/services/bookings";
+import { createWeeklyLaundryForCustomer } from "@/lib/services/weekly-laundry";
 import {
   catalogPublicationSelect,
   isCatalogServicePublished,
@@ -81,6 +83,7 @@ export async function GET(request: NextRequest) {
 // =============================================================================
 
 interface CreateBookingBody {
+  weeklyLaundry?: unknown;
   providerServiceId: string;
   providerId: string;
   locationId?: string;
@@ -125,11 +128,40 @@ export async function POST(request: NextRequest) {
     // ── Parse body ──
     let body: CreateBookingBody;
     try {
-      body = await request.json();
+      const input: unknown = await request.json();
+      if (typeof input !== "object" || input === null || Array.isArray(input)) {
+        return NextResponse.json(
+          { error: "Invalid booking body" },
+          { status: 400 },
+        );
+      }
+      body = input as CreateBookingBody;
     } catch {
       return NextResponse.json(
         { error: "Invalid JSON body" },
         { status: 400 }
+      );
+    }
+
+    if (Object.hasOwn(body, "weeklyLaundry")) {
+      const weekly = weeklyLaundryRequestSchema.safeParse(body.weeklyLaundry);
+      if (!weekly.success) {
+        return NextResponse.json(
+          { error: "Review the weekly laundry details." },
+          { status: 400 },
+        );
+      }
+
+      const result = await createWeeklyLaundryForCustomer(user.id, weekly.data);
+      if (!result.success) {
+        return NextResponse.json(
+          { error: result.error, ...(result.retrySafe && { retrySafe: true }) },
+          { status: result.status },
+        );
+      }
+      return NextResponse.json(
+        { success: true, bookingId: result.bookingId, seriesId: result.seriesId },
+        { status: 201 },
       );
     }
 
@@ -338,7 +370,7 @@ export async function POST(request: NextRequest) {
       ) {
         return NextResponse.json({ error: bookingErr.message }, { status: 422 });
       }
-      console.error("[API] Booking insert failed:", bookingErr);
+      console.error("[API] Booking insert failed:", bookingErr?.code);
       return NextResponse.json(
         { error: "Failed to create booking" },
         { status: 500 }
@@ -378,8 +410,8 @@ export async function POST(request: NextRequest) {
       },
       { status: 201 }
     );
-  } catch (err) {
-    console.error("[API] POST /api/services/bookings error:", err);
+  } catch {
+    console.error("[API] POST /api/services/bookings failed");
     return NextResponse.json(
       { error: "Internal server error" },
       { status: 500 }

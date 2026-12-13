@@ -1,4 +1,14 @@
 # END-TO-END JOURNEY 2: RECURRING LAUNDRY
+
+## Current weekly household flow
+
+The eligible household laundry offer supports a one-off visit and an opt-in weekly series. The customer provides one pickup and return address, a load estimate, two requested time windows in EAT, and a total of two to twelve visits. The first request and series commit together. The address and schedule help the assigned provider quote the work. Each visit has its own quote and payment approval.
+
+The worker starts generating later requests after the first quote-approved visit has been confirmed. Each date is processed once. A paused series stops future requests, and the worker skips expired dates when the series resumes. Existing visits stay available under their normal booking controls. Customers can find the series and its individual requests from Bookings.
+
+Laundryheap makes repeat ordering part of the collection flow and lets people find each order from their account. Taskrabbit lets people choose a recurring frequency during booking. MitaSafi uses an explicit weekly choice and a final review so the customer can check the scope before submitting. [Laundryheap repeat orders](https://help.laundryheap.com/en/articles/6265309-what-are-repeat-orders) · [Taskrabbit booking guide](https://support.taskrabbit.com/hc/en-gb/articles/46260422073755-How-Do-I-Hire-a-Tasker)
+
+The worked SQL below is the original design walkthrough. Use the current migration, normal booking entry and worker runbook for release acceptance. [Worker runbook](../.github/workflows/README.md#weekly-household-laundry)
 **Scenario:** Weekly laundry pickup/delivery subscription  
 **Flow Type:** Delivery (with recurring lifecycle)  
 **Status:** Schema Validation Walkthrough

@@ -44,6 +44,12 @@
   animation: appear 240ms ease-out both;
 }
 
+.headerLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 14px;
+}
+
 .inbox {
   justify-content: center;
   min-width: 44px;

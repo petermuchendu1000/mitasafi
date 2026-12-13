@@ -20,6 +20,8 @@
 // =============================================================================
 
 import { createClient } from "@/lib/supabase/server";
+import { weeklyLaundryPath, type WeeklyLaundryRequestInput } from "@/lib/booking/weekly-laundry";
+import { createWeeklyLaundryForCustomer } from "@/lib/services/weekly-laundry";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { notifyProviderNewBooking } from "@/lib/notifications/triggers";
 import {
@@ -364,4 +366,20 @@ export async function createBookingRequest(
       error: "An unexpected error occurred. Please try again.",
     };
   }
+}
+
+export async function createWeeklyLaundryRequest(input: WeeklyLaundryRequestInput) {
+  const supabase = await createClient();
+  const { data: { user }, error } = await supabase.auth.getUser();
+  if (error || !user) {
+    return { success: false as const, error: "Please sign in to request a service." };
+  }
+
+  const result = await createWeeklyLaundryForCustomer(user.id, input);
+  if (result.success) {
+    revalidatePath(weeklyLaundryPath);
+    revalidatePath("/dashboard/bookings");
+    revalidatePath("/dashboard/provider/jobs");
+  }
+  return result;
 }

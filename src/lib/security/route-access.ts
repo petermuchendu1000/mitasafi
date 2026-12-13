@@ -80,6 +80,15 @@ export function isTenantHomeRoute(pathname: string): boolean {
   return pathname === tenantHomePath || pathname.startsWith(`${tenantHomePath}/`);
 }
 
+/** Booking pages verify the signed-in account against each booking. */
+export function isCustomerBookingAccountRoute(pathname: string): boolean {
+  return (
+    pathname === '/dashboard/bookings' ||
+    pathname === '/dashboard/bookings/laundry' ||
+    /^\/dashboard\/bookings\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?:\/(?:quote|payment|dispute|review))?$/.test(pathname)
+  );
+}
+
 /** These pages check session and resource ownership without a marketplace role. */
 export function isRoleIndependentAccountRoute(pathname: string): boolean {
   return (
@@ -89,6 +98,7 @@ export function isRoleIndependentAccountRoute(pathname: string): boolean {
     pathname === propertyTeamPath ||
     pathname === propertyTeamClaimPath ||
     pathname === accountDataPath ||
+    isCustomerBookingAccountRoute(pathname) ||
     isTenantHomeRoute(pathname)
   );
 }

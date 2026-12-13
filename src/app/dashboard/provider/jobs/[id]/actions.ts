@@ -25,6 +25,7 @@ import {
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
 import { setAuditContext } from "@/lib/services/audit-context";
+import type { Json } from "@/types/database";
 
 // =============================================================================
 // TYPES
@@ -78,6 +79,7 @@ async function verifyProviderOwnership(bookingId: string): Promise<
         quoted_price: number | null;
         agreed_price: number | null;
         service_id: string;
+        metadata: Json | null;
       };
       providerName: string;
       acceptanceBlock: ActionResult | null;
@@ -103,7 +105,7 @@ async function verifyProviderOwnership(bookingId: string): Promise<
   const { data: booking, error: bookingError } = await admin
     .from("bookings")
     .select(
-      "id, customer_id, provider_id, status, quoted_price, agreed_price, service_id",
+      "id, customer_id, provider_id, status, quoted_price, agreed_price, service_id, metadata",
     )
     .eq("id", bookingId)
     .single();
@@ -175,9 +177,21 @@ export async function acceptBooking(bookingId: string): Promise<ActionResult> {
       return { success: false, error: verification.error };
     }
 
-    if (verification.acceptanceBlock) return verification.acceptanceBlock;
-
     const { userId, providerId, booking, providerName } = verification;
+    const metadata = booking.metadata;
+    if (
+      metadata &&
+      typeof metadata === "object" &&
+      !Array.isArray(metadata) &&
+      metadata.weekly_household_laundry === true
+    ) {
+      return {
+        success: false,
+        error:
+          "Send a quote for this weekly laundry visit. The customer must accept it before you can confirm.",
+      };
+    }
+    if (verification.acceptanceBlock) return verification.acceptanceBlock;
     const admin = createAdminClient();
 
     // Validate current status allows direct acceptance
