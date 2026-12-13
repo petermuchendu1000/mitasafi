@@ -23,7 +23,8 @@ import {
   notifyProviderQuoteRejected,
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
-import { setAuditContext } from "@/lib/services/audit-context";
+import { after } from "next/server";
+import { z } from "zod";
 import { acceptBookingQuote } from "@/lib/services/booking-quote-acceptance";
 
 // =============================================================================
@@ -33,6 +34,7 @@ import { acceptBookingQuote } from "@/lib/services/booking-quote-acceptance";
 interface ActionResult {
   success: boolean;
   error?: string;
+  quoteChanged?: boolean;
 }
 
 // =============================================================================
@@ -167,7 +169,12 @@ export async function acceptQuote(
 
     const admin = createAdminClient();
 
-    const decision = await acceptBookingQuote(admin, bookingId, quoteId, userId);
+    const decision = await acceptBookingQuote(
+      admin,
+      bookingId,
+      quoteId,
+      userId,
+    );
     if (!decision.success) return { success: false, error: decision.message };
 
     // ── Notify provider ──
@@ -213,6 +220,21 @@ export async function acceptQuote(
 // REJECT QUOTE
 // =============================================================================
 
+const declineResult = z.object({
+  changed: z.boolean(),
+  reason: z.string().nullable(),
+});
+const declineError = "Couldn’t decline this quote. Please try again.";
+const staleQuoteError =
+  "This quote has changed. Reload to review the latest quote.";
+const knownDeclineErrors = new Set([
+  "Booking not found.",
+  "This booking does not belong to your account.",
+  "Quote not found.",
+  "This booking cannot decline a quote in its current state.",
+  "This quote can no longer be declined.",
+]);
+
 /**
  * Customer declines a provider's quote.
  *
@@ -225,6 +247,7 @@ export async function acceptQuote(
 export async function rejectQuote(
   bookingId: string,
   quoteId: string,
+  revisionCount: number,
   reason?: string,
 ): Promise<ActionResult> {
   try {
@@ -235,117 +258,63 @@ export async function rejectQuote(
 
     const { userId, booking } = verification;
 
-    // Only allow from quote_sent status
-    if (booking.status !== "quote_sent") {
+    if (!Number.isSafeInteger(revisionCount) || revisionCount < 0) {
       return {
         success: false,
-        error: `Cannot decline a quote when booking is "${booking.status}".`,
+        error: staleQuoteError,
+        quoteChanged: true,
       };
+    }
+    if (reason !== undefined && typeof reason !== "string") {
+      return { success: false, error: declineError };
     }
 
     const admin = createAdminClient();
-
-    // Verify the quote belongs to this booking
-    const { data: quote, error: quoteError } = await admin
-      .from("booking_quotes")
-      .select("id, booking_id, provider_id, status, customer_response")
-      .eq("id", quoteId)
-      .single();
-
-    if (quoteError || !quote) {
-      return { success: false, error: "Quote not found." };
+    const { data, error } = await admin.rpc("decline_service_booking_quote", {
+      p_booking_id: bookingId,
+      p_quote_id: quoteId,
+      p_customer_id: userId,
+      p_revision_count: revisionCount,
+      p_reason: reason?.trim() || null,
+    });
+    if (error?.message === staleQuoteError) {
+      return { success: false, error: staleQuoteError, quoteChanged: true };
+    }
+    if (error && knownDeclineErrors.has(error.message)) {
+      return { success: false, error: error.message };
+    }
+    const result = declineResult.safeParse(data);
+    if (error || !result.success) {
+      console.error("[CustomerQuote] Decline operation failed.");
+      return { success: false, error: declineError };
     }
 
-    if (quote.booking_id !== bookingId) {
-      return {
-        success: false,
-        error: "Quote does not belong to this booking.",
-      };
-    }
-
-    // Set audit context
-    await setAuditContext(admin, userId, "customer");
-
-    const customerResponse =
-      quote.status === "rejected" ? quote.customer_response : reason?.trim();
-
-    // A retry can finish the booking update after the rejection was saved.
-    // A concurrently accepted quote cannot be overwritten by the decline.
-    if (quote.status !== "rejected") {
-      const { data: updatedQuote, error: quoteUpdateError } = await admin
-        .from("booking_quotes")
-        .update({
-          status: "rejected",
-          customer_response: customerResponse || null,
-          responded_at: new Date().toISOString(),
-        })
-        .eq("id", quoteId)
-        .in("status", ["sent", "viewed"])
-        .select("id")
-        .maybeSingle();
-
-      if (quoteUpdateError) {
-        console.error(
-          "[CustomerQuote] Reject quote update error:",
-          quoteUpdateError,
-        );
-        return {
-          success: false,
-          error: "Failed to decline quote. Please try again.",
-        };
-      }
-      if (!updatedQuote)
-        return { success: false, error: "This quote can no longer be declined." };
-    }
-
-    // ── Update booking status ──
-    const { data: updatedBooking, error: bookingUpdateError } = await admin
-      .from("bookings")
-      .update({
-        status: "quote_rejected",
-      })
-      .eq("id", bookingId)
-      .eq("status", "quote_sent")
-      .select("id")
-      .maybeSingle();
-
-    if (bookingUpdateError) {
-      console.error(
-        "[CustomerQuote] Reject booking update error:",
-        bookingUpdateError,
-      );
-      return {
-        success: false,
-        error: bookingUpdateError.message.includes("Invalid transition")
-          ? "This booking cannot decline a quote in its current state."
-          : "Failed to update booking. Please try again.",
-      };
-    }
-    if (!updatedBooking) {
-      return {
-        success: false,
-        error: "This booking can no longer decline a quote.",
-      };
-    }
-
-    // ── Notify provider ──
-    const customerName = await getCustomerName(admin, userId);
-    const { providerUserId, serviceName } = await getProviderAndServiceInfo(
-      admin,
-      booking.provider_id,
-      booking.service_id,
-    );
-
-    if (providerUserId) {
-      notifyProviderQuoteRejected({
-        providerUserId,
-        providerId: booking.provider_id ?? "",
-        bookingId,
-        customerName,
-        serviceName,
-        reason: customerResponse ?? undefined,
-      }).catch((err) => {
-        console.error("[CustomerQuote] Notification failed:", err);
+    const { changed, reason: savedReason } = result.data;
+    if (changed) {
+      after(async () => {
+        try {
+          const [customerName, { providerUserId, serviceName }] =
+            await Promise.all([
+              getCustomerName(admin, userId),
+              getProviderAndServiceInfo(
+                admin,
+                booking.provider_id,
+                booking.service_id,
+              ),
+            ]);
+          if (providerUserId) {
+            await notifyProviderQuoteRejected({
+              providerUserId,
+              providerId: booking.provider_id ?? "",
+              bookingId,
+              customerName,
+              serviceName,
+              reason: savedReason ?? undefined,
+            });
+          }
+        } catch {
+          console.error("[CustomerQuote] Decline notification failed.");
+        }
       });
     }
 
@@ -354,15 +323,13 @@ export async function rejectQuote(
     revalidatePath(`/dashboard/bookings/${bookingId}/quote`);
     revalidatePath(`/dashboard/bookings`);
     revalidatePath(`/dashboard/provider/jobs/${bookingId}`);
+    revalidatePath(`/dashboard/provider/jobs/${bookingId}/quote`);
     revalidatePath(`/dashboard/provider/jobs`);
     revalidatePath("/dashboard/provider/quotes");
 
     return { success: true };
-  } catch (err) {
-    console.error("[CustomerQuote] rejectQuote unexpected error:", err);
-    return {
-      success: false,
-      error: "An unexpected error occurred. Please try again.",
-    };
+  } catch {
+    console.error("[CustomerQuote] Decline operation failed.");
+    return { success: false, error: declineError };
   }
 }

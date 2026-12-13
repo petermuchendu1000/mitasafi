@@ -41,6 +41,10 @@ const amountFormat = new Intl.NumberFormat("en-KE", {
   maximumFractionDigits: 2,
 });
 
+function hasExpired(validUntil: Date | null) {
+  return validUntil !== null && validUntil.getTime() <= Date.now();
+}
+
 function getOutcome(booking: BookingStatus, quote: QuoteStatus) {
   if (booking === "confirmed") {
     return {
@@ -54,10 +58,16 @@ function getOutcome(booking: BookingStatus, quote: QuoteStatus) {
       note: "The provider still needs to confirm the booking.",
     };
   }
+  if (booking === "quote_sent" && quote === "rejected") {
+    return {
+      title: "Decline pending",
+      note: "The customer still needs to finish declining the quote.",
+    };
+  }
   if (booking === "quote_rejected" || quote === "rejected") {
     return {
       title: "Quote declined",
-      note: "The provider can respond with a revised quote.",
+      note: "The provider can send a revised quote. Check your booking for updates.",
     };
   }
   if (quote === "expired") {
@@ -91,16 +101,19 @@ export default async function CustomerQuotePage({ params }: PageProps) {
     await getActiveQuoteForBooking(bookingId);
   if (quoteError || !quote) redirect(bookingPath);
 
+  const isAwaitingCustomerResponse =
+    booking.customer_id === user.id && booking.status === "quote_sent";
   const canRespond =
-    booking.customer_id === user.id &&
-    booking.status === "quote_sent" &&
+    isAwaitingCustomerResponse &&
     (quote.status === "sent" || quote.status === "viewed");
+  const canFinishDecline =
+    isAwaitingCustomerResponse && quote.status === "rejected";
   if (canRespond && quote.status === "sent") {
     void markQuoteAsViewed(quote.id);
   }
   const validUntil = quote.valid_until ? new Date(quote.valid_until) : null;
   const hasValidDate = validUntil && Number.isFinite(validUntil.getTime());
-  const quoteExpired = Boolean(validUntil && validUntil.getTime() <= Date.now());
+  const quoteExpired = hasExpired(validUntil);
   let acceptBlocked = false;
   if (canRespond && !quoteExpired) {
     const { data: provider } = booking.provider_id
@@ -197,14 +210,16 @@ export default async function CustomerQuotePage({ params }: PageProps) {
             )}
           </section>
 
-          {canRespond ? (
+          {canRespond || canFinishDecline ? (
             <QuoteActions
               key={`${quote.id}:${quote.revision_count}`}
               bookingId={bookingId}
               quoteId={quote.id}
+              quoteRevision={quote.revision_count ?? 0}
               total={total}
               acceptBlocked={acceptBlocked}
               quoteExpired={quoteExpired}
+              declineNeedsCompletion={canFinishDecline}
             />
           ) : (
             <section
