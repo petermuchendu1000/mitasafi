@@ -3,12 +3,18 @@ import {
   teamWorkspaceHref,
 } from "@/lib/landlord/team-workspace-url";
 import {
+  customerBookingMessagesPath,
   isAdminRoute,
   isBuildingNoticeBoardRoute,
   isLeaseConversationRoute,
   propertyTeamClaimPath,
   propertyTeamPath,
 } from "@/lib/security/route-access";
+import {
+  inquiryHighlight,
+  landlordInquiryInboxHref,
+  landlordInquiryInboxPath,
+} from "@/lib/listings/inquiry-navigation";
 import { sanitizeUUID } from "@/lib/security/sanitize";
 import {
   customerServicesOverviewPath,
@@ -78,6 +84,14 @@ export function sanitizeRedirectUrl(
   // encoded as query data across sign-in and authentication callbacks.
   const [withoutFragment] = url.split("#", 1);
   const [pathname] = withoutFragment.split("?", 1);
+  if (pathname === customerBookingMessagesPath)
+    return customerBookingMessagesPath;
+  if (pathname === landlordInquiryInboxPath) {
+    const input = new URLSearchParams(withoutFragment.slice(pathname.length));
+    return landlordInquiryInboxHref(
+      inquiryHighlight(input.getAll("highlight")),
+    );
+  }
   // The invitation code belongs in the form body, with no URL parameters.
   if (pathname === propertyTeamClaimPath) return propertyTeamClaimPath;
   if (pathname === propertyTeamPath) {

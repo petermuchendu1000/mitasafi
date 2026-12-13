@@ -205,6 +205,7 @@ test.each([
   "/dashboard/searches",
   "/dashboard/notifications",
   "/dashboard/bookings/laundry",
+  "/dashboard/bookings/messages",
   "/dashboard/bookings/b7246fcd-2c9d-446e-a92d-0f25e63f1953/quote",
   "/dashboard/rent/utilities",
   "/dashboard/rent/building-notices/c721addf-2fe9-4ded-98a0-1a4c8407d991",

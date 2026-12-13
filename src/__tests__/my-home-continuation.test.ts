@@ -72,6 +72,7 @@ it.each([
   `/dashboard/landlord/leases/${lease}/messages?before=${noticeCursor}`,
   "/dashboard/bookings?tab=completed&page=2",
   "/dashboard/bookings/laundry",
+  "/dashboard/bookings/messages",
   `${booking}/quote`,
 ])("restores an explicit destination for a session already signed in at %s", async (destination) => {
   const sessionResponse = NextResponse.next();
@@ -111,6 +112,7 @@ it.each([
 it.each([
   "/dashboard/bookings?tab=completed&page=2",
   "/dashboard/bookings/laundry",
+  "/dashboard/bookings/messages",
   booking,
   `${booking}/quote`,
   `${booking}/payment`,
@@ -136,8 +138,51 @@ it.each([
 it.each([
   "/dashboard/bookings/unknown",
   "/dashboard/bookings/laundry/team",
+  "/dashboard/bookings/messages/staff",
   `${booking}/messages`,
   `${booking}/quote/history`,
 ])("keeps the role check for other booking paths such as %s", (pathname) => {
   expect(isRoleIndependentAccountRoute(pathname)).toBe(false);
+});
+
+it.each([
+  [`/dashboard/inquiries?highlight=${noticeCursor.toUpperCase()}&unrelated=drop`, `/dashboard/inquiries?highlight=${noticeCursor}`],
+  [`/dashboard/inquiries?highlight=${noticeCursor}&highlight=${noticeCursor}`, "/dashboard/inquiries?highlight="],
+  ["/dashboard/bookings/messages?thread=ignored", "/dashboard/bookings/messages"],
+])("keeps only the supported continuation from %s", async (input, expected) => {
+  const response = await proxy(new NextRequest(origin + input));
+  const login = new URL(response.headers.get("location")!);
+  expect(response.status).toBe(307);
+  expect(login.pathname).toBe("/login");
+  expect(login.searchParams.get("redirectTo")).toBe(expected);
+  expect(sanitizeRedirectUrl(expected)).toBe(expected);
+});
+
+it.each([
+  ["landlord", `/dashboard/inquiries?highlight=${noticeCursor}`],
+  ["tenant", "/dashboard"],
+])("preserves the exact inbox link for the signed-in %s only", async (role, destination) => {
+  const sessionResponse = NextResponse.next();
+  sessionResponse.cookies.set("session-test", "refreshed");
+  jest.mocked(updateSession).mockResolvedValueOnce({
+    supabaseResponse: sessionResponse,
+    user: { id: "account-fixture" },
+    supabase: {
+      from: () => ({
+        select: () => ({
+          eq: () => ({
+            eq: async () => ({
+              data: [{ role, is_verified: true }],
+              error: null,
+            }),
+          }),
+        }),
+      }),
+    },
+  } as unknown as Awaited<ReturnType<typeof updateSession>>);
+  const login = new URL("/login", origin);
+  login.searchParams.set("redirectTo", `/dashboard/inquiries?highlight=${noticeCursor}`);
+  const response = await proxy(new NextRequest(login));
+  expect(response.headers.get("location")).toBe(origin + destination);
+  expect(response.cookies.get("session-test")?.value).toBe("refreshed");
 });

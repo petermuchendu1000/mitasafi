@@ -25,6 +25,7 @@ import type { UserRole } from "@/types/db-helpers";
 import { PerformanceLogger } from "@/lib/performance/logger";
 import { accountDataHref, accountDataPath, accountDataSource } from "@/lib/account-data/options";
 import { sanitizeRedirectUrl } from "@/lib/security/url-sanitizer";
+import { landlordInquiryInboxPath } from "@/lib/listings/inquiry-navigation";
 import { isCustomerServicesView, tenantHomePath } from "@/lib/tenant/account-link";
 import {
   isPublicRoute,
@@ -192,6 +193,7 @@ export async function proxy(request: NextRequest) {
       ? accountDataHref(accountDataSource(request.nextUrl.searchParams.get("from")))
       : isAdminRoute(pathname) ||
           pathname === rentalApplicationsPath ||
+          pathname === landlordInquiryInboxPath ||
           pathname === propertyTeamPath ||
           pathname === tenantHomePath ||
           isBuildingNoticeBoardRoute(pathname) ||
@@ -316,7 +318,9 @@ export async function proxy(request: NextRequest) {
     if (
       loginDestination &&
       (destinationPath === rentalApplicationsPath ||
-        destinationPath === propertyTeamPath)
+        destinationPath === propertyTeamPath ||
+        (destinationPath === landlordInquiryInboxPath &&
+          roles.includes("landlord")))
     ) {
       perf.end("auth-route-logic", { action: "account-destination-redirect" });
       return withSession(

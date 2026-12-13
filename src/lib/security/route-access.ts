@@ -17,6 +17,7 @@ import { sanitizeUUID } from "@/lib/security/sanitize";
 export const rentalApplicationsPath = '/dashboard/applications';
 export const propertyTeamPath = '/dashboard/team';
 export const propertyTeamClaimPath = `${propertyTeamPath}/claim`;
+export const customerBookingMessagesPath = "/dashboard/bookings/messages";
 
 /** Routes requiring an authenticated session. */
 export const protectedRoutes = ['/dashboard', '/settings', '/admin'] as const;
@@ -98,6 +99,7 @@ export function isCustomerBookingAccountRoute(pathname: string): boolean {
   return (
     pathname === '/dashboard/bookings' ||
     pathname === '/dashboard/bookings/laundry' ||
+    pathname === customerBookingMessagesPath ||
     /^\/dashboard\/bookings\/[0-9a-fA-F]{8}(?:-[0-9a-fA-F]{4}){3}-[0-9a-fA-F]{12}(?:\/(?:quote|payment|dispute|review))?$/.test(pathname)
   );
 }

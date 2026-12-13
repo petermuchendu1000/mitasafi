@@ -8,6 +8,7 @@
 
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { formatInquiry, inquirySelection } from "./data";
 
 export async function GET() {
   try {
@@ -24,28 +25,9 @@ export async function GET() {
     }
 
     // Get all inquiries for landlord's listings
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: inquiries, error } = await (supabase as any)
+    const { data: inquiries, error } = await supabase
       .from("inquiries")
-      .select(`
-        id,
-        listing_id,
-        name,
-        email,
-        phone,
-        message,
-        request_viewing,
-        preferred_viewing_time,
-        preferred_viewing_day,
-        status,
-        landlord_notes,
-        source,
-        created_at,
-        listings!inner (
-          title,
-          area
-        )
-      `)
+      .select(inquirySelection)
       .eq("landlord_id", user.id)
       .order("created_at", { ascending: false });
 
@@ -57,47 +39,8 @@ export async function GET() {
       );
     }
 
-    // Transform the data to flatten listing info
-    interface RawInquiry {
-      id: string;
-      listing_id: string;
-      name: string;
-      email: string | null;
-      phone: string | null;
-      message: string | null;
-      request_viewing: boolean;
-      preferred_viewing_time: string | null;
-      preferred_viewing_day: string | null;
-      status: string;
-      landlord_notes: string | null;
-      source: string;
-      created_at: string;
-      listings: {
-        title: string;
-        area: string;
-      };
-    }
-
-    const formattedInquiries = (inquiries as RawInquiry[]).map((inq) => ({
-      id: inq.id,
-      listing_id: inq.listing_id,
-      listing_title: inq.listings?.title || "Unknown Listing",
-      listing_area: inq.listings?.area || "Unknown Area",
-      name: inq.name,
-      email: inq.email,
-      phone: inq.phone,
-      message: inq.message,
-      request_viewing: inq.request_viewing,
-      preferred_viewing_time: inq.preferred_viewing_time,
-      preferred_viewing_day: inq.preferred_viewing_day,
-      status: inq.status,
-      landlord_notes: inq.landlord_notes,
-      source: inq.source,
-      created_at: inq.created_at,
-    }));
-
     return NextResponse.json({
-      inquiries: formattedInquiries,
+      inquiries: (inquiries ?? []).map(formatInquiry),
     });
   } catch (error) {
     console.error("Landlord inquiries API error:", error);
