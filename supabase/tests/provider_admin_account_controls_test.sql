@@ -22,6 +22,7 @@ DECLARE
   previous_offer_version uuid;
   changed boolean;
   accepted_price numeric;
+  payment_reservation jsonb;
   suspended_stamp timestamptz;
   reactivated_stamp timestamptz;
   unavailable_stamp timestamptz;
@@ -442,6 +443,46 @@ BEGIN
       AND to_status = 'confirmed' AND changed_by = provider_user AND changed_by_role = 'provider')
   THEN
     RAISE EXCEPTION 'FAIL provider could not confirm while preserving the price the customer accepted';
+  END IF;
+  pass := pass + 1;
+
+  UPDATE public.bookings SET status = 'in_progress', actual_start = clock_timestamp() WHERE id = quoted_booking;
+  UPDATE public.bookings SET status = 'completed', actual_start = coalesce(actual_start, clock_timestamp()),
+    actual_end = clock_timestamp(), completed_at = clock_timestamp() WHERE id IN (quoted_booking, accepted_booking);
+  PERFORM set_config('app.current_user_id', customer_user::text, true);
+  PERFORM set_config('app.current_user_role', 'customer', true);
+
+  BEGIN
+    UPDATE public.bookings SET status = 'customer_confirmed', agreed_price = 1500 WHERE id = quoted_booking;
+    RAISE EXCEPTION 'FAIL completing a revised quote used its original price';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM <> 'Completion must preserve the accepted quote amount and currency.' THEN RAISE; END IF;
+    pass := pass + 1;
+  END;
+  BEGIN
+    UPDATE public.bookings SET status = 'customer_confirmed', agreed_price = 1650 WHERE id = accepted_booking;
+    RAISE EXCEPTION 'FAIL fixed-price completion changed its booked price';
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM !~ 'agreed_price .* does not match pricing_snapshot.total' THEN RAISE; END IF;
+    pass := pass + 1;
+  END;
+
+  UPDATE public.bookings SET status = 'customer_confirmed' WHERE id IN (quoted_booking, accepted_booking);
+  IF NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = quoted_booking AND status = 'customer_confirmed'
+      AND agreed_price = 1650 AND (pricing_snapshot->>'total')::numeric = 1500)
+    OR NOT EXISTS (SELECT 1 FROM public.bookings WHERE id = accepted_booking AND status = 'customer_confirmed'
+      AND agreed_price = 1500)
+  THEN
+    RAISE EXCEPTION 'FAIL revised or fixed-price completion changed the authoritative price';
+  END IF;
+  pass := pass + 1;
+
+  payment_reservation := public.reserve_booking_palpluss_payment(
+    quoted_booking, customer_user, 'B46789ABCDEF', gen_random_uuid(), '254700000001', gen_random_uuid()
+  );
+  IF payment_reservation->>'outcome' IS DISTINCT FROM 'reserved'
+    OR (payment_reservation->>'amount')::numeric IS DISTINCT FROM 1650 THEN
+    RAISE EXCEPTION 'FAIL the local payment reservation did not use the accepted quote price';
   END IF;
   pass := pass + 1;
 

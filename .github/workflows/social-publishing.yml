@@ -1,0 +1,41 @@
+name: Publish scheduled social posts
+
+on:
+  schedule:
+    - cron: "3,8,13,18,23,28,33,38,43,48,53,58 * * * *"
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: Check the queue or publish approved posts whose scheduled time has arrived
+        type: choice
+        default: preview
+        options: [preview, dispatch]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: social-publishing
+  cancel-in-progress: false
+
+jobs:
+  publishing:
+    if: ${{ vars.SOCIAL_PUBLISHING_CRON_ENABLED == 'true' || (github.event_name == 'workflow_dispatch' && inputs.mode == 'preview') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - name: Process the approved social publishing queue
+        env:
+          SITE_URL: ${{ secrets.SITE_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          MODE: ${{ github.event_name == 'schedule' && 'dispatch' || inputs.mode }}
+        run: |
+          set -euo pipefail
+          [[ "$SITE_URL" == https://* ]]
+          test -n "$CRON_SECRET"
+          [[ "$MODE" == preview || "$MODE" == dispatch ]]
+          result=$(curl --silent --show-error --fail --max-time 90 \
+            --request POST --header "Authorization: Bearer ${CRON_SECRET}" \
+            "${SITE_URL%/}/api/cron/social-publishing?mode=${MODE}")
+          jq -e 'type == "object" and .success == true' <<< "$result" > /dev/null
+          jq -c 'with_entries(select(.value | type == "number" or type == "boolean"))' <<< "$result"

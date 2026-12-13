@@ -6902,6 +6902,66 @@ export type Database = {
           },
         ];
       };
+      social_publication_posts: {
+        Row: {
+          id: string;
+          channel_id: string;
+          text: string;
+          media_url: string | null;
+          scheduled_at: string | null;
+          status: string;
+          error_code: string | null;
+          remote_post_id: string | null;
+          created_by: string | null;
+          approved_by: string | null;
+          approved_at: string | null;
+          claim_token: string | null;
+          claim_expires_at: string | null;
+          last_checked_at: string | null;
+          published_at: string | null;
+          created_at: string;
+          updated_at: string;
+        };
+        Insert: {
+          id?: string;
+          channel_id: string;
+          text: string;
+          media_url?: string | null;
+          scheduled_at?: string | null;
+          status?: string;
+          error_code?: string | null;
+          remote_post_id?: string | null;
+          created_by?: string | null;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          claim_token?: string | null;
+          claim_expires_at?: string | null;
+          last_checked_at?: string | null;
+          published_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Update: {
+          id?: string;
+          channel_id?: string;
+          text?: string;
+          media_url?: string | null;
+          scheduled_at?: string | null;
+          status?: string;
+          error_code?: string | null;
+          remote_post_id?: string | null;
+          created_by?: string | null;
+          approved_by?: string | null;
+          approved_at?: string | null;
+          claim_token?: string | null;
+          claim_expires_at?: string | null;
+          last_checked_at?: string | null;
+          published_at?: string | null;
+          created_at?: string;
+          updated_at?: string;
+        };
+        Relationships: [];
+      };
       social_link_clicks: {
         Row: {
           clicked_at: string;
@@ -8310,6 +8370,40 @@ export type Database = {
       };
     };
     Functions: {
+      count_due_social_publications: { Args: never; Returns: number };
+      claim_social_publications: {
+        Args: { p_limit: number };
+        Returns: {
+          id: string;
+          claim_token: string;
+          channel_id: string;
+          text: string;
+          media_url: string | null;
+        }[];
+      };
+      finish_social_publication: {
+        Args: {
+          p_id: string;
+          p_claim_token: string;
+          p_outcome: string;
+          p_remote_post_id: string | null;
+          p_error_code: string | null;
+        };
+        Returns: boolean;
+      };
+      get_social_publications_to_sync: {
+        Args: { p_limit: number };
+        Returns: { id: string; remote_post_id: string }[];
+      };
+      sync_social_publication: {
+        Args: {
+          p_id: string;
+          p_remote_post_id: string;
+          p_outcome: string;
+          p_error_code: string | null;
+        };
+        Returns: boolean;
+      };
       join_listing_waitlist: {
         Args: { p_listing_id: string; p_email: string; p_actor_id?: string };
         Returns: Json;
@@ -9260,6 +9354,18 @@ export type Database = {
           p_reference?: string | null;
           p_notes?: string | null;
           p_receipt?: string | null;
+        };
+        Returns: Json;
+      };
+      send_service_quote: {
+        Args: {
+          p_booking_id: string;
+          p_provider_user_id: string;
+          p_quoted_price: number;
+          p_breakdown: Json;
+          p_description: string | null;
+          p_validity_days: number;
+          p_allow_revision: boolean;
         };
         Returns: Json;
       };

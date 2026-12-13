@@ -563,19 +563,27 @@ export async function customerConfirmCompletion(
     const admin = createAdminClient();
     await setAuditContext(admin, userId, "customer");
 
-    const { error: updateError } = await admin
+    const { data: confirmed, error: updateError } = await admin
       .from("bookings")
       .update({ status: "customer_confirmed" })
-      .eq("id", bookingId);
+      .eq("id", bookingId)
+      .eq("customer_id", userId)
+      .eq("status", "completed")
+      .select("id")
+      .maybeSingle();
 
     if (updateError) {
-      console.error(
-        "[Lifecycle] customerConfirmCompletion error:",
-        updateError,
-      );
+      console.error("[Lifecycle] Completion confirmation failed.");
       return {
         success: false,
         error: "Failed to confirm completion. Please try again.",
+      };
+    }
+
+    if (!confirmed) {
+      return {
+        success: false,
+        error: "This booking changed. Refresh to see the latest status.",
       };
     }
 

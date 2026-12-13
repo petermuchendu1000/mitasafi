@@ -14,6 +14,7 @@ import {
   Megaphone,
   MessagesSquare,
   ScrollText,
+  Share2,
   ShieldCheck,
   SlidersHorizontal,
   Users,
@@ -56,6 +57,12 @@ const navItems = [
     label: "Announcements",
     short: "Notices",
     icon: Megaphone,
+  },
+  {
+    href: "/admin/social-posts",
+    label: "Social posts",
+    icon: Share2,
+    prefetch: false,
   },
   { href: "/admin/features", label: "Feature flags", icon: SlidersHorizontal },
   {
