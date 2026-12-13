@@ -4,7 +4,7 @@
  * Shows all inquiries/leads received by the landlord.
  * Features:
  * - List of all inquiries with status
- * - Quick actions (mark as contacted, schedule viewing)
+ * - Quick actions (mark as contacted or record a viewing arranged directly)
  * - Filter by status, listing
  * - Real-time updates via WebSocket + polling fallback
  * - Badge count for new inquiries
@@ -12,12 +12,11 @@
 
 "use client";
 
-import { useState, useEffect, useCallback, useRef } from "react";
+import { Suspense, useState, useEffect, useCallback, useRef } from "react";
 import {
   MessageSquare,
   Calendar,
   CheckCircle,
-  Clock,
   Archive,
   Mail,
   Phone,
@@ -28,13 +27,15 @@ import {
   Inbox,
   Eye,
   ChevronDown,
-  MoreHorizontal,
   RefreshCw,
   Wifi,
   WifiOff,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import Link from "next/link";
+import { useSearchParams } from "next/navigation";
+import { inquiryHighlight } from "@/lib/listings/inquiry-navigation";
+import { toE164Kenyan, whatsappLink } from "@/lib/listings/phone";
 import {
   useRealtimeInquiries,
   type RealtimeInquiry,
@@ -73,7 +74,7 @@ const STATUS_CONFIG = {
     icon: CheckCircle,
   },
   viewing_scheduled: {
-    label: "Viewing",
+    label: "Viewing arranged",
     color: "bg-purple-100 text-purple-700",
     icon: Calendar,
   },
@@ -104,6 +105,29 @@ async function loadInquiries(): Promise<Inquiry[]> {
 }
 
 export default function InquiriesPage() {
+  return (
+    <Suspense fallback={<InquiryLoading />}>
+      <InquiryInboxLocation />
+    </Suspense>
+  );
+}
+
+function InquiryLoading() {
+  return (
+    <div className="flex min-h-[400px] items-center justify-center" role="status">
+      <Loader2 aria-hidden="true" className="h-8 w-8 animate-spin text-teal-600" />
+      <span className="sr-only">Loading inquiries</span>
+    </div>
+  );
+}
+
+function InquiryInboxLocation() {
+  const params = useSearchParams();
+  const highlight = inquiryHighlight(params.getAll("highlight"));
+  return <InquiryInbox key={highlight ?? "inbox"} highlight={highlight} />;
+}
+
+function InquiryInbox({ highlight }: { highlight: string | null }) {
   const [inquiries, setInquiries] = useState<Inquiry[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -111,8 +135,15 @@ export default function InquiriesPage() {
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedInquiry, setSelectedInquiry] = useState<Inquiry | null>(null);
   const [isUpdating, setIsUpdating] = useState<string | null>(null);
-  const [lastRefresh, setLastRefresh] = useState<Date>(new Date());
+  const [updateError, setUpdateError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
+  const [linkedResult, setLinkedResult] = useState<"loading" | "unavailable" | "error" | null>(
+    highlight === null ? null : highlight ? "loading" : "unavailable",
+  );
+  const [linkedAttempt, setLinkedAttempt] = useState(0);
+  const manuallyOpened = useRef(false);
+  const inboxHeading = useRef<HTMLHeadingElement>(null);
+  const openTrigger = useRef<HTMLElement | null>(null);
 
   // Polling interval ref for cleanup
   const pollingIntervalRef = useRef<NodeJS.Timeout | null>(null);
@@ -120,8 +151,6 @@ export default function InquiriesPage() {
   // Realtime subscription for instant new inquiry notifications
   const {
     isConnected: isRealtimeConnected,
-    status: realtimeStatus,
-    newInquiriesCount,
     resetCount: resetNewInquiriesCount,
   } = useRealtimeInquiries({
     onNewInquiry: (newInquiry: RealtimeInquiry) => {
@@ -170,7 +199,6 @@ export default function InquiriesPage() {
     }
     try {
       setInquiries(await loadInquiries());
-      setLastRefresh(new Date());
       setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Failed to load inquiries");
@@ -179,6 +207,40 @@ export default function InquiriesPage() {
       setIsRefreshing(false);
     }
   }, []);
+
+  useEffect(() => {
+    if (!highlight) return;
+    const controller = new AbortController();
+
+    async function openLinkedInquiry() {
+      try {
+        const response = await fetch(`/api/landlord/inquiries/${highlight}`, {
+          cache: "no-store",
+          signal: controller.signal,
+        });
+        if (controller.signal.aborted) return;
+        if (!response.ok) {
+          setLinkedResult(response.status === 404 || response.status === 401
+            ? "unavailable"
+            : "error");
+          return;
+        }
+        const data: { inquiry?: Inquiry } = await response.json();
+        if (controller.signal.aborted) return;
+        if (data.inquiry?.id !== highlight) {
+          setLinkedResult("unavailable");
+          return;
+        }
+        if (!manuallyOpened.current) setSelectedInquiry(data.inquiry);
+        setLinkedResult(null);
+      } catch {
+        if (!controller.signal.aborted) setLinkedResult("error");
+      }
+    }
+
+    void openLinkedInquiry();
+    return () => controller.abort();
+  }, [highlight, linkedAttempt]);
 
   /**
    * The first load, owned by the effect that performs it.
@@ -210,7 +272,6 @@ export default function InquiriesPage() {
         const list = await loadInquiries();
         if (cancelled) return;
         setInquiries(list);
-        setLastRefresh(new Date());
         setError(null);
       } catch (err) {
         if (cancelled) return;
@@ -270,6 +331,7 @@ export default function InquiriesPage() {
 
   const updateStatus = async (inquiryId: string, newStatus: string) => {
     setIsUpdating(inquiryId);
+    setUpdateError(null);
     try {
       const response = await fetch(`/api/landlord/inquiries/${inquiryId}`, {
         method: "PATCH",
@@ -277,7 +339,9 @@ export default function InquiriesPage() {
         body: JSON.stringify({ status: newStatus }),
       });
 
-      if (response.ok) {
+      if (!response.ok) {
+        setUpdateError(inquiryId);
+      } else {
         setInquiries((prev) =>
           prev.map((inq) =>
             inq.id === inquiryId
@@ -285,18 +349,32 @@ export default function InquiriesPage() {
               : inq,
           ),
         );
-        if (selectedInquiry?.id === inquiryId) {
-          setSelectedInquiry((prev) =>
-            prev ? { ...prev, status: newStatus as Inquiry["status"] } : null,
-          );
-        }
+        setSelectedInquiry((prev) =>
+          prev?.id === inquiryId
+            ? { ...prev, status: newStatus as Inquiry["status"] }
+            : prev,
+        );
       }
-    } catch (err) {
-      console.error("Failed to update status:", err);
+    } catch {
+      setUpdateError(inquiryId);
     } finally {
       setIsUpdating(null);
     }
   };
+
+  function openInquiry(inquiry: Inquiry, trigger?: HTMLElement) {
+    manuallyOpened.current = true;
+    openTrigger.current = trigger ?? null;
+    setUpdateError(null);
+    setSelectedInquiry(inquiry);
+    if (inquiry.status === "new") void updateStatus(inquiry.id, "viewed");
+  }
+
+  function closeInquiry() {
+    setSelectedInquiry(null);
+    (openTrigger.current ?? inboxHeading.current)?.focus();
+    openTrigger.current = null;
+  }
 
   // Filter inquiries
   const filteredInquiries = inquiries.filter((inq) => {
@@ -324,6 +402,7 @@ export default function InquiriesPage() {
 
   const formatDate = (dateString: string) => {
     const date = new Date(dateString);
+    if (!Number.isFinite(date.getTime())) return "Date unavailable";
     const now = new Date();
     const diff = now.getTime() - date.getTime();
     const hours = Math.floor(diff / (1000 * 60 * 60));
@@ -335,16 +414,7 @@ export default function InquiriesPage() {
     return date.toLocaleDateString("en-KE", { month: "short", day: "numeric" });
   };
 
-  if (isLoading) {
-    return (
-      <div className="flex items-center justify-center min-h-[400px]">
-        <Loader2 className="w-8 h-8 animate-spin text-teal-600" />
-      </div>
-    );
-  }
-
-  if (error) {
-    return (
+  const content = isLoading ? <InquiryLoading /> : error ? (
       <div className="flex flex-col items-center justify-center min-h-[400px] text-center">
         <MessageSquare className="w-12 h-12 text-gray-400 mb-4" />
         <h3 className="text-lg font-semibold text-gray-900 mb-2">
@@ -362,15 +432,14 @@ export default function InquiriesPage() {
           Try again
         </button>
       </div>
-    );
-  }
-
-  return (
+  ) : (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8">
       {/* Header */}
       <div className="mb-8 flex items-start justify-between">
         <div>
-          <h1 className="text-2xl font-bold text-gray-900">Inquiries</h1>
+          <h1 ref={inboxHeading} tabIndex={-1} className="text-2xl font-bold text-gray-900">
+            Inquiries
+          </h1>
           <p className="text-gray-500 mt-1">
             Manage leads and tenant inquiries
           </p>
@@ -421,6 +490,30 @@ export default function InquiriesPage() {
         </div>
       </div>
 
+      {linkedResult === "loading" && (
+        <p className="mb-4 text-sm text-gray-600" role="status">
+          Opening the linked inquiry…
+        </p>
+      )}
+      {(linkedResult === "unavailable" || linkedResult === "error") && (
+        <div className="mb-4 rounded-lg border border-gray-200 bg-gray-50 p-4 text-sm text-gray-800" role="alert">
+          <p>This inquiry couldn’t be opened. You can still browse your inquiries.</p>
+          {linkedResult === "error" && (
+            <button
+              type="button"
+              className="min-h-11 font-semibold text-teal-700 underline underline-offset-4"
+              onClick={() => {
+                manuallyOpened.current = false;
+                setLinkedResult("loading");
+                setLinkedAttempt((attempt) => attempt + 1);
+              }}
+            >
+              Try inquiry link again
+            </button>
+          )}
+        </div>
+      )}
+
       {/* Stats */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4 mb-8">
         <div className="bg-white rounded-xl p-4 border border-gray-200">
@@ -435,7 +528,7 @@ export default function InquiriesPage() {
           <div className="text-2xl font-bold text-purple-700">
             {stats.viewingScheduled}
           </div>
-          <div className="text-sm text-purple-600">Viewings Scheduled</div>
+          <div className="text-sm text-purple-600">Viewings arranged</div>
         </div>
         <div className="bg-green-50 rounded-xl p-4 border border-green-200">
           <div className="text-2xl font-bold text-green-700">
@@ -469,7 +562,7 @@ export default function InquiriesPage() {
             <option value="new">New</option>
             <option value="viewed">Viewed</option>
             <option value="contacted">Contacted</option>
-            <option value="viewing_scheduled">Viewing scheduled</option>
+            <option value="viewing_scheduled">Viewing arranged</option>
             <option value="converted">Converted</option>
             <option value="archived">Archived</option>
           </select>
@@ -497,6 +590,7 @@ export default function InquiriesPage() {
           <div className="divide-y divide-gray-100">
             {filteredInquiries.map((inquiry) => {
               const StatusIcon = STATUS_CONFIG[inquiry.status].icon;
+              const whatsapp = whatsappLink(inquiry.phone);
               return (
                 <div
                   key={inquiry.id}
@@ -505,12 +599,7 @@ export default function InquiriesPage() {
                     inquiry.status === "new" && "bg-orange-50/50",
                     selectedInquiry?.id === inquiry.id && "bg-teal-50",
                   )}
-                  onClick={() => {
-                    setSelectedInquiry(inquiry);
-                    if (inquiry.status === "new") {
-                      updateStatus(inquiry.id, "viewed");
-                    }
-                  }}
+                  onClick={() => openInquiry(inquiry)}
                 >
                   <div className="flex items-start gap-4">
                     {/* Avatar */}
@@ -570,6 +659,17 @@ export default function InquiriesPage() {
                           {inquiry.preferred_viewing_time || "any time"})
                         </div>
                       )}
+                      <button
+                        type="button"
+                        aria-label={`Open inquiry from ${inquiry.name}`}
+                        className="min-h-11 rounded text-sm font-semibold text-teal-700 underline underline-offset-4"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          openInquiry(inquiry, event.currentTarget);
+                        }}
+                      >
+                        Details
+                      </button>
                     </div>
 
                     {/* Right side */}
@@ -590,9 +690,9 @@ export default function InquiriesPage() {
                             <Mail className="w-4 h-4" />
                           </a>
                         )}
-                        {inquiry.phone && (
+                        {whatsapp && (
                           <a
-                            href={`https://wa.me/254${inquiry.phone.replace(/\s/g, "")}`}
+                            href={whatsapp}
                             target="_blank"
                             rel="noopener noreferrer"
                             onClick={(e) => e.stopPropagation()}
@@ -612,16 +712,22 @@ export default function InquiriesPage() {
         </div>
       )}
 
-      {/* Detail Panel (Mobile-friendly modal or side panel) */}
+    </div>
+  );
+
+  return (
+    <>
+      {content}
       {selectedInquiry && (
         <InquiryDetailPanel
           inquiry={selectedInquiry}
-          onClose={() => setSelectedInquiry(null)}
+          onClose={closeInquiry}
           onUpdateStatus={(status) => updateStatus(selectedInquiry.id, status)}
           isUpdating={isUpdating === selectedInquiry.id}
+          updateFailed={updateError === selectedInquiry.id}
         />
       )}
-    </div>
+    </>
   );
 }
 
@@ -631,46 +737,74 @@ function InquiryDetailPanel({
   onClose,
   onUpdateStatus,
   isUpdating,
+  updateFailed,
 }: {
   inquiry: Inquiry;
   onClose: () => void;
   onUpdateStatus: (status: string) => void;
   isUpdating: boolean;
+  updateFailed: boolean;
 }) {
   const StatusIcon = STATUS_CONFIG[inquiry.status].icon;
+  const dialog = useRef<HTMLDialogElement>(null);
+  const phone = toE164Kenyan(inquiry.phone);
+  const whatsapp = whatsappLink(inquiry.phone);
+  function closeDialog() {
+    dialog.current?.close();
+    onClose();
+  }
+
+  useEffect(() => {
+    const panel = dialog.current;
+    if (!panel?.open) panel?.showModal();
+    return () => {
+      if (panel?.open) panel.close();
+    };
+  }, []);
 
   return (
-    <div className="fixed inset-0 z-50 lg:relative lg:inset-auto">
-      {/* Backdrop */}
-      <div className="fixed inset-0 bg-black/50 lg:hidden" onClick={onClose} />
-
-      {/* Panel */}
-      <div className="fixed inset-y-0 right-0 w-full max-w-md bg-white shadow-xl lg:relative lg:shadow-none lg:mt-6 lg:rounded-xl lg:border lg:border-gray-200">
+    <dialog
+      ref={dialog}
+      aria-labelledby="inquiry-detail-title"
+      className="fixed inset-y-0 right-0 left-auto m-0 h-[100dvh] max-h-[100dvh] w-full max-w-md overflow-hidden border-0 bg-white p-0 text-gray-900 shadow-xl backdrop:bg-black/50"
+      onCancel={(event) => {
+        event.preventDefault();
+        closeDialog();
+      }}
+      onClick={(event) => {
+        if (event.target === event.currentTarget && event.clientX < event.currentTarget.getBoundingClientRect().left) {
+          closeDialog();
+        }
+      }}
+    >
+      <div className="flex h-full flex-col">
         {/* Header */}
-        <div className="flex items-center justify-between p-4 border-b border-gray-200">
-          <h2 className="text-lg font-semibold text-gray-900">
-            Inquiry Details
+        <div className="flex shrink-0 items-center justify-between border-b border-gray-200 px-4 py-2">
+          <h2 id="inquiry-detail-title" className="text-lg font-semibold text-gray-900">
+            Inquiry details
           </h2>
           <button
-            onClick={onClose}
-            className="p-2 text-gray-400 hover:text-gray-600 rounded-lg"
+            type="button"
+            onClick={closeDialog}
+            aria-label="Close inquiry"
+            className="min-h-11 min-w-11 rounded-lg text-gray-600 hover:bg-gray-100"
           >
             ✕
           </button>
         </div>
 
         {/* Content */}
-        <div className="p-4 space-y-6 overflow-y-auto max-h-[calc(100vh-200px)]">
+        <div className="min-h-0 flex-1 space-y-6 overflow-y-auto overscroll-contain p-4">
           {/* Contact Info */}
           <div>
             <div className="flex items-center gap-3 mb-4">
-              <div className="w-12 h-12 rounded-full bg-teal-100 flex items-center justify-center">
+              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-teal-100">
                 <span className="text-xl font-medium text-teal-700">
                   {inquiry.name.charAt(0).toUpperCase()}
                 </span>
               </div>
               <div>
-                <h3 className="font-semibold text-gray-900">{inquiry.name}</h3>
+                <h3 className="font-semibold text-gray-900 [overflow-wrap:anywhere]">{inquiry.name}</h3>
                 <span
                   className={cn(
                     "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-medium",
@@ -687,19 +821,19 @@ function InquiryDetailPanel({
               {inquiry.email && (
                 <a
                   href={`mailto:${inquiry.email}`}
-                  className="flex items-center gap-2 text-sm text-gray-600 hover:text-teal-600"
+                  className="flex min-h-11 items-center gap-2 text-sm text-gray-700 hover:text-teal-700 [overflow-wrap:anywhere]"
                 >
                   <Mail className="w-4 h-4" />
                   {inquiry.email}
                 </a>
               )}
-              {inquiry.phone && (
+              {phone && (
                 <a
-                  href={`tel:+254${inquiry.phone.replace(/\s/g, "")}`}
-                  className="flex items-center gap-2 text-sm text-gray-600 hover:text-teal-600"
+                  href={`tel:${phone}`}
+                  className="flex min-h-11 items-center gap-2 text-sm text-gray-700 hover:text-teal-700"
                 >
                   <Phone className="w-4 h-4" />
-                  +254 {inquiry.phone}
+                  {phone}
                 </a>
               )}
             </div>
@@ -726,7 +860,7 @@ function InquiryDetailPanel({
               <h4 className="text-sm font-medium text-gray-700 mb-2">
                 Message
               </h4>
-              <p className="text-gray-600 text-sm whitespace-pre-wrap bg-gray-50 rounded-lg p-4">
+              <p className="rounded-lg bg-gray-50 p-4 text-sm whitespace-pre-wrap text-gray-700 [overflow-wrap:anywhere]">
                 {inquiry.message}
               </p>
             </div>
@@ -774,12 +908,12 @@ function InquiryDetailPanel({
                 Email
               </a>
             )}
-            {inquiry.phone && (
+            {whatsapp && (
               <a
-                href={`https://wa.me/254${inquiry.phone.replace(/\s/g, "")}?text=${encodeURIComponent(`Hi ${inquiry.name}, thank you for your interest in ${inquiry.listing_title}!`)}`}
+                href={`${whatsapp}?text=${encodeURIComponent(`Hi ${inquiry.name}, thank you for your interest in ${inquiry.listing_title}!`)}`}
                 target="_blank"
                 rel="noopener noreferrer"
-                className="flex-1 flex items-center justify-center gap-2 py-2.5 bg-green-600 text-white rounded-lg hover:bg-green-700 transition-colors"
+                className="flex min-h-11 flex-1 items-center justify-center gap-2 rounded-lg bg-green-700 py-2.5 text-white transition-colors hover:bg-green-800"
               >
                 <Phone className="w-4 h-4" />
                 WhatsApp
@@ -788,6 +922,16 @@ function InquiryDetailPanel({
           </div>
 
           {/* Status Update */}
+          {updateFailed && (
+            <p role="alert" className="text-sm text-red-700">
+              The inquiry status couldn’t be updated. Try again.
+            </p>
+          )}
+          {inquiry.status !== "viewing_scheduled" && (
+            <p id="inquiry-viewing-note" className="text-sm text-gray-600">
+              Arrange the viewing directly with the inquirer, then record it here.
+            </p>
+          )}
           <div className="flex gap-2 flex-wrap">
             {inquiry.status !== "contacted" && (
               <button
@@ -806,12 +950,13 @@ function InquiryDetailPanel({
               <button
                 onClick={() => onUpdateStatus("viewing_scheduled")}
                 disabled={isUpdating}
-                className="flex-1 py-2 px-3 text-sm border border-purple-300 text-purple-700 rounded-lg hover:bg-purple-50 disabled:opacity-50"
+                aria-describedby="inquiry-viewing-note"
+                className="min-h-11 flex-1 rounded-lg border border-purple-300 px-3 py-2 text-sm text-purple-700 hover:bg-purple-50 disabled:opacity-50"
               >
                 {isUpdating ? (
                   <Loader2 className="w-4 h-4 animate-spin mx-auto" />
                 ) : (
-                  "Schedule Viewing"
+                  "Mark viewing arranged"
                 )}
               </button>
             )}
@@ -840,6 +985,6 @@ function InquiryDetailPanel({
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 }

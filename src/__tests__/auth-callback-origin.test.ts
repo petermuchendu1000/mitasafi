@@ -140,6 +140,8 @@ describe("auth callback redirects to the public origin", () => {
     "/dashboard/searches",
     "/dashboard/team?assignment=cb55d208-9e6d-42f9-a380-f8508496fc9c&repairs=2",
     "/dashboard/team/claim",
+    "/dashboard/bookings/messages",
+    "/dashboard/inquiries?highlight=2a969e46-de4f-4630-880a-b9f581e398af",
   ])("preserves %s after a session exchange fails", async (redirectTo) => {
     const log = jest.spyOn(console, "error").mockImplementation(() => {});
     try {
