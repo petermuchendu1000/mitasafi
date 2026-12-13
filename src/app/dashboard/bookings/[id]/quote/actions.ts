@@ -25,7 +25,10 @@ import {
 import { revalidatePath } from "next/cache";
 import { after } from "next/server";
 import { z } from "zod";
-import { acceptBookingQuote } from "@/lib/services/booking-quote-acceptance";
+import {
+  acceptBookingQuote,
+  quoteChangedMessage,
+} from "@/lib/services/booking-quote-acceptance";
 
 // =============================================================================
 // TYPES
@@ -158,6 +161,7 @@ async function getProviderAndServiceInfo(
 export async function acceptQuote(
   bookingId: string,
   quoteId: string,
+  offerVersion: string,
 ): Promise<ActionResult> {
   try {
     const verification = await verifyCustomerOwnership(bookingId);
@@ -174,8 +178,15 @@ export async function acceptQuote(
       bookingId,
       quoteId,
       userId,
+      offerVersion,
     );
-    if (!decision.success) return { success: false, error: decision.message };
+    if (!decision.success) {
+      return {
+        success: false,
+        error: decision.message,
+        ...(decision.quoteChanged && { quoteChanged: true }),
+      };
+    }
 
     // ── Notify provider ──
     const customerName = await getCustomerName(admin, userId);
@@ -207,8 +218,8 @@ export async function acceptQuote(
     revalidatePath("/dashboard/provider/quotes");
 
     return { success: true };
-  } catch (err) {
-    console.error("[CustomerQuote] acceptQuote unexpected error:", err);
+  } catch {
+    console.error("[CustomerQuote] Acceptance operation failed.");
     return {
       success: false,
       error: "An unexpected error occurred. Please try again.",
@@ -225,8 +236,6 @@ const declineResult = z.object({
   reason: z.string().nullable(),
 });
 const declineError = "Couldn’t decline this quote. Please try again.";
-const staleQuoteError =
-  "This quote has changed. Reload to review the latest quote.";
 const knownDeclineErrors = new Set([
   "Booking not found.",
   "This booking does not belong to your account.",
@@ -261,7 +270,7 @@ export async function rejectQuote(
     if (!Number.isSafeInteger(revisionCount) || revisionCount < 0) {
       return {
         success: false,
-        error: staleQuoteError,
+        error: quoteChangedMessage,
         quoteChanged: true,
       };
     }
@@ -277,8 +286,8 @@ export async function rejectQuote(
       p_revision_count: revisionCount,
       p_reason: reason?.trim() || null,
     });
-    if (error?.message === staleQuoteError) {
-      return { success: false, error: staleQuoteError, quoteChanged: true };
+    if (error?.message === quoteChangedMessage) {
+      return { success: false, error: quoteChangedMessage, quoteChanged: true };
     }
     if (error && knownDeclineErrors.has(error.message)) {
       return { success: false, error: error.message };

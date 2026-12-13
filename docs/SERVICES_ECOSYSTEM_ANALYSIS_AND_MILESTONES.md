@@ -417,13 +417,15 @@ Full quote lifecycle: create → view → accept/reject → revise → supersede
 | `/api/services/categories` | GET | No | Service categories |
 | `/api/services/jobs/[id]/messages` | GET/POST | Yes | Chat messages |
 | `/api/services/jobs/[id]/quotes` | GET/POST | Yes | Quotes |
-| `/api/services/jobs/[id]/quotes/[quoteId]/accept` | POST | Yes | Accept quote |
+| `/api/services/jobs/[id]/quotes/[quoteId]/accept` | POST | Yes | Accept the reviewed quote version |
 | `/api/services/jobs/[id]/review` | GET/POST | Yes | Reviews |
 | `/api/services/jobs/[id]/media` | POST/DELETE | Yes | Photo upload/delete |
 | `/api/payments/mpesa/initiate` | POST | Yes | STK Push |
 | `/api/payments/mpesa/callback` | POST | No | Safaricom webhook |
 | `/api/payments/mpesa/query` | GET | Yes | Payment status |
 | `/api/social-click` | POST | No | Social link tracking |
+
+Quote acceptance takes a JSON body with the `offerVersion` from the quote list response. A `428` response asks the client to supply the reviewed offer version. A `409` with `code: "quote_changed"` asks the client to fetch and display the latest quote for a new decision.
 
 ### 501 Stubs (Not Implemented)
 

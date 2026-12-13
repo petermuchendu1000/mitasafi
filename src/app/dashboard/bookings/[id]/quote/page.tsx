@@ -100,6 +100,8 @@ export default async function CustomerQuotePage({ params }: PageProps) {
   const { quote, error: quoteError } =
     await getActiveQuoteForBooking(bookingId);
   if (quoteError || !quote) redirect(bookingPath);
+  const offerVersion = quote.offer_version ?? quote.id;
+  const quoteRevision = quote.revision_count ?? 0;
 
   const isAwaitingCustomerResponse =
     booking.customer_id === user.id && booking.status === "quote_sent";
@@ -161,8 +163,8 @@ export default async function CustomerQuotePage({ params }: PageProps) {
             <p className={styles.total}>{total}</p>
           </div>
           <div className={styles.quoteMeta}>
-            {quote.revision_count > 0 && (
-              <p>Revised quote · Version {quote.revision_count + 1}</p>
+            {quoteRevision > 0 && (
+              <p>Revised quote · Version {quoteRevision + 1}</p>
             )}
             {hasValidDate && (
               <p>
@@ -212,10 +214,11 @@ export default async function CustomerQuotePage({ params }: PageProps) {
 
           {canRespond || canFinishDecline ? (
             <QuoteActions
-              key={`${quote.id}:${quote.revision_count}`}
+              key={`${offerVersion}:${quoteRevision}`}
               bookingId={bookingId}
               quoteId={quote.id}
-              quoteRevision={quote.revision_count ?? 0}
+              offerVersion={offerVersion}
+              quoteRevision={quoteRevision}
               total={total}
               acceptBlocked={acceptBlocked}
               quoteExpired={quoteExpired}

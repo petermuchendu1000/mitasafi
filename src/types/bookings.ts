@@ -251,6 +251,7 @@ export interface BookingQuote {
   id: string;
   booking_id: string;
   provider_id: string;
+  offer_version: string | null;
   quoted_price: number;
   currency: string;
   breakdown: QuoteBreakdownItem[] | null;

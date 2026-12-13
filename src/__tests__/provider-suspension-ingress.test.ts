@@ -2,7 +2,10 @@
 
 import { after, NextRequest } from "next/server";
 import { revalidatePath } from "next/cache";
-import { POST as sendQuoteApi } from "@/app/api/services/jobs/[id]/quotes/route";
+import {
+  GET as listQuotesApi,
+  POST as sendQuoteApi,
+} from "@/app/api/services/jobs/[id]/quotes/route";
 import { POST as acceptQuoteApi } from "@/app/api/services/jobs/[id]/quotes/[quoteId]/accept/route";
 import { GET as getOwnProviderApi } from "@/app/api/services/providers/me/route";
 import {
@@ -16,8 +19,10 @@ import {
   notifyProviderQuoteRejected,
 } from "@/lib/notifications/triggers";
 import { getProviderById } from "@/lib/services/providers";
+import { getQuotesByBookingId } from "@/lib/services/quotes";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
+import type { BookingQuote } from "@/types/bookings";
 
 jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
@@ -26,6 +31,7 @@ jest.mock("next/server", () => ({
   after: jest.fn(),
 }));
 jest.mock("@/lib/cache/queries");
+jest.mock("@/lib/services/quotes", () => ({ getQuotesByBookingId: jest.fn() }));
 jest.mock("@/lib/notifications/triggers", () => ({
   notifyProviderQuoteAccepted: jest.fn(),
   notifyProviderQuoteRejected: jest.fn(),
@@ -39,6 +45,7 @@ const providerUserId = "10000000-0000-4000-8000-000000000003";
 const bookingId = "10000000-0000-4000-8000-000000000004";
 const quoteId = "10000000-0000-4000-8000-000000000005";
 const serviceId = "10000000-0000-4000-8000-000000000006";
+const offerVersion = "10000000-0000-4000-8000-000000000007";
 const unavailable = "This provider is currently unavailable.";
 
 function mockAuth(id: string, from = jest.fn()) {
@@ -131,12 +138,14 @@ it("applies the atomic acceptance gate to both customer ingress paths", async ()
   const { from, rpc } = mockAdmin();
   rpc.mockResolvedValue({ data: null, error: { message: unavailable } });
   const response = await acceptQuoteApi(
-    request(`/api/services/jobs/${bookingId}/quotes/${quoteId}/accept`),
+    request(`/api/services/jobs/${bookingId}/quotes/${quoteId}/accept`, {
+      offerVersion,
+    }),
     { params: Promise.resolve({ id: bookingId, quoteId }) },
   );
   expect(response.status).toBe(409);
   expect(await response.json()).toEqual({ error: unavailable });
-  await expect(acceptQuote(bookingId, quoteId)).resolves.toEqual({
+  await expect(acceptQuote(bookingId, quoteId, offerVersion)).resolves.toEqual({
     success: false,
     error: unavailable,
   });
@@ -145,6 +154,7 @@ it("applies the atomic acceptance gate to both customer ingress paths", async ()
   expect(rpc).toHaveBeenCalledWith("accept_service_booking_quote", {
     p_booking_id: bookingId,
     p_customer_id: customerId,
+    p_offer_version: offerVersion,
     p_quote_id: quoteId,
   });
   expect(notifyProviderQuoteAccepted).not.toHaveBeenCalled();
@@ -155,7 +165,7 @@ it("uses the committed quote price in the existing provider notification", async
   const { rpc } = mockAdmin();
   rpc.mockResolvedValue({ data: 2200, error: null });
   jest.mocked(notifyProviderQuoteAccepted).mockResolvedValue({ success: true });
-  await expect(acceptQuote(bookingId, quoteId)).resolves.toEqual({
+  await expect(acceptQuote(bookingId, quoteId, offerVersion)).resolves.toEqual({
     success: true,
   });
   expect(notifyProviderQuoteAccepted).toHaveBeenCalledWith({
@@ -166,6 +176,76 @@ it("uses the committed quote price in the existing provider notification", async
     serviceName: "Home cleaning",
     agreedPrice: 2200,
   });
+});
+
+it("returns the effective offer version when an authorized customer loads quotes", async () => {
+  mockAuth(customerId);
+  mockAdmin();
+  jest.mocked(getQuotesByBookingId).mockResolvedValue({
+    quotes: [
+      { id: quoteId, offer_version: offerVersion },
+      { id: bookingId, offer_version: null },
+    ] as BookingQuote[],
+    error: null,
+  });
+
+  const response = await listQuotesApi(
+    new NextRequest(
+      `https://example.test/api/services/jobs/${bookingId}/quotes`,
+    ),
+    { params: Promise.resolve({ id: bookingId }) },
+  );
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({
+    quotes: [
+      { id: quoteId, offerVersion, offer_version: offerVersion },
+      { id: bookingId, offerVersion: bookingId, offer_version: null },
+    ],
+  });
+});
+
+it("requires a reviewed version before calling the acceptance RPC in either entry point", async () => {
+  mockAuth(customerId);
+  const { rpc } = mockAdmin();
+  const response = await acceptQuoteApi(
+    request(`/api/services/jobs/${bookingId}/quotes/${quoteId}/accept`),
+    { params: Promise.resolve({ id: bookingId, quoteId }) },
+  );
+  expect(response.status).toBe(428);
+  const expectedError =
+    "This quote has changed. Reload to review the latest quote.";
+  await expect(acceptQuote(bookingId, quoteId, "")).resolves.toEqual({
+    success: false,
+    error: expectedError,
+    quoteChanged: true,
+  });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(notifyProviderQuoteAccepted).not.toHaveBeenCalled();
+});
+
+it("returns a reload signal in either entry point when the reviewed offer has changed", async () => {
+  mockAuth(customerId);
+  const { rpc } = mockAdmin();
+  const message = "This quote has changed. Reload to review the latest quote.";
+  rpc.mockResolvedValue({ data: null, error: { message } });
+
+  const response = await acceptQuoteApi(
+    request(`/api/services/jobs/${bookingId}/quotes/${quoteId}/accept`, {
+      offerVersion,
+    }),
+    { params: Promise.resolve({ id: bookingId, quoteId }) },
+  );
+  expect(response.status).toBe(409);
+  expect(await response.json()).toEqual({
+    code: "quote_changed",
+    error: message,
+  });
+  await expect(acceptQuote(bookingId, quoteId, offerVersion)).resolves.toEqual({
+    success: false,
+    error: message,
+    quoteChanged: true,
+  });
+  expect(notifyProviderQuoteAccepted).not.toHaveBeenCalled();
 });
 
 it("declines a reviewed revision even with a suspended provider and uses the saved feedback", async () => {

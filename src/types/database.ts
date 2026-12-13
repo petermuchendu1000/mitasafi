@@ -1390,6 +1390,7 @@ export type Database = {
           customer_response: string | null;
           description: string | null;
           id: string;
+          offer_version: string | null;
           provider_id: string;
           quoted_price: number;
           responded_at: string | null;
@@ -1410,6 +1411,7 @@ export type Database = {
           customer_response?: string | null;
           description?: string | null;
           id?: string;
+          offer_version?: string | null;
           provider_id: string;
           quoted_price: number;
           responded_at?: string | null;
@@ -1430,6 +1432,7 @@ export type Database = {
           customer_response?: string | null;
           description?: string | null;
           id?: string;
+          offer_version?: string | null;
           provider_id?: string;
           quoted_price?: number;
           responded_at?: string | null;
@@ -9264,6 +9267,7 @@ export type Database = {
         Args: {
           p_booking_id: string;
           p_customer_id: string;
+          p_offer_version: string;
           p_quote_id: string;
         };
         Returns: number;
