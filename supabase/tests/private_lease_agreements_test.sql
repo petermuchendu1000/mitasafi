@@ -1,5 +1,6 @@
 DO $test$
 DECLARE
+  passed int := 0;
   owner_a uuid := gen_random_uuid();
   owner_b uuid := gen_random_uuid();
   renter_a uuid := gen_random_uuid();
@@ -41,6 +42,7 @@ BEGIN
     OR has_table_privilege('service_role', 'lease_agreements_private.documents', 'SELECT') THEN
     RAISE EXCEPTION 'Lease agreement privileges are broader than the guarded RPCs.';
   END IF;
+  passed := passed + 1;
 
   IF NOT EXISTS (SELECT 1 FROM storage.buckets
     WHERE id = 'lease-agreements' AND NOT public AND file_size_limit = 8388608
@@ -51,6 +53,7 @@ BEGIN
       AND roles @> ARRAY['anon', 'authenticated']::name[]) THEN
     RAISE EXCEPTION 'Bucket is missing its private upload and object constraints.';
   END IF;
+  passed := passed + 1;
 
   INSERT INTO auth.users(id,email) VALUES
     (owner_a,'agreement-owner-a@test.invalid'), (owner_b,'agreement-owner-b@test.invalid'),
@@ -82,6 +85,7 @@ BEGIN
     OR public.share_private_lease_agreement(owner_a,historical,tenant_a,unit_a,gen_random_uuid())->>'status' IS DISTINCT FROM 'missing_upload' THEN
     RAISE EXCEPTION 'A nonowner, mismatched scope, or missing object could publish.';
   END IF;
+  passed := passed + 1;
 
   result := public.share_private_lease_agreement(owner_a,historical,tenant_a,unit_a,version_a);
   first_revision := (result->>'revision')::uuid;
@@ -89,6 +93,7 @@ BEGIN
     OR public.share_private_lease_agreement(owner_b,unrelated,tenant_b,unit_b,version_a)->>'status' IS DISTINCT FROM 'shared' THEN
     RAISE EXCEPTION 'The owner could not share their own agreement.';
   END IF;
+  passed := passed + 1;
   IF public.get_private_lease_agreement(owner_a,historical) IS DISTINCT FROM first_path
     OR public.get_private_lease_agreement(renter_a,historical) IS DISTINCT FROM first_path
     OR public.get_private_lease_agreement(owner_b,historical) IS NOT NULL
@@ -98,6 +103,7 @@ BEGIN
     OR public.get_private_lease_agreement(renter_b,unrelated) IS DISTINCT FROM other_path THEN
     RAISE EXCEPTION 'Private PDF lookup did not keep the exact current lease parties.';
   END IF;
+  passed := passed + 1;
 
   -- A permissive Storage rule must not bypass the agreement bucket's rule.
   ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
@@ -109,6 +115,7 @@ BEGIN
   IF EXISTS (SELECT 1 FROM storage.objects WHERE bucket_id = 'lease-agreements') THEN
     RAISE EXCEPTION 'Direct object reads bypassed the agreement route.';
   END IF;
+  passed := passed + 1;
   EXECUTE 'RESET ROLE';
 
   EXECUTE 'SET LOCAL ROLE service_role';
@@ -116,13 +123,16 @@ BEGIN
     OR public.list_shared_lease_agreements(renter_b,ARRAY[historical]) IS DISTINCT FROM ARRAY[]::uuid[] THEN
     RAISE EXCEPTION 'Service discovery did not return only the actor-authorized historical lease.';
   END IF;
+  passed := passed + 1;
   IF public.list_owned_lease_agreement_revisions(renter_a,ARRAY[historical]) IS DISTINCT FROM '{}'::jsonb THEN
     RAISE EXCEPTION 'Renter could read the share management revision.';
   END IF;
+  passed := passed + 1;
   IF public.list_owned_lease_agreement_revisions(owner_a,ARRAY[historical,unrelated]) IS DISTINCT FROM
     jsonb_build_object(historical::text, first_revision) THEN
     RAISE EXCEPTION 'Owner could not read only their own historical share revision.';
   END IF;
+  passed := passed + 1;
   EXECUTE 'RESET ROLE';
 
   result := public.share_private_lease_agreement(owner_a,historical,tenant_a,unit_a,version_b);
@@ -132,10 +142,12 @@ BEGIN
     OR public.get_private_lease_agreement(renter_a,historical) IS DISTINCT FROM second_path THEN
     RAISE EXCEPTION 'Replacement did not atomically pick the committed path and return only the retired object.';
   END IF;
+  passed := passed + 1;
   result := public.share_private_lease_agreement(owner_a,historical,tenant_a,unit_a,version_b);
   IF result->>'previous_path' IS NOT NULL OR (result->>'revision')::uuid IS DISTINCT FROM second_revision THEN
     RAISE EXCEPTION 'A retry returned the current object as eligible for deletion.';
   END IF;
+  passed := passed + 1;
 
   IF public.stop_private_lease_agreement(renter_a,historical,second_revision)->>'status' IS DISTINCT FROM 'not_found'
     OR public.stop_private_lease_agreement(owner_b,historical,second_revision)->>'status' IS DISTINCT FROM 'not_found'
@@ -143,26 +155,31 @@ BEGIN
     OR public.get_private_lease_agreement(renter_a,historical) IS DISTINCT FROM second_path THEN
     RAISE EXCEPTION 'A nonowner or stale Stop sharing operation changed an agreement.';
   END IF;
+  passed := passed + 1;
 
   IF public.unlink_tenant_account(owner_a, tenant_a)->>'status' IS DISTINCT FROM 'unlinked' THEN
     RAISE EXCEPTION 'The historical rental record could not be disconnected.';
   END IF;
+  passed := passed + 1;
   IF public.get_private_lease_agreement(renter_a,historical) IS NOT NULL
     OR public.list_shared_lease_agreements(renter_a,ARRAY[historical]) IS DISTINCT FROM ARRAY[]::uuid[]
     OR public.get_private_lease_agreement(owner_a,historical) IS DISTINCT FROM second_path THEN
     RAISE EXCEPTION 'Unlinking did not revoke historical renter access while preserving the owner copy.';
   END IF;
+  passed := passed + 1;
 
   result := public.stop_private_lease_agreement(owner_a,historical,second_revision);
   IF result->>'status' IS DISTINCT FROM 'stopped' OR result->>'previous_path' IS DISTINCT FROM second_path
     OR public.get_private_lease_agreement(owner_a,historical) IS NOT NULL THEN
     RAISE EXCEPTION 'The owner could not unshare the correct revision.';
   END IF;
+  passed := passed + 1;
   result := public.stop_private_lease_agreement(owner_a,historical,second_revision);
   IF result->>'status' IS DISTINCT FROM 'stopped' OR result->>'previous_path' IS NOT NULL THEN
     RAISE EXCEPTION 'Retrying Stop sharing returned a second deletion.';
   END IF;
+  passed := passed + 1;
 
-  RAISE EXCEPTION 'PASS: private lease agreements protect file storage, lease scope, historical access, replacement, and revocation';
+  RAISE EXCEPTION 'PRIVATE_LEASE_AGREEMENTS_RESULT pass=% fail=0', passed;
 END;
 $test$;
