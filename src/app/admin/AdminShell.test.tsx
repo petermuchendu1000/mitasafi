@@ -1,4 +1,4 @@
-import { render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { AdminShell } from "./AdminShell";
@@ -14,6 +14,38 @@ jest.mock("next/link", () => ({
 }));
 
 const reviewPath = "/admin/deposit-refund-evidence";
+const desktopMedia = new EventTarget();
+
+beforeAll(() => {
+  Object.defineProperty(window, "matchMedia", {
+    configurable: true,
+    value: jest.fn(() => desktopMedia),
+  });
+  Object.defineProperties(HTMLDialogElement.prototype, {
+    showModal: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.setAttribute("open", "");
+      },
+    },
+    close: {
+      configurable: true,
+      value(this: HTMLDialogElement) {
+        this.removeAttribute("open");
+        this.dispatchEvent(new Event("close"));
+      },
+    },
+  });
+});
+
+function shell(pathname = "/admin") {
+  jest.mocked(usePathname).mockReturnValue(pathname);
+  return (
+    <AdminShell adminName="Workspace Admin" adminEmail="admin@example.test">
+      <h1>Admin page</h1>
+    </AdminShell>
+  );
+}
 
 it("links to the social publishing queue and marks nested editor routes", () => {
   jest.mocked(usePathname).mockReturnValue("/admin/social-posts/new");
@@ -50,9 +82,10 @@ it.each([
     const nav = within(screen.getByRole("navigation", { name: "Admin" }));
     const review = nav.getByRole("link", { name: /Deposit refund review/ });
     expect(review).toHaveAttribute("href", reviewPath);
-    expect(nav.getByRole("link", { name: "Payouts" }).nextElementSibling).toBe(
-      review,
-    );
+    const finance = within(review.closest("ul")!);
+    expect(
+      finance.getAllByRole("link").map((link) => link.textContent),
+    ).toEqual(["Payments", "Payouts", "Deposit refund review"]);
     expect(review.getAttribute("aria-current")).toBe(current);
     expect(jest.mocked(Link).mock.calls.map(([props]) => props)).toContainEqual(
       expect.objectContaining({ href: reviewPath, prefetch: false }),
@@ -87,4 +120,96 @@ it.each([
   expect(jest.mocked(Link).mock.calls.map(([props]) => props)).toContainEqual(
     expect.objectContaining({ href: "/admin/users", prefetch: false }),
   );
+});
+
+it("provides a skip target, account controls and a breadcrumb for the active admin area", () => {
+  render(shell("/admin/users/synthetic-account"));
+  const skip = screen.getByRole("link", { name: "Skip to content" });
+  const main = screen.getByRole("main");
+  expect(skip).toHaveAttribute("href", `#${main.id}`);
+  expect(main).toHaveAttribute("tabindex", "-1");
+  const breadcrumb = within(
+    screen.getByRole("navigation", { name: "Breadcrumb" }),
+  );
+  expect(breadcrumb.getByRole("link", { name: "Admin" })).toHaveAttribute(
+    "href",
+    "/admin",
+  );
+  expect(breadcrumb.getByText("Users")).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  const utility = within(screen.getByRole("banner"));
+  expect(utility.getByText("admin@example.test")).toBeVisible();
+  expect(utility.getByRole("link", { name: "Sign out" })).toHaveAttribute(
+    "href",
+    "/auth/signout",
+  );
+});
+
+it("opens a labelled navigation dialog with every destination and restores focus on Escape or Close", () => {
+  render(shell("/admin/social-posts/new"));
+  const open = screen.getByRole("button", { name: "Open admin navigation" });
+  const desktop = within(screen.getByRole("navigation", { name: "Admin" }));
+  const hrefs = desktop
+    .getAllByRole("link")
+    .map((link) => link.getAttribute("href"));
+  expect(hrefs).toHaveLength(17);
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(screen.queryByRole("dialog")).toBeNull();
+
+  fireEvent.click(open);
+  const dialog = screen.getByRole("dialog", { name: "Admin navigation" });
+  expect(open).toHaveAttribute("aria-expanded", "true");
+  expect(open).toHaveAttribute("aria-controls", dialog.id);
+  const drawer = within(dialog);
+  const mobile = within(drawer.getByRole("navigation", { name: "Admin" }));
+  expect(
+    mobile.getAllByRole("link").map((link) => link.getAttribute("href")),
+  ).toEqual(hrefs);
+  expect(mobile.getByRole("link", { name: "Social posts" })).toHaveAttribute(
+    "aria-current",
+    "location",
+  );
+  expect(drawer.getByRole("link", { name: "Sign out" })).toHaveAttribute(
+    "href",
+    "/auth/signout",
+  );
+  const close = drawer.getByRole("button", { name: "Close admin navigation" });
+  expect(close).toHaveFocus();
+
+  fireEvent(dialog, new Event("cancel", { cancelable: true }));
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(open).toHaveAttribute("aria-expanded", "false");
+  expect(open).toHaveFocus();
+
+  fireEvent.click(open);
+  fireEvent.click(close);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(open).toHaveFocus();
+});
+
+it("moves focus to the main workspace on mobile navigation or a desktop resize", () => {
+  render(shell());
+  const open = screen.getByRole("button", { name: "Open admin navigation" });
+  const main = screen.getByRole("main");
+  fireEvent.click(open);
+  const users = within(screen.getByRole("dialog")).getByRole("link", {
+    name: "Users",
+  });
+  users.addEventListener("click", (event) => event.preventDefault(), {
+    once: true,
+  });
+  fireEvent.click(users);
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(main).toHaveFocus();
+
+  fireEvent.click(open);
+  act(() =>
+    desktopMedia.dispatchEvent(
+      Object.assign(new Event("change"), { matches: true }),
+    ),
+  );
+  expect(screen.queryByRole("dialog")).toBeNull();
+  expect(main).toHaveFocus();
 });

@@ -159,7 +159,9 @@ export async function getVerificationQueue(
       return failed;
     }
 
-    const total = count ?? 0;
+    if (count === null) return failed;
+
+    const total = count;
     const pagination = { total, totalPages: Math.ceil(total / pageSize) };
     if (!reviews?.length) return { data: [], pagination };
 
