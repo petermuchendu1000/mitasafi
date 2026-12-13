@@ -20,6 +20,8 @@ DECLARE
   transaction_two uuid := gen_random_uuid();
   observed_at constant timestamptz := statement_timestamp();
   today constant date := (observed_at AT TIME ZONE 'Africa/Nairobi')::date;
+  nairobi_midnight constant timestamptz := today::timestamp AT TIME ZONE 'Africa/Nairobi';
+  paid_after_midnight constant timestamptz := nairobi_midnight + interval '5 seconds';
   period_start_date constant date := date_trunc('month', today::timestamp)::date;
   period_year_value constant integer := EXTRACT(YEAR FROM today);
   period_month_value constant integer := EXTRACT(MONTH FROM today);
@@ -129,9 +131,31 @@ BEGIN
   END;
   passed := passed + 1;
 
+  UPDATE public.tenant_rent_payment_attempts SET created_at = nairobi_midnight - interval '2 minutes'
+  WHERE id = first_attempt;
+  SET LOCAL ROLE service_role;
+  verdict := public.apply_tenant_rent_payment(transaction_one,first_reference,'PENDING',2500.20,'KES',
+    NULL,nairobi_midnight - interval '1 second',channel);
+  IF verdict->>'status' IS DISTINCT FROM 'pending' THEN
+    RAISE EXCEPTION 'The prior-day pending evidence did not bind the attempt: %', verdict;
+  END IF;
+  verdict := public.apply_tenant_rent_payment(transaction_one,first_reference,'SUCCESS',2500.20,'KES',
+    first_receipt,NULL,channel);
+  IF verdict->>'outcome' IS DISTINCT FROM 'missing_evidence'
+    OR verdict->>'status' IS DISTINCT FROM 'review'
+    OR verdict->>'review_reason' IS DISTINCT FROM 'missing_evidence'
+    OR public.get_tenant_rent_payment_receipt(renter_id,first_attempt) IS NOT NULL
+    OR EXISTS (SELECT 1 FROM public.payments WHERE lease_id = lease_fixture)
+    OR EXISTS (SELECT 1 FROM public.tenant_rent_payment_events WHERE attempt_id = first_attempt)
+    OR public.claim_tenant_rent_payment_poll(renter_id,lease_fixture)->>'outcome' IS DISTINCT FROM 'claimed'
+  THEN RAISE EXCEPTION 'Undated success did not stay eligible for recovery in review without a ledger write: %', verdict;
+  END IF;
+  RESET ROLE;
+  passed := passed + 1;
+
   SET LOCAL ROLE service_role;
   verdict := public.apply_tenant_rent_payment(transaction_one,first_reference,'SUCCESS',2500.20,'KES',
-    first_receipt,observed_at,channel);
+    first_receipt,paid_after_midnight,channel);
   document := public.get_tenant_rent_payment_receipt(renter_id,first_attempt);
   IF verdict->>'outcome' IS DISTINCT FROM 'posted' OR document->>'receipt' IS DISTINCT FROM first_receipt
     OR document->>'paid_on' IS DISTINCT FROM today::text OR document->>'bill_id' IS DISTINCT FROM bill::text
@@ -141,7 +165,9 @@ BEGIN
     OR public.get_tenant_rent_payment_receipt(foreign_owner,first_attempt) IS NOT NULL
     OR public.get_tenant_rent_payment_receipt(foreign_renter,first_attempt) IS NOT NULL
     OR public.apply_tenant_rent_payment(transaction_one,first_reference,'SUCCESS',2500.20,'KES',
-      first_receipt,observed_at,channel)->>'outcome' IS DISTINCT FROM 'already_paid'
+      first_receipt,paid_after_midnight,channel)->>'outcome' IS DISTINCT FROM 'already_paid'
+    OR NOT EXISTS (SELECT 1 FROM public.payments WHERE lease_id = lease_fixture AND mpesa_receipt = first_receipt
+      AND payment_date = today AND confirmed_at = paid_after_midnight)
     OR (SELECT count(*) FROM public.tenant_rent_receipts WHERE attempt_id = first_attempt) <> 1
     OR (SELECT count(*) FROM public.tenant_rent_payment_events WHERE attempt_id = first_attempt AND event_type = 'payment.confirmed') <> 1 THEN
     RAISE EXCEPTION 'The verified receipt and intent did not settle privately and exactly once: %, %', verdict, document;

@@ -80,11 +80,12 @@ export async function processPalplussDelivery(
   const prefix = recorded.reference?.[0] as
     | keyof typeof recordCollection
     | undefined;
+  const isLeasePayment = prefix === "R" || prefix === "U" || prefix === "D";
   const transaction = {
     ...recorded,
     updatedAt:
       recorded.updatedAt ??
-      ((prefix === "U" || prefix === "D") && recorded.status !== signed.status
+      (isLeasePayment && recorded.status !== signed.status
         ? null
         : signed.updatedAt),
   };

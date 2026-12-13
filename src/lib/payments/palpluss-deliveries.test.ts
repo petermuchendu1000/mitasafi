@@ -74,12 +74,21 @@ beforeEach(() => {
   abortSignal.mockResolvedValue({ error: null });
 });
 
-test("an authoritative success can use the receipt saved from the signed callback", async () => {
+test("an authoritative rent success can use the receipt and time from a signed success", async () => {
+  jest.mocked(getPalplussTransaction).mockResolvedValueOnce({
+    ...event,
+    receipt: null,
+    updatedAt: null,
+  });
   expect(await processPalplussDelivery(config, "msg_fixture", event)).toBe(
     true,
   );
   expect(applyRentPalplussTransaction).toHaveBeenCalledWith(
-    expect.objectContaining({ id: event.id, amount: event.amount }),
+    expect.objectContaining({
+      id: event.id,
+      amount: event.amount,
+      updatedAt: event.updatedAt,
+    }),
     event.receipt,
   );
   expect(applyBookingPalplussTransaction).not.toHaveBeenCalled();
@@ -88,6 +97,50 @@ test("an authoritative success can use the receipt saved from the signed callbac
     evidence: null,
   });
   expect(eq).toHaveBeenCalledWith("id", "msg_fixture");
+});
+
+test("an earlier rent event cannot backdate a success across Nairobi midnight", async () => {
+  const pendingBeforeMidnight: PalplussStkTransaction = {
+    ...event,
+    status: "PENDING",
+    receipt: null,
+    updatedAt: "2026-12-07T20:59:59Z",
+  };
+  const verifiedAfterMidnight = "2026-12-07T21:00:05Z";
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValueOnce({ ...event, updatedAt: null });
+  jest.mocked(applyRentPalplussTransaction).mockImplementation(
+    async (transaction) => (transaction.updatedAt ? "posted" : "missing_evidence"),
+  );
+
+  const deliveryId = "msg_rent_midnight";
+  expect(
+    await processPalplussDelivery(config, deliveryId, pendingBeforeMidnight),
+  ).toBe(false);
+  expect(applyRentPalplussTransaction).toHaveBeenNthCalledWith(
+    1,
+    expect.objectContaining({ status: "SUCCESS", updatedAt: null }),
+    null,
+  );
+  expect(update).not.toHaveBeenCalled();
+
+  jest
+    .mocked(getPalplussTransaction)
+    .mockResolvedValueOnce({ ...event, updatedAt: verifiedAfterMidnight });
+  expect(
+    await processPalplussDelivery(config, deliveryId, pendingBeforeMidnight),
+  ).toBe(true);
+  expect(applyRentPalplussTransaction).toHaveBeenNthCalledWith(
+    2,
+    expect.objectContaining({
+      status: "SUCCESS",
+      updatedAt: verifiedAfterMidnight,
+    }),
+    null,
+  );
+  expect(update).toHaveBeenCalledTimes(1);
+  expect(eq).toHaveBeenCalledWith("id", deliveryId);
 });
 
 test("keeps the delivery for recovery when the authoritative state is still pending", async () => {
