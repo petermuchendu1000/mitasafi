@@ -27,7 +27,7 @@ const account = {
   id: accountId,
   name: "Ada",
   email: null,
-  phone: "+254700000000",
+  phone: "+12025550156",
   created_at: version,
   status: "active",
   categories: ["renter", "staff", "provider"],

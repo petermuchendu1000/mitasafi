@@ -28,7 +28,7 @@ const user = {
   id: accountId,
   name: "Synthetic Account",
   email: "account@example.test",
-  phone: "+254700000000",
+  phone: "+12025550156",
   createdAt: timestamp,
   status: "active",
   categories: ["customer", "renter", "landlord", "provider", "staff"],

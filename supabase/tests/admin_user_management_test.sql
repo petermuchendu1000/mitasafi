@@ -89,8 +89,8 @@ BEGIN
     VALUES (tenant_id, owner_user, linked_user, 'Linked renter', '+254711825911');
   INSERT INTO public.leases (unit_id, tenant_id, landlord_id, start_date, end_date, monthly_rent, status)
     VALUES (unit_id, tenant_id, owner_user, current_date - 20, current_date + 40, 12000, 'active');
-  INSERT INTO public.property_staff (landlord_id, full_name, phone)
-    VALUES (owner_user, 'Linked team member', '+254711825911');
+  INSERT INTO public.property_staff (landlord_id, full_name, phone, email)
+    VALUES (owner_user, 'Linked team member', '+254711825911', fixture_prefix || '-staff@test.invalid');
 
   SET LOCAL ROLE service_role;
   IF public.admin_list_users(former_admin, '', 'all', 'all', 1)->>'outcome' IS DISTINCT FROM 'unavailable'
@@ -147,13 +147,16 @@ BEGIN
   IF public.admin_note_user(acting_admin, acting_admin, 'Own operator note')->>'outcome' IS DISTINCT FROM 'ok'
     OR public.admin_note_user(acting_admin, former_admin, 'Other operator note')->>'outcome' IS DISTINCT FROM 'ok'
     OR public.admin_note_user(acting_admin, auth_only_user, E' \tFirst line\nSecond line\t ')->>'outcome' IS DISTINCT FROM 'ok'
-    OR public.admin_note_user(acting_admin, roleless_user, 'Bad' || chr(127))->>'outcome' IS DISTINCT FROM 'invalid'
+  THEN RAISE EXCEPTION 'A current operator cannot record notes for a live account'; END IF;
+  IF public.admin_note_user(acting_admin, roleless_user, 'Bad' || chr(127))->>'outcome' IS DISTINCT FROM 'invalid'
     OR public.admin_note_user(acting_admin, roleless_user, repeat('x', 501))->>'outcome' IS DISTINCT FROM 'invalid'
-    OR public.admin_note_user(acting_admin, erased_user, 'Rejected note')->>'outcome' IS DISTINCT FROM 'unavailable'
+  THEN RAISE EXCEPTION 'Case notes accepted disallowed characters or length'; END IF;
+  IF public.admin_note_user(acting_admin, erased_user, 'Rejected note')->>'outcome' IS DISTINCT FROM 'unavailable'
     OR public.admin_note_user(acting_admin, pending_user, 'Rejected note')->>'outcome' IS DISTINCT FROM 'unavailable'
-    OR public.admin_get_user(acting_admin, auth_only_user)->'user'->'history'->0->>'note'
+  THEN RAISE EXCEPTION 'Case notes accepted a protected privacy state'; END IF;
+  IF public.admin_get_user(acting_admin, auth_only_user)->'user'->'history'->0->>'note'
       IS DISTINCT FROM E'First line\nSecond line'
-  THEN RAISE EXCEPTION 'Notes fail authority, privacy, trimming or validation checks'; END IF;
+  THEN RAISE EXCEPTION 'Case note text was not trimmed and preserved'; END IF;
   pass := pass + 1;
 
   IF public.admin_manage_user_sign_in(former_admin, roleless_user, 'block', 1, NULL, 'Denied')->>'outcome' IS DISTINCT FROM 'unavailable'
