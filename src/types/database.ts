@@ -9268,6 +9268,16 @@ export type Database = {
         };
         Returns: number;
       };
+      decline_service_booking_quote: {
+        Args: {
+          p_booking_id: string;
+          p_quote_id: string;
+          p_customer_id: string;
+          p_revision_count: number;
+          p_reason: string | null;
+        };
+        Returns: Json;
+      };
       decide_service_review_report: {
         Args: {
           p_action: string;

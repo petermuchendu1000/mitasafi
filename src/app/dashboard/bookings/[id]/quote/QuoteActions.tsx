@@ -9,29 +9,50 @@ import styles from "./quote-review.module.css";
 interface QuoteActionsProps {
   bookingId: string;
   quoteId: string;
+  quoteRevision: number;
   total: string;
   acceptBlocked?: boolean;
   quoteExpired?: boolean;
+  declineNeedsCompletion?: boolean;
 }
 
 export function QuoteActions({
   bookingId,
   quoteId,
+  quoteRevision,
   total,
   acceptBlocked = false,
   quoteExpired = false,
+  declineNeedsCompletion = false,
 }: QuoteActionsProps) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
   const [decision, setDecision] = useState<"accept" | "decline" | null>(null);
   const [reason, setReason] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [quoteChanged, setQuoteChanged] = useState(false);
   const [submitted, setSubmitted] = useState(false);
   const heading = useRef<HTMLHeadingElement>(null);
   const acceptButton = useRef<HTMLButtonElement>(null);
   const declineButton = useRef<HTMLButtonElement>(null);
+  const responseButton = useRef<HTMLButtonElement>(null);
   const previousDecision = useRef<typeof decision>(null);
   const canAccept = !acceptBlocked && !quoteExpired;
+  const responseDecision = declineNeedsCompletion ? "decline" : decision;
+  const isAccepting = responseDecision === "accept";
+  const confirmationLabel = declineNeedsCompletion
+    ? "Finish decline"
+    : isAccepting
+      ? "Confirm acceptance"
+      : "Confirm decline";
+  let responseLabel = confirmationLabel;
+  if (isPending) {
+    responseLabel = quoteChanged ? "Reloading…" : "Saving…";
+  } else if (quoteChanged) {
+    responseLabel = "Reload quote";
+  } else if (submitted) {
+    responseLabel = isAccepting ? "Response saved" : "Quote declined";
+  }
 
   useEffect(() => {
     if (decision) {
@@ -45,26 +66,40 @@ export function QuoteActions({
     previousDecision.current = decision;
   }, [decision]);
 
+  useEffect(() => {
+    if (quoteChanged && !isPending) responseButton.current?.focus();
+  }, [isPending, quoteChanged]);
+
+  function reloadQuote() {
+    startTransition(() => router.refresh());
+  }
+
   function saveResponse() {
     if (
-      !decision ||
+      !responseDecision ||
       submitted ||
       isPending ||
-      (decision === "accept" && !canAccept)
+      quoteChanged ||
+      (isAccepting && !canAccept)
     )
       return;
 
     setError(null);
     startTransition(async () => {
       try {
-        const result =
-          decision === "accept"
-            ? await acceptQuote(bookingId, quoteId)
-            : await rejectQuote(bookingId, quoteId, reason.trim());
+        const result = isAccepting
+          ? await acceptQuote(bookingId, quoteId)
+          : await rejectQuote(
+              bookingId,
+              quoteId,
+              quoteRevision,
+              declineNeedsCompletion ? undefined : reason.trim(),
+            );
         if (!result.success) {
           setError(
             result.error || "Couldn’t save your response. Please try again.",
           );
+          setQuoteChanged(result.quoteChanged === true);
           return;
         }
         setSubmitted(true);
@@ -77,7 +112,10 @@ export function QuoteActions({
 
   return (
     <section className={styles.response} aria-labelledby="quote-response">
-      {decision && (decision !== "accept" || canAccept) ? (
+      <div className="sr-only" role="status">
+        {isPending || submitted ? responseLabel : ""}
+      </div>
+      {responseDecision && (!isAccepting || canAccept) ? (
         <form
           onSubmit={(event) => {
             event.preventDefault();
@@ -85,56 +123,59 @@ export function QuoteActions({
           }}
         >
           <h2 id="quote-response" ref={heading} tabIndex={-1}>
-            {decision === "accept"
-              ? "Accept this quote?"
-              : "Decline this quote?"}
+            {declineNeedsCompletion
+              ? "Finish declining this quote"
+              : isAccepting
+                ? "Accept this quote?"
+                : "Decline this quote?"}
           </h2>
-          <p>
-            {decision === "accept"
-              ? `You’ll agree to the quoted price of ${total}. The provider still needs to confirm the booking.`
-              : "You can share a reason to help the provider revise their quote."}
+          <p id="quote-response-details">
+            {declineNeedsCompletion
+              ? "Any reason you shared is already saved. Finish the decline so the provider can send a revised quote."
+              : isAccepting
+                ? `You’ll agree to the quoted price of ${total}. The provider still needs to confirm the booking.`
+                : "The provider can read any reason you share and use it to revise their quote."}
           </p>
-          {decision === "decline" && (
+          {responseDecision === "decline" && !declineNeedsCompletion && (
             <label className={styles.field}>
               Reason (optional)
               <textarea
                 value={reason}
                 onChange={(event) => setReason(event.target.value)}
                 rows={3}
-                disabled={isPending || submitted}
+                aria-describedby="quote-response-details"
+                disabled={isPending || submitted || quoteChanged}
               />
             </label>
           )}
           <div className={styles.actions}>
             <button
-              type="submit"
+              type={quoteChanged ? "button" : "submit"}
+              ref={responseButton}
+              onClick={quoteChanged ? reloadQuote : undefined}
               className={
-                decision === "accept"
+                isAccepting || quoteChanged
                   ? `action-primary ${styles.button}`
                   : styles.dangerButton
               }
               disabled={isPending || submitted}
             >
-              {submitted
-                ? "Response saved"
-                : isPending
-                  ? "Saving…"
-                  : decision === "accept"
-                    ? "Confirm acceptance"
-                    : "Confirm decline"}
+              {responseLabel}
             </button>
-            <button
-              type="button"
-              className={styles.secondaryButton}
-              disabled={isPending || submitted}
-              onClick={() => {
-                setDecision(null);
-                setReason("");
-                setError(null);
-              }}
-            >
-              Go back
-            </button>
+            {!declineNeedsCompletion && !quoteChanged && (
+              <button
+                type="button"
+                className={styles.secondaryButton}
+                disabled={isPending || submitted}
+                onClick={() => {
+                  setDecision(null);
+                  setReason("");
+                  setError(null);
+                }}
+              >
+                Go back
+              </button>
+            )}
           </div>
           {error && (
             <p className={styles.error} role="alert">

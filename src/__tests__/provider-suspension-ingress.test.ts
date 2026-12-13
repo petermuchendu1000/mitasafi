@@ -1,6 +1,7 @@
 /** @jest-environment node */
 
-import { NextRequest } from "next/server";
+import { after, NextRequest } from "next/server";
+import { revalidatePath } from "next/cache";
 import { POST as sendQuoteApi } from "@/app/api/services/jobs/[id]/quotes/route";
 import { POST as acceptQuoteApi } from "@/app/api/services/jobs/[id]/quotes/[quoteId]/accept/route";
 import { GET as getOwnProviderApi } from "@/app/api/services/providers/me/route";
@@ -20,6 +21,10 @@ import { createClient } from "@/lib/supabase/server";
 
 jest.mock("server-only", () => ({}), { virtual: true });
 jest.mock("next/cache", () => ({ revalidatePath: jest.fn() }));
+jest.mock("next/server", () => ({
+  ...jest.requireActual("next/server"),
+  after: jest.fn(),
+}));
 jest.mock("@/lib/cache/queries");
 jest.mock("@/lib/notifications/triggers", () => ({
   notifyProviderQuoteAccepted: jest.fn(),
@@ -53,16 +58,6 @@ function row(data: object | null, error: object | null = null) {
     eq: jest.fn().mockReturnThis(),
     single: jest.fn().mockResolvedValue({ data, error }),
   };
-}
-
-function mutation(data: object | null) {
-  const result = {
-    eq: jest.fn().mockReturnThis(),
-    in: jest.fn().mockReturnThis(),
-    select: jest.fn().mockReturnThis(),
-    maybeSingle: jest.fn().mockResolvedValue({ data, error: null }),
-  };
-  return { ...result, update: jest.fn().mockReturnValue(result) };
 }
 
 function mockAdmin(status = "quote_sent") {
@@ -173,44 +168,96 @@ it("uses the committed quote price in the existing provider notification", async
   });
 });
 
-it.each([
-  [false, { success: false, error: "This quote can no longer be declined." }],
-  [true, { success: true }],
-] as const)(
-  "declines only a still-open quote even while a provider is suspended (%s)",
-  async (quoteChanged, expected) => {
-    mockAuth(customerId);
-    const { from } = mockAdmin();
-    const defaultFrom = from.getMockImplementation()!;
-    const booking = mutation({ id: bookingId });
-    const quote = mutation(quoteChanged ? { id: quoteId } : null);
-    from.mockImplementation((table) => {
-      if (table === "bookings")
-        return { ...(defaultFrom(table) as object), update: booking.update };
-      if (table === "booking_quotes") {
-        return {
-          ...row({ id: quoteId, booking_id: bookingId, status: "sent" }),
-          update: quote.update,
-        };
-      }
-      return defaultFrom(table);
-    });
-    jest
-      .mocked(notifyProviderQuoteRejected)
-      .mockResolvedValue({ success: true });
-    await expect(
-      rejectQuote(bookingId, quoteId, "Example decline"),
-    ).resolves.toEqual(expected);
-    expect(quote.in).toHaveBeenCalledWith("status", ["sent", "viewed"]);
-    if (quoteChanged) {
-      expect(booking.eq).toHaveBeenCalledWith("status", "quote_sent");
-      expect(notifyProviderQuoteRejected).toHaveBeenCalled();
-    } else {
-      expect(booking.update).not.toHaveBeenCalled();
-      expect(notifyProviderQuoteRejected).not.toHaveBeenCalled();
-    }
-  },
-);
+it("declines a reviewed revision even with a suspended provider and uses the saved feedback", async () => {
+  mockAuth(customerId);
+  const { from, rpc } = mockAdmin();
+  rpc.mockResolvedValue({
+    data: { changed: true, reason: "Existing feedback" },
+    error: null,
+  });
+  jest.mocked(notifyProviderQuoteRejected).mockResolvedValue({ success: true });
+
+  await expect(
+    rejectQuote(bookingId, quoteId, 2, "  New feedback  "),
+  ).resolves.toEqual({
+    success: true,
+  });
+  expect(rpc).toHaveBeenCalledWith("decline_service_booking_quote", {
+    p_booking_id: bookingId,
+    p_customer_id: customerId,
+    p_quote_id: quoteId,
+    p_reason: "New feedback",
+    p_revision_count: 2,
+  });
+  expect(from).not.toHaveBeenCalledWith("booking_quotes");
+  expect(revalidatePath).toHaveBeenCalledWith(
+    `/dashboard/provider/jobs/${bookingId}/quote`,
+  );
+  expect(after).toHaveBeenCalledTimes(1);
+  const [notify] = jest.mocked(after).mock.calls[0];
+  if (typeof notify !== "function")
+    throw new Error("Missing notification callback");
+  await notify();
+  expect(notifyProviderQuoteRejected).toHaveBeenCalledWith({
+    providerUserId,
+    providerId,
+    bookingId,
+    customerName: "Fixture Customer",
+    serviceName: "Home cleaning",
+    reason: "Existing feedback",
+  });
+});
+
+it("refreshes a committed decline on retry without notifying the provider again", async () => {
+  mockAuth(customerId);
+  const { rpc } = mockAdmin("quote_rejected");
+  rpc.mockResolvedValue({
+    data: { changed: false, reason: null },
+    error: null,
+  });
+
+  await expect(rejectQuote(bookingId, quoteId, 0)).resolves.toEqual({
+    success: true,
+  });
+  expect(rpc).toHaveBeenCalledWith("decline_service_booking_quote", {
+    p_booking_id: bookingId,
+    p_customer_id: customerId,
+    p_quote_id: quoteId,
+    p_reason: null,
+    p_revision_count: 0,
+  });
+  expect(revalidatePath).toHaveBeenCalledWith(
+    `/dashboard/bookings/${bookingId}/quote`,
+  );
+  expect(after).not.toHaveBeenCalled();
+});
+
+it("returns the refresh message on a stale decline without scheduling a notification", async () => {
+  mockAuth(customerId);
+  const { rpc } = mockAdmin();
+  const message = "This quote has changed. Reload to review the latest quote.";
+  rpc.mockResolvedValue({ data: null, error: { message } });
+
+  await expect(rejectQuote(bookingId, quoteId, 0)).resolves.toEqual({
+    success: false,
+    error: message,
+    quoteChanged: true,
+  });
+  expect(after).not.toHaveBeenCalled();
+  expect(revalidatePath).not.toHaveBeenCalled();
+});
+
+it("checks the customer before sending a decline to the database", async () => {
+  mockAuth(providerUserId);
+  const { rpc } = mockAdmin();
+
+  await expect(rejectQuote(bookingId, quoteId, 0)).resolves.toEqual({
+    success: false,
+    error: "This booking does not belong to you.",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+  expect(after).not.toHaveBeenCalled();
+});
 
 it("returns the signed-in owner's suspended profile while keeping the public lookup restricted", async () => {
   const hidden = row(null, { code: "PGRST116" });
