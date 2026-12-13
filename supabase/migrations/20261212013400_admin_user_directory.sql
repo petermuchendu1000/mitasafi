@@ -1,17 +1,22 @@
--- Service-only account directory. Keep the Auth projection and audit text private.
-CREATE TABLE IF NOT EXISTS public.admin_managed_sign_in_blocks (
+-- Service-only account directory. Auth-only identities can use these controls
+-- before profile setup. These tables live outside the public application schema
+-- and can cascade when Supabase deletes the Auth account.
+CREATE SCHEMA IF NOT EXISTS admin_account_private;
+REVOKE ALL ON SCHEMA admin_account_private FROM PUBLIC, anon, authenticated, service_role;
+
+CREATE TABLE IF NOT EXISTS admin_account_private.admin_managed_sign_in_blocks (
   user_id uuid PRIMARY KEY REFERENCES auth.users(id) ON DELETE CASCADE,
   banned_until timestamptz NOT NULL
 );
-CREATE TABLE IF NOT EXISTS public.admin_user_case_text (
+CREATE TABLE IF NOT EXISTS admin_account_private.admin_user_case_text (
   audit_id uuid PRIMARY KEY REFERENCES public.audit_log(id) ON DELETE CASCADE,
   user_id uuid NOT NULL REFERENCES auth.users(id) ON DELETE CASCADE,
   note text NOT NULL CHECK (char_length(note) BETWEEN 1 AND 500)
 );
-CREATE INDEX IF NOT EXISTS admin_user_case_text_user ON public.admin_user_case_text (user_id);
-ALTER TABLE public.admin_managed_sign_in_blocks ENABLE ROW LEVEL SECURITY;
-ALTER TABLE public.admin_user_case_text ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.admin_managed_sign_in_blocks, public.admin_user_case_text
+CREATE INDEX IF NOT EXISTS admin_user_case_text_user ON admin_account_private.admin_user_case_text (user_id);
+ALTER TABLE admin_account_private.admin_managed_sign_in_blocks ENABLE ROW LEVEL SECURITY;
+ALTER TABLE admin_account_private.admin_user_case_text ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON admin_account_private.admin_managed_sign_in_blocks, admin_account_private.admin_user_case_text
   FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE FUNCTION public.admin_user_directory_allowed(p_admin uuid)
@@ -163,7 +168,7 @@ BEGIN
   SELECT * INTO account FROM public.admin_user_account_rows(p_user_id);
   IF NOT FOUND THEN RETURN jsonb_build_object('outcome', 'not_found'); END IF;
 
-  managed := EXISTS (SELECT 1 FROM public.admin_managed_sign_in_blocks AS block
+  managed := EXISTS (SELECT 1 FROM admin_account_private.admin_managed_sign_in_blocks AS block
     WHERE block.user_id = account.id AND block.banned_until = account.banned_until
       AND block.banned_until > statement_timestamp());
   restricted := COALESCE(account.banned_until > statement_timestamp(), false);
@@ -199,7 +204,7 @@ BEGIN
           WHEN 'admin_user_sign_in_restored' THEN 'sign_in_restored' END AS kind,
         CASE WHEN NOT redact THEN entry.note END AS note
       FROM public.audit_log AS log
-      LEFT JOIN public.admin_user_case_text AS entry ON entry.audit_id = log.id
+      LEFT JOIN admin_account_private.admin_user_case_text AS entry ON entry.audit_id = log.id
       WHERE log.entity_type = 'admin_user' AND log.entity_id = account.id
         AND log.action IN ('admin_user_note', 'admin_user_sign_in_blocked', 'admin_user_sign_in_restored')
       ORDER BY log.created_at DESC, log.id DESC LIMIT 20

@@ -41,9 +41,11 @@ BEGIN
       OR NOT has_function_privilege('service_role', rpc, 'EXECUTE')
     THEN RAISE EXCEPTION 'Incorrect account directory privilege'; END IF;
   END LOOP;
-  IF has_function_privilege('service_role', 'public.admin_user_account_rows(uuid)', 'EXECUTE')
-    OR has_table_privilege('service_role', 'public.admin_user_case_text', 'SELECT')
-    OR has_table_privilege('authenticated', 'public.admin_managed_sign_in_blocks', 'SELECT')
+  IF has_schema_privilege('service_role', 'admin_account_private', 'USAGE')
+    OR has_schema_privilege('authenticated', 'admin_account_private', 'USAGE')
+    OR has_function_privilege('service_role', 'public.admin_user_account_rows(uuid)', 'EXECUTE')
+    OR has_table_privilege('service_role', 'admin_account_private.admin_user_case_text', 'SELECT')
+    OR has_table_privilege('authenticated', 'admin_account_private.admin_managed_sign_in_blocks', 'SELECT')
   THEN RAISE EXCEPTION 'A private directory helper or table is exposed'; END IF;
   pass := pass + 1;
 
@@ -214,7 +216,7 @@ BEGIN
   RESET ROLE;
 
   UPDATE public.profiles SET metadata = jsonb_build_object('erased_at', statement_timestamp()) WHERE id = roleless_user;
-  IF EXISTS (SELECT 1 FROM public.admin_user_case_text WHERE user_id = roleless_user)
+  IF EXISTS (SELECT 1 FROM admin_account_private.admin_user_case_text WHERE user_id = roleless_user)
     OR EXISTS (SELECT 1 FROM public.audit_log WHERE entity_type = 'admin_user' AND entity_id = roleless_user
       AND details::text ILIKE '%Synthetic restriction%')
     OR (SELECT count(*) FROM public.audit_log WHERE entity_type = 'admin_user' AND entity_id = roleless_user) <> 2

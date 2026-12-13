@@ -8,7 +8,7 @@ BEGIN
   -- Share a per-account lock with sign-in controls without changing the role and
   -- profile row-lock order used by the privacy workflow.
   PERFORM pg_advisory_xact_lock(hashtextextended(NEW.user_id::text, 78741621));
-  IF EXISTS (SELECT 1 FROM public.admin_managed_sign_in_blocks AS block
+  IF EXISTS (SELECT 1 FROM admin_account_private.admin_managed_sign_in_blocks AS block
     JOIN public.admin_user_account_rows(NEW.user_id) AS account ON account.id = block.user_id
     WHERE block.banned_until = account.banned_until AND block.banned_until > statement_timestamp())
   THEN
@@ -30,8 +30,8 @@ RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = ''
 AS $$
 BEGIN
-  DELETE FROM public.admin_user_case_text WHERE user_id = NEW.id;
-  DELETE FROM public.admin_managed_sign_in_blocks WHERE user_id = NEW.id;
+  DELETE FROM admin_account_private.admin_user_case_text WHERE user_id = NEW.id;
+  DELETE FROM admin_account_private.admin_managed_sign_in_blocks WHERE user_id = NEW.id;
   RETURN NEW;
 END;
 $$;
@@ -58,7 +58,7 @@ BEGIN
   RETURNING id INTO audit_id;
 
   -- Keep free text outside retained audit records so erasure can remove it.
-  INSERT INTO public.admin_user_case_text (audit_id, user_id, note)
+  INSERT INTO admin_account_private.admin_user_case_text (audit_id, user_id, note)
   VALUES (audit_id, p_user_id, p_note);
 END;
 $$;
@@ -117,7 +117,7 @@ BEGIN
 
   IF target.banned_until > clock_timestamp() THEN
     managed := EXISTS (
-      SELECT 1 FROM public.admin_managed_sign_in_blocks
+      SELECT 1 FROM admin_account_private.admin_managed_sign_in_blocks
       WHERE user_id = p_user_id AND banned_until = target.banned_until
     );
     IF NOT managed THEN RETURN jsonb_build_object('outcome', 'unmanaged'); END IF;
@@ -136,11 +136,11 @@ BEGIN
   IF affected <> 1 THEN RETURN jsonb_build_object('outcome', 'stale'); END IF;
 
   IF p_action = 'block' THEN
-    INSERT INTO public.admin_managed_sign_in_blocks (user_id, banned_until)
+    INSERT INTO admin_account_private.admin_managed_sign_in_blocks (user_id, banned_until)
     VALUES (p_user_id, next_version)
     ON CONFLICT (user_id) DO UPDATE SET banned_until = EXCLUDED.banned_until;
   ELSE
-    DELETE FROM public.admin_managed_sign_in_blocks WHERE user_id = p_user_id;
+    DELETE FROM admin_account_private.admin_managed_sign_in_blocks WHERE user_id = p_user_id;
   END IF;
   PERFORM public.admin_record_user_case(p_admin, p_user_id,
     CASE p_action WHEN 'block' THEN 'admin_user_sign_in_blocked' ELSE 'admin_user_sign_in_restored' END,
