@@ -433,3 +433,37 @@
     animation: none;
   }
 }
+
+.laundryFields {
+  display: grid;
+  gap: 14px;
+}
+
+.laundryWindow {
+  min-inline-size: 0;
+  padding: 10px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+}
+
+.laundryWindow .dateFields {
+  margin-top: 6px;
+}
+
+.laundryNumber {
+  display: grid;
+  gap: 5px;
+  max-width: 15rem;
+}
+
+.laundryNumber select,
+.laundryNumber input {
+  min-width: 0;
+  min-height: 46px;
+  padding: 8px 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+}

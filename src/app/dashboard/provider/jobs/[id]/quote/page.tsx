@@ -2,10 +2,12 @@ import type { Metadata } from "next";
 import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { ArrowLeft } from "lucide-react";
+import { WeeklyLaundryVisitDetails } from "@/components/booking/WeeklyLaundryVisitDetails";
 import { homeFont } from "@/components/landing/home-font";
 import { getCachedUser, getProviderWithProfile } from "@/lib/cache/queries";
 import { QUOTABLE_BOOKING_STATUSES } from "@/lib/constants/booking";
 import { getBookingWithQuotes } from "@/lib/services/bookings";
+import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import jobStyles from "../job-detail.module.css";
 import { QuoteForm } from "./QuoteForm";
 import styles from "./quote-compose.module.css";
@@ -35,6 +37,10 @@ export default async function ProviderQuotePage({
   if (error || !booking || booking.provider_id !== provider.id) notFound();
   if (provider.account_status === "suspended") redirect(jobPath);
   if (!QUOTABLE_BOOKING_STATUSES.includes(booking.status)) redirect(jobPath);
+  const weeklyLaundry = booking.metadata?.weekly_household_laundry === true;
+  const weeklyVisit = weeklyLaundry
+    ? await readWeeklyLaundryBooking(user.id, booking.id)
+    : null;
 
   const quote = booking.quotes?.find((item) => !item.superseded_at);
   const isRevision =
@@ -70,6 +76,17 @@ export default async function ProviderQuotePage({
         </p>
       </header>
 
+      {weeklyVisit ? (
+        <WeeklyLaundryVisitDetails
+          visit={weeklyVisit}
+          className={styles.notes}
+        />
+      ) : weeklyLaundry ? (
+        <p role="status">
+          Couldn’t load the requested weekly laundry details. Reload to try
+          again.
+        </p>
+      ) : null}
       {(booking.customer_notes || quote?.customer_response) && (
         <dl className={styles.notes}>
           {booking.customer_notes && (

@@ -13,6 +13,7 @@ import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { formatVisitDateTime } from "@/lib/booking-time";
+import { weeklyLaundryPath } from "@/lib/booking/weekly-laundry";
 import {
   BOOKING_STATUS_TABS,
   getBookingStatusConfig,
@@ -247,9 +248,12 @@ export default async function CustomerBookingsPage({
           </Link>
           <div className={styles.titleRow}>
             <h1>My bookings</h1>
-            <Link href="/dashboard/bookings/messages" className={styles.inbox}>
-              <MessageCircle size={18} aria-hidden="true" /> Messages
-            </Link>
+            <div className={styles.headerLinks}>
+              <Link href="/dashboard/bookings/messages" className={styles.inbox}>
+                <MessageCircle size={18} aria-hidden="true" /> Messages
+              </Link>
+              <Link href={weeklyLaundryPath} className={styles.inbox}>Weekly laundry</Link>
+            </div>
           </div>
         </header>
         <nav aria-label="Booking status" className={styles.filters}>

@@ -123,6 +123,7 @@ export interface BookingMetadata {
   media_ids?: string[];
   /** Whether the customer is flexible on scheduling. */
   is_flexible?: boolean;
+  weekly_household_laundry?: boolean;
 }
 
 /** Insert shape for the `bookings` table. */

@@ -196,6 +196,14 @@ Apply the listing waitlist migration and deploy the matching app together. The o
 
 The queue rechecks consent and visible listing status before attempting delivery. A listing can still change after a provider request starts. Each email uses the same provider key and message on retry within a 23-hour window. `emailAccepted` counts emails accepted by Resend and `inApp` counts committed or already-present notifications for the same listing update. A provider outage leaves email jobs queued and the workflow reports the missing configuration while processing in-app jobs separately. An operator can compare records in `listing_waitlist_delivery` with provider evidence when an attempt needs review. [Resend idempotency keys](https://resend.com/docs/dashboard/emails/idempotency-keys)
 
+## Weekly household laundry
+
+Customers can start a bounded weekly series on the eligible household laundry offer. The first request and series are stored together. Later requests go through the usual provider quote and customer payment steps for each visit. Pausing a series stops future generation. Each request already created stays available from Bookings.
+
+Apply the recurring laundry migration and deploy the app before enabling the feature. `WEEKLY_LAUNDRY_ENABLED=true` enables the weekly option and the authenticated generation endpoint. `WEEKLY_LAUNDRY_CRON_ENABLED=true` enables the GitHub workflow, which uses the existing `SITE_URL` and `CRON_SECRET` secrets and runs every 15 minutes.
+
+The worker reports generated and skipped requests and whether more are due. A retry selects only unprocessed times. Late slots are skipped so an outage does not create a batch of past pickup requests. Verify first submission, request generation, and pause/resume with synthetic accounts before live activation.
+
 ## Service provider withdrawals
 
 The provider wallet holds the requested amount when a withdrawal is created. An authorized MitaSafi admin can queue an eligible M-Pesa withdrawal from its detail page. Eligibility requires the requested number to match the provider's currently verified account phone and the full amount to remain held. Requests outside the automatic flow use the existing evidence-based admin review.

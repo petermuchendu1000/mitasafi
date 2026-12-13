@@ -1,0 +1,148 @@
+.wrap {
+  width: min(calc(100% - 32px), 720px);
+  margin-inline: auto;
+  padding-block: clamp(16px, 4vw, 42px) 58px;
+}
+
+.heading {
+  display: grid;
+  gap: 7px;
+  margin-bottom: 18px;
+}
+
+.heading h1 {
+  font-size: clamp(1.95rem, 6vw, 3.2rem);
+  font-weight: 720;
+  letter-spacing: -0.04em;
+  line-height: 1.08;
+}
+
+.series,
+.card {
+  display: grid;
+  gap: 12px;
+}
+
+.card {
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: clamp(12px, 4vw, 20px);
+  min-width: 0;
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 14px;
+}
+
+.card h2 {
+  font-size: 1.2rem;
+  font-weight: 680;
+  overflow-wrap: anywhere;
+}
+
+.badge,
+.banner {
+  width: fit-content;
+  padding: 4px 10px;
+  border-radius: 8px;
+  background: var(--brand-tint);
+  color: var(--ink);
+  font-size: .875rem;
+  font-weight: 600;
+}
+
+.banner {
+  margin-bottom: 12px;
+  padding-block: 10px;
+}
+
+.badge[data-state="finished"] {
+  background: var(--paper);
+  border: 1px solid var(--line);
+}
+
+.hint,
+.occurrence time {
+  color: var(--muted);
+  font-size: .9rem;
+}
+
+.error {
+  color: #a32323;
+  font-size: .9rem;
+}
+
+.occurrences {
+  display: grid;
+  list-style: none;
+  border-block: 1px solid var(--line);
+}
+
+.occurrences li + li {
+  border-top: 1px solid var(--line);
+}
+
+.occurrence,
+.link,
+.changeButton {
+  display: inline-flex;
+  align-items: center;
+  min-height: 46px;
+  gap: 8px;
+  color: var(--brand-link);
+  font-weight: 630;
+}
+
+.occurrence {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto 16px;
+  width: 100%;
+  padding-block: 8px;
+}
+
+.occurrence time {
+  display: block;
+  font-weight: 450;
+}
+
+.link:hover,
+.occurrence:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.control {
+  display: grid;
+  gap: 6px;
+  justify-items: start;
+}
+
+.changeButton {
+  padding-inline: 12px;
+  border: 1px solid var(--control-line);
+  border-radius: 8px;
+}
+
+.changeButton:disabled {
+  opacity: .65;
+}
+
+@media (max-width: 379px) {
+  .occurrence {
+    grid-template-columns: minmax(0, 1fr) 16px;
+  }
+
+  .occurrence > span:nth-child(2) {
+    grid-row: 2;
+    font-size: .85rem;
+  }
+
+  .occurrence svg {
+    grid-row: 1;
+    grid-column: 2;
+  }
+}

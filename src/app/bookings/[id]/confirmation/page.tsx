@@ -7,6 +7,7 @@ import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
 import { getBookingStatusConfig } from "@/lib/constants/booking";
 import { getBookingById } from "@/lib/services/bookings";
+import { weeklyLaundryPath } from "@/lib/booking/weekly-laundry";
 import { createClient } from "@/lib/supabase/server";
 import type { BookingStatus } from "@/types/bookings";
 import styles from "./confirmation.module.css";
@@ -218,6 +219,9 @@ export default async function BookingConfirmationPage({ params }: PageProps) {
             >
               {isCustomer ? "All bookings" : "All jobs"}
             </Link>
+            {isCustomer && booking.metadata?.weekly_household_laundry === true && (
+              <Link href={weeklyLaundryPath} className={styles.textLink}>Manage weekly laundry</Link>
+            )}
           </div>
         </article>
       </main>

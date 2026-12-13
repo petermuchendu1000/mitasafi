@@ -15,6 +15,9 @@ import { ArrowLeft } from "lucide-react";
 import { RequestOpenSignal } from "@/lib/analytics/use-analytics";
 import { ProviderTouchView } from "@/lib/analytics/use-provider-touch";
 import { createClient } from "@/lib/supabase/server";
+import { getVisitFields } from "@/lib/booking-time";
+import { weeklyLaundryServiceSlug } from "@/lib/booking/weekly-laundry";
+import { weeklyLaundryEnabled } from "@/lib/services/weekly-laundry";
 import { getProviderByIdCached } from "@/lib/services/providers";
 import { getServiceListingPrice } from "@/lib/services/listing-price";
 import { getCategoryById } from "@/lib/constants";
@@ -37,10 +40,6 @@ interface PageProps {
   params: Promise<{ id: string }>;
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
 }
-
-const dateKeyFormatter = new Intl.DateTimeFormat("sv-SE", {
-  timeZone: "Africa/Nairobi", year: "numeric", month: "2-digit", day: "2-digit",
-});
 
 // =============================================================================
 // METADATA
@@ -128,7 +127,7 @@ export default async function BookingRequestPage({
 
   const { data: serviceRow } = await supabase
     .from("services")
-    .select("id, name")
+    .select("id, name, slug, service_capabilities(min_booking_notice_hours)")
     .eq("id", selectedPs.service_id)
     .single();
 
@@ -179,7 +178,9 @@ export default async function BookingRequestPage({
           service={serviceInfo}
           provider={providerInfo}
           savedLocations={savedLocations}
-          dateToday={dateKeyFormatter.format(new Date())}
+          dateToday={getVisitFields(new Date()).date}
+          weeklyLaundryAvailable={serviceRow.slug === weeklyLaundryServiceSlug && weeklyLaundryEnabled()}
+          weeklyLaundryNoticeHours={Math.max(serviceRow.service_capabilities?.min_booking_notice_hours ?? 24, 24)}
         />
       </main>
     </div>

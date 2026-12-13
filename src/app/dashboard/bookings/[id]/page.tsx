@@ -24,6 +24,9 @@ import {
   DISPUTABLE_BOOKING_STATUSES,
   getBookingStatusConfig,
 } from "@/lib/constants/booking";
+import { weeklyLaundryPath } from "@/lib/booking/weekly-laundry";
+import { WeeklyLaundryVisitDetails } from "@/components/booking/WeeklyLaundryVisitDetails";
+import { readWeeklyLaundryBooking } from "@/lib/services/weekly-laundry";
 import { getBookingById } from "@/lib/services/bookings";
 import { getReviewForBooking } from "@/lib/services/reviews";
 import { createClient } from "@/lib/supabase/server";
@@ -148,11 +151,14 @@ export default async function BookingDetailPage({ params }: PageProps) {
   const media = booking.media ?? [];
   const canReportIssue =
     isCustomer && DISPUTABLE_BOOKING_STATUSES.includes(status);
-  const [reviewResult, disputeResult] = await Promise.all([
+  const [reviewResult, disputeResult, weeklyLaundry] = await Promise.all([
     isCustomer ? getReviewForBooking(bookingId) : null,
     status === "disputed" || DISPUTABLE_BOOKING_STATUSES.includes(status) ||
       history.some((event) => event.to_status === "disputed")
       ? getDisputeForBooking(bookingId)
+      : null,
+    isCustomer && details?.weekly_household_laundry === true
+      ? readWeeklyLaundryBooking(user.id, bookingId)
       : null,
   ]);
   const issue = disputeResult?.dispute;
@@ -275,6 +281,13 @@ export default async function BookingDetailPage({ params }: PageProps) {
           </div>
 
           <div className={styles.detailsColumn}>
+            {weeklyLaundry && (
+              <section className={styles.section} aria-labelledby="weekly-laundry-details">
+                <h2 id="weekly-laundry-details">Weekly laundry</h2>
+                <WeeklyLaundryVisitDetails visit={weeklyLaundry} className={styles.details} />
+                <Link href={weeklyLaundryPath} className={styles.issueLink}>Manage weekly laundry</Link>
+              </section>
+            )}
             <section className={styles.section} aria-labelledby="visit-details">
               <h2 id="visit-details">Visit details</h2>
               <dl className={styles.details}>

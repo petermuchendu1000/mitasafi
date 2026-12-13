@@ -4,7 +4,10 @@ import { useEffect, useRef, useState, useTransition } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui";
-import { PROVIDER_LIFECYCLE_TRANSITIONS } from "@/lib/constants/booking";
+import {
+  PROVIDER_LIFECYCLE_TRANSITIONS,
+  QUOTABLE_BOOKING_STATUSES,
+} from "@/lib/constants/booking";
 import {
   cancelBookingAsProvider,
   completeJob,
@@ -24,6 +27,7 @@ interface JobActionButtonsProps {
   hasActiveQuote: boolean;
   acceptanceGate: JobAcceptanceGate | null;
   quotesUnavailable?: boolean;
+  requiresAcceptedQuote?: boolean;
 }
 
 export type JobAcceptanceGate =
@@ -60,6 +64,7 @@ export function JobActionButtons({
   hasActiveQuote,
   acceptanceGate,
   quotesUnavailable = false,
+  requiresAcceptedQuote = false,
 }: JobActionButtonsProps) {
   const router = useRouter();
   const { success: showSuccess } = useToast();
@@ -72,11 +77,9 @@ export function JobActionButtons({
 
   const jobPath = `/dashboard/provider/jobs/${bookingId}`;
   const canAccept =
-    bookingStatus === "submitted" || bookingStatus === "provider_viewed";
-  const canQuote =
-    canAccept ||
-    bookingStatus === "quote_pending" ||
-    bookingStatus === "quote_rejected";
+    !requiresAcceptedQuote &&
+    (bookingStatus === "submitted" || bookingStatus === "provider_viewed");
+  const canQuote = QUOTABLE_BOOKING_STATUSES.includes(bookingStatus);
   const canConfirm = bookingStatus === "quote_accepted";
   const gate = canAccept || canConfirm ? acceptanceGate : null;
   const verification =
@@ -130,8 +133,8 @@ export function JobActionButtons({
         <p id="job-acceptance-note" className={styles.acceptanceNote}>
           {quotesUnavailable
             ? "Quotes and booking acceptance are unavailable while your account is suspended."
-            : verification?.note ??
-              "Booking acceptance is unavailable while your provider profile is inactive."}
+            : (verification?.note ??
+              "Booking acceptance is unavailable while your provider profile is inactive.")}
         </p>
       )}
       <div className={styles.actions}>
@@ -164,7 +167,11 @@ export function JobActionButtons({
             href={jobPath + "/quote"}
             className={verification ? secondary : primary}
           >
-            {hasActiveQuote ? "Revise quote" : "Send quote"}
+            {hasActiveQuote
+              ? "Revise quote"
+              : requiresAcceptedQuote
+                ? "Send a quote"
+                : "Send quote"}
           </Link>
         )}
         {canAccept && !gate && (
