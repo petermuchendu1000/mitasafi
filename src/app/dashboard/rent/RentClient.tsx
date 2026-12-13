@@ -20,10 +20,12 @@ import { tenantRentPaymentPlansPath } from "@/lib/landlord/rent-payment-plans";
 import { tenantUtilitiesPath } from "@/lib/landlord/utility-invoices";
 import { labelFor, maintenanceStatusLabels } from "@/lib/landlord/labels";
 import { OPEN_MAINTENANCE_STATUSES } from "@/lib/landlord/portfolio";
+import { repairSlotLabel } from "@/lib/landlord/repair-workflow";
 import { canRespondToRepairCompletionDate } from "@/lib/repairs/completion";
 import { canRespondOnRepairVisitDate } from "@/lib/repairs/visit";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
-import { tenantClaimPath } from "@/lib/tenant/account-link";
+import { tenantClaimPath, tenantHomePath } from "@/lib/tenant/account-link";
+import type { ResidentContact } from "@/lib/tenant/resident-contact";
 import { submitRepairRequest } from "./actions";
 import {
   REPAIR_CATEGORIES,
@@ -38,6 +40,10 @@ import {
   type TenantRepairCompletion,
 } from "./RepairCompletion";
 import { RepairVisit, type TenantVisitResponse } from "./RepairVisit";
+import type {
+  AwaitingRepairResponse,
+  TenantRepairHistory,
+} from "./repair-overview";
 import {
   formatRentAmount,
   formatRentDate,
@@ -79,6 +85,7 @@ export interface TenantRepair {
   id: string;
   supportsPhotos?: boolean;
   title: string | null;
+  description?: string | null;
   category: string | null;
   status: string | null;
   urgency: string | null;
@@ -90,6 +97,67 @@ export interface TenantRepair {
   completion?: TenantRepairCompletion;
 }
 
+const repairLinkClass =
+  "inline-flex min-h-11 items-center rounded-sm font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700";
+
+function AwaitingRepairs({
+  leaseId,
+  repairs,
+}: {
+  leaseId: string;
+  repairs: AwaitingRepairResponse[];
+}) {
+  return (
+    <section
+      aria-labelledby="awaiting-repairs-heading"
+      className="rounded-xl border border-gray-200 bg-white"
+    >
+      <h2
+        id="awaiting-repairs-heading"
+        className="px-4 pt-4 text-base font-semibold text-gray-900 sm:px-5"
+      >
+        Repairs awaiting your response
+      </h2>
+      <ul className="divide-y divide-gray-100 px-4 sm:px-5">
+        {repairs.map((repair) => {
+          const visit = repair.kind === "visit";
+          const slot = visit ? repairSlotLabel(repair.slot) : "";
+          return (
+            <li key={repair.id} className="py-1">
+              <Link
+                href={tenantRepairHref({ lease: leaseId, repair: repair.id })}
+                className="group flex min-h-11 items-center justify-between gap-3 rounded-sm py-2 text-sm focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700"
+              >
+                <span className="min-w-0">
+                  <span className="block break-words font-semibold text-brand-700 underline underline-offset-4">
+                    {visit ? "Respond to visit" : "Give repair feedback"}
+                    <span className="sr-only"> for </span>
+                    <span aria-hidden="true"> · </span>
+                    {repair.title || "Repair"}
+                  </span>
+                  {visit && (
+                    <span className="mt-0.5 block text-gray-600">
+                      <time dateTime={repair.date}>
+                        {formatRentDate(repair.date)}
+                      </time>
+                      {slot ? ` · ${slot}` : ""}
+                    </span>
+                  )}
+                </span>
+                <ArrowRight
+                  aria-hidden="true"
+                  size={16}
+                  className="shrink-0 text-brand-700"
+                />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
+    </section>
+  );
+}
+
 /**
  * No <main> here. This renders INSIDE CustomerDashboardShell, which already
  * provides the main landmark — a second one gives the page two, and a screen
@@ -98,11 +166,13 @@ export interface TenantRepair {
 function RepairForm({
   leaseId,
   home,
+  residentContact,
   onOpen,
   onDone,
 }: {
   leaseId: string;
   home: string;
+  residentContact?: ResidentContact | null;
   onOpen: () => void;
   onDone: () => void;
 }) {
@@ -386,8 +456,21 @@ function RepairForm({
           </button>
         </div>
       </fieldset>
-      <p className="text-xs text-gray-500">
-        For an emergency, call your landlord too.
+      <p className="text-sm text-gray-700">
+        {residentContact ? (
+          <>
+            For an emergency,{" "}
+            <a
+              className={repairLinkClass}
+              href={`tel:${residentContact.phone}`}
+            >
+              call {residentContact.name} at {residentContact.phone}
+            </a>{" "}
+            as well.
+          </>
+        ) : (
+          "For an emergency, call your landlord too."
+        )}
       </p>
     </form>
   );
@@ -448,7 +531,15 @@ export interface RentOkProps {
   repairReportingAllowed?: boolean;
   repairOnly?: boolean;
   requestedRepairUnavailable?: boolean;
-  leaseOptions?: { id: string; unitNumber: string | null; startsOn: string }[];
+  awaitingRepairResponse?: AwaitingRepairResponse[];
+  repairHistory?: TenantRepairHistory;
+  residentContact?: ResidentContact | null;
+  leaseOptions?: {
+    id: string;
+    unitNumber: string | null;
+    buildingLabel?: string | null;
+    startsOn: string;
+  }[];
   primaryLease?: boolean;
   issuedBilling?: boolean;
   hasPlanProposal?: boolean;
@@ -482,6 +573,7 @@ export function RentClient(
   props:
     | { state: "not-a-tenant" }
     | { state: "no-lease" }
+    | { state: "lease-unavailable" }
     | { state: "unavailable" }
     | RentOkProps,
 ) {
@@ -494,6 +586,19 @@ export function RentClient(
     props.state === "ok" ? props.initialPeriod : undefined,
   );
   const router = useRouter();
+  const highlightedRepair = useRef<HTMLLIElement>(null);
+  const historyHeading = useRef<HTMLHeadingElement>(null);
+  const highlightId =
+    props.state === "ok" ? props.highlightedRepairId : undefined;
+  const historyPage =
+    props.state === "ok" ? props.repairHistory?.page : undefined;
+
+  useEffect(() => {
+    if (highlightId) highlightedRepair.current?.focus();
+    else if (window.location.hash === "#repair-history-heading") {
+      historyHeading.current?.focus();
+    }
+  }, [highlightId, historyPage]);
 
   if (props.state === "unavailable") {
     return (
@@ -566,9 +671,28 @@ export function RentClient(
     );
   }
 
+  if (props.state === "lease-unavailable") {
+    return (
+      <Shell>
+        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <section className="max-w-lg space-y-2 rounded-xl border border-gray-200 bg-white p-5">
+          <h2 className="text-lg font-semibold text-gray-900">
+            This lease is unavailable
+          </h2>
+          <Link href={tenantHomePath} className={`${repairLinkClass} text-sm`}>
+            Choose a home
+          </Link>
+        </section>
+      </Shell>
+    );
+  }
+
   const {
     leaseId,
     leaseOptions = [],
+    awaitingRepairResponse = [],
+    repairHistory,
+    residentContact,
     issuedBilling = false,
     hasPlanProposal = false,
     hasTaxInvoices = false,
@@ -654,7 +778,7 @@ export function RentClient(
           </label>
           <select
             id="tenant-lease"
-            className="min-h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-3 text-base"
+            className="min-h-11 min-w-0 rounded-lg border border-gray-300 bg-white px-2 text-sm sm:px-3 sm:text-base"
             value={leaseId}
             onChange={(event) =>
               router.push(
@@ -665,12 +789,19 @@ export function RentClient(
               )
             }
           >
-            {leaseOptions.map((option) => (
-              <option key={option.id} value={option.id}>
-                {option.unitNumber ? `Unit ${option.unitNumber}` : "Lease"} ·{" "}
-                {formatRentDate(option.startsOn)}
-              </option>
-            ))}
+            {leaseOptions.map((option) => {
+              const label = [
+                option.unitNumber ? `Unit ${option.unitNumber}` : null,
+                option.buildingLabel,
+              ]
+                .filter(Boolean)
+                .join(" · ");
+              return (
+                <option key={option.id} value={option.id}>
+                  {label || "Lease"} · {formatRentDate(option.startsOn)}
+                </option>
+              );
+            })}
           </select>
         </div>
       )}
@@ -694,6 +825,12 @@ export function RentClient(
           )}
         </div>
       )}
+
+      {tab === "pay" &&
+        canReportRepair &&
+        awaitingRepairResponse.length > 0 && (
+          <AwaitingRepairs leaseId={leaseId} repairs={awaitingRepairResponse} />
+        )}
 
       {!showingRepairs &&
         summary.daysUntilEnd !== null &&
@@ -1177,12 +1314,20 @@ export function RentClient(
                   leaseDocumentUrl ? (
                     <a
                       href={leaseDocumentUrl}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      className="inline-flex items-center gap-1 text-teal-700 underline"
+                      target={
+                        leaseDocumentUrl.startsWith("/") ? undefined : "_blank"
+                      }
+                      rel={
+                        leaseDocumentUrl.startsWith("/")
+                          ? undefined
+                          : "noopener noreferrer"
+                      }
+                      className={`${repairLinkClass} gap-1`}
                     >
                       <FileText aria-hidden="true" className="w-3.5 h-3.5" />
-                      Open
+                      {leaseDocumentUrl.startsWith("/")
+                        ? "Download PDF"
+                        : "Open agreement"}
                     </a>
                   ) : (
                     "Not uploaded"
@@ -1190,6 +1335,28 @@ export function RentClient(
                 }
               />
             </dl>
+            {residentContact && (
+              <section
+                aria-labelledby="resident-contact-heading"
+                className="mt-4 rounded-lg border border-gray-200 bg-gray-50 px-4 pt-3 pb-1"
+              >
+                <h2
+                  id="resident-contact-heading"
+                  className="text-sm font-semibold text-gray-900"
+                >
+                  Landlord contact
+                </h2>
+                <p className="mt-1 break-words text-sm text-gray-700">
+                  {residentContact.name}
+                </p>
+                <a
+                  className={`${repairLinkClass} text-sm`}
+                  href={`tel:${residentContact.phone}`}
+                >
+                  Call {residentContact.phone}
+                </a>
+              </section>
+            )}
             {accessInstructions && (
               <div className="mt-4 rounded-lg bg-gray-50 border border-gray-200 px-4 py-3">
                 <p className="flex items-center gap-1.5 text-xs uppercase tracking-wide text-gray-500">
@@ -1216,6 +1383,7 @@ export function RentClient(
                     .filter(Boolean)
                     .join(" · ") || "this home"
                 }
+                residentContact={residentContact}
                 onOpen={() => setTab("repairs")}
                 onDone={() => router.refresh()}
               />
@@ -1224,6 +1392,14 @@ export function RentClient(
                 Contact your landlord to report a new repair for this home.
               </p>
             )}
+            <h2
+              id="repair-history-heading"
+              ref={historyHeading}
+              tabIndex={-1}
+              className="scroll-mt-28 px-5 pt-4 text-base font-semibold text-gray-900"
+            >
+              {repairHistory?.page ? "Older repairs" : "Repair history"}
+            </h2>
             {props.repairReadFailed && (
               <div className="px-5 py-3 text-sm text-gray-700">
                 <p role="alert">We couldn’t load all your repairs.</p>
@@ -1243,7 +1419,9 @@ export function RentClient(
             )}
             {maintenance.length === 0 && !props.repairReadFailed ? (
               <p className="px-5 py-8 text-center text-sm text-gray-500">
-                No repair requests.
+                {repairHistory?.page
+                  ? "No older repairs on this page."
+                  : "No repair requests."}
               </p>
             ) : (
               <ul className="divide-y divide-gray-100">
@@ -1270,6 +1448,7 @@ export function RentClient(
                     <li
                       key={m.id}
                       id={`repair-${m.id}`}
+                      ref={highlighted ? highlightedRepair : undefined}
                       tabIndex={highlighted ? -1 : undefined}
                       className={`scroll-mt-28 px-5 py-4 ${highlighted ? "border-l-2 border-l-brand-600" : ""}`}
                     >
@@ -1290,6 +1469,20 @@ export function RentClient(
                           .filter(Boolean)
                           .join(" · ")}
                       </p>
+                      {m.description?.trim() && (
+                        <details className="mt-1 text-sm">
+                          <summary className="min-h-11 w-fit cursor-pointer rounded-sm py-3 font-semibold text-brand-700 underline underline-offset-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700">
+                            Reported details
+                            <span className="sr-only">
+                              {" "}
+                              for {m.title ?? "repair"}
+                            </span>
+                          </summary>
+                          <p className="whitespace-pre-wrap break-words text-gray-700 [overflow-wrap:anywhere]">
+                            {m.description}
+                          </p>
+                        </details>
+                      )}
                       {visitDate && (
                         <RepairVisit
                           key={m.visit?.version}
@@ -1341,6 +1534,31 @@ export function RentClient(
                   );
                 })}
               </ul>
+            )}
+            {repairHistory && (
+              <nav
+                aria-label="Repair history pages"
+                className="flex flex-wrap gap-x-5 border-t border-gray-100 px-5 text-sm"
+              >
+                {repairHistory.previousHref && (
+                  <Link
+                    className={repairLinkClass}
+                    href={repairHistory.previousHref}
+                  >
+                    {repairHistory.page === 1
+                      ? "Latest repairs"
+                      : "Newer repairs"}
+                  </Link>
+                )}
+                {repairHistory.nextHref && (
+                  <Link
+                    className={repairLinkClass}
+                    href={repairHistory.nextHref}
+                  >
+                    Older repairs
+                  </Link>
+                )}
+              </nav>
             )}
             <p className="px-5 py-3 border-t border-gray-100 flex items-start gap-2 text-xs text-gray-500">
               <Wrench

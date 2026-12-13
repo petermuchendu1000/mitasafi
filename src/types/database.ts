@@ -1954,6 +1954,42 @@ export type Database = {
           },
         ];
       };
+      building_resident_contacts: {
+        Row: {
+          building_id: string;
+          landlord_id: string;
+          name: string;
+          phone: string;
+        };
+        Insert: {
+          building_id: string;
+          landlord_id: string;
+          name: string;
+          phone: string;
+        };
+        Update: {
+          building_id?: string;
+          landlord_id?: string;
+          name?: string;
+          phone?: string;
+        };
+        Relationships: [
+          {
+            foreignKeyName: "building_resident_contacts_building_id_fkey";
+            columns: ["building_id"];
+            isOneToOne: false;
+            referencedRelation: "buildings";
+            referencedColumns: ["id"];
+          },
+          {
+            foreignKeyName: "building_resident_contacts_landlord_id_fkey";
+            columns: ["landlord_id"];
+            isOneToOne: false;
+            referencedRelation: "profiles";
+            referencedColumns: ["id"];
+          },
+        ];
+      };
       buildings: {
         Row: {
           access_instructions: string | null;
@@ -8539,6 +8575,32 @@ export type Database = {
         };
         Returns: Json;
       };
+      list_owned_lease_agreement_revisions: {
+        Args: { p_actor_id: string; p_lease_ids: string[] }
+        Returns: Json
+      }
+      stop_private_lease_agreement: {
+        Args: { p_actor_id: string; p_lease_id: string; p_revision: string }
+        Returns: Json
+      }
+      list_shared_lease_agreements: {
+        Args: { p_actor_id: string; p_lease_ids: string[] }
+        Returns: string[]
+      }
+      get_private_lease_agreement: {
+        Args: { p_actor_id: string; p_lease_id: string }
+        Returns: string | null
+      }
+      share_private_lease_agreement: {
+        Args: {
+          p_actor_id: string
+          p_lease_id: string
+          p_tenant_id: string
+          p_unit_id: string
+          p_object_id: string
+        }
+        Returns: Json
+      }
       list_repair_photos: {
         Args: { p_actor_id: string; p_request_id: string };
         Returns: Json;
@@ -9068,6 +9130,10 @@ export type Database = {
           p_wallet_entry_id?: string;
         };
         Returns: Json;
+      };
+      get_my_home_contact: {
+        Args: { p_actor_id: string; p_lease_id: string };
+        Returns: { name: string; phone: string }[];
       };
       get_my_rent_notices: {
         Args: { p_actor_id: string };

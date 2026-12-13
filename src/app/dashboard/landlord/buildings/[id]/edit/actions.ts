@@ -24,6 +24,8 @@
 
 import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { toE164Kenyan } from "@/lib/listings/phone";
+import type { ResidentContact } from "@/lib/tenant/resident-contact";
 import {
   validateBuildingForm,
   type BuildingFormValues,
@@ -87,4 +89,68 @@ export async function updateBuilding(
   revalidatePath(`/dashboard/landlord/buildings/${buildingId}`);
   revalidatePath("/dashboard/landlord/buildings");
   return { ok: true };
+}
+
+type ResidentContactSaveResult =
+  | { ok: true; contact: ResidentContact | null }
+  | { ok: false; message: string; field?: keyof ResidentContact };
+
+export async function saveResidentContact(
+  buildingId: string,
+  values: ResidentContact | null,
+): Promise<ResidentContactSaveResult> {
+  const supabase = await createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user) {
+    return { ok: false, message: "Sign in again to update the resident contact." };
+  }
+
+  let contact: ResidentContact | null = null;
+  if (values !== null) {
+    if (typeof values?.name !== "string" || typeof values?.phone !== "string") {
+      return { ok: false, message: "Enter a contact name and phone number." };
+    }
+    const name = values.name.trim();
+    const phone = /^\+?[0-9 ()-]{1,31}$/.test(values.phone.trim())
+      ? toE164Kenyan(values.phone)
+      : null;
+    if (!name || name.length > 100 || /\p{Cc}/u.test(name)) {
+      return { ok: false, field: "name", message: "Enter a contact name of up to 100 characters." };
+    }
+    if (!phone || !/^\+254[1-9][0-9]{8}$/.test(phone)) {
+      return { ok: false, field: "phone", message: "Enter a Kenyan phone number such as 0712 345 678." };
+    }
+    contact = { name, phone };
+  }
+
+  const { data: building } = await supabase
+    .from("buildings")
+    .select("id")
+    .eq("id", buildingId)
+    .eq("landlord_id", user.id)
+    .maybeSingle();
+  if (!building) {
+    return { ok: false, message: "That building could not be found on your account." };
+  }
+
+  const { error } = contact
+    ? await supabase.from("building_resident_contacts").upsert({
+        building_id: building.id,
+        landlord_id: user.id,
+        ...contact,
+      })
+    : await supabase
+        .from("building_resident_contacts")
+        .delete()
+        .eq("building_id", building.id)
+        .eq("landlord_id", user.id);
+  if (error) {
+    return { ok: false, message: "Could not update the resident contact. Try again." };
+  }
+
+  revalidatePath(`/dashboard/landlord/buildings/${building.id}/edit`);
+  revalidatePath("/dashboard/rent");
+  return { ok: true, contact };
 }

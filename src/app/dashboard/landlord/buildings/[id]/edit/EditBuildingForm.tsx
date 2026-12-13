@@ -78,10 +78,12 @@ export function EditBuildingForm({
   buildingId,
   buildingName,
   initial,
+  children,
 }: {
   buildingId: string;
   buildingName: string;
   initial: BuildingFormValues;
+  children?: React.ReactNode;
 }) {
   const router = useRouter();
   const [values, setValues] = useState<BuildingFormValues>(initial);
@@ -407,6 +409,7 @@ export function EditBuildingForm({
           )}
         </div>
       </form>
+      {children}
     </div>
   );
 }

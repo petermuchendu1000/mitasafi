@@ -7,8 +7,12 @@ import {
   propertyTeamClaimPath,
   propertyTeamPath,
 } from "@/lib/security/route-access";
-import { tenantHomePath } from "@/lib/tenant/account-link";
-import { tenantRepairHref, tenantRepairNavigation } from "@/lib/tenant/repairs";
+import {
+  customerServicesOverviewPath,
+  customerServicesViewPath,
+  tenantHomePath,
+} from "@/lib/tenant/account-link";
+import { tenantHomeReturnPath, tenantHomeSelection } from "@/lib/tenant/home-navigation";
 
 /**
  * URL Sanitization Utilities
@@ -89,18 +93,20 @@ export function sanitizeRedirectUrl(
       }),
     );
   }
+  if (pathname === "/dashboard") {
+    const input = new URLSearchParams(withoutFragment.slice(pathname.length));
+    if (input.has("view")) {
+      const views = input.getAll("view");
+      if (views.length !== 1 || views[0] !== "services") return pathname;
+      const roles = input.getAll("activeRole");
+      return roles.length === 1 && roles[0] === "tenant"
+        ? customerServicesOverviewPath
+        : customerServicesViewPath;
+    }
+  }
   if (pathname === tenantHomePath) {
     const input = new URLSearchParams(withoutFragment.slice(pathname.length));
-    const value = (name: string) => {
-      const entries = input.getAll(name);
-      return entries.length === 1 ? entries[0] : undefined;
-    };
-    const selection = tenantRepairNavigation({
-      tab: value("tab"),
-      lease: value("lease"),
-      repair: value("repair"),
-    });
-    if (selection) return tenantRepairHref(selection);
+    return tenantHomeReturnPath(tenantHomeSelection(input));
   }
   const queryStart = url.indexOf("?");
   const path = queryStart === -1 ? url : url.slice(0, queryStart);

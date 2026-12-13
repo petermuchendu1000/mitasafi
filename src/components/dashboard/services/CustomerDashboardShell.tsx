@@ -19,6 +19,7 @@ import { useState, useCallback, useRef, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { customerServicesOverviewPath, tenantHomePath } from "@/lib/tenant/account-link";
 import { Logo } from "@/components/ui";
 import { ToastProvider } from "@/components/ui";
 import { NotificationCenter } from "@/components/shared/NotificationCenter";
@@ -64,16 +65,15 @@ interface CustomerDashboardShellProps {
 
 const navItems = [
   {
-    label: "Dashboard",
-    href: "/dashboard",
+    label: "Services",
+    href: customerServicesOverviewPath,
     icon: LayoutDashboard,
     exact: true,
+    activePath: "/dashboard",
   },
   {
-    // A tenant's tenancy had no entry in this sidebar at all, so
-    // /dashboard/rent was reachable only by typing the URL.
     label: "My Home",
-    href: "/dashboard/rent",
+    href: tenantHomePath,
     icon: Home,
   },
   {
@@ -225,10 +225,10 @@ export function CustomerDashboardShell({
           {/* Navigation */}
           <nav className="flex-1 px-3 py-4 space-y-1 overflow-y-auto">
             {navItems.map((item) => {
-              const isActive = item.exact
-                ? pathname === item.href
-                : pathname === item.href ||
-                  pathname.startsWith(item.href + "/");
+              const activePath = item.activePath ?? item.href;
+              const isCurrentPage = pathname === activePath;
+              const isActive =
+                isCurrentPage || (!item.exact && pathname.startsWith(activePath + "/"));
 
               // Resolve badge count from profile
               const badgeCount = item.badgeKey
@@ -242,7 +242,7 @@ export function CustomerDashboardShell({
                   key={item.href}
                   href={item.href}
                   onClick={closeMobileMenu}
-                  aria-current={pathname === item.href ? "page" : undefined}
+                  aria-current={isCurrentPage ? "page" : undefined}
                   className={cn(
                     "flex items-center justify-between px-3 min-h-[44px] rounded-lg text-sm font-medium transition-colors",
                     isActive

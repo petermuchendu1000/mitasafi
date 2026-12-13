@@ -14,10 +14,16 @@
 
 import { tenantHomePath } from "./account-link";
 
+export function parseTenantRepairPage(value: unknown) {
+  if (typeof value !== "string" || !/^[1-9]\d{0,7}$/.test(value)) return;
+  return Number(value);
+}
+
 export function tenantRepairNavigation(input?: {
   tab?: unknown;
   lease?: unknown;
   repair?: unknown;
+  repairPage?: unknown;
 }) {
   if (input?.tab !== "repairs") return null;
   const normalizeId = (id: unknown) =>
@@ -25,17 +31,30 @@ export function tenantRepairNavigation(input?: {
     /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(id)
       ? id.toLowerCase()
       : undefined;
-  return { lease: normalizeId(input.lease), repair: normalizeId(input.repair) };
+  const lease = normalizeId(input.lease);
+  const repair = normalizeId(input.repair);
+  const repairPage =
+    lease && !repair ? parseTenantRepairPage(input.repairPage) : undefined;
+  return { lease, repair, ...(repairPage ? { repairPage } : {}) };
 }
 
-export function tenantRepairHref(
-  selection: NonNullable<ReturnType<typeof tenantRepairNavigation>>,
-) {
+export function tenantRepairHref(selection: {
+  lease?: string;
+  repair?: string;
+  repairPage?: number;
+}) {
   const query = new URLSearchParams();
-  if (selection.lease) query.set("lease", selection.lease);
+  if (selection.lease !== undefined) query.set("lease", selection.lease);
   query.set("tab", "repairs");
   if (selection.repair) query.set("repair", selection.repair);
-  return `${tenantHomePath}?${query}${selection.repair ? `#repair-${selection.repair}` : ""}`;
+  if (selection.repairPage)
+    query.set("repairPage", String(selection.repairPage));
+  const fragment = selection.repair
+    ? `#repair-${selection.repair}`
+    : selection.repairPage
+      ? "#repair-history-heading"
+      : "";
+  return `${tenantHomePath}?${query}${fragment}`;
 }
 
 /** maintenance_requests_category_check. */

@@ -12,6 +12,7 @@
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { EditBuildingForm } from "./EditBuildingForm";
+import { ResidentContactForm } from "./ResidentContactForm";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -44,6 +45,13 @@ export default async function EditBuildingPage({
   }
   if (!building) notFound();
 
+  const { data: contact, error: contactError } = await supabase
+    .from("building_resident_contacts")
+    .select("name, phone")
+    .eq("building_id", building.id)
+    .eq("landlord_id", landlordId)
+    .maybeSingle();
+
   return (
     <EditBuildingForm
       buildingId={building.id}
@@ -66,6 +74,14 @@ export default async function EditBuildingPage({
             : String(building.service_charge),
         status: building.status ?? "active",
       }}
-    />
+    >
+      {contactError ? (
+        <p className="mt-8 text-sm text-gray-700" role="status">
+          Resident contact could not be loaded. Refresh this page to try again.
+        </p>
+      ) : (
+        <ResidentContactForm buildingId={building.id} initial={contact} />
+      )}
+    </EditBuildingForm>
   );
 }

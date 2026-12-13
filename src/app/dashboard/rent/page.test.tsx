@@ -1,4 +1,6 @@
 import { render, screen } from "@testing-library/react";
+import { getMyHomeContact } from "@/lib/tenant/resident-contact";
+import { getLeaseAgreementHref } from "@/lib/landlord/lease-agreements";
 import RentPage from "./page";
 import { RentClient } from "./RentClient";
 
@@ -7,27 +9,41 @@ const primaryId = "dd87b0d8-0169-4feb-a443-2a9e72d40d2e";
 const selectedId = "4d823250-8fd2-4ed5-b8e7-708f868a6ac6";
 const draftId = "a38cbeb3-bfe9-4a92-b5c1-4090f655fe79";
 const unitId = "27961eb3-f00d-4869-93db-5266cb3912eb";
+const selectedUnitId = "71a3f032-50ed-4ee4-a573-e6ed8b4aa91e";
+const primaryBuildingId = "2ad7f27e-b5d8-4f11-af8d-3964ecd78a42";
+const selectedBuildingId = "7c072b4f-1307-494b-94af-7e4979f492f1";
 const landlordId = "0a835771-34d4-447c-acd8-70146539e79e";
 const reportId = "cdbfa777-6b91-4b59-bd5f-44d29588fb67";
 const oldReportId = "d6dd5afe-d14a-4994-b780-ee5f001dc60b";
 const visitVersion = "6ef82864-b6f0-4ce8-82fc-afcf8a941bef";
 const completionVersion = "41ecbc56-531d-4bf1-9bad-c53e2191a519";
 const readBilling = jest.fn();
+const getUser = jest.fn();
 const scopes: string[] = [];
+const buildingScopes: unknown[][] = [];
 
 jest.mock("@/lib/supabase/server", () => ({
   createClient: async () => ({
     auth: {
-      getUser: async () => ({ data: { user: { id: "verified-actor" } } }),
+      getUser: () => getUser(),
     },
     from: (table: string) => query(table),
   }),
 }));
 jest.mock("@/lib/payments/palpluss-rent", () => ({
-  readTenantRentBilling: () => readBilling(),
+  readTenantRentBilling: (...args: unknown[]) => readBilling(...args),
 }));
 jest.mock("@/lib/services/dashboard", () => ({
   getCustomerUnreadMessageCount: async () => 0,
+}));
+jest.mock("@/lib/tenant/resident-contact", () => ({
+  getMyHomeContact: jest.fn(),
+}));
+jest.mock("@/lib/landlord/lease-agreements", () => ({
+  getLeaseAgreementHref: jest.fn(),
+}));
+jest.mock("next/navigation", () => ({
+  redirect: (destination: string) => { throw new Error(destination); },
 }));
 jest.mock("./payment-plans/read", () => ({
   readTenantPaymentPlans: async () => null,
@@ -57,7 +73,7 @@ const repair = {
   id: reportId,
   tenant_id: tenantId,
   landlord_id: landlordId,
-  unit_id: unitId,
+  unit_id: selectedUnitId,
   title: "Shower repair",
   category: "plumbing",
   status: "open",
@@ -73,7 +89,7 @@ const records: Record<string, Row[]> = {
   tenant_self: [{ id: tenantId, phone: null }],
   leases: [
     { ...lease, id: primaryId, start_date: "2025-08-01" },
-    { ...lease, id: selectedId },
+    { ...lease, id: selectedId, unit_id: selectedUnitId },
     {
       ...lease,
       id: draftId,
@@ -82,7 +98,13 @@ const records: Record<string, Row[]> = {
     },
   ],
   units: [
-    { id: unitId, building_id: null, unit_number: "A12", currency: "KES" },
+    { id: unitId, building_id: primaryBuildingId, unit_number: "A12", currency: "KES" },
+    { id: selectedUnitId, building_id: selectedBuildingId, unit_number: "A12", currency: "KES" },
+  ],
+  buildings: [
+    { id: primaryBuildingId, name: "Main Court", area: "Kilimani" },
+    { id: selectedBuildingId, name: "North Court", area: "Kileleshwa", access_instructions: "North gate" },
+    { id: "unrelated-building", name: "Never shown", access_instructions: "Unrelated" },
   ],
   payments: [],
   maintenance_requests: [
@@ -132,6 +154,7 @@ function query(table: string) {
     },
     limit: () => chain,
     in: (name: string, values: unknown[]) => {
+      if (table === "buildings") buildingScopes.push(values);
       filters.push((row) => values.includes(row[name]));
       return chain;
     },
@@ -143,10 +166,37 @@ function query(table: string) {
       filters.push((row) => row[name] === value);
       return chain;
     },
-    or: (last: string) => {
-      scopes.push(last);
-      const leaseId = last.split(",")[0].replace("lease_id.eq.", "");
-      filters.push((row) => row.lease_id === leaseId || row.lease_id === null);
+    is: (name: string, value: null) => {
+      filters.push((row) => (row[name] ?? null) === value);
+      return chain;
+    },
+    not: (name: string, operator: string, value: null) => {
+      if (operator !== "is") throw new Error("Unknown negated predicate");
+      filters.push((row) => (row[name] ?? null) !== value);
+      return chain;
+    },
+    gte: (name: string, value: string) => {
+      filters.push((row) => typeof row[name] === "string" && row[name] >= value);
+      return chain;
+    },
+    lte: (name: string, value: string) => {
+      filters.push((row) => typeof row[name] === "string" && row[name] <= value);
+      return chain;
+    },
+    lt: (name: string, value: string) => {
+      filters.push((row) => typeof row[name] === "string" && row[name] < value);
+      return chain;
+    },
+    or: (value: string) => {
+      if (value.startsWith("lease_id.eq.")) {
+        scopes.push(value);
+        const leaseId = value.split(",")[0].replace("lease_id.eq.", "");
+        filters.push((row) => row.lease_id === leaseId || row.lease_id === null);
+        return chain;
+      }
+      const statuses = /^status\.in\.\(([^)]+)\),status\.is\.null$/.exec(value)?.[1].split(",");
+      if (!statuses) throw new Error("Unknown repair predicate");
+      filters.push((row) => row.status === null || statuses.includes(String(row.status)));
       return chain;
     },
     maybeSingle: async () => ({ data: data()[0] ?? null, error: null }),
@@ -160,7 +210,11 @@ function query(table: string) {
 beforeEach(() => {
   jest.clearAllMocks();
   scopes.length = 0;
+  buildingScopes.length = 0;
+  getUser.mockResolvedValue({ data: { user: { id: "verified-actor" } } });
   readBilling.mockResolvedValue({ billing: null });
+  jest.mocked(getMyHomeContact).mockResolvedValue(null);
+  jest.mocked(getLeaseAgreementHref).mockResolvedValue(null);
 });
 
 function props() {
@@ -217,26 +271,32 @@ it("keeps a visible future lease read-only", async () => {
   expect(props()).toMatchObject({
     leaseId: draftId,
     repairReportingAllowed: false,
+    residentContact: null,
   });
+  expect(getMyHomeContact).not.toHaveBeenCalled();
 });
 
-it("keeps an unavailable repair destination from submitting against a fallback lease", async () => {
-  render(
-    await RentPage({
-      searchParams: Promise.resolve({
-        lease: "1b4f441e-796a-4efb-afd2-ee5c9b7ff7df",
-        tab: "repairs",
-        repair: reportId,
+it.each(["", "1b4f441e-796a-4efb-afd2-ee5c9b7ff7df"])(
+  "keeps an unavailable repair destination from submitting against a fallback lease",
+  async (requestedLease) => {
+    render(
+      await RentPage({
+        searchParams: Promise.resolve({
+          lease: requestedLease,
+          tab: "repairs",
+          repair: reportId,
+        }),
       }),
-    }),
-  );
-  expect(props()).toMatchObject({
-    leaseId: primaryId,
-    repairReportingAllowed: false,
-    requestedRepairUnavailable: true,
-  });
-  expect(props().maintenance.some(({ id }) => id === reportId)).toBe(false);
-});
+    );
+    expect(props()).toMatchObject({
+      leaseId: primaryId,
+      repairReportingAllowed: false,
+      requestedRepairUnavailable: true,
+      awaitingRepairResponse: [],
+    });
+    expect(props().maintenance.some(({ id }) => id === reportId)).toBe(false);
+  },
+);
 
 it("preserves the repair workflow when the rent checkout read is unavailable", async () => {
   readBilling.mockResolvedValueOnce(null);
@@ -251,4 +311,74 @@ it("preserves the repair workflow when the rent checkout read is unavailable", a
     repairReportingAllowed: true,
     repairOnly: true,
   });
+});
+
+it("preserves a verified-format lease across sign-in without requiring a billing period", async () => {
+  getUser.mockResolvedValueOnce({ data: { user: null } });
+
+  await expect(RentPage({
+    searchParams: Promise.resolve({ lease: selectedId.toUpperCase() }),
+  })).rejects.toThrow("/login?redirectTo=" + encodeURIComponent("/dashboard/rent?lease=" + selectedId));
+});
+
+it("keeps a malformed lease request unavailable across sign-in", async () => {
+  getUser.mockResolvedValueOnce({ data: { user: null } });
+
+  await expect(RentPage({
+    searchParams: Promise.resolve({ lease: "unsafe/value", period: "2026-12" }),
+  })).rejects.toThrow("/login?redirectTo=" + encodeURIComponent("/dashboard/rent?lease="));
+});
+
+it.each(["", "1b4f441e-796a-4efb-afd2-ee5c9b7ff7df", [selectedId, primaryId]])(
+  "provides the unavailable state and skips billing for an explicit unavailable home",
+  async (requestedLease) => {
+    render(await RentPage({
+      searchParams: Promise.resolve({ lease: requestedLease, period: "2026-12" }),
+    }));
+
+    expect(jest.mocked(RentClient).mock.calls.at(-1)?.[0]).toEqual({
+      state: "lease-unavailable",
+    });
+    expect(readBilling).not.toHaveBeenCalled();
+    expect(getMyHomeContact).not.toHaveBeenCalled();
+    expect(getLeaseAgreementHref).not.toHaveBeenCalled();
+  },
+);
+
+it("scopes the contact, agreement, billing, and building labels to selected and owned homes", async () => {
+  const contact = { name: "North Court Office", phone: "+254712345678" };
+  const documentHref = "/api/leases/" + selectedId + "/agreement";
+  jest.mocked(getMyHomeContact).mockResolvedValueOnce(contact);
+  jest.mocked(getLeaseAgreementHref).mockResolvedValueOnce(documentHref);
+
+  render(await RentPage({
+    searchParams: Promise.resolve({ lease: selectedId }),
+  }));
+
+  expect(readBilling).toHaveBeenCalledWith("verified-actor", selectedId);
+  expect(getMyHomeContact).toHaveBeenCalledWith("verified-actor", selectedId);
+  expect(getLeaseAgreementHref).toHaveBeenCalledWith("verified-actor", selectedId, null);
+  expect(props()).toMatchObject({
+    buildingName: "North Court",
+    area: "Kileleshwa",
+    accessInstructions: "North gate",
+    residentContact: contact,
+    leaseDocumentUrl: documentHref,
+  });
+  expect(buildingScopes).toEqual([
+    [primaryBuildingId, selectedBuildingId],
+    [primaryBuildingId, selectedBuildingId],
+  ]);
+  expect(props().leaseOptions).toEqual(expect.arrayContaining([
+    expect.objectContaining({
+      id: primaryId,
+      unitNumber: "A12",
+      buildingLabel: "Main Court, Kilimani",
+    }),
+    expect.objectContaining({
+      id: selectedId,
+      unitNumber: "A12",
+      buildingLabel: "North Court, Kileleshwa",
+    }),
+  ]));
 });
