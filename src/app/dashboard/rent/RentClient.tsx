@@ -174,7 +174,6 @@ function RepairForm({
   leaseId: string;
   home: string;
   residentContact?: ResidentContact | null;
-  buildingNoticesAvailable?: boolean;
   onOpen: () => void;
   onDone: () => void;
 }) {
@@ -536,6 +535,7 @@ export interface RentOkProps {
   awaitingRepairResponse?: AwaitingRepairResponse[];
   repairHistory?: TenantRepairHistory;
   residentContact?: ResidentContact | null;
+  buildingNoticesAvailable?: boolean;
   leaseOptions?: {
     id: string;
     unitNumber: string | null;

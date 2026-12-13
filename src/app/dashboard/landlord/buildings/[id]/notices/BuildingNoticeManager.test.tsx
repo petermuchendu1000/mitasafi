@@ -193,7 +193,7 @@ it("offers a return to the latest notice after publishing from history", async (
 });
 
 it("passes a signed-out owner through login to the exact board", async () => {
-  jest.mocked(getCachedUser).mockResolvedValue({ user: null, error: null });
+  jest.mocked(getCachedUser).mockResolvedValue({ user: null, error: "Not authenticated" });
   await expect(
     BuildingNoticesPage({ params: Promise.resolve({ id: propertyId }) }),
   ).rejects.toThrow(`/login?redirectTo=${encodeURIComponent(boardPath)}`);
