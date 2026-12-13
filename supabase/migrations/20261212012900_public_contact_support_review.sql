@@ -8,17 +8,23 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_catalog.pg_constraint
     WHERE conrelid = 'public.public_contact_submissions'::regclass
-      AND conname = 'public_contact_support_review_complete'
+      AND conname = 'public_contact_submissions_reviewed_by_fkey'
   ) THEN
     ALTER TABLE public.public_contact_submissions
-      ADD CONSTRAINT public_contact_support_review_complete CHECK (
-        (review_outcome IS NULL AND reviewed_at IS NULL AND reviewed_by IS NULL)
-        OR (status = 'failed' AND review_outcome IS NOT NULL
-          AND review_outcome IN ('follow_up', 'handled')
-          AND reviewed_at IS NOT NULL AND isfinite(reviewed_at)
-          AND reviewed_at >= accepted_at AND reviewed_by IS NOT NULL)
-      );
+      ADD CONSTRAINT public_contact_submissions_reviewed_by_fkey
+      FOREIGN KEY (reviewed_by) REFERENCES public.profiles(id) ON DELETE SET NULL;
   END IF;
+
+  ALTER TABLE public.public_contact_submissions
+    DROP CONSTRAINT IF EXISTS public_contact_support_review_complete;
+  ALTER TABLE public.public_contact_submissions
+    ADD CONSTRAINT public_contact_support_review_complete CHECK (
+      (review_outcome IS NULL AND reviewed_at IS NULL AND reviewed_by IS NULL)
+      OR (status = 'failed' AND review_outcome IS NOT NULL
+        AND review_outcome IN ('follow_up', 'handled')
+        AND reviewed_at IS NOT NULL AND isfinite(reviewed_at)
+        AND reviewed_at >= accepted_at)
+    );
 END;
 $constraint$;
 
@@ -26,6 +32,9 @@ CREATE INDEX IF NOT EXISTS public_contact_support_review_idx
   ON public.public_contact_submissions
     ((coalesce(review_outcome, 'needs_review')), accepted_at, submission_id)
   WHERE status = 'failed';
+
+CREATE INDEX IF NOT EXISTS public_contact_submissions_reviewed_by_idx
+  ON public.public_contact_submissions (reviewed_by) WHERE reviewed_by IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION public.list_public_contact_support_review(
   p_admin_id uuid, p_state text, p_limit integer DEFAULT 21,

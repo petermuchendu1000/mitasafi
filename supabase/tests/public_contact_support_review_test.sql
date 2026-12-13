@@ -183,6 +183,18 @@ BEGIN
         AND event.details ?| ARRAY['name', 'email', 'message']
     )
   THEN RAISE EXCEPTION 'Review audit lost actor/time or recorded private content or a repeat'; END IF;
+
+  DELETE FROM public.profiles WHERE id = second_admin_id;
+  IF NOT FOUND OR NOT EXISTS (
+    SELECT 1 FROM public.public_contact_submissions c WHERE c.submission_id = alpha
+      AND c.review_outcome = 'handled' AND c.reviewed_at IS NOT NULL AND c.reviewed_by IS NULL
+  ) OR NOT EXISTS (
+    SELECT 1 FROM public.audit_log event
+    WHERE event.entity_id = alpha AND event.user_id IS NULL
+      AND event.details->>'outcome' = 'handled'
+  ) THEN RAISE EXCEPTION 'Removing a reviewer blocked account deletion or erased the review outcome'; END IF;
+  checks := checks + 1;
+
   UPDATE public.public_contact_submissions SET accepted_at = clock_timestamp() - interval '8 days' WHERE submission_id = alpha;
   SET LOCAL ROLE service_role;
   PERFORM public.claim_due_public_contact(0);
