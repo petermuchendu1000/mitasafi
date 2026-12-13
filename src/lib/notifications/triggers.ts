@@ -11,7 +11,6 @@
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { formatVisitDateTime } from "@/lib/booking-time";
 import {
   dispatchNotificationChannels,
   type ChannelContext,
@@ -402,39 +401,6 @@ export async function notifyNewMessage(params: {
 // =============================================================================
 // JOB LIFECYCLE TRIGGERS (M5)
 // =============================================================================
-
-/**
- * Notify customer that their job has been scheduled.
- * Called from: M5 — scheduleJob server action.
- */
-export async function notifyCustomerJobScheduled(params: {
-  customerUserId: string;
-  bookingId: string;
-  providerName: string;
-  serviceName: string;
-  scheduledStart: string;
-}): Promise<NotificationResult> {
-  const date = formatVisitDateTime(params.scheduledStart) ?? params.scheduledStart;
-
-  return createNotification({
-    userId: params.customerUserId,
-    userRole: "customer",
-    type: "job_scheduled",
-    title: "Job scheduled",
-    message: `${params.providerName} scheduled your ${params.serviceName} for ${date}.`,
-    bookingId: params.bookingId,
-    actionUrl: `/dashboard/bookings/${params.bookingId}`,
-    inApp: true,
-    email: true,
-    sms: false,
-    channelContext: {
-      providerName: params.providerName,
-      serviceName: params.serviceName,
-      scheduledDate: params.scheduledStart,
-      bookingId: params.bookingId,
-    },
-  });
-}
 
 /**
  * Notify customer that work on their job has started.

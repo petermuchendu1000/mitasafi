@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState, useTransition } from "react";
+import { useEffect, useRef, useState, useTransition } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { useToast } from "@/components/ui";
@@ -14,13 +14,19 @@ import styles from "./schedule-visit.module.css";
 
 interface ScheduleJobFormProps {
   bookingId: string;
+  expectedUpdatedAt: string | null;
   today: string;
   timing?: { label: string; value: string };
   suggested?: { date: string; time: string };
 }
 
+function isFutureVisit(start: Date | null): start is Date {
+  return start !== null && start.getTime() > Date.now();
+}
+
 export function ScheduleJobForm({
   bookingId,
+  expectedUpdatedAt,
   today,
   timing,
   suggested,
@@ -31,7 +37,7 @@ export function ScheduleJobForm({
   const [date, setDate] = useState("");
   const [start, setStart] = useState("");
   const [end, setEnd] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ text: string } | null>(null);
   const errorMessage = useRef<HTMLParagraphElement>(null);
   const submitting = useRef(false);
 
@@ -39,9 +45,12 @@ export function ScheduleJobForm({
   const endTime = parseVisitTime(date, end);
   const showPreview = startTime && (!end || (endTime && endTime > startTime));
 
-  function showError(message: string) {
-    setError(message);
-    requestAnimationFrame(() => errorMessage.current?.focus());
+  useEffect(() => {
+    if (error) errorMessage.current?.focus();
+  }, [error]);
+
+  function showError(text: string) {
+    setError({ text });
   }
 
   function usePreferredTime() {
@@ -55,7 +64,7 @@ export function ScheduleJobForm({
     event.preventDefault();
     if (submitting.current) return;
 
-    if (!startTime || startTime.getTime() <= Date.now()) {
+    if (!isFutureVisit(startTime)) {
       showError("Choose a future date and start time.");
       return;
     }
@@ -68,11 +77,12 @@ export function ScheduleJobForm({
     submitting.current = true;
     startTransition(async () => {
       try {
-        const result = await scheduleJob(
+        const result = await scheduleJob({
           bookingId,
-          startTime.toISOString(),
-          endTime?.toISOString(),
-        );
+          expectedUpdatedAt,
+          scheduledStart: startTime.toISOString(),
+          scheduledEnd: endTime?.toISOString(),
+        });
         if (result.success) {
           showSuccess("Visit scheduled");
           router.replace(`/dashboard/provider/jobs/${bookingId}`);
@@ -188,7 +198,7 @@ export function ScheduleJobForm({
             role="alert"
             tabIndex={-1}
           >
-            {error}
+            {error.text}
           </p>
         )}
         <button

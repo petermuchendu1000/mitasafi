@@ -721,7 +721,7 @@ export function duplicateVersions(filenames) {
 export function readAllowlist(text) {
   return new Set(
     text
-      .split("\n")
+      .split(/\r?\n/)
       .map((l) => l.replace(/#.*$/, "").trim().replace(/\s+/g, " "))
       .filter(Boolean),
   );
@@ -1360,6 +1360,14 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
     }
   }
 
+  const windowsAllowlist = readAllowlist(
+    "# Reviewed migrations\r\n\r\ndrop-table a.sql # Existing exception\r\n",
+  );
+  if (windowsAllowlist.size !== 1 || !windowsAllowlist.has("drop-table a.sql")) {
+    bad++;
+    console.error("  SELF-TEST FAIL Windows allowlist line endings");
+  }
+
   // Line numbers must survive stripping, or the report points at the wrong place.
   const lineProbe = scanFile(
     "20260101000000_x.sql",
@@ -1392,7 +1400,7 @@ DROP TRIGGER IF EXISTS on_auth_user_created ON auth.users;
     negatives.length +
     knownUncovered.length +
     movement.length +
-    2;
+    3;
   if (bad) {
     console.error(`self-test: ${bad} of ${total} case(s) wrong`);
     process.exit(1);

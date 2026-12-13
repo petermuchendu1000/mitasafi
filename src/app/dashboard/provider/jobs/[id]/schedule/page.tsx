@@ -81,6 +81,7 @@ export default async function ScheduleJobPage({ params }: PageProps) {
 
       <ScheduleJobForm
         bookingId={booking.id}
+        expectedUpdatedAt={booking.updated_at ?? null}
         today={getVisitFields(now).date}
         timing={timing}
         suggested={suggested}
