@@ -21,7 +21,7 @@
 
 "use client";
 
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import Link from "next/link";
 import {
   ArrowLeft,
@@ -188,7 +188,10 @@ function EmptyPanel({
   );
 }
 
-export function BuildingDetail({ data }: { data: BuildingDetailData }) {
+export function BuildingDetail({ data, headerActions }: {
+  data: BuildingDetailData;
+  headerActions?: ReactNode;
+}) {
   const { building, units, stats, finances, maintenance, expiringLeases } =
     data;
 
@@ -307,7 +310,8 @@ export function BuildingDetail({ data }: { data: BuildingDetailData }) {
               </div>
             </div>
 
-            <div className="flex items-center gap-2 shrink-0">
+            <div className="flex max-w-full flex-wrap items-center gap-2">
+              {headerActions}
               <Link
                 href={`/dashboard/landlord/buildings/${building.id}/edit`}
                 className="inline-flex items-center gap-2 px-3 py-2 text-sm text-gray-700 border border-gray-200 hover:bg-gray-50 rounded-lg transition-colors"

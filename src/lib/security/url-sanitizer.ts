@@ -4,9 +4,11 @@ import {
 } from "@/lib/landlord/team-workspace-url";
 import {
   isAdminRoute,
+  isBuildingNoticeBoardRoute,
   propertyTeamClaimPath,
   propertyTeamPath,
 } from "@/lib/security/route-access";
+import { sanitizeUUID } from "@/lib/security/sanitize";
 import {
   customerServicesOverviewPath,
   customerServicesViewPath,
@@ -107,6 +109,12 @@ export function sanitizeRedirectUrl(
   if (pathname === tenantHomePath) {
     const input = new URLSearchParams(withoutFragment.slice(pathname.length));
     return tenantHomeReturnPath(tenantHomeSelection(input));
+  }
+  if (isBuildingNoticeBoardRoute(pathname)) {
+    const input = new URLSearchParams(withoutFragment.slice(pathname.length));
+    const cursor = input.getAll("before");
+    const before = cursor.length === 1 ? sanitizeUUID(cursor[0]) : null;
+    return before ? `${pathname}?before=${before}` : pathname;
   }
   const queryStart = url.indexOf("?");
   const path = queryStart === -1 ? url : url.slice(0, queryStart);

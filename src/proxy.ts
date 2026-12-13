@@ -31,8 +31,10 @@ import {
   isProtectedRoute,
   isAuthRoute,
   isAdminRoute,
+  isBuildingNoticeBoardRoute,
   isCustomerBookingAccountRoute,
   isRoleIndependentAccountRoute,
+  isTenantHomeRoute,
   propertyTeamClaimPath,
   propertyTeamPath,
   rentalApplicationsPath,
@@ -191,6 +193,7 @@ export async function proxy(request: NextRequest) {
           pathname === rentalApplicationsPath ||
           pathname === propertyTeamPath ||
           pathname === tenantHomePath ||
+          isBuildingNoticeBoardRoute(pathname) ||
           isCustomerBookingAccountRoute(pathname) ||
           (pathname === "/dashboard" && request.nextUrl.searchParams.has("view"))
         ? sanitizeRedirectUrl(pathname + request.nextUrl.search, pathname)
@@ -263,7 +266,8 @@ export async function proxy(request: NextRequest) {
     const accountDestination = authDestination?.split(/[?#]/, 1)[0];
     if (
       pathname === "/login" && authDestination && accountDestination &&
-      (accountDestination === tenantHomePath ||
+      (isTenantHomeRoute(accountDestination) ||
+        isBuildingNoticeBoardRoute(accountDestination) ||
         isCustomerBookingAccountRoute(accountDestination) ||
         isCustomerServicesView(authDestination))
     ) {

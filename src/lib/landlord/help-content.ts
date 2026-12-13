@@ -321,7 +321,7 @@ export const HELP_SECTIONS: HelpSection[] = [
   {
     id: "repairs-and-notifications",
     title: "Repairs and notifications",
-    blurb: "Find repair requests and see which changes can send an email.",
+    blurb: "Find repair requests, share building notices and manage notifications.",
     topics: [
       {
         id: "tenant-repair-request",
@@ -361,6 +361,16 @@ export const HELP_SECTIONS: HelpSection[] = [
           },
         ],
         keywords: ["maintenance", "repair status", "request", "work order"],
+      },
+      {
+        id: "building-notices",
+        question: "How do I share a notice with my building?",
+        answer: [
+          "Open a building and choose Building notices. Write a title and message, then publish it to My Home for linked residents with a current lease in that building.",
+          "Use Withdraw to take a notice off the board. Current notices also expire after 30 days.",
+        ],
+        links: [{ label: "Open Buildings", href: "/dashboard/landlord/buildings" }],
+        keywords: ["announcement", "notice", "building", "resident", "withdraw"],
       },
       {
         id: "notification-delivery",

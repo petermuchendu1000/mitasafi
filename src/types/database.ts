@@ -9259,6 +9259,32 @@ export type Database = {
         };
         Returns: Json;
       };
+      publish_building_notice: {
+        Args: {
+          p_actor: string
+          p_property_id: string
+          p_request_key: string
+          p_title: string
+          p_body: string
+        }
+        Returns: Json
+      }
+      withdraw_building_notice: {
+        Args: { p_actor: string; p_property_id: string; p_notice_id: string }
+        Returns: Json
+      }
+      list_building_notices_for_owner: {
+        Args: { p_actor: string; p_property_id: string; p_before_id?: string }
+        Returns: Json
+      }
+      list_building_notices_for_resident: {
+        Args: { p_actor: string; p_lease_id: string; p_before_id?: string }
+        Returns: Json
+      }
+      prune_building_notices: {
+        Args: { p_limit?: number }
+        Returns: Json
+      }
       get_my_home_contact: {
         Args: { p_actor_id: string; p_lease_id: string };
         Returns: { name: string; phone: string }[];

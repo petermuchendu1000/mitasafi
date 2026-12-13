@@ -99,6 +99,38 @@ const okProps = (over: Partial<OkProps> = {}): OkProps => ({
 const ok = (over: Partial<OkProps> = {}) =>
   render(<RentClient {...okProps(over)} />);
 
+describe("My Home building notices", () => {
+  it("opens notices for the selected active lease", () => {
+    const { rerender } = ok({ buildingNoticesAvailable: true });
+    expect(screen.getByRole("link", { name: "Building notices" })).toHaveAttribute(
+      "href",
+      `/dashboard/rent/building-notices/${ownLeaseId}`,
+    );
+
+    rerender(
+      <RentClient
+        {...okProps({
+          leaseId: secondLeaseId,
+          buildingNoticesAvailable: true,
+        })}
+      />,
+    );
+    expect(screen.getByRole("link", { name: "Building notices" })).toHaveAttribute(
+      "href",
+      `/dashboard/rent/building-notices/${secondLeaseId}`,
+    );
+  });
+
+  it.each([
+    { buildingNoticesAvailable: false },
+    { buildingNoticesAvailable: true, leaseStart: "2026-12-01" },
+    { buildingNoticesAvailable: true, leaseStatus: "terminated" },
+  ])("omits notices when the selected lease has no current building access", (over) => {
+    ok(over);
+    expect(screen.queryByRole("link", { name: "Building notices" })).toBeNull();
+  });
+});
+
 describe("My Home repair overview", () => {
   it("links each pending response to the exact repair within the selected home", () => {
     const { rerender } = ok({

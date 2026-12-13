@@ -38,6 +38,8 @@
  *   occupied units, because the lease is what is owed.
  */
 
+import Link from "next/link";
+import { Megaphone } from "lucide-react";
 import { notFound } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -50,6 +52,7 @@ import {
   type RentStatus,
 } from "@/lib/landlord/rent-status";
 import { BuildingDetail } from "./BuildingDetail";
+import { ownerBuildingNoticesPath } from "./notices/view";
 import type {
   BuildingDetailData,
   UnitCard,
@@ -588,5 +591,17 @@ export default async function BuildingDetailPage({
     ).padStart(2, "0")}`,
   };
 
-  return <BuildingDetail data={data} />;
+  return (
+    <BuildingDetail
+      data={data}
+      headerActions={
+        <Link
+          href={ownerBuildingNoticesPath(building.id)}
+          className="inline-flex min-h-11 items-center gap-2 rounded-lg border border-gray-200 px-3 py-2 text-sm text-gray-700 transition-colors hover:bg-gray-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-brand-700"
+        >
+          <Megaphone size={16} aria-hidden="true" /> Building notices
+        </Link>
+      }
+    />
+  );
 }
