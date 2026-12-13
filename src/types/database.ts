@@ -9423,6 +9423,32 @@ export type Database = {
         };
         Returns: Json;
       };
+      schedule_provider_booking_visit: {
+        Args: {
+          p_actor_id: string;
+          p_booking_id: string;
+          p_expected_updated_at: string | null;
+          p_scheduled_end?: string | null;
+          p_scheduled_start: string;
+        };
+        Returns: {
+          customer_id: string | null;
+          email_enabled: boolean;
+          notification_id: string | null;
+          outcome:
+            | "scheduled"
+            | "already_scheduled"
+            | "stale"
+            | "invalid_window"
+            | "not_found"
+            | "unavailable"
+            | "capacity_unavailable"
+            | "invalid_state";
+          provider_name: string | null;
+          scheduled_start: string | null;
+          service_id: string | null;
+        }[];
+      };
       send_service_quote: {
         Args: {
           p_booking_id: string;

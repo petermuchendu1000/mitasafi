@@ -21,10 +21,8 @@
 // =============================================================================
 
 import { createAdminClient } from "@/lib/supabase/admin";
-import { SCHEDULABLE_JOB_STATUSES } from "@/lib/constants/booking";
 import { getCachedProviderId, getCachedUser } from "@/lib/cache/queries";
 import {
-  notifyCustomerJobScheduled,
   notifyCustomerJobStarted,
   notifyCustomerJobCompleted,
   notifyProviderCompletionConfirmed,
@@ -33,6 +31,8 @@ import {
   notifyCustomerReviewPrompt,
 } from "@/lib/notifications/triggers";
 import { revalidatePath } from "next/cache";
+import { after } from "next/server";
+import { dispatchNotificationChannels } from "@/lib/notifications/channels";
 import type { BookingStatus } from "@/types/bookings";
 import { setAuditContext } from "@/lib/services/audit-context";
 
@@ -204,167 +204,96 @@ function revalidateBookingCaches(bookingId: string): void {
 // Provider: confirmed → scheduled (or confirmed → in_progress for immediate)
 // =============================================================================
 
-/**
- * Provider schedules a confirmed booking for a specific date/time.
- * Updates scheduled_start and scheduled_end on the booking.
- */
-export async function scheduleJob(
-  bookingId: string,
-  scheduledStart: string,
-  scheduledEnd?: string,
-): Promise<LifecycleActionResult> {
+const scheduleVisitErrors: Readonly<Record<string, string>> = {
+  invalid_window: "Choose a future start time and an end time after it.",
+  not_found: "This booking is unavailable.",
+  unavailable: "Your provider account can’t schedule a visit right now.",
+  capacity_unavailable: "That time slot is no longer available. Choose another time.",
+  invalid_state: "This booking can’t be scheduled in its current state. Open the job details to see the latest status.",
+  stale: "The booking changed while this page was open. Refresh the page before scheduling.",
+};
+
+export async function scheduleJob({
+  bookingId,
+  expectedUpdatedAt,
+  scheduledStart,
+  scheduledEnd,
+}: {
+  bookingId: string;
+  expectedUpdatedAt: string | null;
+  scheduledStart: string;
+  scheduledEnd?: string;
+}): Promise<LifecycleActionResult> {
   try {
-    // Validate inputs
-    const startDate = new Date(scheduledStart);
-    if (isNaN(startDate.getTime())) {
+    const start = new Date(scheduledStart);
+    if (Number.isNaN(start.getTime())) {
       return { success: false, error: "Invalid start date." };
     }
-    if (startDate <= new Date()) {
-      return { success: false, error: "Scheduled time must be in the future." };
-    }
-    if (scheduledEnd) {
-      const endDate = new Date(scheduledEnd);
-      if (isNaN(endDate.getTime()) || endDate <= startDate) {
-        return { success: false, error: "End time must be after start time." };
-      }
+    const end = scheduledEnd ? new Date(scheduledEnd) : null;
+    if (end && (Number.isNaN(end.getTime()) || end <= start)) {
+      return { success: false, error: "End time must be after start time." };
     }
 
-    const verification = await verifyProviderOwnership(bookingId);
-    if (!verification.valid) {
-      return { success: false, error: verification.error };
-    }
-
-    const { userId, booking, providerName } = verification;
-
-    if (
-      !booking.status ||
-      !SCHEDULABLE_JOB_STATUSES.includes(booking.status as BookingStatus)
-    ) {
-      return {
-        success: false,
-        error: `Cannot schedule a booking in "${booking.status}" status.`,
-      };
+    const { user, error: authError } = await getCachedUser();
+    if (authError || !user) return { success: false, error: "Please sign in." };
+    const { providerId, error: providerError } = await getCachedProviderId();
+    if (providerError || !providerId) {
+      return { success: false, error: "Provider profile not found." };
     }
 
     const admin = createAdminClient();
+    const { data, error } = await admin.rpc("schedule_provider_booking_visit", {
+      p_actor_id: user.id,
+      p_booking_id: bookingId,
+      p_expected_updated_at: expectedUpdatedAt,
+      p_scheduled_start: start.toISOString(),
+      p_scheduled_end: end?.toISOString() ?? null,
+    }).single();
 
-    // ── Capacity enforcement via booking commitments ──
-    // Commitment window: scheduled_start → scheduled_end (default +2h if no end)
-    const commitFrom = scheduledStart;
-    const commitTo =
-      scheduledEnd ??
-      new Date(startDate.getTime() + 2 * 60 * 60 * 1000).toISOString();
-
-    // For reschedules, release any existing active commitment first
-    const { data: existingCommitment } = await admin
-      .from("booking_commitments")
-      .select("id, status")
-      .eq("booking_id", bookingId)
-      .eq("status", "active")
-      .maybeSingle();
-
-    if (existingCommitment) {
-      const { error: releaseError } = await admin.rpc("release_commitment", {
-        p_booking_id: bookingId,
-        p_reason: "rescheduled",
-      });
-      if (releaseError) {
-        console.error(
-          "[Lifecycle] Failed to release old commitment:",
-          releaseError,
-        );
-        // Non-fatal: proceed with scheduling even if release fails
+    if (error || !data) {
+      console.error("[Lifecycle] Couldn’t confirm the scheduled visit:", error?.code);
+      return { success: false, error: "Couldn’t confirm the visit. Please try again." };
+    }
+    if (data.outcome !== "scheduled" && data.outcome !== "already_scheduled") {
+      return {
+        success: false,
+        error: scheduleVisitErrors[data.outcome] ?? "Couldn’t schedule the visit. Please try again.",
+      };
+    }
+    if (data.outcome === "scheduled" && data.email_enabled) {
+      const { customer_id, provider_name, service_id, scheduled_start, notification_id } = data;
+      if (customer_id && service_id && scheduled_start && notification_id) {
+        after(async () => {
+          try {
+            await dispatchNotificationChannels(
+              notification_id,
+              {
+                userId: customer_id,
+                userRole: "customer",
+                type: "job_scheduled",
+                email: true,
+              },
+              {
+                bookingId,
+                providerName: provider_name ?? "Your provider",
+                serviceName: await getServiceName(service_id),
+                scheduledDate: scheduled_start,
+              },
+            );
+          } catch {
+            console.error("[Lifecycle] Couldn’t email the customer about the scheduled visit.");
+          }
+        });
+      } else {
+        console.error("[Lifecycle] The scheduled visit did not include its email details.");
       }
     }
 
-    // Check provider capacity for the requested time window
-    const { data: capacityRows, error: capacityError } = await admin.rpc(
-      "check_capacity_availability",
-      {
-        p_provider_id: booking.provider_id!,
-        p_service_id: booking.service_id,
-        p_from: commitFrom,
-        p_to: commitTo,
-        p_units_needed: 1,
-      },
-    );
-
-    if (capacityError) {
-      console.error("[Lifecycle] Capacity check failed:", capacityError);
-      // Non-fatal: allow scheduling if capacity check fails (soft enforcement)
-    } else if (capacityRows?.[0] && !capacityRows[0].available) {
-      return {
-        success: false,
-        error: `Provider is at capacity for this time slot (${capacityRows[0].current_usage}/${capacityRows[0].max_capacity} slots in use). Please choose a different time.`,
-      };
-    }
-
-    // ── Update booking status to scheduled ──
-    await setAuditContext(admin, userId, "provider");
-
-    const { error: updateError } = await admin
-      .from("bookings")
-      .update({
-        status: "scheduled",
-        scheduled_start: scheduledStart,
-        scheduled_end: scheduledEnd ?? null,
-      })
-      .eq("id", bookingId);
-
-    if (updateError) {
-      console.error("[Lifecycle] scheduleJob error:", updateError);
-      return {
-        success: false,
-        error: updateError.message.includes("Invalid transition")
-          ? "This booking cannot be scheduled in its current state."
-          : "Failed to schedule job. Please try again.",
-      };
-    }
-
-    // ── Create capacity commitment ──
-    // Look up provider_services for capacity_scope
-    const { data: providerService } = await admin
-      .from("provider_services")
-      .select("capacity_scope")
-      .eq("provider_id", booking.provider_id!)
-      .eq("service_id", booking.service_id)
-      .eq("is_active", true)
-      .maybeSingle();
-
-    const { error: commitError } = await admin
-      .from("booking_commitments")
-      .insert({
-        booking_id: bookingId,
-        provider_id: booking.provider_id!,
-        service_id: booking.service_id,
-        committed_from: commitFrom,
-        committed_to: commitTo,
-        capacity_scope: providerService?.capacity_scope ?? "per_service",
-        concurrent_units_reserved: 1,
-        created_by: userId,
-      });
-
-    if (commitError) {
-      // Non-fatal: scheduling succeeded, commitment is a soft enforcement layer.
-      // The booking is scheduled even if commitment creation fails.
-      console.error("[Lifecycle] Commitment creation failed:", commitError);
-    }
-
-    // Notify customer
-    const serviceName = await getServiceName(booking.service_id);
-    notifyCustomerJobScheduled({
-      customerUserId: booking.customer_id,
-      bookingId,
-      providerName,
-      serviceName,
-      scheduledStart,
-    }).catch((err) => console.error("[Lifecycle] Notification failed:", err));
-
     revalidateBookingCaches(bookingId);
     return { success: true };
-  } catch (err) {
-    console.error("[Lifecycle] scheduleJob unexpected error:", err);
-    return { success: false, error: "An unexpected error occurred." };
+  } catch {
+    console.error("[Lifecycle] Unexpected visit scheduling error.");
+    return { success: false, error: "Couldn’t confirm the visit. Please try again." };
   }
 }
 

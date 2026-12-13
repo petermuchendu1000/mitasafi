@@ -14,13 +14,19 @@ import styles from "./schedule-visit.module.css";
 
 interface ScheduleJobFormProps {
   bookingId: string;
+  expectedUpdatedAt: string | null;
   today: string;
   timing?: { label: string; value: string };
   suggested?: { date: string; time: string };
 }
 
+function isFutureVisit(start: Date | null): start is Date {
+  return start !== null && start.getTime() > Date.now();
+}
+
 export function ScheduleJobForm({
   bookingId,
+  expectedUpdatedAt,
   today,
   timing,
   suggested,
@@ -55,7 +61,7 @@ export function ScheduleJobForm({
     event.preventDefault();
     if (submitting.current) return;
 
-    if (!startTime || startTime.getTime() <= Date.now()) {
+    if (!isFutureVisit(startTime)) {
       showError("Choose a future date and start time.");
       return;
     }
@@ -68,11 +74,12 @@ export function ScheduleJobForm({
     submitting.current = true;
     startTransition(async () => {
       try {
-        const result = await scheduleJob(
+        const result = await scheduleJob({
           bookingId,
-          startTime.toISOString(),
-          endTime?.toISOString(),
-        );
+          expectedUpdatedAt,
+          scheduledStart: startTime.toISOString(),
+          scheduledEnd: endTime?.toISOString(),
+        });
         if (result.success) {
           showSuccess("Visit scheduled");
           router.replace(`/dashboard/provider/jobs/${bookingId}`);
