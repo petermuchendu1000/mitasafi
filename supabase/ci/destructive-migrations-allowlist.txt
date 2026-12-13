@@ -83,6 +83,10 @@ managed-schema-mutation 20260309000001_delete_seeded_demo_providers.sql
 # nowhere else, so every future write to this table should get a human's eyes.
 auth-credential-write 20260353000000_account_erasure.sql
 
+# Admin directory sign-in block/restore changes banned_until only. The RPC
+# locks and compares the single Auth row by its parameterized id and version.
+auth-credential-write 20261212013500_admin_user_sign_in_controls.sql
+
 # --- CREATE POLICY ... FOR SELECT TO anon, authenticated USING (true) on the
 # public service catalogue. Five statements across three files, each read in
 # full: services, service_categories, service_subcategories and service_types.

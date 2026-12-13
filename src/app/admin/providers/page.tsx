@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
+import { sanitizeUUID } from "@/lib/security/sanitize";
 import {
   getAdminProviders,
   type AdminProvider,
@@ -132,16 +133,29 @@ export default async function AdminProvidersPage({
     q?: string | string[];
     page?: string | string[];
     status?: string | string[];
+    provider?: string | string[];
   }>;
 }) {
   const params = await searchParams;
+  const providerId =
+    typeof params.provider === "string" ? sanitizeUUID(params.provider) : null;
+  const providerHref = providerId
+    ? path + "?" + new URLSearchParams({ provider: providerId })
+    : null;
   const query =
-    typeof params.q === "string"
+    !providerId && typeof params.q === "string"
       ? params.q.trim().slice(0, maxQueryLength).trimEnd()
       : "";
-  const view = views.find(({ status }) => status === params.status) ?? views[0];
-  const page = pageNumber(params.page);
-  const result = await getAdminProviders({ query, page, status: view.status });
+  const view =
+    (!providerId && views.find(({ status }) => status === params.status)) ||
+    views[0];
+  const page = providerId ? 1 : pageNumber(params.page);
+  const result = await getAdminProviders({
+    query,
+    page,
+    status: view.status,
+    ...(providerId ? { providerId } : {}),
+  });
   const lastPage = Math.max(result.totalPages, 1);
 
   if (!result.error && page > lastPage)
@@ -151,57 +165,77 @@ export default async function AdminProvidersPage({
     <section className={styles.page} aria-labelledby="admin-providers-title">
       <h1 id="admin-providers-title">Providers</h1>
       <ProviderStatusFeedback>
-        <form className={styles.search} action={path} method="get">
-          <label htmlFor="admin-provider-query">Search providers</label>
-          <div className={styles.searchControls}>
-            <input
-              type="search"
-              id="admin-provider-query"
-              name="q"
-              key={query}
-              defaultValue={query}
-              maxLength={maxQueryLength}
-              placeholder="Name or location"
-            />
-            {view.status !== "all" && (
-              <input type="hidden" name="status" value={view.status} />
-            )}
-            <button className={styles.control} type="submit">
-              Search
-            </button>
-          </div>
-          {query && (
-            <Link className={styles.clear} href={providersHref(view.status)}>
-              Clear search
-            </Link>
-          )}
-        </form>
+        {providerId ? (
+          <Link className={styles.clear} href={path}>
+            All providers
+          </Link>
+        ) : (
+          <>
+            <form className={styles.search} action={path} method="get">
+              <label htmlFor="admin-provider-query">Search providers</label>
+              <div className={styles.searchControls}>
+                <input
+                  type="search"
+                  id="admin-provider-query"
+                  name="q"
+                  key={query}
+                  defaultValue={query}
+                  maxLength={maxQueryLength}
+                  placeholder="Name or location"
+                />
+                {view.status !== "all" && (
+                  <input type="hidden" name="status" value={view.status} />
+                )}
+                <button className={styles.control} type="submit">
+                  Search
+                </button>
+              </div>
+              {query && (
+                <Link
+                  className={styles.clear}
+                  href={providersHref(view.status)}
+                >
+                  Clear search
+                </Link>
+              )}
+            </form>
 
-        <nav className={styles.filters} aria-label="Provider account status">
-          {views.map(({ status, label }) => (
-            <Link
-              key={status}
-              href={providersHref(status, query)}
-              aria-current={status === view.status ? "page" : undefined}
+            <nav
+              className={styles.filters}
+              aria-label="Provider account status"
             >
-              {label}
-            </Link>
-          ))}
-        </nav>
+              {views.map(({ status, label }) => (
+                <Link
+                  key={status}
+                  href={providersHref(status, query)}
+                  aria-current={status === view.status ? "page" : undefined}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          </>
+        )}
 
         {result.error ? (
           <div className={styles.empty}>
             <h2>Couldn’t load providers</h2>
             <a
               className={styles.control}
-              href={providersHref(view.status, query, page)}
+              href={providerHref ?? providersHref(view.status, query, page)}
             >
               Try again
             </a>
           </div>
         ) : result.items.length === 0 ? (
           <div className={styles.empty}>
-            <h2>{query ? "No matching providers" : view.empty}</h2>
+            <h2>
+              {providerId
+                ? "Provider account unavailable"
+                : query
+                  ? "No matching providers"
+                  : view.empty}
+            </h2>
           </div>
         ) : (
           <>

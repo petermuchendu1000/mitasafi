@@ -59,3 +59,32 @@ it.each([
     );
   },
 );
+
+it.each([
+  { pathname: "/admin/users", current: "page" },
+  {
+    pathname: "/admin/users/c9788bce-5c10-48f1-98da-cafda29cf48f",
+    current: "location",
+  },
+  { pathname: "/admin/providers", current: null },
+])("links to the user directory from $pathname", ({ pathname, current }) => {
+  jest.mocked(usePathname).mockReturnValue(pathname);
+  jest.mocked(Link).mockClear();
+  render(
+    <AdminShell adminName="Admin" adminEmail="admin@example.test">
+      <h1>Admin page</h1>
+    </AdminShell>,
+  );
+
+  const nav = within(screen.getByRole("navigation", { name: "Admin" }));
+  const users = nav.getByRole("link", { name: "Users" });
+  expect(users).toHaveAttribute("href", "/admin/users");
+  expect(users.getAttribute("aria-current")).toBe(current);
+  expect(nav.getByRole("link", { name: "Providers" })).toHaveAttribute(
+    "href",
+    "/admin/providers",
+  );
+  expect(jest.mocked(Link).mock.calls.map(([props]) => props)).toContainEqual(
+    expect.objectContaining({ href: "/admin/users", prefetch: false }),
+  );
+});

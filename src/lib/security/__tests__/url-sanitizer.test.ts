@@ -305,3 +305,23 @@ it("preserves catalog search and entry selection through admin sign-in", () => {
     sanitizeRedirectUrl("/admin/services?kind=category&edit=unknown&new=1"),
   ).toBe("/admin/services?kind=category&new=1");
 });
+
+it("keeps typed user filters and the exact account across admin sign-in", () => {
+  const id = "24f9a706-94f9-4489-9302-e50537ed684c";
+  expect(sanitizeRedirectUrl("/admin/users?q=Ada%40example.test&category=staff&status=active&page=2&next=%2Fother"))
+    .toBe("/admin/users?q=Ada%40example.test&category=staff&status=active&page=2");
+  expect(sanitizeRedirectUrl("/admin/users/" + id + "?category=renter&page=12#ignore"))
+    .toBe("/admin/users/" + id + "?category=renter&page=12");
+  expect(sanitizeRedirectUrl("/admin/users?q=first&q=second&category=bogus&status=erased&page=10001"))
+    .toBe("/admin/users?status=erased");
+  expect(sanitizeRedirectUrl("/admin/users?q=%3Cscript%3E&category=unassigned"))
+    .toBe("/admin/users?category=unassigned");
+});
+
+it("preserves a specific provider account, ignoring unrelated list filters", () => {
+  const id = "71072b33-835d-4d3e-a428-51bf0b824be2";
+  expect(sanitizeRedirectUrl("/admin/providers?provider=" + id + "&q=irrelevant&page=2"))
+    .toBe("/admin/providers?provider=" + id);
+  expect(sanitizeRedirectUrl("/admin/providers?provider=invalid&status=active"))
+    .toBe("/admin/providers?status=active");
+});

@@ -416,3 +416,14 @@ it("refreshes a changed version even when the account returns to the same status
     currentVersion,
   );
 });
+
+it("opens the exact provider from Users and offers the list as a separate destination", async () => {
+  render(await page({ provider: provider.id, q: "different provider", status: "suspended", page: "8" }));
+
+  expect(getProviders).toHaveBeenCalledWith({
+    query: "", status: "all", page: 1, providerId: provider.id,
+  });
+  expect(screen.getByRole("article", { name: provider.name })).toBeVisible();
+  expect(screen.getByRole("link", { name: "All providers" })).toHaveAttribute("href", "/admin/providers");
+  expect(screen.queryByRole("searchbox")).not.toBeInTheDocument();
+});
