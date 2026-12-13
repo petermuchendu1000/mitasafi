@@ -15,6 +15,20 @@ jest.mock("next/link", () => ({
 
 const reviewPath = "/admin/deposit-refund-evidence";
 
+it("links to the social publishing queue and marks nested editor routes", () => {
+  jest.mocked(usePathname).mockReturnValue("/admin/social-posts/new");
+  render(
+    <AdminShell adminName="Admin" adminEmail="admin@example.test">
+      <h1>Admin page</h1>
+    </AdminShell>,
+  );
+  const posts = within(
+    screen.getByRole("navigation", { name: "Admin" }),
+  ).getByRole("link", { name: "Social posts" });
+  expect(posts).toHaveAttribute("href", "/admin/social-posts");
+  expect(posts).toHaveAttribute("aria-current", "location");
+});
+
 it.each([
   { pathname: "/admin/payouts", current: null },
   { pathname: reviewPath, current: "page" },
