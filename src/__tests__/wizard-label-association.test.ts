@@ -117,9 +117,8 @@ describe("wizard labels are associated with their controls", () => {
 
   it("walks into the nested commercial directories", () => {
     // The first version globbed one flat directory and missed 81 orphans.
-    expect(files.some((f) => f.includes("Step3Commercial/specialized/"))).toBe(
-      true,
-    );
+    const nestedDirectory = `${path.sep}${path.join("Step3Commercial", "specialized")}${path.sep}`;
+    expect(files.some((f) => f.includes(nestedDirectory))).toBe(true);
     expect(files.length).toBeGreaterThan(20);
   });
 

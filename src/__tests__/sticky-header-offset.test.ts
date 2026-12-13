@@ -29,8 +29,10 @@ import path from "path";
 const root = process.cwd();
 
 /** The shell's own header owns top-0. Everything else in the tree must not. */
-const SHELL_HEADER =
-  "src/components/dashboard/landlord/LandlordDashboardHeader.tsx";
+const SHELL_HEADER = path.join(
+  root,
+  "src/components/dashboard/landlord/LandlordDashboardHeader.tsx",
+);
 const TREES = [
   "src/app/dashboard/landlord",
   "src/components/dashboard/landlord",
@@ -67,7 +69,7 @@ function walk(dir: string, out: string[] = []): string[] {
 
 describe("sticky header offsets", () => {
   it("the shell header is h-16, which is what top-16 is measured against", () => {
-    const src = fs.readFileSync(path.join(root, SHELL_HEADER), "utf8");
+    const src = fs.readFileSync(SHELL_HEADER, "utf8");
     // If this fails, the offsets in the page headers must change to match.
     expect(src).toMatch(/\bh-16\b/);
     expect(src).toMatch(/\bsticky top-0\b/);
@@ -78,12 +80,11 @@ describe("sticky header offsets", () => {
 
     for (const tree of TREES) {
       for (const abs of walk(path.join(root, tree))) {
-        const rel = path.relative(root, abs);
-        if (rel === SHELL_HEADER) continue;
+        if (abs === SHELL_HEADER) continue;
         const src = stripComments(fs.readFileSync(abs, "utf8"));
         for (const tag of src.match(HEADER_TAG) ?? []) {
           if (/\bsticky\b/.test(tag) && /\btop-0\b/.test(tag)) {
-            offenders.push(rel);
+            offenders.push(path.relative(root, abs));
           }
         }
       }

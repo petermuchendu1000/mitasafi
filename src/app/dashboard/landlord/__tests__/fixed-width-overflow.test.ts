@@ -182,10 +182,14 @@ describe("no dashboard element is both wide and unshrinkable on a phone", () => 
     // The two files the rule was written for are still in the walk, so a root
     // that stops matching them cannot pass.
     expect(FILES).toContain(
-      "src/app/dashboard/landlord/tenants/[id]/TenantProfile.tsx",
+      path.normalize(
+        "src/app/dashboard/landlord/tenants/[id]/TenantProfile.tsx",
+      ),
     );
     expect(FILES).toContain(
-      "src/app/dashboard/landlord/buildings/[id]/BuildingDetail.tsx",
+      path.normalize(
+        "src/app/dashboard/landlord/buildings/[id]/BuildingDetail.tsx",
+      ),
     );
   });
 

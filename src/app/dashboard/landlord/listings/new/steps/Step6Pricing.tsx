@@ -25,6 +25,7 @@ import {
   Banknote,
 } from "lucide-react";
 import { useResidentialForm } from "../hooks";
+import { getDateDaysFromNow } from "../availability-utils";
 import { formatAmount, parseAmount } from "../utils";
 import {
   LEASE_TERMS,
@@ -178,7 +179,7 @@ export function Step6Pricing() {
     CURRENCY_OPTIONS.find((c) => c.id === currency)?.symbol || "KSh";
 
   // Get min date for availability (today)
-  const today = new Date().toISOString().split("T")[0];
+  const today = getDateDaysFromNow(0);
 
   // Get payment method icon
   const getPaymentIcon = (methodId: string) => {

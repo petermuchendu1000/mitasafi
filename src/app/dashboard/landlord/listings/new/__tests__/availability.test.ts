@@ -75,8 +75,22 @@ import {
 // TEST DATA GENERATORS
 // =============================================================================
 
-const today = new Date();
-const formatDate = (date: Date): string => date.toISOString().split("T")[0];
+const today = new Date(2026, 0, 15, 12);
+
+beforeEach(() => {
+  jest.useFakeTimers({ now: today });
+});
+
+afterEach(() => {
+  jest.useRealTimers();
+});
+
+const formatDate = (date: Date): string => {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+};
 
 const createDate = (daysOffset: number): Date => {
   const date = new Date(today);
@@ -189,6 +203,14 @@ describe("Date Validation", () => {
     it("should return today for 0 days", () => {
       const result = getDateDaysFromNow(0);
       expect(result).toBe(createDateString(0));
+    });
+
+    it("should use the local date near either end of the day", () => {
+      jest.setSystemTime(new Date(2026, 0, 15, 0, 15));
+      expect(getDateDaysFromNow(0)).toBe("2026-01-15");
+
+      jest.setSystemTime(new Date(2026, 0, 15, 23, 45));
+      expect(getDateDaysFromNow(0)).toBe("2026-01-15");
     });
   });
 
@@ -436,8 +458,7 @@ describe("Scheduling", () => {
         currentStatus: "occupied" 
       });
       const result = getEarliestAvailableDate(listing, MIN_NOTICE_DAYS);
-      // Should enforce minimum notice period
-      expect(new Date(result) >= createDate(MIN_NOTICE_DAYS - 1)).toBe(true);
+      expect(result).toBe(createDateString(MIN_NOTICE_DAYS));
     });
   });
 
@@ -453,10 +474,7 @@ describe("Scheduling", () => {
     });
 
     it("should suggest soon for short-term rentals", () => {
-      const result = suggestAvailabilityDate("short_term");
-      const resultDate = new Date(result);
-      const daysFromNow = Math.round((resultDate.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
-      expect(daysFromNow).toBeLessThanOrEqual(14);
+      expect(suggestAvailabilityDate("short_term")).toBe(createDateString(7));
     });
 
     it("should suggest today for immediate availability", () => {
@@ -571,9 +589,7 @@ describe("Lease Calculations", () => {
       const startDate = "2025-01-31";
       // Adding 1 month to Jan 31 will result in Feb 28 or Mar 3 depending on implementation
       const result = calculateLeaseEndDate(startDate, 1);
-      const resultDate = new Date(result);
-      // Should be February or March (handling month boundary)
-      expect([1, 2]).toContain(resultDate.getMonth()); // Feb=1, Mar=2
+      expect(["02", "03"]).toContain(result.slice(5, 7));
     });
   });
 
@@ -949,11 +965,8 @@ describe("Configuration", () => {
 
 describe("Edge Cases & Error Handling", () => {
   describe("Date parsing edge cases", () => {
-    it("should handle timezone differences gracefully", () => {
-      const date = "2025-01-15";
-      const parsed = parseAvailabilityDate(date);
-      expect(parsed).not.toBeNull();
-      expect(formatDate(parsed!)).toBe(date);
+    it("should preserve the calendar date at local midnight", () => {
+      expect(parseAvailabilityDate("2025-01-15")).toEqual(new Date(2025, 0, 15));
     });
 
     it("should handle leap year dates", () => {
