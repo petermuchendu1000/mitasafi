@@ -18,6 +18,10 @@ import {
   SimilarListings,
 } from "@/components/listings";
 import { ApplyModal } from "@/components/listings/ApplyModal";
+import {
+  rentalApplicationIntentParam,
+  wantsRentalApplication,
+} from "@/lib/listings/application-intent";
 import { tourPublicUrl } from "@/lib/listings/tour";
 import { UnavailableListingModal } from "@/components/listings/UnavailableListingModal";
 import { formatCurrency } from "@/components/shared/listing-types";
@@ -71,11 +75,14 @@ export function ListingDetailClient({
   const params = useSearchParams();
   const [inquiry, setInquiry] = useState<"contact" | "viewing" | null>(null);
   const [notifyOpen, setNotifyOpen] = useState(false);
-  const [applyOpen, setApplyOpen] = useState(false);
+  const [applyRequested, setApplyRequested] = useState<boolean | null>(null);
+  const applyOpener = useRef<HTMLButtonElement | null>(null);
   const [shareStatus, setShareStatus] = useState("");
   const [shareUrl, setShareUrl] = useState("");
   const isSaved = useIsListingSaved(listing.id);
   const isUnavailable = listing.status !== "active";
+  const urlWantsApply = isAuthenticated && wantsRentalApplication(params);
+  const applyOpen = !isUnavailable && (applyRequested ?? urlWantsApply);
   const canFollowListing =
     listing.status === "paused" || listing.status === "rented";
   const alertLabel = canFollowListing ? "Notify me" : "Similar alerts";
@@ -118,6 +125,22 @@ export function ListingDetailClient({
   function closeInquiry() {
     setInquiry(null);
     sessionFlagStore(dismissKey).write(true);
+  }
+
+  function closeApply() {
+    setApplyRequested(false);
+    (applyOpener.current ?? document.getElementById("listing-main"))?.focus({
+      preventScroll: true,
+    });
+    if (!urlWantsApply) return;
+
+    const url = new URL(window.location.href);
+    url.searchParams.delete(rentalApplicationIntentParam);
+    window.history.replaceState(
+      {},
+      "",
+      `${url.pathname}${url.search}${url.hash}`,
+    );
   }
 
   function toggleSaved() {
@@ -171,7 +194,12 @@ export function ListingDetailClient({
   );
   const openContact = () => setInquiry("contact");
   const openNotify = () => setNotifyOpen(true);
-  const openApply = () => setApplyOpen(true);
+  function openApply() {
+    applyOpener.current = document.activeElement instanceof HTMLButtonElement
+      ? document.activeElement
+      : null;
+    setApplyRequested(true);
+  }
 
   return (
     <div className={`${homeStyles.home} ${styles.page}`}>
@@ -419,7 +447,7 @@ export function ListingDetailClient({
       />
       <ApplyModal
         isOpen={applyOpen}
-        onClose={() => setApplyOpen(false)}
+        onClose={closeApply}
         listingId={listing.id}
         listingTitle={listing.title}
         isAuthenticated={isAuthenticated}
