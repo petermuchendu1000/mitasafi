@@ -60,6 +60,26 @@ it("keeps the exact repair destination and exposes independent notification butt
   expect(deleteNotification).toHaveBeenCalledWith(notification.id);
 });
 
+it("opens the exact rental application from an applicant decision", () => {
+  const applicationId = "2ee7dc47-0496-4c93-b7ed-e03a8ca43638";
+  const href = `/dashboard/applications?application=${applicationId}`;
+  setup([{
+    ...notification,
+    id: "application-decision",
+    type: "application_update",
+    title: "Your rental application was approved",
+    message: "Open your application to see the latest status and next steps.",
+    entity_type: "application",
+    entity_id: applicationId,
+    action_url: href,
+    metadata: {},
+  }]);
+
+  expect(within(screen.getByRole("main")).getByRole("link", {
+    name: /rental application was approved/i,
+  })).toHaveAttribute("href", href);
+});
+
 it("retains legacy destinations and keeps link-free notices actionable", () => {
   const inquiry: Notification = {
     ...notification,

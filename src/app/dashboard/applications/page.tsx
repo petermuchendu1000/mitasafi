@@ -6,8 +6,10 @@ import { CustomerDashboardShell } from "@/components/dashboard/services";
 import type { ApplicationStatus } from "@/lib/landlord/applications";
 import { createClient } from "@/lib/supabase/server";
 import {
+  applicationDecisionHref,
   applicationHistoryHref,
   applicationHistoryPage,
+  applicationId,
   applicationPageSize,
   applicationsPath,
 } from "./history";
@@ -60,10 +62,15 @@ function ApplicationTime({ value }: { value: string }) {
 export default async function ApplicationsPage({
   searchParams,
 }: {
-  searchParams?: Promise<{ page?: string | string[] }>;
+  searchParams?: Promise<{ page?: string | string[]; application?: string | string[] }>;
 }) {
-  const page = applicationHistoryPage((await searchParams)?.page);
-  const pageHref = applicationHistoryHref(page);
+  const params = await searchParams;
+  const page = applicationHistoryPage(params?.page);
+  const selection = applicationId.safeParse(params?.application);
+  const focused = params?.application !== undefined;
+  const pageHref = selection.success
+    ? applicationDecisionHref(selection.data)
+    : applicationHistoryHref(page);
   const first = (page - 1) * applicationPageSize;
   const supabase = await createClient();
   const {
@@ -73,6 +80,19 @@ export default async function ApplicationsPage({
   if (authError || !user) {
     redirect(`/login?redirectTo=${encodeURIComponent(pageHref)}`);
   }
+
+  const ownedApplications = () => supabase
+    .from("rental_applications")
+    .select("id,listing_id,status,created_at,updated_at")
+    .eq("applicant_id", user.id);
+  const applicationRows = !focused
+    ? ownedApplications()
+        .order("created_at", { ascending: false })
+        .order("id", { ascending: false })
+        .range(first, first + applicationPageSize)
+    : selection.success
+      ? ownedApplications().eq("id", selection.data).limit(1)
+      : { data: [], error: null };
 
   const [{ data: profile }, { count: unreadMessageCount }, history] =
     await Promise.all([
@@ -90,13 +110,7 @@ export default async function ApplicationsPage({
         .eq("bookings.customer_id", user.id)
         .eq("is_read", false)
         .neq("sender_id", user.id),
-      supabase
-        .from("rental_applications")
-        .select("id,listing_id,status,created_at,updated_at")
-        .eq("applicant_id", user.id)
-        .order("created_at", { ascending: false })
-        .order("id", { ascending: false })
-        .range(first, first + applicationPageSize),
+      applicationRows,
     ]);
 
   const applications = (history.data ?? []).slice(0, applicationPageSize);
@@ -135,7 +149,11 @@ export default async function ApplicationsPage({
               Track applications you’ve sent to landlords.
             </p>
           </div>
-          {applications.length > 0 && (
+          {focused ? (
+            <Link href={applicationsPath} className={link}>
+              <ChevronLeft size={16} aria-hidden="true" /> All applications
+            </Link>
+          ) : applications.length > 0 && (
             <Link href="/properties" className={link}>
               Browse homes
             </Link>
@@ -151,6 +169,10 @@ export default async function ApplicationsPage({
               We couldn’t load your applications
             </h2>
             <RefreshApplications />
+          </section>
+        ) : applications.length === 0 && focused ? (
+          <section className="rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
+            <h2 className="text-lg font-semibold text-gray-900">This application is unavailable</h2>
           </section>
         ) : applications.length === 0 ? (
           <section className="space-y-3 rounded-xl border border-gray-200 bg-white p-5 sm:p-6">
@@ -262,7 +284,7 @@ export default async function ApplicationsPage({
                 );
               })}
             </ul>
-            {(page > 1 || hasNextPage) && (
+            {!focused && (page > 1 || hasNextPage) && (
               <nav
                 className="flex flex-wrap items-center justify-between gap-3"
                 aria-label="Application history pages"

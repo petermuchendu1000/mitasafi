@@ -58,6 +58,8 @@ function getNotificationIcon(type: string) {
       return <Home className="h-5 w-5 text-emerald-500" />;
     case "maintenance_update":
       return <Wrench aria-hidden="true" className="h-5 w-5 text-brand-700" />;
+    case "application_update":
+      return <FileText aria-hidden="true" className="h-5 w-5 text-brand-700" />;
 
     // ── Booking lifecycle ─────────────────────────────────────────────
     case "booking_new":
@@ -171,7 +173,7 @@ export function NotificationsPageClient({
   });
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-5 sm:px-6 sm:py-8">
+    <main className="mx-auto max-w-4xl px-4 py-5 sm:px-6 sm:py-8">
       {/* Header */}
       <div className="mb-6 flex flex-col items-start gap-2 sm:flex-row sm:items-center sm:justify-between sm:gap-4">
         <div>
@@ -334,6 +336,6 @@ export function NotificationsPageClient({
           </ul>
         )}
       </div>
-    </div>
+    </main>
   );
 }
