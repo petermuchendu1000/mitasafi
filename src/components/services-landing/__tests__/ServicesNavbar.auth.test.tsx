@@ -79,26 +79,26 @@ it("offers a signed-in person their dashboard, in both places", async () => {
       "/dashboard",
     ),
   );
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
 
   openMenu();
 
   expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2);
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
 });
 
 it("offers an anonymous visitor both ways in", async () => {
   render(<ServicesNavbar />);
 
   await waitFor(() =>
-    expect(screen.getByRole("link", { name: "Log In" })).toBeInTheDocument(),
+    expect(screen.getByRole("link", { name: "Log in" })).toBeInTheDocument(),
   );
   openMenu();
 
-  expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2);
-  expect(screen.getAllByRole("link", { name: "Get Started" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Log in" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Create account" })).toHaveLength(2);
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
 });
 
@@ -107,8 +107,8 @@ it("claims neither before the session is known", () => {
   render(<ServicesNavbar />);
   openMenu();
 
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
   // The rest of the header is not held up waiting for it.
   expect(
@@ -128,5 +128,5 @@ it("corrects a header that is already on screen when they sign out", async () =>
   act(() => mockEmitAuthChange(null));
 
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
-  expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Log in" })).toHaveLength(2);
 });

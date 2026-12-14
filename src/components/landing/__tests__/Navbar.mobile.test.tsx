@@ -60,7 +60,10 @@ describe("Navbar on a phone", () => {
       expect(
         screen.getByRole("button", { name: /open menu/i }),
       ).toHaveAttribute("aria-expanded", "false");
-      expect(drawer(container).className).toMatch(/max-h-0/);
+      expect(drawer(container)).toHaveAttribute("hidden");
+      expect(
+        screen.queryByRole("navigation", { name: "More navigation" }),
+      ).toBeNull();
     });
 
     it("opens, and renames the control that opened it", () => {
@@ -95,6 +98,25 @@ describe("Navbar on a phone", () => {
         if (/create account/i.test(row.textContent ?? "")) continue;
         expect(row.className).toMatch(/min-h-\[44px\]/);
       }
+    });
+
+    it("closes on Escape and restores focus to the Menu button", () => {
+      render(<Navbar />);
+      const menu = screen.getByRole("button", { name: "Open menu" });
+      const menuId = menu.getAttribute("aria-controls");
+      fireEvent.click(menu);
+      const openMenu = screen.getByRole("navigation", {
+        name: "More navigation",
+      });
+      expect(openMenu.parentElement).toHaveAttribute("id", menuId);
+      const link = within(openMenu).getByRole("link", { name: "Services" });
+      link.focus();
+      fireEvent.keyDown(link, { key: "Escape" });
+      expect(menu).toHaveFocus();
+      expect(menu).toHaveAttribute("aria-expanded", "false");
+      expect(
+        screen.queryByRole("navigation", { name: "More navigation" }),
+      ).toBeNull();
     });
 
     it("closes when a row is followed", () => {

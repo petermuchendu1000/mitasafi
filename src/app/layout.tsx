@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 import { Suspense } from "react";
+import { homeFont } from "@/components/landing/home-font";
 import { ToastProvider } from "@/components/ui/Toast";
 import { PageViewTracker } from "@/lib/analytics/use-analytics";
 import { GrowthTracker } from "@/lib/analytics/use-growth";
@@ -10,7 +11,8 @@ import { landingImage } from "@/lib/storage/landing-images";
 import { SITE_URL } from "@/lib/site/urls";
 
 const title = "MitaSafi | Rentals and Home Services in Kenya";
-const description = "Find houses, apartments and bedsitters for rent across Kenya. Compare local movers, cleaners, plumbers and other home services by location.";
+const description =
+  "Find houses, apartments and bedsitters for rent across Kenya. Compare local movers, cleaners, plumbers and other home services by location.";
 
 export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
@@ -64,7 +66,7 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
-  themeColor: "#0D9488",
+  themeColor: "#115E59",
 };
 
 export default function RootLayout({
@@ -73,19 +75,8 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className="scroll-smooth" suppressHydrationWarning>
-      <head>
-        <link rel="preconnect" href="https://fonts.googleapis.com" />
-        <link
-          rel="preconnect"
-          href="https://fonts.gstatic.com"
-          crossOrigin="anonymous"
-        />
-      </head>
-      <body
-        className="min-h-screen bg-gray-50 antialiased"
-        suppressHydrationWarning
-      >
+    <html lang="en-KE" className={homeFont.variable} suppressHydrationWarning>
+      <body className="min-h-screen antialiased" suppressHydrationWarning>
         <ToastProvider>
           <PageViewTracker />
           <GrowthTracker />

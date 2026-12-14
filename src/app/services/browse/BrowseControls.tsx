@@ -43,6 +43,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
   const trigger = useRef<HTMLButtonElement>(null);
   const current = new URLSearchParams(search.toString());
   const { areas, location, filters } = parseBrowseFilters(current);
+  const locationValue = location?.slug ?? (areas.length ? "areas" : "");
   const activeBands = priceBands.filter((band) => commaValues(current.get("price")).includes(band.id));
   const sort = filters.sort;
   const category = SERVICE_CATEGORIES.find((item) => item.id === filters.category) ??
@@ -70,11 +71,32 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
   }
 
   return (
-    <div className={styles.controls} aria-busy={pending}>
-      <div className={styles.controlRow}>
+    <section className={styles.controls} aria-label="Service filters">
+      <div className={styles.controlRow} aria-busy={pending}>
+        <SelectField label="Location" name="location" value={locationValue} onChange={(value) => {
+          if (value === "areas") return;
+          current.delete("area");
+          if (value) current.set("location", value);
+          else current.delete("location");
+          apply(current);
+        }}>
+          <option value="">Anywhere</option>
+          {areas.length > 0 && (
+            <option value="areas">{areas.length === 1 ? areas[0] : `${areas.length} areas`}</option>
+          )}
+          {placeOptions.map((item) => (
+            <option key={item.slug} value={item.slug}>{item.name}</option>
+          ))}
+        </SelectField>
         <button ref={trigger} type="button" className={styles.filterButton} aria-haspopup="dialog"
+          aria-label={chips.length > 0 ? `Filters, ${chips.length} applied` : undefined}
           onClick={() => dialog.current?.showModal()}>
-          <SlidersHorizontal size={17} aria-hidden="true" /> Filters{chips.length ? ` (${chips.length})` : ""}
+          <SlidersHorizontal size={17} aria-hidden="true" /> <span>Filters</span>
+          {chips.length > 0 && (
+            <span className={styles.filterCount} aria-hidden="true">
+              {chips.length}
+            </span>
+          )}
         </button>
         <SelectField label="Sort by" name="sort" value={sort} onChange={(value) => {
           if (value === "recommended") current.delete("sort");
@@ -92,7 +114,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
             return (
               <li key={keys[0]}>
                 <Link href={browseHref(without)} aria-label={`Remove filter ${label}`} scroll={false} data-marketplace-filter="true">
-                  <span>{label}</span><X size={14} aria-hidden="true" />
+                  <span title={label}>{label}</span><X size={14} aria-hidden="true" />
                 </Link>
               </li>
             );
@@ -101,7 +123,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
             <li><Link className={styles.clear} href={browseHref(locationParams(current))} scroll={false} data-marketplace-filter="true">Reset filters</Link></li>}
         </ul>
       )}
-      {pending && <p className={styles.srOnly} role="status">Updating providers</p>}
+      <p className={styles.srOnly} role="status">{pending ? "Updating providers" : ""}</p>
       <dialog className={styles.dialog} ref={dialog} aria-labelledby="service-filters-heading" onClose={() => {
         resetForm((revision) => revision + 1);
         trigger.current?.focus();
@@ -109,7 +131,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
         <FilterForm key={`${formRevision}:${search}`} current={current} categories={categories} close={() => dialog.current?.close()}
           apply={(next) => { dialog.current?.close(); apply(next); }} />
       </dialog>
-    </div>
+    </section>
   );
 }
 

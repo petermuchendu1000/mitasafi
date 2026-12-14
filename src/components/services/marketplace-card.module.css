@@ -1,6 +1,6 @@
 .card {
-  --card-radius: 17px;
-  --card-padding: clamp(16px, 2.2vw, 22px);
+  --card-radius: 12px;
+  --card-padding: clamp(15px, 2.2vw, 20px);
   position: relative;
   display: flex;
   flex-direction: column;
@@ -16,10 +16,9 @@
 
 .media {
   position: relative;
-  aspect-ratio: 1.76;
-  margin: 9px 9px 0;
+  aspect-ratio: 16 / 10;
   overflow: hidden;
-  border-radius: calc(var(--card-radius) - 6px);
+  border-radius: var(--card-radius) var(--card-radius) 0 0;
   background: var(--soft);
 }
 
@@ -49,7 +48,7 @@
   display: flex;
   flex: 1;
   flex-direction: column;
-  gap: 16px;
+  gap: 12px;
   padding: var(--card-padding) var(--card-padding) 12px;
 }
 
@@ -118,8 +117,7 @@
 .footer .compare:disabled { opacity: .55; text-decoration: none; }
 
 @media (min-width: 1040px) {
-  .body { gap: 18px; padding-bottom: 14px; }
-  .media { margin: 11px 11px 0; }
+  .body { gap: 14px; padding-bottom: 14px; }
 }
 
 @media (prefers-reduced-motion: reduce) {

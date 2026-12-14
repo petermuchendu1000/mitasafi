@@ -3,6 +3,7 @@ import Link from "next/link";
 import { ArrowUpRight, Mail } from "lucide-react";
 import { Footer, Navbar } from "@/components/landing";
 import { Container } from "@/components/ui";
+import styles from "@/components/shared/reading-page.module.css";
 import { smallDepositRefundIssue } from "@/lib/contact/message";
 import { CONTACT_EMAIL, SUPPORT_EMAIL } from "@/lib/site/urls";
 import { ContactForm } from "./ContactForm";
@@ -42,15 +43,11 @@ export default async function ContactPage({
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-white pb-16 pt-24 sm:pb-24 sm:pt-28 lg:pt-36">
+      <main className={styles.page} id="main-content" tabIndex={-1}>
         <Container size="default">
-          <header className="max-w-2xl border-b border-gray-200 pb-6 sm:pb-8">
-            <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-5xl">
-              {title}
-            </h1>
-            <p className="mt-3 max-w-lg text-base leading-relaxed text-gray-600 sm:text-lg">
-              {description}
-            </p>
+          <header className={styles.header}>
+            <h1>{title}</h1>
+            <p className={styles.intro}>{description}</p>
           </header>
           <div className="mt-7 grid items-start gap-8 sm:mt-10 lg:grid-cols-[minmax(0,1fr)_minmax(12rem,18rem)] lg:gap-12">
             <ContactForm
@@ -60,7 +57,7 @@ export default async function ContactPage({
             />
             <aside
               aria-label="Other ways to get help"
-              className="space-y-5 border-t border-gray-200 pt-5 lg:border-t-0 lg:pt-0"
+              className="space-y-5 border-t border-[var(--line)] pt-5 lg:border-t-0 lg:border-s lg:ps-5 lg:pt-0"
             >
               <section aria-labelledby="contact-email-heading">
                 <h2

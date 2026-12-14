@@ -1,11 +1,10 @@
 .dashboard {
-  --dashboard-ink: #172b22;
-  --dashboard-muted: #516258;
-  --dashboard-accent: #176849;
-  --dashboard-line: #dce5df;
-  --dashboard-paper: #fff;
-  --dashboard-hover: #f5faf7;
-  --dashboard-shadow: 0 2px 5px rgb(23 43 34 / 4%);
+  --dashboard-ink: var(--ink);
+  --dashboard-muted: var(--muted);
+  --dashboard-accent: var(--brand-link);
+  --dashboard-line: var(--line);
+  --dashboard-paper: var(--paper);
+  --dashboard-hover: var(--soft);
   display: grid;
   width: 100%;
   max-width: 86rem;
@@ -17,37 +16,12 @@
 }
 
 .hero {
-  position: relative;
   display: grid;
   min-width: 0;
-  align-items: center;
-  overflow: hidden;
-  gap: 23px;
-  border: 1px solid #244f3e;
-  border-radius: 19px;
-  padding: clamp(19px, 3.6vw, 36px);
-  background:
-    radial-gradient(ellipse at 92% -18%, #347854 0%, transparent 58%),
-    radial-gradient(ellipse at 80% 120%, #22543e 0%, transparent 58%),
-    linear-gradient(115deg, #123328 0%, #133f31 62%, #194d39 100%);
-  color: #fff;
-  box-shadow: 0 7px 16px rgb(22 57 42 / 10%);
-  isolation: isolate;
-}
-
-.hero::before {
-  position: absolute;
-  z-index: -1;
-  inset: 0;
-  background: repeating-radial-gradient(
-    ellipse 190px 90px at 92% 90%,
-    transparent 0 13px,
-    rgb(220 255 231 / 8%) 14px 15px,
-    transparent 16px 24px
-  );
-  mask-image: linear-gradient(95deg, transparent 45%, #000 100%);
-  content: "";
-  pointer-events: none;
+  align-items: end;
+  gap: clamp(17px, 3cqi, 30px);
+  border-block-end: 1px solid var(--dashboard-line);
+  padding: 4px 0 clamp(16px, 2.8cqi, 25px);
 }
 
 .intro,
@@ -66,22 +40,13 @@
   text-wrap: balance;
 }
 
-.intro > p:not(.date) {
-  max-width: 36ch;
-  margin: 0;
-  color: #d2e6db;
-  font-size: clamp(0.875rem, 1.65cqi, 1rem);
-  line-height: 1.6;
-  text-wrap: pretty;
-}
-
 .date {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px;
   margin: 0 0 4px;
-  color: #cbe6d5;
+  color: var(--dashboard-muted);
   font-size: 0.8rem;
   font-weight: 650;
   line-height: 1.4;
@@ -92,11 +57,8 @@
 }
 
 .findUser {
-  gap: 7px;
-  border: 1px solid rgb(234 252 239 / 32%);
-  border-radius: 13px;
-  padding: clamp(11px, 2.2cqi, 17px);
-  background: rgb(14 47 35 / 65%);
+  align-content: start;
+  gap: 5px;
 }
 
 .findUser label {
@@ -122,7 +84,8 @@
 .searchControls input {
   width: 100%;
   padding: 9px 10px;
-  background: #fff;
+  border-color: var(--control-line);
+  background: var(--dashboard-paper);
   color: var(--dashboard-ink);
   font: inherit;
   font-size: 1rem;
@@ -138,13 +101,13 @@
   display: grid;
   width: 44px;
   place-items: center;
-  background: #d8f0df;
-  color: #154e35;
+  background: var(--action-bg);
+  color: var(--action-text);
   cursor: pointer;
 }
 
 .searchControls button:hover {
-  background: #eefaf1;
+  background: var(--action-hover-bg);
 }
 
 .directory {
@@ -154,20 +117,14 @@
   justify-self: start;
   gap: 7px;
   border-radius: 6px;
-  color: #e1f4e7;
+  color: var(--dashboard-accent);
   font-size: 0.8125rem;
   font-weight: 650;
 }
 
 .directory:hover {
-  color: #fff;
   text-decoration: underline;
   text-underline-offset: 3px;
-}
-
-.hero :is(a, input, button):focus-visible {
-  outline: 2px solid #effff5;
-  outline-offset: 3px;
 }
 
 .queueOverview,
@@ -246,7 +203,9 @@
   display: grid;
   min-width: 0;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: clamp(8px, 1.7cqi, 17px);
+  border: 1px solid var(--dashboard-line);
+  border-radius: 12px;
+  background: var(--dashboard-paper);
 }
 
 .metrics,
@@ -269,15 +228,11 @@
   min-width: 0;
   flex-direction: column;
   gap: 5px;
-  border: 1px solid var(--dashboard-line);
-  border-radius: 13px;
-  padding: clamp(11px, 2.3cqi, 19px);
-  background: var(--dashboard-paper);
-  box-shadow: var(--dashboard-shadow);
+  border-radius: 7px;
+  padding: clamp(11px, 2.1cqi, 17px);
 }
 
 .metric:hover {
-  border-color: #a6cab5;
   background: var(--dashboard-hover);
 }
 
@@ -289,7 +244,19 @@
   margin-block-end: 4px;
 }
 
-.metricIcon,
+.metricIcon {
+  display: inline-flex;
+  color: var(--dashboard-accent);
+}
+
+.metrics li:nth-child(even) {
+  border-inline-start: 1px solid var(--dashboard-line);
+}
+
+.metrics li:nth-child(n + 3) {
+  border-block-start: 1px solid var(--dashboard-line);
+}
+
 .caseIcon {
   display: inline-grid;
   flex: none;
@@ -297,26 +264,6 @@
   height: 38px;
   place-items: center;
   border-radius: 9px;
-}
-
-.metricIcon[data-tone="green"] {
-  background: #e1f2e7;
-  color: #1c6748;
-}
-
-.metricIcon[data-tone="amber"] {
-  background: #f8ecdf;
-  color: #8b4c20;
-}
-
-.metricIcon[data-tone="violet"] {
-  background: #efebfb;
-  color: #5f4687;
-}
-
-.metricIcon[data-tone="blue"] {
-  background: #e8f1fa;
-  color: #295c86;
 }
 
 .metricArrow,
@@ -396,9 +343,8 @@
 .workspaceGroup {
   min-width: 0;
   border: 1px solid var(--dashboard-line);
-  border-radius: 15px;
+  border-radius: 12px;
   background: var(--dashboard-paper);
-  box-shadow: var(--dashboard-shadow);
 }
 
 .panelHeader {
@@ -449,7 +395,7 @@
 }
 
 .shortcutList li:last-child a {
-  border-radius: 0 0 14px 14px;
+  border-radius: 0 0 11px 11px;
 }
 
 .caseLink:hover,
@@ -530,7 +476,13 @@
 .workspaceGroup {
   display: grid;
   gap: 4px;
+  border: 0;
+  border-radius: 0;
   padding: 12px;
+}
+
+.workspaceGroup + .workspaceGroup {
+  border-block-start: 1px solid var(--dashboard-line);
 }
 
 .workspaceGroup h3 {
@@ -559,10 +511,6 @@
 .dashboard :is(a, button):focus-visible {
   outline: 2px solid #17734f;
   outline-offset: 2px;
-}
-
-.dashboard .hero :is(a, button, input):focus-visible {
-  outline-color: #effff5;
 }
 
 .caseList a:focus-visible,
@@ -598,11 +546,24 @@
   .workspaceGroups {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
+
+  .workspaceGroup + .workspaceGroup {
+    border-block-start: 0;
+    border-inline-start: 1px solid var(--dashboard-line);
+  }
 }
 
 @container (min-width: 45rem) {
   .metrics {
     grid-template-columns: repeat(4, minmax(0, 1fr));
+  }
+
+  .metrics li:nth-child(n + 3) {
+    border-block-start: 0;
+  }
+
+  .metrics li + li {
+    border-inline-start: 1px solid var(--dashboard-line);
   }
 
   .metricLabel {

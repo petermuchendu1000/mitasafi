@@ -13,16 +13,16 @@
 
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { Logo } from "@/components/ui";
+import workspace from "@/app/dashboard/workspace.module.css";
 import { X } from "lucide-react";
 
 import { SidebarProfile } from "./SidebarProfile";
 import { SidebarSection } from "./SidebarSection";
-import { SidebarNavItem } from "./SidebarNavItem";
 import { 
   landlordNavSections, 
   landlordFooterNavItems, 
@@ -54,6 +54,8 @@ export function LandlordSidebar({
   isCollapsed = false,
 }: LandlordSidebarProps) {
   const pathname = usePathname();
+  const drawer = useRef<HTMLDialogElement>(null);
+  const closeButton = useRef<HTMLButtonElement>(null);
   
   // Merge notification counts into sections
   const sectionsWithNotifications = sections.map((section) => ({
@@ -69,28 +71,23 @@ export function LandlordSidebar({
     onMobileClose?.();
   }, [pathname, onMobileClose]);
 
-  // Handle escape key for mobile
-  useEffect(() => {
-    const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === "Escape" && isMobileOpen) {
-        onMobileClose?.();
-      }
-    };
-    window.addEventListener("keydown", handleEscape);
-    return () => window.removeEventListener("keydown", handleEscape);
-  }, [isMobileOpen, onMobileClose]);
-
-  // Prevent body scroll when mobile sidebar is open
-  useEffect(() => {
-    if (isMobileOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
-    }
-    return () => {
-      document.body.style.overflow = "";
-    };
+  useLayoutEffect(() => {
+    const dialog = drawer.current;
+    if (!dialog || !isMobileOpen) return;
+    dialog.showModal();
+    closeButton.current?.focus({ preventScroll: true });
+    return () => { if (dialog.open) dialog.close(); };
   }, [isMobileOpen]);
+
+  useEffect(() => {
+    if (!isMobileOpen) return;
+    const media = window.matchMedia("(min-width: 768px)");
+    function onDesktop(event: MediaQueryListEvent) {
+      if (event.matches) onMobileClose?.();
+    }
+    media.addEventListener("change", onDesktop);
+    return () => media.removeEventListener("change", onDesktop);
+  }, [isMobileOpen, onMobileClose]);
 
   const sidebarContent = (
     <>
@@ -188,8 +185,8 @@ export function LandlordSidebar({
       <aside
         className={cn(
           "hidden md:flex flex-col fixed left-0 top-0 bottom-0 z-40",
-          "bg-gradient-to-b from-gray-900 to-teal-950",
-          "border-r border-white/10 transition-all duration-300",
+          "bg-[#153835]",
+          "border-r border-white/10 motion-safe:transition-[width] motion-safe:duration-200",
           isCollapsed ? "w-[72px]" : "w-[260px]"
         )}
         aria-label="Main navigation"
@@ -197,36 +194,40 @@ export function LandlordSidebar({
         {sidebarContent}
       </aside>
 
-      {/* Mobile Overlay */}
-      {isMobileOpen && (
-        <div className="md:hidden fixed inset-0 z-50">
-          {/* Backdrop */}
-          <div 
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
-            onClick={onMobileClose}
-            aria-hidden="true"
-          />
-          
-          {/* Sidebar */}
+      <dialog
+        ref={drawer}
+        id="landlord-navigation-menu"
+        className={workspace.dialog}
+        aria-label="Property navigation"
+        onClose={(event) => {
+          if (!event.currentTarget.open) onMobileClose?.();
+        }}
+        onCancel={(event) => {
+          event.preventDefault();
+          onMobileClose?.();
+        }}
+        onClick={(event) => {
+          if (event.target === event.currentTarget) onMobileClose?.();
+        }}
+      >
+        {isMobileOpen && (
           <aside
-            className={cn(
-              "absolute left-0 top-0 bottom-0 w-[280px]",
-              "bg-gradient-to-b from-gray-900 to-teal-950",
-              "flex flex-col animate-in slide-in-from-left duration-300"
-            )}
+            className="flex h-full min-h-0 flex-col bg-[#153835] text-white"
             aria-label="Main navigation"
           >
             {/* Mobile Close Button */}
             <button
+              ref={closeButton}
+              type="button"
               onClick={onMobileClose}
               className={cn(
-                "absolute top-4 right-4 p-2 rounded-lg",
-                "text-gray-400 hover:text-white hover:bg-white/10 transition-colors",
+                "absolute right-3 top-2.5 grid min-h-11 min-w-11 place-items-center rounded-md",
+                "text-gray-200 hover:text-white hover:bg-white/10 transition-colors",
                 "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-400"
               )}
               aria-label="Close menu"
             >
-              <X className="w-5 h-5" />
+              <X className="w-5 h-5" aria-hidden="true" />
             </button>
             
             {/* Reuse sidebar content (never collapsed on mobile) */}
@@ -307,8 +308,8 @@ export function LandlordSidebar({
               </nav>
             </div>
           </aside>
-        </div>
-      )}
+        )}
+      </dialog>
     </>
   );
 }

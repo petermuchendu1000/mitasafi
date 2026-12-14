@@ -1,0 +1,122 @@
+.hero {
+  padding-block: clamp(85px, 9vw, 116px) clamp(22px, 4vw, 44px);
+  border-bottom: 1px solid var(--line);
+  background: var(--brand-tint);
+}
+.heroLayout,
+.featuredLoading,
+.partner {
+  width: min(calc(100% - 32px), 1200px);
+  margin-inline: auto;
+}
+.heroLayout {
+  display: grid;
+  align-items: center;
+  gap: clamp(18px, 4vw, 58px);
+}
+.heroCopy {
+  min-width: 0;
+}
+.heroCopy h1 {
+  max-width: 15ch;
+  margin: 0;
+  color: var(--brand-strong);
+  font-size: clamp(2rem, 6vw, 3.8rem);
+  font-weight: 720;
+  line-height: 1.05;
+  letter-spacing: -0.055em;
+  text-wrap: balance;
+}
+.heroCopy > p:not(.searchLoading) {
+  max-width: 48ch;
+  margin-top: 10px;
+  color: var(--muted);
+  font-size: clamp(0.92rem, 1.7vw, 1.055rem);
+  line-height: 1.55;
+}
+.search,
+.searchLoading {
+  margin-top: 17px;
+}
+.search input[type="search"] {
+  border-color: var(--control-line);
+  border-radius: 10px;
+}
+.search [data-part="suggestions"] {
+  max-height: min(45dvh, 360px);
+  overflow-y: auto;
+}
+.searchLoading {
+  display: flex;
+  min-height: 54px;
+  align-items: center;
+  padding-inline: 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  color: var(--muted);
+  background: var(--paper);
+}
+.quickLinks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 16px;
+  margin-top: 3px;
+}
+.quickLinks a {
+  color: var(--brand-link);
+  font-size: 0.86rem;
+  font-weight: 610;
+}
+.quickLinks a:hover,
+.allServices:hover,
+.partner a {
+  text-decoration: underline;
+  text-underline-offset: 4px;
+}
+.allServices,
+.partner a {
+  display: inline-flex;
+  min-height: 44px;
+  align-items: center;
+  gap: 5px;
+  color: var(--brand-link);
+  font-size: 0.9rem;
+  font-weight: 670;
+}
+.heroPhoto {
+  position: relative;
+  aspect-ratio: 17 / 9;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--soft);
+}
+.heroPhoto img {
+  object-fit: cover;
+}
+.featuredLoading {
+  padding-block: 22px;
+  color: var(--muted);
+}
+.partner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2px 18px;
+  margin-bottom: 40px;
+  padding-block: 13px;
+  border-block: 1px solid var(--line);
+}
+.partner h2 {
+  color: var(--ink);
+  font-size: 1.08rem;
+  font-weight: 680;
+}
+@media (min-width: 700px) {
+  .heroLayout {
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+  }
+  .heroPhoto {
+    aspect-ratio: 4 / 3;
+  }
+}

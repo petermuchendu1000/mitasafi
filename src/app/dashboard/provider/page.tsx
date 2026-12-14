@@ -12,7 +12,6 @@ import {
   Wrench,
 } from "lucide-react";
 import { Suspense } from "react";
-import { homeFont } from "@/components/landing/home-font";
 import { formatVisitTime } from "@/lib/booking-time";
 import {
   getCachedProviderDashboardTotals,
@@ -24,7 +23,7 @@ import {
   getProviderScheduledBookings,
 } from "@/lib/services/bookings";
 import type { BookingStatus } from "@/types/bookings";
-import headerStyles from "./jobs/[id]/job-detail.module.css";
+import workspace from "../workspace.module.css";
 import { SocialTrafficCard } from "./SocialTrafficCard";
 import styles from "./provider-home.module.css";
 
@@ -86,8 +85,7 @@ export default async function ProviderDashboardPage() {
   const { data } = await getProviderWithProfile(user.id);
   if (!data?.hasProviderRole) return null;
 
-  const { profile, provider } = data;
-  const firstName = profile.full_name?.trim().split(/\s+/)[0];
+  const { provider } = data;
 
   const suspended = provider.account_status === "suspended";
   const now = new Date();
@@ -112,14 +110,12 @@ export default async function ProviderDashboardPage() {
 
   return (
     <article
-      className={`${homeFont.variable} ${headerStyles.page} ${styles.page}`}
+      className={`${workspace.home} ${styles.page}`}
       aria-labelledby="dashboard-title"
     >
-      <header className={`${headerStyles.heading} ${styles.greeting}`}>
+      <header className={`${workspace.headline} ${styles.greeting}`}>
+        <h1 id="dashboard-title" className={workspace.heading}>Provider overview</h1>
         <time dateTime={now.toISOString()}>{localDate.format(now)}</time>
-        <h1 id="dashboard-title">
-          {firstName ? `Welcome back, ${firstName}` : "Provider dashboard"}
-        </h1>
       </header>
 
       {suspended && (
@@ -193,10 +189,7 @@ export default async function ProviderDashboardPage() {
             <div className={styles.empty}>
               <CheckCircle2 size={20} aria-hidden="true" />
               <p>
-                <strong>You’re all caught up</strong>
-                <span>
-                  New requests and jobs that need a reply will show here.
-                </span>
+                <strong>No jobs need a reply</strong>
               </p>
             </div>
           )}

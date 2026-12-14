@@ -19,9 +19,8 @@ export function Card({ children, className, hover = false, padding = "md" }: Car
   return (
     <div
       className={cn(
-        "bg-white rounded-2xl border border-gray-100 overflow-hidden",
-        hover && "shadow-soft transition-all duration-300 hover:shadow-medium hover:-translate-y-1",
-        !hover && "shadow-soft",
+        "overflow-hidden rounded-xl border border-[var(--line)] bg-white",
+        hover && "transition-colors hover:border-brand-600 focus-within:border-brand-700",
         paddingStyles[padding],
         className
       )}
@@ -122,7 +121,7 @@ export function TestimonialCard({
         <div className="relative w-12 h-12 rounded-full overflow-hidden bg-gray-100">
           <Image
             src={image}
-            alt={author}
+            alt=""
             fill
             className="object-cover"
             sizes="48px"

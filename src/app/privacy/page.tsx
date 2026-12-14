@@ -18,7 +18,7 @@ export default function PrivacyPage() {
   return (
     <LegalPage
       title="Privacy Policy"
-      intro="What we collect, why we collect it, who else sees it, and what you can make us do about it."
+      intro="How MitaSafi uses personal information, who can access it, and how to exercise your privacy rights."
     >
       <LegalSection heading="1. Scope">
         <p>

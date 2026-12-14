@@ -19,6 +19,8 @@ import { NotificationCenter } from "@/components/shared/NotificationCenter";
 import { useNotifications } from "@/hooks";
 import { createBooleanStore } from "@/lib/browser-storage/local-store";
 import { useLocalStore } from "@/lib/browser-storage/useLocalStore";
+import { homeFont } from "@/components/landing/home-font";
+import workspace from "../workspace.module.css";
 
 /**
  * Whether the sidebar is collapsed, persisted across visits.
@@ -148,7 +150,8 @@ export function LandlordDashboardShell({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-gray-50" data-landlord-shell>
+      <div className={`${homeFont.variable} ${workspace.shell}`} data-landlord-shell>
+        <a className={workspace.skip} href="#landlord-content">Skip to content</a>
         {/* Sidebar */}
         <LandlordSidebar
           profile={profile}
@@ -162,7 +165,7 @@ export function LandlordDashboardShell({
         <div
           data-landlord-content
           className={cn(
-            "transition-all duration-300",
+            "min-w-0 motion-safe:transition-[margin] motion-safe:duration-200",
             // Push content to the right on desktop
             "md:ml-[260px]",
             isSidebarCollapsed && "md:ml-[72px]",
@@ -174,12 +177,14 @@ export function LandlordDashboardShell({
             onSidebarToggle={handleSidebarToggle}
             notificationCount={totalNotifications}
             isSidebarCollapsed={isSidebarCollapsed}
+            isMobileMenuOpen={isMobileMenuOpen}
+            pageTitle="Property workspace"
           >
             <NotificationCenter />
           </LandlordDashboardHeader>
 
           {/* Page content */}
-          <main className="p-4 lg:p-6">{children}</main>
+          <main id="landlord-content" tabIndex={-1} className={workspace.main}>{children}</main>
         </div>
 
         {/* Toast notification - professional, top right */}

@@ -611,7 +611,7 @@ describe("tenant record permissions", () => {
       "aria-selected",
       "true",
     );
-    expect(screen.queryByText("This month")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Rent this month" })).toBeNull();
     expect(
       screen.getByRole("button", { name: "Report a repair" }),
     ).toBeVisible();
@@ -745,7 +745,7 @@ describe("this month, at a glance", () => {
 
   it("keeps payment history usable after a lease ends", () => {
     ok({ leaseStatus: "expired", leaseEnd: "2026-10-31" });
-    expect(screen.queryByText("This month")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Rent this month" })).toBeNull();
     expect(
       screen.getByRole("heading", { name: "This lease has ended" }),
     ).toBeInTheDocument();
@@ -763,7 +763,7 @@ describe("this month, at a glance", () => {
       expect(
         screen.getByRole("heading", { name: "Rent checkout isn’t open yet" }),
       ).toBeInTheDocument();
-      expect(screen.queryByText("This month")).toBeNull();
+      expect(screen.queryByRole("region", { name: "Rent this month" })).toBeNull();
       expect(screen.queryByText("Rent checkout")).toBeNull();
     },
   );
@@ -771,7 +771,7 @@ describe("this month, at a glance", () => {
   it("describes a month with no rent charge without claiming a payment", () => {
     const rentFree = { ...LEASE, monthly_rent: 0 };
     ok({ monthlyRent: 0, summary: tenancySummary(rentFree, [], TODAY) });
-    const tile = screen.getByText("This month").closest("div") as HTMLElement;
+    const tile = screen.getByRole("region", { name: "Rent this month" });
     expect(within(tile).getByText("No rent due")).toBeInTheDocument();
     expect(within(tile).queryByText("Paid")).toBeNull();
     expect(screen.queryByText("Rent checkout")).toBeNull();
@@ -782,7 +782,7 @@ describe("this month, at a glance", () => {
     ok();
     // Scoped to the tile. "KES 30,000" is also the monthly rent, so an
     // unscoped query matches two elements and proves neither.
-    const tile = screen.getByText("This month").closest("div") as HTMLElement;
+    const tile = screen.getByRole("region", { name: "Rent this month" });
     expect(within(tile).getByText("KES 30,000")).toBeInTheDocument();
     expect(within(tile).getByText("10 days late")).toBeInTheDocument();
   });
@@ -806,7 +806,7 @@ describe("this month, at a glance", () => {
       summary: tenancySummary(LEASE, paid, TODAY),
       statement: buildStatement(LEASE, paid, TODAY),
     });
-    const tile = screen.getByText("This month").closest("div") as HTMLElement;
+    const tile = screen.getByRole("region", { name: "Rent this month" });
     expect(within(tile).getByText("Clear")).toBeInTheDocument();
     expect(within(tile).getByText("Paid")).toBeInTheDocument();
   });
@@ -975,7 +975,7 @@ describe("repair updates", () => {
     expect(
       screen.getByRole("tab", { name: "Repairs", selected: true }),
     ).toBeVisible();
-    expect(screen.queryByText("This month")).toBeNull();
+    expect(screen.queryByRole("region", { name: "Rent this month" })).toBeNull();
     const request = screen.getByText(repair.title).closest("li")!;
     expect(request.id).toBe(`repair-${repair.id}`);
     expect(within(request).getByText("Acknowledged")).toBeVisible();

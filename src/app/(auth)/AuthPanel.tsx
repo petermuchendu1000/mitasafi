@@ -29,27 +29,33 @@ export function AuthPanel({
           </Link>
         )}
       </header>
-      <div className={claimingTeam ? `${styles.layout} ${styles.teamClaimLayout}` : styles.layout}>
+      <div
+        className={
+          claimingTeam
+            ? `${styles.layout} ${styles.teamClaimLayout}`
+            : styles.layout
+        }
+      >
         <main className={styles.workspace}>
           <div className={styles.content}>{children}</div>
         </main>
         {!claimingTeam && (
           <aside className={styles.editorial} aria-label="About MitaSafi">
-            <Image
-              src="/images/homepage/nairobi-living-room.webp"
-              alt=""
-              fill
-              sizes="(min-width: 1450px) 640px, (min-width: 900px) 46vw, 1px"
-              className={styles.editorialImage}
-            />
+            <div className={styles.editorialMedia}>
+              <Image
+                src="/images/homepage/nairobi-living-room.webp"
+                alt=""
+                fill
+                sizes="(min-width: 1450px) 640px, (min-width: 900px) 46vw, 1px"
+                className={styles.editorialImage}
+              />
+            </div>
             <div className={styles.editorialCaption}>
-              <p className={styles.editorialTitle}>
-                {mode === "login" ? "Pick up where you left off." : "Make yourself at home."}
-              </p>
+              <h2>Rentals and home services in Kenya</h2>
               <p>
                 {mode === "login"
-                  ? "Revisit saved homes, follow up on enquiries, or manage your services."
-                  : "Find a rental, list a property or offer a home service across Kenya."}
+                  ? "Open saved homes, enquiries and bookings from your account."
+                  : "Search for a rental, publish a listing or offer a home service."}
               </p>
             </div>
           </aside>
@@ -59,7 +65,13 @@ export function AuthPanel({
   );
 }
 
-export function AuthHeading({ title, children }: { title: string; children: ReactNode }) {
+export function AuthHeading({
+  title,
+  children,
+}: {
+  title: string;
+  children: ReactNode;
+}) {
   return (
     <div className={styles.heading}>
       <h1>{title}</h1>
@@ -71,7 +83,9 @@ export function AuthHeading({ title, children }: { title: string; children: Reac
 export function AuthLoading({ mode }: { mode: "login" | "signup" }) {
   return (
     <AuthPanel mode={mode}>
-      <AuthHeading title={mode === "login" ? "Welcome back" : "Create your account"}>
+      <AuthHeading
+        title={mode === "login" ? "Log in to MitaSafi" : "Create your account"}
+      >
         <span role="status">Loading sign-in options…</span>
       </AuthHeading>
     </AuthPanel>

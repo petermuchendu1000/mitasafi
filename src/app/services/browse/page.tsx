@@ -78,7 +78,11 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
     ?? SERVICE_CATEGORIES.find((item) => item.id === filters.category)?.name
     ?? categories.find((item) => item.slug === filters.category)?.name;
   const scoped = locationParams(params);
-  const filtered = params.toString() !== scoped.toString();
+  const filtered = Boolean(
+    filters.search || filters.serviceId || filters.category || filters.subcategory ||
+    filters.priceMin !== null || filters.priceMax !== null || filters.ratingMin !== null ||
+    filters.verifiedOnly || filters.availableNow || filters.instantBooking,
+  );
   const ComparisonBoundary = comparisonEnabled ? CompareProvidersProvider : Fragment;
   const measuresDemand = page === 1 && Boolean(
     sanitizeSearchQuery(filters.search) || filters.serviceId || areas.length || location ||

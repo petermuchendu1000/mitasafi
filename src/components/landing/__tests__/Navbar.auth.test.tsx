@@ -13,15 +13,17 @@
  *   asserted in HomeNavbar.auth.test.tsx, and the store both of them now read
  *   is asserted in src/hooks/__tests__/useSignedIn.test.tsx.
  *
- * WHY NOTHING IS CLICKED HERE
- *   Unlike HomeNavbar's drawer, this one is a max-height clip rather than a
- *   `hidden` attribute (Navbar.tsx:171), so the mobile rows stay in the
- *   accessibility tree while the menu is shut. Two of each link is therefore
- *   the whole header, desktop row and drawer, and a fix applied to one of them
- *   is not a fix.
+ * Open the mobile menu before checking its links so the assertions reflect the
+ * controls a keyboard or assistive-technology user can actually reach.
  */
 
-import { act, render, screen, waitFor } from "@testing-library/react";
+import {
+  act,
+  fireEvent,
+  render,
+  screen,
+  waitFor,
+} from "@testing-library/react";
 import { Navbar } from "../Navbar";
 import { resetSignedInStore } from "@/hooks/useSignedIn";
 
@@ -67,9 +69,9 @@ it("offers a signed-in person their dashboard, in both places", async () => {
   mockGetSession = settled(SESSION);
   render(<Navbar />);
 
-  await waitFor(() =>
-    expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2),
-  );
+  await screen.findByRole("link", { name: "Dashboard" });
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2);
   expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Create Account" })).toBeNull();
 });
@@ -88,9 +90,9 @@ it("sends them to /dashboard, which routes by role", async () => {
 it("offers an anonymous visitor both ways in", async () => {
   render(<Navbar />);
 
-  await waitFor(() =>
-    expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2),
-  );
+  await screen.findByRole("link", { name: "Log In" });
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2);
   expect(screen.getAllByRole("link", { name: "Create Account" })).toHaveLength(
     2,
   );
@@ -113,9 +115,9 @@ it("claims neither before the session is known", () => {
 it("corrects a header that is already on screen when they sign out", async () => {
   mockGetSession = settled(SESSION);
   render(<Navbar />);
-  await waitFor(() =>
-    expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2),
-  );
+  await screen.findByRole("link", { name: "Dashboard" });
+  fireEvent.click(screen.getByRole("button", { name: "Open menu" }));
+  expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2);
 
   // onAuthStateChange fires for a sign-out in another tab too, so this must not
   // leave behind a dashboard link that no longer works.

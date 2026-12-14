@@ -2,9 +2,10 @@ import Link from "next/link";
 import { ArrowLeft } from "lucide-react";
 import { Footer, Navbar } from "@/components/landing";
 import { Container } from "@/components/ui";
+import styles from "@/components/shared/reading-page.module.css";
 
 export const helpLinkClass =
-  "inline-flex min-h-11 items-center gap-2 rounded font-semibold text-brand-700 underline decoration-brand-700/30 underline-offset-4 hover:decoration-current focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-brand-700";
+  "inline-flex min-h-11 items-center gap-2 rounded font-semibold text-brand-800 underline decoration-brand-700/40 underline-offset-4 hover:decoration-current";
 
 export function HelpPage({
   title,
@@ -20,28 +21,22 @@ export function HelpPage({
   return (
     <>
       <Navbar />
-      <main className="min-h-screen bg-white pt-24 pb-16 sm:pt-28 sm:pb-24 lg:pt-36">
+      <main className={styles.page} id="main-content" tabIndex={-1}>
         <Container size="narrow">
-          <header className="border-b border-gray-200 pb-6 sm:pb-8">
+          <header className={styles.header}>
             {back && (
               <Link
                 href={back.href}
-                className={`${helpLinkClass} mb-2 text-sm`}
+                className={helpLinkClass + " " + styles.back + " text-sm"}
               >
-                <ArrowLeft aria-hidden="true" className="size-4" />
+                <ArrowLeft aria-hidden="true" className="size-4 shrink-0" />
                 {back.label}
               </Link>
             )}
-            <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-5xl">
-              {title}
-            </h1>
-            <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600 sm:text-lg">
-              {intro}
-            </p>
+            <h1>{title}</h1>
+            <p className={styles.intro}>{intro}</p>
           </header>
-          <div className="mt-8 space-y-8 sm:mt-10 sm:space-y-10">
-            {children}
-          </div>
+          <div className={styles.body}>{children}</div>
         </Container>
       </main>
       <Footer />
@@ -59,11 +54,9 @@ export function HelpSection({
   children: React.ReactNode;
 }) {
   return (
-    <section id={id} className="max-w-2xl scroll-mt-24 space-y-3 text-gray-700">
-      <h2 className="text-xl font-semibold tracking-tight text-gray-950 sm:text-2xl">
-        {title}
-      </h2>
-      <div className="space-y-3 leading-relaxed">{children}</div>
+    <section id={id} className={styles.section}>
+      <h2>{title}</h2>
+      <div className="space-y-3">{children}</div>
     </section>
   );
 }

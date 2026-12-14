@@ -2,16 +2,10 @@
   --home-gap: clamp(20px, 4vw, 40px);
 }
 
-.greeting {
-  margin-bottom: clamp(24px, 4vw, 36px);
-}
-
 .greeting time {
-  display: block;
-  margin-bottom: 8px;
-  color: var(--muted);
-  font-size: 0.9rem;
-  font-weight: 500;
+  color: var(--workspace-muted);
+  font-size: 0.9375rem;
+  font-weight: 620;
 }
 
 .accountNotice {
@@ -42,17 +36,9 @@
 .panel,
 .business {
   min-width: 0;
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border-block: 1px solid var(--workspace-line);
   padding-inline: clamp(15px, 2.5vw, 23px);
-}
-
-.panel {
-  animation: reveal 320ms 70ms ease-out both;
-}
-
-.panel + .panel {
-  animation-delay: 125ms;
+  background: white;
 }
 
 .panelHeader {
@@ -163,7 +149,7 @@
 
 .detail,
 .actionLabel {
-  font-size: 0.82rem;
+  font-size: 0.875rem;
 }
 
 .detail {
@@ -226,7 +212,6 @@
 
 .shortcuts {
   display: grid;
-  margin-block: var(--home-gap);
   border-block: 1px solid var(--line);
 }
 
@@ -253,10 +238,6 @@
 
 .shortcuts a > svg:first-child {
   color: var(--brand-link);
-}
-
-.business {
-  margin-bottom: var(--home-gap);
 }
 
 .business h2 {
@@ -301,8 +282,7 @@
 .verification {
   flex-direction: column;
   margin-bottom: var(--home-gap);
-  border: 1px solid var(--line);
-  border-radius: 16px;
+  border-block: 1px solid var(--workspace-line);
   padding: 16px;
 }
 
@@ -414,18 +394,5 @@
   .work {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 18px;
-  }
-}
-
-@keyframes reveal {
-  from {
-    opacity: 0;
-    transform: translateY(5px);
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .panel {
-    animation: none;
   }
 }

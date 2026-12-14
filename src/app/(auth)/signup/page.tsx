@@ -616,7 +616,6 @@ function SignupPageContent() {
                 ? "code"
                 : "signup"
         }
-        className={styles.screen}
       >
         {!claimingTeam && welcomeBack ? (
           <AuthHeading title="Welcome back">

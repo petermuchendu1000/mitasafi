@@ -66,18 +66,19 @@ export default function HelpCenterPage() {
       intro="Find the next step for your MitaSafi account, rental or listing."
     >
       <ul
-        className="grid gap-3 sm:grid-cols-2 sm:gap-4"
+        className="divide-y divide-[var(--line)] border-y border-[var(--line)]"
+        role="list"
         aria-label="Help topics"
       >
         {topics.map(({ title, description, href, icon: Icon }) => (
           <li key={href} className="min-w-0">
             <Link
               href={href}
-              className="group flex h-full items-start gap-3 rounded-xl border border-gray-200 p-4 text-left hover:border-brand-600 hover:bg-brand-50/40 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-brand-700 sm:p-5"
+              className="flex min-h-14 items-center gap-3 rounded-md px-2 py-3 text-left hover:bg-brand-50 focus-visible:outline-offset-[-2px] sm:px-3"
             >
               <Icon
                 aria-hidden="true"
-                className="mt-0.5 size-5 shrink-0 text-brand-700"
+                className="size-5 shrink-0 text-brand-700"
               />
               <span className="min-w-0 flex-1">
                 <span className="block font-semibold text-gray-950">
@@ -89,7 +90,7 @@ export default function HelpCenterPage() {
               </span>
               <ArrowRight
                 aria-hidden="true"
-                className="mt-1 size-4 shrink-0 text-brand-700"
+                className="size-4 shrink-0 text-brand-700"
               />
             </Link>
           </li>
