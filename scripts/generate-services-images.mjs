@@ -928,7 +928,7 @@ function phase6_constants(blurData) {
         : `// ${spec.subdir}/${spec.id}`;
 
     const subdirPart = spec.subdir ? `/${spec.subdir}` : "";
-    return `  ${key}: \`\${STORAGE_BASE}${subdirPart}/${spec.id}.jpg\`,`;
+    return `  ${key}: \`\${IMAGE_BASE}${subdirPart}/${spec.id}.jpg\`,`;
   });
 
   // Group by section with blank lines
@@ -937,7 +937,7 @@ function phase6_constants(blurData) {
   for (const spec of IMAGE_SPECS) {
     const key = toCamelKey(spec);
     const subdirPart = spec.subdir ? `/${spec.subdir}` : "";
-    const line = `  ${key}: \`\${STORAGE_BASE}${subdirPart}/${spec.id}.jpg\`,`;
+    const line = `  ${key}: \`\${IMAGE_BASE}${subdirPart}/${spec.id}.jpg\`,`;
 
     if (prevSubdir !== null && prevSubdir !== spec.subdir) {
       sections.push(""); // blank line between groups
@@ -962,18 +962,8 @@ function phase6_constants(blurData) {
  * @see SERVICES_LANDING_PAGE_SPECIFICATION.md §6 for image specifications
  */
 
-import { LANDING_IMAGES_BASE } from "@/lib/storage/landing-images";
-
-// =============================================================================
-// SUPABASE STORAGE BASE
-// =============================================================================
-//
-// Derived from the configured project, never pinned to one. This file used to
-// hardcode a project ref; that project was later abandoned and every image on
-// the site broke with a 500, because the host no longer resolved and nothing
-// in the codebase pointed at the live project.
-
-const STORAGE_BASE = \`\${LANDING_IMAGES_BASE}/services\`;
+// Bundled marketing art is available in every deployment.
+const IMAGE_BASE = "/images/services-landing/optimized";
 
 // =============================================================================
 // IMAGE URLS

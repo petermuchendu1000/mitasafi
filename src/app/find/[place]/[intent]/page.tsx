@@ -55,14 +55,27 @@ export default async function LocalSearchPage({ params }: PageProps) {
   };
 
   return (
-    <main id="main-content" className={styles.localPage}>
+    <main id="main-content" className={styles.localPage} tabIndex={-1}>
       <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify(breadcrumbs).replace(/</g, "\\u003c") }} />
       <div className={styles.wrap}>
-        <nav aria-label="Breadcrumb" className={styles.heroLinks}>
-          <Link href="/">Home</Link>
-          <Link href="/find">Kenya search directory</Link>
+        <nav aria-label="Breadcrumb" className="mb-4">
+          <ol className="flex flex-wrap items-center gap-x-3 text-sm font-semibold text-brand-800">
+            <li>
+              <Link href="/" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
+                Home
+              </Link>
+            </li>
+            <li className="flex items-center gap-3">
+              <HomeIcon name="arrow" size={14} className="shrink-0 text-gray-500" />
+              <Link href="/find" className="inline-flex min-h-11 items-center underline-offset-4 hover:underline">
+                Kenya search directory
+              </Link>
+            </li>
+          </ol>
         </nav>
-        {search.place.county && <p className={styles.location}>{search.place.county} County</p>}
+        {search.place.county && (
+          <p className="mb-2 text-sm font-semibold text-gray-600">{search.place.county} County</p>
+        )}
         <h1>{search.title}</h1>
         <p>{search.priorityContent?.summary ?? search.intent.advice}</p>
         <div className={styles.partnerActions}>
@@ -85,7 +98,7 @@ export default async function LocalSearchPage({ params }: PageProps) {
                 <li key={href}>
                   <Link href={href} prefetch={false}>
                     <HomeIcon name={isRental ? "home" : "tools"} size={21} className={styles.serviceIcon} />
-                    <span><strong>{title}</strong>{detail && <small>{detail}</small>}</span>
+                    <span className="min-w-0 break-words"><strong>{title}</strong>{detail && <small>{detail}</small>}</span>
                     <HomeIcon name="arrow" size={17} />
                   </Link>
                 </li>

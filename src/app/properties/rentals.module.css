@@ -21,7 +21,7 @@
 }
 
 .intro {
-  padding: 8px 0 23px;
+  padding: 4px 0 19px;
   border-bottom: 1px solid var(--line);
   background: var(--rental-tint);
 }
@@ -46,14 +46,14 @@
 
 .introLayout {
   display: grid;
-  gap: 19px;
+  gap: 14px;
   animation: rise 460ms cubic-bezier(.22, .7, .3, 1) both;
 }
 
 .introText h1 {
   max-width: 18ch;
   color: var(--brand-link);
-  font-size: clamp(1.95rem, 6.9vw, 3.7rem);
+  font-size: clamp(1.9rem, 6.7vw, 3.5rem);
   font-weight: 680;
   line-height: 1.04;
   letter-spacing: -.055em;
@@ -113,9 +113,10 @@
 .outlineButton { color: var(--brand-link); background: var(--paper); border: 1px solid var(--control-line); }
 .outlineButton:hover { background: var(--rental-tint); }
 
-.filters { padding: 14px 0 16px; border-bottom: 1px solid var(--line); }
-.filterRow { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; }
-.quickFilters { display: none; }
+.filters { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.filterRow { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); gap: 7px; }
+.quickFilters { display: grid; grid-template-columns: minmax(0, 1fr); }
+.quickFilters > :not(:first-child) { display: none; }
 
 .filterButton, .select {
   min-width: 0;
@@ -125,8 +126,19 @@
   background: var(--paper);
 }
 
-.filterButton { min-height: 48px; padding-inline: 9px; font-size: .9rem; }
+.filterButton { min-height: 48px; padding-inline: 9px; gap: 5px; font-size: .85rem; }
 .filterButton:hover, .select:hover { background: var(--rental-tint); }
+.filterCount {
+  display: grid;
+  flex: none;
+  place-items: center;
+  min-width: 18px;
+  height: 18px;
+  border-radius: 5px;
+  background: var(--brand-selection);
+  color: var(--brand-link);
+  font-size: .68rem;
+}
 
 .select {
   position: relative;
@@ -170,13 +182,13 @@
   pointer-events: none;
 }
 
-.chips { display: flex; flex-wrap: wrap; gap: 6px 8px; margin-top: 12px; list-style: none; }
-.chips li { min-width: 0; max-width: 100%; }
+.chips { display: flex; gap: 7px; overflow-x: auto; padding: 3px 3px 4px; margin: 7px -3px -4px; list-style: none; scrollbar-width: thin; }
+.chips li { flex: none; min-width: 0; max-width: min(100%, 23rem); }
 .chips button {
   max-width: 100%;
   padding-inline: 10px;
   border: 1px solid var(--line);
-  border-radius: 7px;
+  border-radius: 6px;
   color: var(--brand-link);
   font-size: .8rem;
 }
@@ -202,7 +214,7 @@
 }
 .filterDialog[open] { animation: sheetIn .24s cubic-bezier(.2, .7, .3, 1) both; }
 .filterDialog::backdrop { background: rgb(16 33 26 / 56%); }
-.page:has(.filterDialog[open]) { overscroll-behavior: none; }
+:global(html):has(.filterDialog[open]) { overflow: hidden; }
 .page main .dialogHeader h2 { margin: 0; font-size: 1.25rem; letter-spacing: -.03em; }
 .dialogHeader, .dialogFooter { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 16px; }
 .dialogHeader { position: sticky; top: 0; z-index: 1; background: var(--paper); border-bottom: 1px solid var(--line); }
@@ -220,7 +232,7 @@
 }
 .textButton { padding-inline: 9px; border-radius: 8px; font-size: .875rem; color: var(--brand-link); }
 
-.results { padding-top: clamp(17px, 2.5vw, 29px); }
+.results { padding-top: clamp(16px, 2.5vw, 26px); scroll-margin-top: 80px; }
 .resultsHeader { display: flex; justify-content: space-between; align-items: center; gap: 8px; margin-bottom: 14px; }
 .page main .resultsHeader h2 {
   margin: 0;
@@ -247,10 +259,10 @@
 .cards > li:nth-child(3n + 2) { animation-delay: .06s; }
 .cards > li:nth-child(3n + 3) { animation-delay: .12s; }
 .rentalCard,
-.rentalCard:hover { height: 100%; border-color: var(--line); border-radius: 14px; box-shadow: none; }
+.rentalCard:hover { height: 100%; border-color: var(--line); border-radius: var(--rental-radius); box-shadow: none; }
 .rentalCard:hover { border-color: #94ad9e; }
 .rentalCard > a { height: 100%; }
-.rentalCard > a:focus-visible { outline: 2px solid var(--brand-focus); outline-offset: -3px; border-radius: 14px; }
+.rentalCard > a:focus-visible { outline: 2px solid var(--brand-focus); outline-offset: -3px; border-radius: var(--rental-radius); }
 .rentalCard [data-part="photo"] { aspect-ratio: 16 / 10; background: var(--soft); border-radius: 0; }
 .rentalCard [data-part="content"] { padding: 13px 14px 15px; }
 .rentalCard [data-part="amount"] { gap: 4px 8px; flex-wrap: wrap; margin-bottom: 5px; }
@@ -323,6 +335,8 @@
 .resources small { display: block; margin-top: 3px; color: var(--muted); font-size: .8rem; line-height: 1.4; }
 .resources a > svg:last-child { align-self: center; }
 
+.loadingCard { aspect-ratio: 1.1; border: 1px solid var(--line); border-radius: var(--rental-radius); background: var(--soft); }
+
 @keyframes rise {
   from { opacity: 0; transform: translateY(7px); }
   to { opacity: 1; transform: translateY(0); }
@@ -332,16 +346,24 @@
   to { opacity: 1; translate: 0 0; }
 }
 
+@media (max-width: 389px) {
+  .filterButton > svg { display: none; }
+  .filterRow .select > select { padding-right: 19px; padding-left: 7px; }
+  .filterRow .select > span { left: 7px; }
+  .filterRow .select > svg { right: 4px; width: 12px; }
+}
+
 @media (min-width: 560px) {
-  .intro { padding-bottom: 28px; }
+  .intro { padding-bottom: 23px; }
   .search { max-width: 590px; }
   .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .filterDialog { inset: 0; margin: auto; width: min(100% - 32px, 490px); border-radius: 16px; }
   .dialogBody { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .chips { flex-wrap: wrap; overflow: visible; }
 }
 
 @media (min-width: 830px) {
-  .intro { padding: 13px 0 36px; }
+  .intro { padding: 8px 0 26px; }
   .introLayout {
     grid-template-columns: minmax(0, 1.16fr) minmax(0, 1fr);
     align-items: end;
@@ -352,6 +374,7 @@
   .filters { padding-block: 19px 17px; }
   .filterRow { grid-template-columns: minmax(0, 1fr) auto minmax(151px, .28fr); gap: 12px; }
   .quickFilters { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  .quickFilters > :not(:first-child) { display: block; }
   .filterButton { padding-inline: 15px; }
   .resources { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); padding-block: 12px; }
   .resources a { padding: 9px 14px; }

@@ -1,325 +1,159 @@
-/**
- * ServicesNavbar — Services Landing Page Navigation
- *
- * Sticky navigation bar that starts transparent (blending with the hero)
- * and transitions to solid white after 100px of scroll.
- *
- * Client component: requires scroll listener + mobile menu toggle.
- *
- * @see SERVICES_LANDING_PAGE_SPECIFICATION.md §3 Section 0
- */
-
 "use client";
 
-import { useState, useEffect, useSyncExternalStore } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import Link from "next/link";
+import { Menu, X } from "lucide-react";
 import { Logo } from "@/components/ui/Logo";
+import { buttonVariants } from "@/components/ui/Button";
 import { useSignedIn } from "@/hooks/useSignedIn";
-import { cn } from "@/lib/utils";
 
-// =============================================================================
-// NAVIGATION DATA
-// =============================================================================
-
-const NAV_LINKS = [
-  { label: "Browse Services", href: "/services/browse" },
+const navigation = [
+  { label: "Browse services", href: "/services/browse" },
   {
-    label: "Emergency",
+    label: "Available providers",
     href: "/services/browse?available=true&sort=response_time",
   },
-  { label: "For Providers", href: "/service-providers" },
+  { label: "For providers", href: "/service-providers" },
   { label: "Pricing", href: "#pricing" },
-] as const;
+];
 
-const AUTH_LINKS = {
-  login: { label: "Log In", href: "/login" },
-  signup: { label: "Get Started", href: "/signup" },
-  /**
-   * What a signed-in person gets instead. /dashboard routes by role, so one
-   * link is right for a tenant, a landlord and a provider alike.
-   */
-  account: { label: "Dashboard", href: "/dashboard" },
-} as const;
-
-/** Scroll threshold (px) for transparent → solid transition */
-const SCROLL_THRESHOLD = 100;
-
-// =============================================================================
-// COMPONENT
-// =============================================================================
-
-/**
- * The scroll position is an external store, so it is read as one.
- *
- * The effect used to call handleScroll() in its own body to seed the initial value,
- * which is the reported setState: a page refreshed mid-scroll painted the transparent
- * navbar first and the solid one a commit later.
- *
- * Being straight about what this does and does not fix: it does NOT remove that
- * second paint. The server cannot know the scroll position, so useSyncExternalStore
- * renders getServerSnapshot (false) during hydration and only then reads the real
- * value — exactly two renders, as before. What it removes is the setState in the
- * effect, the hand-rolled initial read, and the asymmetry risk in add/remove; the
- * subscription is now described once and torn down by the same code that made it.
- *
- * The snapshot is a BOOLEAN. useSyncExternalStore compares snapshots with Object.is
- * during render, so returning window.scrollY itself would re-render on every pixel;
- * a primitive derived at the threshold changes only when the navbar's appearance does.
- */
-function subscribeToScroll(onChange: () => void): () => void {
-  if (typeof window === "undefined") return () => {};
-  window.addEventListener("scroll", onChange, { passive: true });
-  return () => window.removeEventListener("scroll", onChange);
-}
-
-function getIsScrolled(): boolean {
-  return window.scrollY > SCROLL_THRESHOLD;
-}
-
-/** No scroll position on the server; render the top-of-page navbar. */
-function getIsScrolledOnServer(): boolean {
-  return false;
-}
+const navLink =
+  "inline-flex min-h-11 items-center rounded-md px-2.5 text-sm font-semibold text-[var(--muted)] hover:bg-brand-50 hover:text-brand-800";
 
 export function ServicesNavbar() {
-  // This header took no props and read no session at all, so a signed-in
-  // customer browsing /services was told to log in and get started. Both links
-  // were also dead ends: proxy.ts:303 sends anyone who already holds a role
-  // from /login and /signup straight back to /dashboard.
   const signedIn = useSignedIn();
-  const isScrolled = useSyncExternalStore(
-    subscribeToScroll,
-    getIsScrolled,
-    getIsScrolledOnServer,
-  );
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const [open, setOpen] = useState(false);
+  const button = useRef<HTMLButtonElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const panelId = useId();
 
-  // ── Lock body scroll when mobile menu is open ────────────────────────────
   useEffect(() => {
-    if (isMobileMenuOpen) {
-      document.body.style.overflow = "hidden";
-    } else {
-      document.body.style.overflow = "";
+    if (!open) return;
+    function dismiss(event: KeyboardEvent) {
+      if (event.key !== "Escape") return;
+      setOpen(false);
+      button.current?.focus();
     }
-    return () => {
-      document.body.style.overflow = "";
-    };
-  }, [isMobileMenuOpen]);
-
-  // Close mobile menu on Escape
-  useEffect(() => {
-    function handleKeyDown(e: KeyboardEvent) {
-      if (e.key === "Escape" && isMobileMenuOpen) {
-        setIsMobileMenuOpen(false);
+    function outside(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !header.current?.contains(event.target)
+      ) {
+        setOpen(false);
       }
     }
-    document.addEventListener("keydown", handleKeyDown);
-    return () => document.removeEventListener("keydown", handleKeyDown);
-  }, [isMobileMenuOpen]);
+    document.addEventListener("keydown", dismiss);
+    document.addEventListener("pointerdown", outside);
+    return () => {
+      document.removeEventListener("keydown", dismiss);
+      document.removeEventListener("pointerdown", outside);
+    };
+  }, [open]);
+
+  const close = () => setOpen(false);
+  const accountLinks =
+    signedIn === null ? null : (
+      <>
+        {!signedIn && (
+          <Link href="/login" className={navLink} onClick={close}>
+            Log in
+          </Link>
+        )}
+        <Link
+          href={signedIn ? "/dashboard" : "/signup"}
+          className={buttonVariants({ size: "md" })}
+          onClick={close}
+        >
+          {signedIn ? "Dashboard" : "Create account"}
+        </Link>
+      </>
+    );
 
   return (
     <header
-      className={cn(
-        "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
-        isScrolled
-          ? "bg-white/95 backdrop-blur-md shadow-soft"
-          : "bg-transparent",
-      )}
-      role="banner"
+      ref={header}
+      className="fixed inset-x-0 top-0 z-50 border-b border-[var(--line)] bg-white"
+      onBlur={(event) => {
+        if (
+          open &&
+          event.relatedTarget instanceof Node &&
+          !event.currentTarget.contains(event.relatedTarget)
+        )
+          close();
+      }}
     >
-      <nav
-        className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8"
-        aria-label="Services navigation"
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:left-4 focus:top-2 focus:z-[60] focus:rounded-md focus:bg-white focus:p-3 focus:text-brand-800"
       >
-        <div className="flex items-center justify-between h-16 lg:h-20">
-          {/* ── Logo ──────────────────────────────────────────────── */}
+        Skip to content
+      </a>
+      <nav
+        aria-label="Services navigation"
+        className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8"
+      >
+        <div className="flex h-16 items-center justify-between gap-2 lg:h-20">
           <Link
             href="/"
-            className="flex-shrink-0 inline-flex items-center min-h-[44px] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg"
-            aria-label="MitaSafi — Home"
+            className="inline-flex min-h-11 shrink-0 items-center rounded-md"
+            aria-label="MitaSafi home"
           >
-            <Logo
-              variant="full"
-              color={isScrolled ? "teal" : "white"}
-              size="sm"
-            />
+            <Logo variant="full" color="teal" size="sm" />
           </Link>
-
-          {/* ── Desktop Navigation ────────────────────────────────── */}
-          <div className="hidden lg:flex items-center gap-1">
-            {NAV_LINKS.map(({ label, href }) => (
-              <Link
-                key={href}
-                href={href}
-                className={cn(
-                  "px-4 py-2 text-sm font-medium rounded-lg transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                  isScrolled
-                    ? "text-gray-700 hover:text-brand-600 hover:bg-gray-100"
-                    : "text-white/90 hover:text-white hover:bg-white/10",
-                )}
-              >
+          <div className="hidden items-center gap-1 lg:flex">
+            {navigation.map(({ href, label }) => (
+              <Link key={href} href={href} className={navLink}>
                 {label}
               </Link>
             ))}
           </div>
-
-          {/* ── Desktop Auth ──────────────────────────────────────── */}
-          {/*
-            Nothing is drawn while signedIn is null, which is the server render
-            and the first client frame. Either claim would be a guess printed on
-            the page: a signed-in person told to log in again, or a visitor
-            offered a dashboard they cannot open.
-          */}
-          <div className="hidden lg:flex items-center gap-3">
-            {signedIn === false && (
-              <Link
-                href={AUTH_LINKS.login.href}
-                className={cn(
-                  "px-4 py-2 text-sm font-medium rounded-lg transition-colors",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-                  isScrolled
-                    ? "text-gray-700 hover:text-brand-600 hover:bg-gray-100"
-                    : "text-white/90 hover:text-white hover:bg-white/10",
-                )}
-              >
-                {AUTH_LINKS.login.label}
-              </Link>
-            )}
-            {signedIn !== null && (
-              <Link
-                href={
-                  signedIn ? AUTH_LINKS.account.href : AUTH_LINKS.signup.href
-                }
-                className={cn(
-                  "inline-flex items-center justify-center px-5 py-2.5 text-sm font-semibold rounded-lg transition-all duration-200",
-                  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2",
-                  isScrolled
-                    ? "action-primary focus-visible:ring-brand-700"
-                    : "bg-white text-cta-700 hover:bg-white/90 focus-visible:ring-white",
-                )}
-              >
-                {signedIn ? AUTH_LINKS.account.label : AUTH_LINKS.signup.label}
-              </Link>
-            )}
+          <div className="hidden items-center gap-2 lg:flex">
+            {accountLinks}
           </div>
-
-          {/* ── Mobile Hamburger ──────────────────────────────────── */}
-          <button
-            type="button"
-            className={cn(
-              "lg:hidden flex flex-col items-center justify-center w-11 h-11 rounded-lg transition-colors",
-              "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-              isScrolled
-                ? "text-gray-700 hover:bg-gray-100"
-                : "text-white hover:bg-white/10",
-            )}
-            onClick={() => setIsMobileMenuOpen(true)}
-            aria-label="Open navigation menu"
-            aria-expanded={isMobileMenuOpen}
-            aria-controls="mobile-menu"
-          >
-            <span
-              className={cn(
-                "block w-5 h-0.5 rounded-full transition-colors",
-                isScrolled ? "bg-gray-700" : "bg-white",
-              )}
-            />
-            <span
-              className={cn(
-                "block w-5 h-0.5 rounded-full mt-1.5 transition-colors",
-                isScrolled ? "bg-gray-700" : "bg-white",
-              )}
-            />
-            <span
-              className={cn(
-                "block w-5 h-0.5 rounded-full mt-1.5 transition-colors",
-                isScrolled ? "bg-gray-700" : "bg-white",
-              )}
-            />
-          </button>
-        </div>
-      </nav>
-
-      {/* ── Mobile Menu Overlay ────────────────────────────────────── */}
-      {isMobileMenuOpen && (
-        <div
-          id="mobile-menu"
-          className="fixed inset-0 z-50 bg-white"
-          role="dialog"
-          aria-modal="true"
-          aria-label="Navigation menu"
-        >
-          {/* Header row */}
-          <div className="flex items-center justify-between h-16 px-4 sm:px-6 border-b border-gray-100">
+          <div className="flex items-center gap-1 lg:hidden">
             <Link
-              href="/"
-              onClick={() => setIsMobileMenuOpen(false)}
-              className="focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500 rounded-lg"
-              aria-label="MitaSafi — Home"
+              href="/services/browse"
+              className={navLink + " px-1.5"}
+              aria-label="Browse services"
             >
-              <Logo variant="full" color="teal" size="sm" />
+              Browse
             </Link>
             <button
+              ref={button}
               type="button"
-              className="flex items-center justify-center w-11 h-11 rounded-lg text-gray-700 hover:bg-gray-100 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-              onClick={() => setIsMobileMenuOpen(false)}
-              aria-label="Close navigation menu"
+              className="inline-flex min-h-11 items-center gap-1 rounded-md px-2 text-sm font-semibold text-brand-800 hover:bg-brand-50"
+              aria-expanded={open}
+              aria-controls={panelId}
+              onClick={() => setOpen((current) => !current)}
             >
-              {/* × close character — no Lucide icon */}
-              <span
-                className="text-2xl font-light leading-none"
-                aria-hidden="true"
-              >
-                ×
-              </span>
+              {open ? (
+                <X size={18} aria-hidden="true" />
+              ) : (
+                <Menu size={18} aria-hidden="true" />
+              )}
+              Menu
             </button>
           </div>
-
-          {/* Nav links */}
-          <nav className="px-4 sm:px-6 py-6" aria-label="Mobile navigation">
-            <ul className="space-y-1">
-              {NAV_LINKS.map(({ label, href }) => (
-                <li key={href}>
-                  <Link
-                    href={href}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="block px-4 py-3 text-base font-medium text-gray-900 rounded-lg hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  >
-                    {label}
-                  </Link>
-                </li>
-              ))}
-            </ul>
-
-            {/* Auth actions */}
+        </div>
+        <div
+          id={panelId}
+          hidden={!open}
+          className="max-h-[calc(100dvh-4rem)] overflow-y-auto lg:hidden"
+        >
+          <div className="grid gap-1 border-t border-[var(--line)] py-3">
+            {navigation.map(({ href, label }) => (
+              <Link key={href} href={href} className={navLink} onClick={close}>
+                {label}
+              </Link>
+            ))}
             {signedIn !== null && (
-              <div className="mt-8 pt-6 border-t border-gray-100 space-y-3">
-                {signedIn === false && (
-                  <Link
-                    href={AUTH_LINKS.login.href}
-                    onClick={() => setIsMobileMenuOpen(false)}
-                    className="block w-full text-center px-4 py-3 text-base font-medium text-gray-700 rounded-lg border-2 border-gray-200 hover:bg-gray-50 transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-brand-500"
-                  >
-                    {AUTH_LINKS.login.label}
-                  </Link>
-                )}
-                <Link
-                  href={
-                    signedIn ? AUTH_LINKS.account.href : AUTH_LINKS.signup.href
-                  }
-                  onClick={() => setIsMobileMenuOpen(false)}
-                  className="block w-full text-center px-4 py-3 text-base font-semibold rounded-lg action-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 focus-visible:ring-brand-700"
-                >
-                  {signedIn
-                    ? AUTH_LINKS.account.label
-                    : AUTH_LINKS.signup.label}
-                </Link>
+              <div className="mt-2 flex flex-wrap items-center gap-2 border-t border-[var(--line)] pt-3">
+                {accountLinks}
               </div>
             )}
-          </nav>
+          </div>
         </div>
-      )}
+      </nav>
     </header>
   );
 }

@@ -46,6 +46,14 @@ const locations = places
   .map(({ name, slug }) => ({ label: name, value: slug }))
   .sort((a, b) => a.label.localeCompare(b.label, "en-KE"));
 
+const formatRent = new Intl.NumberFormat("en-KE");
+
+function displayRent(value: string | null | undefined) {
+  if (!value || !/^\d+$/.test(value)) return null;
+  const amount = Number(value);
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
 interface FieldOption {
   value: string;
   label: string;
@@ -100,13 +108,25 @@ export function SearchFilters() {
   const beds = exactBeds ? "exact" : (search.get("beds") ?? "");
   const minPrice = search.get("minPrice");
   const maxPrice = search.get("maxPrice");
+  const explicitRange = /^(\d+)(?:-(\d+)|\+)$/.exec(search.get("price") ?? "");
   const price =
-    search.get("price") ??
+    explicitRange?.[0] ??
     (maxPrice === "5000" && !minPrice
       ? "0-5000"
       : minPrice || maxPrice
         ? "custom"
         : "");
+  const minimum = minPrice ?? explicitRange?.[1];
+  const maximum = maxPrice ?? explicitRange?.[2];
+  const shownMinimum = displayRent(minimum);
+  const shownMaximum = displayRent(maximum);
+  const customBudgetLabel = shownMaximum !== null && shownMinimum !== null && shownMinimum > 0
+    ? `KES ${formatRent.format(shownMinimum)}–${formatRent.format(shownMaximum)}`
+    : shownMaximum !== null
+      ? `Up to KES ${formatRent.format(shownMaximum)}`
+      : shownMinimum !== null
+        ? `From KES ${formatRent.format(shownMinimum)}`
+        : "Custom rent range";
   const sort =
     sortOptions.find((option) => option.value === search.get("sort"))?.value ??
     "newest";
@@ -115,7 +135,7 @@ export function SearchFilters() {
   const tour = search.get("tour") === "true";
   const keyword = search.get("q");
   const locationOptions = [
-    { value: "", label: "Anywhere in Kenya" },
+    { value: "", label: "Anywhere" },
     ...(area && !location ? [{ value: "legacy", label: area }] : []),
     ...locations,
   ];
@@ -130,7 +150,7 @@ export function SearchFilters() {
     { value: "", label: "Any rent" },
     ...priceOptions,
     ...(price && !priceOptions.some((option) => option.value === price)
-      ? [{ value: price, label: "Custom rent range" }]
+      ? [{ value: price, label: customBudgetLabel }]
       : []),
   ];
   const bedsOptions = [
@@ -225,6 +245,9 @@ export function SearchFilters() {
           },
         ]
       : []),
+    ...(!price && search.get("currency") === "KES"
+      ? [{ label: "Rent in KES", reset: { currency: null } }]
+      : []),
     ...(beds
       ? [
           {
@@ -244,8 +267,8 @@ export function SearchFilters() {
   ];
 
   return (
-    <div className={styles.filters} aria-busy={pending}>
-      <div className={styles.filterRow}>
+    <section className={styles.filters} aria-label="Rental filters">
+      <div className={styles.filterRow} aria-busy={pending}>
         <div className={styles.quickFilters}>
           <FilterSelect
             name="location"
@@ -273,6 +296,7 @@ export function SearchFilters() {
           ref={trigger}
           type="button"
           className={styles.filterButton}
+          aria-label={active.length > 0 ? `Filters, ${active.length} applied` : undefined}
           aria-haspopup="dialog"
           onClick={() => {
             dialog.current?.querySelector("form")?.reset();
@@ -280,7 +304,12 @@ export function SearchFilters() {
           }}
         >
           <SlidersHorizontal size={17} aria-hidden="true" />{" "}
-          <span>Filters{active.length > 0 ? ` (${active.length})` : ""}</span>
+          <span>Filters</span>
+          {active.length > 0 && (
+            <span className={styles.filterCount} aria-hidden="true">
+              {active.length}
+            </span>
+          )}
         </button>
         <FilterSelect
           name="sort"
@@ -301,14 +330,14 @@ export function SearchFilters() {
                 onClick={() => update(reset)}
                 aria-label={`Remove filter ${label}`}
               >
-                <span>{label}</span>
+                <span title={label}>{label}</span>
                 <X size={14} aria-hidden="true" />
               </button>
             </li>
           ))}
           <li>
             <button type="button" className={styles.clear} onClick={clear}>
-              Clear all
+              Reset search
             </button>
           </li>
         </ul>
@@ -380,7 +409,7 @@ export function SearchFilters() {
           </div>
           <div className={styles.dialogFooter}>
             <button type="button" className={styles.textButton} onClick={clear}>
-              Clear all
+              Reset search
             </button>
             <button type="submit" className={styles.primary}>
               Apply filters
@@ -388,11 +417,9 @@ export function SearchFilters() {
           </div>
         </form>
       </dialog>
-      {pending && (
-        <span className={styles.srOnly} role="status">
-          Updating rental results
-        </span>
-      )}
-    </div>
+      <p className={styles.srOnly} role="status">
+        {pending ? "Updating rental results" : ""}
+      </p>
+    </section>
   );
 }

@@ -356,7 +356,6 @@ function LoginPageContent() {
     <AuthPanel mode="login" claimingTeam={claimingTeam}>
       <section
         key={noAccountFound ? "no-account" : otpSent ? "code" : "login"}
-        className={styles.screen}
       >
         {noAccountFound ? (
           <>
@@ -412,7 +411,7 @@ function LoginPageContent() {
         ) : (
           <>
             <AuthHeading
-              title={claimingTeam ? "Log in to join your property team" : "Welcome back"}
+              title={claimingTeam ? "Log in to join your property team" : "Log in to MitaSafi"}
             >
               {claimingTeam
                 ? "Use the mobile number on your invitation."

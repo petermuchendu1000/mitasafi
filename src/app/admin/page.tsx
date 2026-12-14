@@ -70,7 +70,6 @@ function DashboardHeader({ now }: { now: Date }) {
           <time dateTime={now.toISOString()}>{dashboardDate.format(now)}</time>
         </p>
         <h1>Admin dashboard</h1>
-        <p>Review open cases and manage the MitaSafi marketplace.</p>
       </div>
       <form
         className={styles.findUser}
@@ -111,19 +110,17 @@ function QueueCard({
   label,
   detail,
   icon: Icon,
-  tone,
 }: {
   metric: QueueMetric;
   label: string;
   detail: string;
   icon: LucideIcon;
-  tone: "green" | "amber" | "violet" | "blue";
 }) {
   return (
     <li>
       <Link href={metric.href} className={styles.metric} prefetch={false}>
         <span className={styles.metricTop}>
-          <span className={styles.metricIcon} data-tone={tone}>
+          <span className={styles.metricIcon}>
             <Icon size={20} strokeWidth={1.8} aria-hidden="true" />
           </span>
           <ArrowUpRight
@@ -182,28 +179,24 @@ function QueueOverview({ overview }: { overview: Overview }) {
           label="Provider verification"
           detail="Awaiting review"
           icon={ClipboardCheck}
-          tone="green"
         />
         <QueueCard
           metric={disputes}
           label="Booking disputes"
           detail="Open or investigating"
           icon={MessagesSquare}
-          tone="amber"
         />
         <QueueCard
           metric={reviews}
           label="Review reports"
           detail="Awaiting moderation"
           icon={Flag}
-          tone="violet"
         />
         <QueueCard
           metric={privacy}
           label="Privacy requests"
           detail="Deletion requests pending"
           icon={ShieldCheck}
-          tone="blue"
         />
       </ul>
       {incomplete && (

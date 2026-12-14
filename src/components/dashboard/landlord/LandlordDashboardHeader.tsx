@@ -13,6 +13,7 @@
 
 import { cn } from "@/lib/utils";
 import { Menu, Bell, PanelLeftClose, PanelLeft } from "lucide-react";
+import workspace from "@/app/dashboard/workspace.module.css";
 
 interface LandlordDashboardHeaderProps {
   /** Current page title */
@@ -25,6 +26,7 @@ interface LandlordDashboardHeaderProps {
   onSidebarToggle?: () => void;
   /** Whether sidebar is currently collapsed (for layout adjustment) */
   isSidebarCollapsed?: boolean;
+  isMobileMenuOpen?: boolean;
   /** Custom notification component (replaces default bell) */
   children?: React.ReactNode;
 }
@@ -35,12 +37,14 @@ export function LandlordDashboardHeader({
   onMenuToggle,
   onSidebarToggle,
   isSidebarCollapsed = false,
+  isMobileMenuOpen = false,
   children,
 }: LandlordDashboardHeaderProps) {
   return (
     <header
       className={cn(
-        "sticky top-0 z-30 h-16 bg-white border-b border-gray-200",
+        workspace.topBar,
+        "sticky top-0 z-30 h-16 border-b",
         "flex items-center justify-between px-4 lg:px-6",
         "transition-all duration-300",
       )}
@@ -49,7 +53,11 @@ export function LandlordDashboardHeader({
       <div className="flex items-center gap-3">
         {/* Mobile menu toggle */}
         <button
-          onClick={onMenuToggle}
+          onClick={(event) => {
+            event.currentTarget.focus();
+            onMenuToggle();
+          }}
+          type="button"
           className={cn(
             // 44px square. At p-2 around a 24px icon this was a 40px target,
             // which is under every thumb guideline going, on the one control
@@ -61,6 +69,9 @@ export function LandlordDashboardHeader({
             "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
           )}
           aria-label="Toggle navigation menu"
+          aria-controls="landlord-navigation-menu"
+          aria-expanded={isMobileMenuOpen}
+          aria-haspopup="dialog"
         >
           <Menu className="w-6 h-6" />
         </button>
@@ -90,9 +101,9 @@ export function LandlordDashboardHeader({
 
         {/* Page title */}
         {pageTitle && (
-          <h1 className="text-lg font-semibold text-gray-900 hidden sm:block">
+          <span className={workspace.topTitle}>
             {pageTitle}
-          </h1>
+          </span>
         )}
       </div>
 

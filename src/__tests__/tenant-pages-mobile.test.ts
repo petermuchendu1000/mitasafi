@@ -196,24 +196,38 @@ describe("tenant pages and the listing detail", () => {
   describe("the mobile action bar", () => {
     it("lets the price shrink and keeps the actions touch-sized", () => {
       expect(CODE.listingDetail).toContain("className={styles.mobileBar}");
-      expect(CSS.detail).toMatch(
-        /\.mobilePrice \{[^}]*flex: 1;[^}]*min-width: 0/,
+      expect(CODE.listingDetail).toContain("className={styles.mobileActions}");
+      const detailRules = rules(CSS.detail);
+      const stylesFor = (selector: string) =>
+        detailRules
+          .filter((rule) => rule.selectors.includes(selector))
+          .map((rule) => rule.body)
+          .join("\n");
+
+      expect(stylesFor(".mobileBar")).toMatch(
+        /grid-template-columns:\s*minmax\(0,\s*1fr\)\s+minmax\(0,\s*auto\)/,
       );
-      expect(CSS.detail).toMatch(
-        /\.mobilePrice strong \{[^}]*overflow-wrap: anywhere/,
+      expect(stylesFor(".mobilePrice")).toMatch(/min-width:\s*0\s*;/);
+      expect(stylesFor(".mobilePrice strong")).toMatch(
+        /overflow-wrap:\s*anywhere/,
       );
-      expect(CSS.detail).toMatch(
-        /\.mobileBar button \{[^}]*flex: none;[^}]*min-height: 44px/,
-      );
+      expect(stylesFor(".mobileActions")).toMatch(/min-width:\s*0\s*;/);
+      expect(
+        minBox(CSS.detail, ".mobileBar button").h ?? 0,
+      ).toBeGreaterThanOrEqual(44);
     });
   });
 
-  it("sizes every row of the customer sidebar", () => {
-    // Nine links at 40px, on nine pages.
-    expect(CODE.shell).toMatch(
-      /flex items-center justify-between px-3 min-h-\[44px\] rounded-lg/,
-    );
-    expect(CODE.shell).not.toMatch(/px-3 py-2\.5 rounded-lg text-sm/);
+  it("gives every customer navigation row a 44px target in both sidebars", () => {
+    const navigation = CODE.shell.match(
+      /<nav\b[^>]*aria-label="Account navigation"[^>]*>([\s\S]*?)<\/nav>/,
+    )?.[1] ?? "";
+    expect(CODE.shell.match(/<AccountNavigation\b/g)).toHaveLength(2);
+    expect(navigation).toContain("navItems.map(");
+    const links = [...navigation.matchAll(/<Link\b([^>]*)>/g)];
+    expect(links).toHaveLength(1);
+    expect(links[0][1]).toMatch(/href=\{item\.href\}/);
+    expect(links[0][1]).toMatch(/(?:^|["\s])min-h-(?:11|\[44px\])(?:["\s]|$)/);
   });
 
   it("keeps the notification switch a switch", () => {

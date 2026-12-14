@@ -41,20 +41,17 @@ function getRelativeDay(isoDate: string): string | null {
 export function UpcomingSchedule({ bookings }: UpcomingScheduleProps) {
   if (bookings.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
-        <h2 className="font-medium text-gray-900 mb-4">Upcoming Schedule</h2>
-        <div className="text-center py-4">
-          <Calendar className="w-8 h-8 text-gray-300 mx-auto mb-2" />
-          <p className="text-sm text-gray-500">No upcoming bookings</p>
-        </div>
+      <div className="min-w-0 border-y border-gray-200 bg-white px-5 py-4">
+        <h2 className="text-lg font-semibold text-gray-900">Upcoming appointments</h2>
+        <p className="mt-4 border-t border-gray-200 pt-3 text-sm text-[var(--workspace-muted)]">No appointments scheduled.</p>
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200">
+    <div className="min-w-0 border-y border-gray-200 bg-white">
       <div className="px-5 py-4 border-b border-gray-100">
-        <h2 className="font-medium text-gray-900">Upcoming Schedule</h2>
+        <h2 className="text-lg font-semibold text-gray-900">Upcoming appointments</h2>
       </div>
 
       <div className="divide-y divide-gray-100">
@@ -99,13 +96,13 @@ export function UpcomingSchedule({ bookings }: UpcomingScheduleProps) {
                 </p>
                 <div className="flex items-center gap-3 mt-1">
                   {dateInfo && (
-                    <span className="flex items-center gap-1 text-xs text-gray-400">
+                    <span className="flex items-center gap-1 text-sm text-gray-600">
                       <Clock className="w-3 h-3" />
                       {relativeDay ? `${relativeDay}, ${dateInfo.time}` : dateInfo.time}
                     </span>
                   )}
                   {booking.location_summary && (
-                    <span className="flex items-center gap-1 text-xs text-gray-400">
+                    <span className="flex items-center gap-1 text-sm text-gray-600">
                       <MapPin className="w-3 h-3" />
                       {booking.location_summary}
                     </span>

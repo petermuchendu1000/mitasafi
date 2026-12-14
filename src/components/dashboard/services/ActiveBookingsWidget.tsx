@@ -8,6 +8,7 @@
 "use client";
 
 import Link from "next/link";
+import Image from "next/image";
 import { ChevronRight, Clock, MapPin, Zap } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ActiveBooking } from "@/lib/services/dashboard";
@@ -81,8 +82,8 @@ export function ActiveBookingsWidget({
 }: ActiveBookingsWidgetProps) {
   if (bookings.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
-        <h2 className="font-medium text-gray-900 mb-4">Active Bookings</h2>
+      <div className="min-w-0 border-y border-gray-200 bg-white p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">Active bookings</h2>
         <div className="text-center py-6">
           <p className="text-sm text-gray-500 mb-3">No active bookings</p>
           <Link
@@ -97,9 +98,9 @@ export function ActiveBookingsWidget({
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200">
+    <div className="min-w-0 border-y border-gray-200 bg-white">
       <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-        <h2 className="font-medium text-gray-900">Active Bookings</h2>
+        <h2 className="text-lg font-semibold text-gray-900">Active bookings</h2>
         {totalCount > 3 && (
           <Link
             href="/dashboard/bookings?tab=active"
@@ -127,8 +128,11 @@ export function ActiveBookingsWidget({
               {/* Provider avatar */}
               <div className="relative w-10 h-10 bg-gray-100 rounded-full flex items-center justify-center flex-shrink-0">
                 {booking.provider_photo_url ? (
-                  <img
+                  <Image
                     src={booking.provider_photo_url}
+                    width={40}
+                    height={40}
+                    unoptimized
                     alt={booking.provider_name}
                     className="w-10 h-10 rounded-full object-cover"
                   />
@@ -146,17 +150,11 @@ export function ActiveBookingsWidget({
 
               {/* Content */}
               <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2 mb-0.5">
-                  <p className="text-sm font-semibold text-gray-900 truncate">
+                <div className="mb-0.5 flex flex-wrap items-baseline gap-x-2 gap-y-0.5">
+                  <p className="min-w-0 break-words text-sm font-semibold text-gray-900">
                     {booking.service_name}
                   </p>
-                  <span
-                    className={cn(
-                      "inline-flex items-center px-2 py-0.5 text-xs font-medium rounded-full",
-                      statusConfig.bgColor,
-                      statusConfig.color
-                    )}
-                  >
+                  <span className="text-sm text-[var(--workspace-muted)]">
                     {statusConfig.label}
                   </span>
                 </div>
@@ -165,13 +163,13 @@ export function ActiveBookingsWidget({
                 </p>
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 mt-1.5">
                   {booking.location_summary && (
-                    <span className="flex items-center gap-1 text-xs text-gray-400">
+                    <span className="flex items-center gap-1 text-sm text-gray-600">
                       <MapPin className="w-3 h-3" />
                       {booking.location_summary}
                     </span>
                   )}
                   {scheduledTime && (
-                    <span className="flex items-center gap-1 text-xs text-gray-400">
+                    <span className="flex items-center gap-1 text-sm text-gray-600">
                       <Clock className="w-3 h-3" />
                       {scheduledTime}
                     </span>
@@ -180,10 +178,10 @@ export function ActiveBookingsWidget({
                 {/* Next action */}
                 <p
                   className={cn(
-                    "text-xs mt-1.5",
+                    "mt-1.5 text-sm",
                     nextAction.emphasis
-                      ? "text-brand-600 font-medium"
-                      : "text-gray-400"
+                      ? "font-semibold text-[var(--workspace-accent)]"
+                      : "text-[var(--workspace-muted)]"
                   )}
                 >
                   {nextAction.label}

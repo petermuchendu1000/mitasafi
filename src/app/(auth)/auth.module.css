@@ -40,7 +40,6 @@
 .workspace { padding: 37px var(--gutter) 42px; }
 .content { width: 100%; max-width: 425px; margin-inline: auto; }
 .editorial { display: none; }
-.screen { animation: screen-in .37s ease-out both; }
 
 .heading { margin-bottom: 23px; }
 .heading h1 {
@@ -169,21 +168,13 @@
 .requirements h2 { margin-bottom: 4px; color: var(--ink); font-size: 1rem; line-height: 1.4; font-weight: 650; }
 .requirements ul { padding-left: 20px; list-style: disc; line-height: 1.6; }
 
-@keyframes screen-in {
-  from { opacity: .2; transform: translateY(7px); }
-  to { opacity: 1; transform: translateY(0); }
-}
-@keyframes image-in {
-  from { opacity: .55; transform: scale(1.035); }
-  to { opacity: 1; transform: scale(1); }
-}
 @keyframes spin { to { transform: rotate(360deg); } }
 
 @media (min-width: 900px) {
   .header { min-height: 76px; }
   .layout {
     display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-columns: minmax(0, 0.9fr) minmax(0, 1.1fr);
     gap: clamp(24px, 4.5vw, 70px);
     padding: 25px var(--gutter);
   }
@@ -191,33 +182,32 @@
   .teamClaimLayout { grid-template-columns: minmax(0, 1fr); }
   .teamClaimLayout .workspace { min-height: min(625px, calc(100svh - 126px)); }
   .editorial {
-    position: relative;
-    display: flex;
-    align-items: flex-end;
-    isolation: isolate;
+    display: grid;
+    grid-template-rows: minmax(0, 1fr) auto;
+    min-height: clamp(490px, calc(100svh - 126px), 760px);
     overflow: hidden;
-    min-height: clamp(530px, calc(100svh - 126px), 790px);
+    border: 1px solid var(--line);
+    border-radius: 14px;
     background: var(--soft);
-    border-radius: 15px;
   }
-  .editorialImage { object-fit: cover; object-position: 55% 50%; animation: image-in .85s ease-out both; }
-  .editorial::after {
-    content: "";
-    position: absolute;
-    inset: auto 0 0;
-    height: 57%;
-    background: linear-gradient(transparent, rgb(14 31 23 / 91%));
-  }
+
+  .editorialMedia { position: relative; min-height: 300px; }
+  .editorialImage { object-fit: cover; object-position: 55% 50%; }
   .editorialCaption {
-    position: relative;
-    z-index: 1;
-    padding: clamp(24px, 3.1vw, 49px);
-    max-width: 44ch;
-    font-size: 1rem;
-    line-height: 1.55;
-    color: #fff;
+    padding: clamp(17px, 2.5vw, 30px);
+    border-block-start: 1px solid var(--line);
+    color: var(--muted);
+    font-size: 0.95rem;
+    line-height: 1.6;
   }
-  .editorialTitle { margin-bottom: 8px; font-size: clamp(1.7rem, 3vw, 2.65rem); line-height: 1.12; letter-spacing: -.048em; font-weight: 680; }
+  .editorialCaption h2 {
+    margin-bottom: 5px;
+    color: var(--ink);
+    font-size: clamp(1.1rem, 2vw, 1.45rem);
+    font-weight: 720;
+    line-height: 1.25;
+    letter-spacing: -.025em;
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {

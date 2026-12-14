@@ -14,24 +14,20 @@
  */
 
 import type { Metadata } from "next";
+import Link from "next/link";
 import { Footer } from "@/components/landing/Footer";
 import {
   ServicesNavbar,
   ServicesHero,
   ServicesTrustBar,
   ServicesCategoryGrid,
-  ServicesHowItWorks,
   ServicesFeaturedProviders,
-  ServicesWhyMitaSafi,
   ServicesAreaCoverage,
-  ServicesPricingPreview,
-  ServicesTestimonials,
-  ServicesProviderCTA,
-  ServicesFinalCTA,
   ServicesFAQ,
 } from "@/components/services-landing";
 import { Suspense } from "react";
 import { SITE_URL, siteUrl } from "@/lib/site/urls";
+import styles from "./services-landing.module.css";
 
 // =============================================================================
 // SEO METADATA (§5 of SERVICES_LANDING_PAGE_SPECIFICATION)
@@ -123,58 +119,27 @@ export default function ServicesLandingPage() {
       {/* SLP-3: ServicesNavbar (fixed position — renders outside main flow) */}
       <ServicesNavbar />
 
-      <main id="main-content" className="min-h-screen">
-        {/* SLP-3 + SLP-4: Hero + Trust Bar */}
+      <main id="main-content" className="min-h-screen" tabIndex={-1}>
         <ServicesHero />
-        <ServicesTrustBar />
         <ServicesCategoryGrid />
-
-        {/* SLP-6: How It Works — 3-step process visualization */}
-        <ServicesHowItWorks />
-
-        {/* SLP-7: Featured Providers — async server fetch with fallback */}
         <Suspense
           fallback={
-            <section
-              className="bg-gray-50 py-16 sm:py-20 lg:py-24"
-              aria-label="Loading featured providers"
-            >
-              <div className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-8">
-                <div className="animate-pulse space-y-8">
-                  <div className="mx-auto h-8 w-64 rounded bg-gray-200" />
-                  <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6">
-                    {Array.from({ length: 3 }).map((_, i) => (
-                      <div key={i} className="bg-white rounded-xl p-6 h-72" />
-                    ))}
-                  </div>
-                </div>
-              </div>
-            </section>
+            <p className={styles.featuredLoading} role="status">
+              Loading featured providers…
+            </p>
           }
         >
           <ServicesFeaturedProviders />
         </Suspense>
-
-        {/* SLP-8: Why MitaSafi — 6-pillar value proposition */}
-        <ServicesWhyMitaSafi />
-
-        {/* Search by location */}
         <ServicesAreaCoverage />
-
-        {/* SLP-9: Pricing Preview — transparent pricing table */}
-        <ServicesPricingPreview />
-
-        {/* SLP-10: Testimonials — tabbed customer + provider stories */}
-        <ServicesTestimonials />
-
-        {/* SLP-11: Provider CTA — recruitment banner */}
-        <ServicesProviderCTA />
-
-        {/* SLP-12: FAQ — accordion with JSON-LD structured data */}
+        <Suspense fallback={null}>
+          <ServicesTrustBar />
+        </Suspense>
         <ServicesFAQ />
-
-        {/* SLP-11: Final CTA — bottom conversion section */}
-        <ServicesFinalCTA />
+        <aside className={styles.partner} aria-label="For service providers">
+          <h2>Offer home services?</h2>
+          <Link href="/service-providers">See how to join MitaSafi</Link>
+        </aside>
       </main>
 
       <Footer />

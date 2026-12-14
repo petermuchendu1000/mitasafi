@@ -79,26 +79,28 @@ it("offers a signed-in person their dashboard, in both places", async () => {
       "/dashboard",
     ),
   );
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
 
   openMenu();
 
   expect(screen.getAllByRole("link", { name: "Dashboard" })).toHaveLength(2);
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
 });
 
 it("offers an anonymous visitor both ways in", async () => {
   render(<ServicesNavbar />);
 
   await waitFor(() =>
-    expect(screen.getByRole("link", { name: "Log In" })).toBeInTheDocument(),
+    expect(screen.getByRole("link", { name: "Log in" })).toBeInTheDocument(),
   );
   openMenu();
 
-  expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2);
-  expect(screen.getAllByRole("link", { name: "Get Started" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Log in" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Create account" })).toHaveLength(
+    2,
+  );
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
 });
 
@@ -107,8 +109,8 @@ it("claims neither before the session is known", () => {
   render(<ServicesNavbar />);
   openMenu();
 
-  expect(screen.queryByRole("link", { name: "Log In" })).toBeNull();
-  expect(screen.queryByRole("link", { name: "Get Started" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Log in" })).toBeNull();
+  expect(screen.queryByRole("link", { name: "Create account" })).toBeNull();
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
   // The rest of the header is not held up waiting for it.
   expect(
@@ -128,5 +130,46 @@ it("corrects a header that is already on screen when they sign out", async () =>
   act(() => mockEmitAuthChange(null));
 
   expect(screen.queryByRole("link", { name: "Dashboard" })).toBeNull();
-  expect(screen.getAllByRole("link", { name: "Log In" })).toHaveLength(2);
+  expect(screen.getAllByRole("link", { name: "Log in" })).toHaveLength(2);
+});
+
+it("keeps one high-contrast header without adding a scroll subscription", async () => {
+  const listen = jest.spyOn(window, "addEventListener");
+  try {
+    render(<ServicesNavbar />);
+    await screen.findByRole("link", { name: "Log in" });
+    const banner = screen.getByRole("banner");
+    expect(banner).toHaveClass("bg-white");
+    fireEvent.scroll(window, { target: { scrollY: 500 } });
+    expect(banner).toHaveClass("bg-white");
+    expect(listen.mock.calls.some(([event]) => event === "scroll")).toBe(false);
+  } finally {
+    listen.mockRestore();
+  }
+});
+
+it("removes its active Escape listener and returns focus when the mobile menu closes", async () => {
+  const add = jest.spyOn(document, "addEventListener");
+  const remove = jest.spyOn(document, "removeEventListener");
+  try {
+    render(<ServicesNavbar />);
+    await screen.findByRole("link", { name: "Log in" });
+    const toggle = screen.getByRole("button", { name: "Menu" });
+    fireEvent.click(toggle);
+    const keyHandler = add.mock.calls.find(
+      ([event]) => event === "keydown",
+    )?.[1];
+    expect(keyHandler).toBeDefined();
+    expect(toggle).toHaveAttribute("aria-expanded", "true");
+    screen.getAllByRole("link", { name: "Pricing" }).at(-1)?.focus();
+
+    fireEvent.keyDown(document, { key: "Escape" });
+
+    expect(toggle).toHaveAttribute("aria-expanded", "false");
+    expect(toggle).toHaveFocus();
+    expect(remove).toHaveBeenCalledWith("keydown", keyHandler);
+  } finally {
+    add.mockRestore();
+    remove.mockRestore();
+  }
 });

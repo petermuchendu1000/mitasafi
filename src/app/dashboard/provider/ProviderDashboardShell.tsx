@@ -22,6 +22,8 @@ import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { useRouter } from "next/navigation";
 import { cn } from "@/lib/utils";
+import { homeFont } from "@/components/landing/home-font";
+import workspace from "../workspace.module.css";
 import type { Notification } from "@/hooks/useNotifications";
 import { Logo } from "@/components/ui";
 import { ToastProvider, useToast } from "@/components/ui";
@@ -190,10 +192,11 @@ export function ProviderDashboardShell({
 
   return (
     <ToastProvider>
-      <div className="min-h-screen bg-gray-50">
+      <div className={`${homeFont.variable} ${workspace.shell}`}>
+        <a className={workspace.skip} href="#provider-content">Skip to content</a>
         <aside
           ref={desktopSidebar}
-          className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-gray-200 bg-white md:flex"
+          className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-[var(--workspace-line)] bg-white md:flex"
         >
           <ProviderNavigation
             key={pathname}
@@ -220,7 +223,7 @@ export function ProviderDashboardShell({
           onClick={(event) => {
             if (event.target === event.currentTarget) closeMobileMenu();
           }}
-          className="fixed inset-y-0 left-0 m-0 h-dvh max-h-none w-72 max-w-[calc(100%-2rem)] overflow-hidden rounded-r-xl bg-white p-0 text-gray-900 backdrop:bg-black/45 open:flex open:flex-col motion-safe:animate-fade-in md:open:hidden"
+          className={`${workspace.dialog} open:flex open:flex-col md:open:hidden`}
         >
           {isMobileMenuOpen && (
             <ProviderNavigation
@@ -234,9 +237,9 @@ export function ProviderDashboardShell({
         </dialog>
 
         {/* Main content area */}
-        <div className="md:ml-64">
+        <div className="min-w-0 md:ml-64">
           {/* Header */}
-          <header className="sticky top-0 z-30 h-16 bg-white border-b border-gray-200 flex items-center justify-between px-4 lg:px-6">
+          <header className={`${workspace.topBar} sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 lg:px-6`}>
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"
@@ -263,11 +266,9 @@ export function ProviderDashboardShell({
                 />
               </Link>
               <div className="flex items-center gap-2">
-                <h1 className="hidden text-lg font-semibold text-gray-900 md:block">
-                  Provider Dashboard
-                </h1>
+                <span className={`${workspace.topTitle} hidden md:block`}>Provider workspace</span>
                 {profile.isVerified && (
-                  <span className="hidden items-center gap-1 rounded-full border border-green-200 bg-green-50 px-2 py-0.5 text-xs font-medium text-green-700 md:inline-flex">
+                  <span className="hidden items-center gap-1 text-sm font-semibold text-[var(--workspace-accent)] md:inline-flex">
                     <BadgeCheck className="w-3.5 h-3.5" />
                     Verified
                   </span>
@@ -308,7 +309,7 @@ export function ProviderDashboardShell({
             )}
 
           {/* Page content */}
-          <main className="p-4 lg:p-6">{children}</main>
+          <main id="provider-content" tabIndex={-1} className={workspace.main}>{children}</main>
         </div>
       </div>
     </ToastProvider>

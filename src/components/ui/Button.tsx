@@ -3,32 +3,29 @@ import { forwardRef } from "react";
 import { cn } from "@/lib/utils";
 
 const buttonVariants = cva(
-  "inline-flex items-center justify-center gap-2 rounded-lg font-semibold transition-all duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50",
+  "inline-flex items-center justify-center gap-2 rounded-lg font-semibold leading-snug transition-colors duration-150 disabled:cursor-not-allowed disabled:opacity-50",
   {
     variants: {
       variant: {
-        primary: "action-primary focus-visible:ring-brand-700",
-        brand:
-          "bg-brand-700 text-white hover:bg-brand-800 focus-visible:ring-brand-700",
-        cta: "action-primary focus-visible:ring-brand-700",
+        primary: "action-primary",
+        brand: "bg-brand-800 text-white hover:bg-brand-900",
+        cta: "action-primary",
         success:
-          "bg-emerald-600 text-white hover:bg-emerald-700 focus-visible:ring-emerald-500",
+          "bg-emerald-700 text-white hover:bg-emerald-800 focus-visible:ring-emerald-700",
         secondary:
-          "bg-white text-brand-700 border-2 border-brand-700 hover:bg-brand-50 focus-visible:ring-brand-700",
-        ghost: 
-          "text-gray-600 hover:text-brand-600 hover:bg-gray-100",
-        link: 
-          "text-brand-700 hover:text-brand-800 underline-offset-4 hover:underline",
-        white: 
-          "bg-white text-gray-900 hover:bg-gray-50 focus-visible:ring-white",
+          "border border-brand-700 bg-white text-brand-700 hover:bg-brand-50",
+        ghost: "text-gray-700 hover:text-brand-800 hover:bg-gray-100",
+        link: "text-brand-700 hover:text-brand-800 underline-offset-4 hover:underline",
+        white:
+          "bg-white text-gray-900 hover:bg-gray-50 focus-visible:outline-white",
         outline:
-          "border-2 border-white/30 text-white backdrop-blur-sm hover:bg-white/10 hover:border-white/50 focus-visible:ring-white",
+          "border border-white/65 text-white hover:bg-white/10 focus-visible:outline-white",
       },
       size: {
-        sm: "px-4 py-2 text-sm",
-        md: "px-6 py-3 text-base",
-        lg: "px-8 py-4 text-lg",
-        xl: "px-10 py-5 text-xl",
+        sm: "min-h-10 px-3 py-2 text-sm",
+        md: "min-h-11 px-4 py-2.5 text-base",
+        lg: "min-h-12 px-5 py-3 text-base",
+        xl: "min-h-14 px-6 py-3.5 text-lg",
       },
       fullWidth: {
         true: "w-full",
@@ -40,11 +37,12 @@ const buttonVariants = cva(
       size: "md",
       fullWidth: false,
     },
-  }
+  },
 );
 
 export interface ButtonProps
-  extends React.ButtonHTMLAttributes<HTMLButtonElement>,
+  extends
+    React.ButtonHTMLAttributes<HTMLButtonElement>,
     VariantProps<typeof buttonVariants> {
   leftIcon?: React.ReactNode;
   rightIcon?: React.ReactNode;
@@ -65,7 +63,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
       disabled,
       ...props
     },
-    ref
+    ref,
   ) => {
     return (
       <button
@@ -73,10 +71,12 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         ref={ref}
         disabled={disabled || isLoading}
         {...props}
+        aria-busy={isLoading || props["aria-busy"]}
       >
         {isLoading ? (
           <svg
-            className="h-5 w-5 animate-spin"
+            className="size-5 shrink-0 animate-spin"
+            aria-hidden="true"
             xmlns="http://www.w3.org/2000/svg"
             fill="none"
             viewBox="0 0 24 24"
@@ -102,7 +102,7 @@ const Button = forwardRef<HTMLButtonElement, ButtonProps>(
         {!isLoading && rightIcon}
       </button>
     );
-  }
+  },
 );
 
 Button.displayName = "Button";

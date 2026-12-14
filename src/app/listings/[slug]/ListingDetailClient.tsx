@@ -403,28 +403,34 @@ export function ListingDetailClient({
             {priceBreakdown.serviceCharge ? "Monthly total" : "Per month"}
           </span>
         </div>
-        {isUnavailable ? (
-          <button type="button" className={styles.primary} onClick={openNotify}>
-            <Bell size={17} aria-hidden="true" /> {alertLabel}
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              className={styles.secondary}
-              onClick={openContact}
-            >
-              Contact
-            </button>
+        <div className={styles.mobileActions}>
+          {isUnavailable ? (
             <button
               type="button"
               className={styles.primary}
-              onClick={openApply}
+              onClick={openNotify}
             >
-              Apply
+              <Bell size={17} aria-hidden="true" /> {alertLabel}
             </button>
-          </>
-        )}
+          ) : (
+            <>
+              <button
+                type="button"
+                className={styles.secondary}
+                onClick={openContact}
+              >
+                Contact
+              </button>
+              <button
+                type="button"
+                className={styles.primary}
+                onClick={openApply}
+              >
+                Apply
+              </button>
+            </>
+          )}
+        </div>
       </div>
 
       {canMeasureReach && inquiryOpen && (

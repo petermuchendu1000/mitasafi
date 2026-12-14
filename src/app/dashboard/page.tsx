@@ -38,6 +38,7 @@ import {
   ActivityFeed,
   type CustomerShellProfile,
 } from "@/components/dashboard/services";
+import workspace from "./workspace.module.css";
 
 interface DashboardPageProps {
   searchParams: Promise<{ [key: string]: string | string[] | undefined }>;
@@ -170,47 +171,27 @@ export default async function DashboardPage({
 
   return (
     <CustomerDashboardShell profile={shellProfile}>
-      {/* Welcome */}
-      <div className="mb-8">
-        <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
-          Welcome back, {userName.split(" ")[0]}!
-        </h1>
-        <p className="text-gray-500 mt-1">
-          Here&apos;s what&apos;s happening with your services
-        </p>
-      </div>
-
-      {/* Quick Actions */}
-      <div className="mb-6">
+      <article className={workspace.home} aria-labelledby="service-dashboard-title">
+        <header className={workspace.headline}>
+          <h1 id="service-dashboard-title" className={workspace.heading}>My services</h1>
+        </header>
         <QuickActions
           unreadMessageCount={dashboardData.unreadMessageCount}
           savedProvidersCount={dashboardData.savedProvidersCount}
           activeBookingsCount={dashboardData.activeBookingsCount}
         />
-      </div>
-
-      {/* Main Grid: Active Bookings + Upcoming Schedule */}
-      <div className="grid lg:grid-cols-3 gap-6 mb-6">
-        <div className="lg:col-span-2">
+        <div className={workspace.split}>
           <ActiveBookingsWidget
             bookings={dashboardData.activeBookings}
             totalCount={dashboardData.activeBookingsCount}
           />
-        </div>
-        <div>
           <UpcomingSchedule bookings={dashboardData.upcomingBookings} />
         </div>
-      </div>
-
-      {/* Spend Summary + Activity Feed */}
-      <div className="grid lg:grid-cols-3 gap-6">
-        <div>
+        <div className={workspace.split}>
+          <ActivityFeed events={dashboardData.recentActivity} />
           <SpendSummary data={dashboardData.spendSummary} />
         </div>
-        <div className="lg:col-span-2">
-          <ActivityFeed events={dashboardData.recentActivity} />
-        </div>
-      </div>
+      </article>
     </CustomerDashboardShell>
   );
 }

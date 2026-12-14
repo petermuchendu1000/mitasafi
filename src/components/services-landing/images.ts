@@ -9,18 +9,8 @@
  * @see SERVICES_LANDING_PAGE_SPECIFICATION.md §6 for image specifications
  */
 
-import { LANDING_IMAGES_BASE } from "@/lib/storage/landing-images";
-
-// =============================================================================
-// SUPABASE STORAGE BASE
-// =============================================================================
-//
-// Derived from the configured project, never pinned to one. This file used to
-// hardcode a project ref; that project was later abandoned and every image on
-// the site broke with a 500, because the host no longer resolved and nothing
-// in the codebase pointed at the live project.
-
-const STORAGE_BASE = `${LANDING_IMAGES_BASE}/services`;
+// Bundled marketing art is available in every deployment.
+const IMAGE_BASE = "/images/services-landing/optimized";
 
 // =============================================================================
 // IMAGE URLS
@@ -31,44 +21,44 @@ const STORAGE_BASE = `${LANDING_IMAGES_BASE}/services`;
  * Keys use camelCase versions of the image IDs from the specification.
  */
 export const SERVICES_IMAGES = {
-  servicesHeroBg: `${STORAGE_BASE}/hero-bg.jpg`,
+  servicesHeroBg: `${IMAGE_BASE}/hero-bg.jpg`,
 
-  catPlumbing: `${STORAGE_BASE}/categories/plumbing.jpg`,
-  catElectrical: `${STORAGE_BASE}/categories/electrical.jpg`,
-  catWaterGas: `${STORAGE_BASE}/categories/water-gas-delivery.jpg`,
-  catCleaning: `${STORAGE_BASE}/categories/cleaning.jpg`,
-  catLaundry: `${STORAGE_BASE}/categories/laundry.jpg`,
-  catPestControl: `${STORAGE_BASE}/categories/pest-control.jpg`,
-  catCarpentry: `${STORAGE_BASE}/categories/carpentry.jpg`,
-  catPainting: `${STORAGE_BASE}/categories/painting.jpg`,
-  catMoving: `${STORAGE_BASE}/categories/moving-relocation.jpg`,
-  catInternet: `${STORAGE_BASE}/categories/internet-networking.jpg`,
-  catGardening: `${STORAGE_BASE}/categories/gardening-landscaping.jpg`,
-  catMore: `${STORAGE_BASE}/categories/more-services.jpg`,
+  catPlumbing: `${IMAGE_BASE}/categories/plumbing.jpg`,
+  catElectrical: `${IMAGE_BASE}/categories/electrical.jpg`,
+  catWaterGas: `${IMAGE_BASE}/categories/water-gas-delivery.jpg`,
+  catCleaning: `${IMAGE_BASE}/categories/cleaning.jpg`,
+  catLaundry: `${IMAGE_BASE}/categories/laundry.jpg`,
+  catPestControl: `${IMAGE_BASE}/categories/pest-control.jpg`,
+  catCarpentry: `${IMAGE_BASE}/categories/carpentry.jpg`,
+  catPainting: `${IMAGE_BASE}/categories/painting.jpg`,
+  catMoving: `${IMAGE_BASE}/categories/moving-relocation.jpg`,
+  catInternet: `${IMAGE_BASE}/categories/internet-networking.jpg`,
+  catGardening: `${IMAGE_BASE}/categories/gardening-landscaping.jpg`,
+  catMore: `${IMAGE_BASE}/categories/more-services.jpg`,
 
-  howitSearch: `${STORAGE_BASE}/how-it-works/search.jpg`,
-  howitCompare: `${STORAGE_BASE}/how-it-works/compare.jpg`,
-  howitBook: `${STORAGE_BASE}/how-it-works/book.jpg`,
+  howitSearch: `${IMAGE_BASE}/how-it-works/search.jpg`,
+  howitCompare: `${IMAGE_BASE}/how-it-works/compare.jpg`,
+  howitBook: `${IMAGE_BASE}/how-it-works/book.jpg`,
 
-  whyVerified: `${STORAGE_BASE}/why-mitasafi/verified.jpg`,
-  whyPricing: `${STORAGE_BASE}/why-mitasafi/pricing.jpg`,
-  whyPayment: `${STORAGE_BASE}/why-mitasafi/payment.jpg`,
-  whyReviews: `${STORAGE_BASE}/why-mitasafi/reviews.jpg`,
-  whyEmergency: `${STORAGE_BASE}/why-mitasafi/emergency.jpg`,
-  whyNeighborhood: `${STORAGE_BASE}/why-mitasafi/neighborhood.jpg`,
+  whyVerified: `${IMAGE_BASE}/why-mitasafi/verified.jpg`,
+  whyPricing: `${IMAGE_BASE}/why-mitasafi/pricing.jpg`,
+  whyPayment: `${IMAGE_BASE}/why-mitasafi/payment.jpg`,
+  whyReviews: `${IMAGE_BASE}/why-mitasafi/reviews.jpg`,
+  whyEmergency: `${IMAGE_BASE}/why-mitasafi/emergency.jpg`,
+  whyNeighborhood: `${IMAGE_BASE}/why-mitasafi/neighborhood.jpg`,
 
-  providerCta: `${STORAGE_BASE}/provider-cta.jpg`,
+  providerCta: `${IMAGE_BASE}/provider-cta.jpg`,
 
-  avatarGrace: `${STORAGE_BASE}/avatars/grace.jpg`,
-  avatarDavid: `${STORAGE_BASE}/avatars/david.jpg`,
-  avatarWanjiku: `${STORAGE_BASE}/avatars/wanjiku.jpg`,
-  avatarJames: `${STORAGE_BASE}/avatars/james.jpg`,
-  avatarAisha: `${STORAGE_BASE}/avatars/aisha.jpg`,
-  avatarBrian: `${STORAGE_BASE}/avatars/brian.jpg`,
-  avatarPeter: `${STORAGE_BASE}/avatars/peter.jpg`,
-  avatarMary: `${STORAGE_BASE}/avatars/mary.jpg`,
-  avatarSamuel: `${STORAGE_BASE}/avatars/samuel.jpg`,
-  avatarHannah: `${STORAGE_BASE}/avatars/hannah.jpg`,
+  avatarGrace: `${IMAGE_BASE}/avatars/grace.jpg`,
+  avatarDavid: `${IMAGE_BASE}/avatars/david.jpg`,
+  avatarWanjiku: `${IMAGE_BASE}/avatars/wanjiku.jpg`,
+  avatarJames: `${IMAGE_BASE}/avatars/james.jpg`,
+  avatarAisha: `${IMAGE_BASE}/avatars/aisha.jpg`,
+  avatarBrian: `${IMAGE_BASE}/avatars/brian.jpg`,
+  avatarPeter: `${IMAGE_BASE}/avatars/peter.jpg`,
+  avatarMary: `${IMAGE_BASE}/avatars/mary.jpg`,
+  avatarSamuel: `${IMAGE_BASE}/avatars/samuel.jpg`,
+  avatarHannah: `${IMAGE_BASE}/avatars/hannah.jpg`,
 } as const;
 
 /** Type for any valid services image key */

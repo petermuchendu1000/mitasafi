@@ -17,7 +17,6 @@
  */
 
 import { renderHook, act } from "@testing-library/react";
-import { Profiler } from "react";
 import { useRealtimeListingStatus } from "../useRealtimeListingStatus";
 import { useRealtimeInquiries } from "../useRealtimeInquiries";
 
@@ -176,64 +175,5 @@ describe("useRealtimeInquiries", () => {
     });
 
     expect(unsubscribe).toHaveBeenCalled();
-  });
-});
-
-describe("ServicesNavbar reads scroll as an external store", () => {
-  // Imported lazily so the mock above does not apply to its module graph.
-  it("subscribes once and tears the listener down symmetrically", async () => {
-    const { ServicesNavbar } =
-      await import("@/components/services-landing/ServicesNavbar");
-    const { render } = await import("@testing-library/react");
-
-    const added: string[] = [];
-    const removed: string[] = [];
-    const origAdd = window.addEventListener;
-    const origRemove = window.removeEventListener;
-    jest
-      .spyOn(window, "addEventListener")
-      .mockImplementation((...args: Parameters<typeof origAdd>) => {
-        added.push(String(args[0]));
-        return origAdd.apply(window, args);
-      });
-    jest
-      .spyOn(window, "removeEventListener")
-      .mockImplementation((...args: Parameters<typeof origRemove>) => {
-        removed.push(String(args[0]));
-        return origRemove.apply(window, args);
-      });
-
-    const view = render(
-      <Profiler id="nav" onRender={() => {}}>
-        <ServicesNavbar />
-      </Profiler>,
-    );
-    expect(added).toContain("scroll");
-    view.unmount();
-    expect(removed.filter((e) => e === "scroll").length).toBe(
-      added.filter((e) => e === "scroll").length,
-    );
-
-    jest.restoreAllMocks();
-  });
-
-  it("switches to the solid navbar when the page is scrolled past the threshold", async () => {
-    const { ServicesNavbar } =
-      await import("@/components/services-landing/ServicesNavbar");
-    const { render } = await import("@testing-library/react");
-
-    Object.defineProperty(window, "scrollY", { value: 0, writable: true });
-    const view = render(<ServicesNavbar />);
-    const navBefore = view.container.querySelector("nav,header");
-    const classBefore = navBefore?.className ?? "";
-
-    act(() => {
-      (window as unknown as { scrollY: number }).scrollY = 500;
-      window.dispatchEvent(new Event("scroll"));
-    });
-
-    const classAfter =
-      view.container.querySelector("nav,header")?.className ?? "";
-    expect(classAfter).not.toBe(classBefore);
   });
 });

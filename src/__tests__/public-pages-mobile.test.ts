@@ -149,15 +149,10 @@ describe("public pages, mobile", () => {
      */
     const SIZED: [Name, string][] = [
       [
-        "footer",
-        "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-gray-800",
-      ],
-      ["footer", "inline-flex items-center gap-2 min-h-[44px] text-gray-400"],
-      [
         "listingCard",
         "min-w-[44px] min-h-[44px] flex items-center justify-center rounded-full",
       ],
-      ["servicesHero", "px-4 min-h-[44px] rounded-full backdrop-blur-sm"],
+      ["servicesHero", "inline-flex min-h-[44px] items-center"],
       ["servicesAreas", "px-4 min-h-[44px] rounded-full text-sm font-medium"],
       ["lowInventory", "px-3 min-h-[44px] bg-gray-900"],
       ["hero", "inline-flex items-center min-h-[44px] gap-2"],
@@ -165,6 +160,23 @@ describe("public pages, mobile", () => {
 
     it.each(SIZED)("%s keeps %s", (name, snippet) => {
       expect(CODE[name]).toContain(snippet);
+    });
+
+    it("keeps labelled footer contact and social links touch-sized", () => {
+      const styles = fs.readFileSync(
+        path.join(process.cwd(), "src/components/landing/HomePage.module.css"),
+        "utf8",
+      );
+      expect(CODE.footer).toContain("className={styles.footerBrand}");
+      expect(CODE.footer).toContain("className={styles.footerSocial}");
+      expect(CODE.footer).toContain('href={`mailto:${CONTACT_EMAIL}`}');
+      expect(CODE.footer).toContain("aria-label={label}");
+      expect(CODE.footer).toContain('target="_blank"');
+      expect(CODE.footer).toContain('rel="noopener noreferrer"');
+      expect(styles).toMatch(/\.footerBrand a\s*\{[^}]*min-height:\s*44px/);
+      expect(styles).toMatch(/\.footerBrand \.footerSocial a\s*\{[^}]*width:\s*44px/);
+      expect(styles).toMatch(/\.footerGrid nav a\s*\{[^}]*min-height:\s*44px/);
+      expect(styles).toMatch(/\.footerBottom a\s*\{[^}]*min-height:\s*44px/);
     });
 
     it("keeps the rental filter toolbar and dialog controls touch-sized", () => {

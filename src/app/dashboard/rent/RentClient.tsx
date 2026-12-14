@@ -28,6 +28,7 @@ import { canRespondOnRepairVisitDate } from "@/lib/repairs/visit";
 import { duePhrase, type TenancySummary } from "@/lib/tenant/summary";
 import { tenantClaimPath, tenantHomePath } from "@/lib/tenant/account-link";
 import type { ResidentContact } from "@/lib/tenant/resident-contact";
+import workspace from "../workspace.module.css";
 import { submitRepairRequest } from "./actions";
 import {
   REPAIR_CATEGORIES,
@@ -479,7 +480,11 @@ function RepairForm({
 }
 
 function Shell({ children }: { children: React.ReactNode }) {
-  return <div className="max-w-4xl space-y-6">{children}</div>;
+  return <article className={`${workspace.home} max-w-5xl`} aria-labelledby="resident-home-title">{children}</article>;
+}
+
+function MyHomeHeading() {
+  return <h1 className={workspace.heading} id="resident-home-title">My home</h1>;
 }
 
 function RentUpdatesLink() {
@@ -607,7 +612,7 @@ export function RentClient(
   if (props.state === "unavailable") {
     return (
       <Shell>
-        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <MyHomeHeading />
         <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-5">
           <p role="status" className="text-sm text-gray-700">
             We couldn’t load your rent information.
@@ -628,7 +633,7 @@ export function RentClient(
   if (props.state === "not-a-tenant") {
     return (
       <Shell>
-        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <MyHomeHeading />
         <section
           aria-labelledby="rent-link-heading"
           className="max-w-lg space-y-4 rounded-xl border border-gray-200 bg-white p-5 sm:p-7"
@@ -660,7 +665,7 @@ export function RentClient(
   if (props.state === "no-lease") {
     return (
       <Shell>
-        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <MyHomeHeading />
         <div className="bg-white rounded-xl border border-gray-200 p-5">
           <p className="text-sm text-gray-700">
             There’s no lease to show yet. Ask your landlord when it will be
@@ -678,7 +683,7 @@ export function RentClient(
   if (props.state === "lease-unavailable") {
     return (
       <Shell>
-        <h1 className="text-2xl font-bold text-gray-900">My home</h1>
+        <MyHomeHeading />
         <section className="max-w-lg space-y-2 rounded-xl border border-gray-200 bg-white p-5">
           <h2 className="text-lg font-semibold text-gray-900">
             This lease is unavailable
@@ -749,24 +754,25 @@ export function RentClient(
     : summary.daysLate > 0
       ? "text-red-700"
       : "text-amber-900";
+  const homeDetails = [
+    unitNumber ? `Unit ${unitNumber}` : null,
+    buildingName,
+    area,
+    bedrooms ? `${bedrooms} bed` : null,
+    bathrooms ? `${bathrooms} bath` : null,
+  ].filter(Boolean).join(" · ");
 
   return (
     <Shell>
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-bold text-gray-900">
-            {unitNumber ? `Unit ${unitNumber}` : "My home"}
-          </h1>
-          <p className="mt-1 text-sm text-gray-500">
-            {[buildingName, area].filter(Boolean).join(" · ") || "-"}
-            {bedrooms ? ` · ${bedrooms} bed` : ""}
-            {bathrooms ? ` · ${bathrooms} bath` : ""}
+      <header className={workspace.headline}>
+        <div className="min-w-0 break-words">
+          <MyHomeHeading />
+          {homeDetails && <p className={workspace.description}>{homeDetails}</p>}
+          <p className="mt-2 text-sm font-semibold text-[var(--workspace-accent)]">
+            <span className="capitalize">{leaseStatus.replace(/_/g, " ")}</span> lease
           </p>
         </div>
-        <div className="flex items-center gap-x-3 self-start flex-wrap">
-          <span className="px-2.5 py-1 rounded-full text-xs border border-gray-300 text-gray-700 capitalize">
-            {leaseStatus.replace(/_/g, " ")}
-          </span>
+        <div className={workspace.actions}>
           {liveLease && props.buildingNoticesAvailable && (
             <Link
               href={`${tenantHomePath}/building-notices/${encodeURIComponent(leaseId)}`}
@@ -786,7 +792,7 @@ export function RentClient(
           {!showingRepairs && <RentUpdatesLink />}
           {!showingRepairs && <AddHomeLink />}
         </div>
-      </div>
+      </header>
 
       {leaseOptions.length > 1 && (
         <div className="grid max-w-md gap-1.5">
@@ -827,9 +833,9 @@ export function RentClient(
       )}
 
       {liveLease && !showingRepairs && (
-        <div className="rounded-xl border border-gray-200 bg-white p-4">
-          <p className="text-sm text-gray-600">This month</p>
-          <p className={`mt-1 text-3xl font-semibold ${owingTone}`}>
+        <section className="border-y border-[var(--workspace-line)] bg-[var(--workspace-soft)] px-4 py-5 sm:px-6" aria-labelledby="resident-monthly-rent">
+          <h2 id="resident-monthly-rent" className="text-sm font-semibold text-[var(--workspace-muted)]">Rent this month</h2>
+          <p className={`mt-1 break-words text-3xl font-bold tabular-nums ${owingTone}`}>
             {issuedBilling && !hasCurrentBill
               ? "No rent bill yet"
               : hasRentBalance
@@ -843,7 +849,7 @@ export function RentClient(
               {hasRentBalance ? duePhrase(summary) : "Paid"}
             </p>
           )}
-        </div>
+        </section>
       )}
 
       {tab === "pay" &&
@@ -891,7 +897,7 @@ export function RentClient(
       <div
         role="tablist"
         aria-label="My home"
-        className="flex w-full border-b border-gray-200 sm:w-fit sm:gap-1"
+        className={`${workspace.tabs} flex w-full min-w-0 overflow-x-auto border-b border-[var(--workspace-line)] sm:w-fit sm:max-w-full sm:gap-1`}
       >
         {visibleTabs.map((t, index) => (
           <button
@@ -917,9 +923,9 @@ export function RentClient(
               setTab(next.id);
               document.getElementById(`tab-${next.id}`)?.focus();
             }}
-            className={`flex-auto min-h-11 whitespace-nowrap border-b-2 -mb-px px-1 text-[13px] font-medium sm:px-4 sm:text-sm ${
+            className={`min-h-11 flex-auto whitespace-nowrap border-b-2 px-1 text-[13px] font-semibold sm:px-4 sm:text-sm ${
               tab === t.id
-                ? "border-teal-600 text-teal-700"
+                ? "border-[var(--workspace-accent)] text-[var(--workspace-accent)]"
                 : "border-transparent text-gray-600 hover:text-gray-900"
             }`}
           >

@@ -1,153 +1,116 @@
+import type { ReactNode } from "react";
 import Link from "next/link";
-import { Container, Logo } from "@/components/ui";
-import {
-  Facebook,
-  Twitter,
-  Instagram,
-  Linkedin,
-  Mail,
-  MapPin,
-} from "lucide-react";
+import { Facebook, Instagram, Linkedin, Mail, Twitter } from "lucide-react";
+import { Logo } from "@/components/ui/Logo";
 import { CONTACT_EMAIL } from "@/lib/site/urls";
+import { homeFont } from "./home-font";
+import styles from "./HomePage.module.css";
 
-const footerLinks = {
-  product: {
-    title: "Product",
+const groups = [
+  {
+    label: "Find what you need",
     links: [
-      { label: "Browse Homes", href: "/properties" },
-      { label: "Home Services", href: "/services" },
-      { label: "For Landlords", href: "/landlords" },
-      { label: "For Service Providers", href: "/service-providers" },
+      { label: "Browse rentals", href: "/properties" },
+      { label: "Home services", href: "/services" },
+      { label: "Saved homes", href: "/saved" },
+      { label: "Search by location", href: "/find" },
     ],
   },
-  resources: {
-    title: "Support",
+  {
+    label: "Work with MitaSafi",
     links: [
-      { label: "Help Center", href: "/help" },
-      { label: "Tenant Guide", href: "/guides/tenants" },
-      { label: "Listing Tips", href: "/help/listing-tips" },
-      { label: "Safety Tips", href: "/safety" },
+      { label: "For landlords", href: "/landlords" },
+      { label: "For service providers", href: "/service-providers" },
+      { label: "Listing tips", href: "/help/listing-tips" },
+    ],
+  },
+  {
+    label: "Help and advice",
+    links: [
+      { label: "Help centre", href: "/help" },
+      { label: "Tenant guide", href: "/guides/tenants" },
+      { label: "Safety tips", href: "/safety" },
+      { label: "Tenant rights", href: "/tenant-rights" },
       { label: "Contact", href: "/contact" },
     ],
   },
-  legal: {
-    title: "Legal",
-    links: [
-      { label: "Privacy Policy", href: "/privacy" },
-      { label: "Analytics preference", href: "/privacy#measurement" },
-      { label: "Terms of Service", href: "/terms" },
-      { label: "Cookies", href: "/privacy#cookies" },
-      { label: "Tenant Rights", href: "/tenant-rights" },
-    ],
-  },
-};
+];
 
 const socialLinks = [
+  { icon: Facebook, href: "https://facebook.com/mitasafi", label: "Facebook" },
+  { icon: Twitter, href: "https://twitter.com/mitasafi", label: "X (Twitter)" },
   {
-    icon: <Facebook className="w-5 h-5" />,
-    href: "https://facebook.com/mitasafi",
-    label: "Facebook",
-  },
-  {
-    icon: <Twitter className="w-5 h-5" />,
-    href: "https://twitter.com/mitasafi",
-    label: "Twitter",
-  },
-  {
-    icon: <Instagram className="w-5 h-5" />,
+    icon: Instagram,
     href: "https://instagram.com/mitasafi",
     label: "Instagram",
   },
   {
-    icon: <Linkedin className="w-5 h-5" />,
+    icon: Linkedin,
     href: "https://linkedin.com/company/mitasafi",
     label: "LinkedIn",
   },
 ];
 
-export function Footer() {
+export function Footer({ children }: { children?: ReactNode }) {
   return (
-    <footer className="bg-gray-900 text-white">
-      {/* Main Footer */}
-      <Container className="py-16 lg:py-20">
-        <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-8 lg:gap-12">
-          {/* Brand Column */}
-          <div className="col-span-2 md:col-span-3 lg:col-span-2">
-            <Logo variant="full" color="white" size="sm" />
-            <p className="mt-4 text-gray-400 leading-relaxed max-w-xs">
-              Kenya&apos;s trusted rental platform connecting tenants with
-              verified homes and honest landlords.
-            </p>
-
-            {/* Contact Info */}
-            <div className="mt-6 space-y-3">
-              <a
-                href={`mailto:${CONTACT_EMAIL}`}
-                className="inline-flex items-center gap-2 min-h-[44px] text-gray-400 hover:text-white transition-colors"
-              >
-                <Mail className="w-4 h-4" />
-                {CONTACT_EMAIL}
-              </a>
-              <p className="flex items-center gap-2 text-gray-400">
-                <MapPin className="w-4 h-4" />
-                Nairobi, Kenya
-              </p>
-            </div>
-
-            {/* Social Links */}
-            <div className="flex gap-4 mt-6">
-              {socialLinks.map((social, index) => (
+    <footer className={`${homeFont.variable} ${styles.footer}`}>
+      <div className={styles.wrap}>
+        <div className={styles.footerGrid}>
+          <div className={styles.footerBrand}>
+            <Link href="/" aria-label="MitaSafi home">
+              <Logo variant="full" color="white" size="sm" />
+            </Link>
+            <p>Rental homes and home services across Kenya.</p>
+            <a href={`mailto:${CONTACT_EMAIL}`}>
+              <Mail size={18} aria-hidden="true" />
+              {CONTACT_EMAIL}
+            </a>
+            <div
+              className={styles.footerSocial}
+              aria-label="Follow MitaSafi"
+              role="group"
+            >
+              {socialLinks.map(({ label, href, icon: Icon }) => (
                 <a
-                  key={index}
-                  href={social.href}
+                  key={href}
+                  href={href}
                   target="_blank"
                   rel="noopener noreferrer"
-                  className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg bg-gray-800 text-gray-400 hover:bg-gray-700 hover:text-white transition-colors"
-                  aria-label={social.label}
+                  aria-label={label}
                 >
-                  {social.icon}
+                  <Icon size={18} aria-hidden="true" />
                 </a>
               ))}
             </div>
           </div>
-
-          {/* Link Columns */}
-          {Object.values(footerLinks).map((section, index) => (
-            <div key={index}>
-              <h3 className="font-semibold text-white mb-4">{section.title}</h3>
+          {groups.map(({ label, links }) => (
+            <nav key={label} aria-label={label}>
+              <h2>{label}</h2>
               <ul>
-                {section.links.map((link, linkIndex) => (
-                  <li key={linkIndex}>
-                    <Link
-                      href={link.href}
-                      className="inline-flex items-center min-h-[44px] text-gray-400 hover:text-white transition-colors text-sm"
-                    >
-                      {link.label}
-                    </Link>
+                {links.map(({ href, label }) => (
+                  <li key={href}>
+                    <Link href={href}>{label}</Link>
                   </li>
                 ))}
+                {children && label === "Help and advice" && (
+                  <li>
+                    <Link href="/#faq">Frequently asked questions</Link>
+                  </li>
+                )}
               </ul>
-            </div>
+            </nav>
           ))}
         </div>
-      </Container>
-
-      {/* Bottom Bar */}
-      <div className="border-t border-gray-800">
-        <Container className="py-6">
-          <div className="flex flex-col md:flex-row justify-between items-center gap-4">
-            <p className="text-gray-500 text-sm">
-              © {new Date().getFullYear()} MitaSafi. All rights reserved.
-            </p>
-            <div className="flex items-center gap-6 text-sm">
-              <span className="text-gray-500">Made with ❤️ in Nairobi</span>
-              <div className="flex items-center gap-2">
-                <span className="text-gray-500">🇰🇪</span>
-                <span className="text-gray-400">Kenya</span>
-              </div>
-            </div>
-          </div>
-        </Container>
+        {children}
+        <div className={styles.footerBottom}>
+          <span>© {new Date().getFullYear()} MitaSafi</span>
+          <nav aria-label="Legal and privacy">
+            <Link href="/privacy">Privacy</Link>
+            <Link href="/terms">Terms</Link>
+            <Link href="/privacy#cookies">Cookies</Link>
+            <Link href="/privacy#measurement">Analytics preference</Link>
+          </nav>
+        </div>
       </div>
     </footer>
   );

@@ -13,7 +13,7 @@
 
 import { useState, useEffect, useCallback, useMemo } from "react";
 import Link from "next/link";
-import { Heart, Search, ArrowRight, Wifi, WifiOff, Bell } from "lucide-react";
+import { Heart, ArrowRight, Wifi, WifiOff, Bell } from "lucide-react";
 import { Navbar, Footer } from "@/components/landing";
 import { Container } from "@/components/ui";
 import {
@@ -174,7 +174,9 @@ export default function SavedListingsPage() {
       const updatedSaved = [...savedList];
       let hasChanges = false;
 
-      const fetchedById = new Map(fetchedListings.map((listing) => [listing.id, listing]));
+      const fetchedById = new Map(
+        fetchedListings.map((listing) => [listing.id, listing]),
+      );
 
       // Check each saved listing
       savedList.forEach((saved, index) => {
@@ -261,7 +263,10 @@ export default function SavedListingsPage() {
 
       try {
         const ids = savedIds.map((s) => s.listingId);
-        const fetchedListings = await fetchSavedListingCards(ids, controller.signal);
+        const fetchedListings = await fetchSavedListingCards(
+          ids,
+          controller.signal,
+        );
         if (isOutdated()) return;
 
         setListings(fetchedListings);
@@ -293,93 +298,109 @@ export default function SavedListingsPage() {
 
   return (
     <>
+      <a
+        href="#main-content"
+        className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-[70] focus:rounded-md focus:bg-white focus:px-4 focus:py-3 focus:font-semibold focus:text-brand-800"
+      >
+        Skip to content
+      </a>
       <Navbar />
-      <main className="min-h-screen bg-gray-50 pt-20">
-        {/* Header */}
-        <section className="bg-white border-b border-gray-200 py-8">
+      <main
+        id="main-content"
+        tabIndex={-1}
+        className="min-h-screen bg-gray-50 pt-16 focus:outline-none lg:pt-20"
+      >
+        <header className="border-b border-gray-200 bg-white py-7 sm:py-10">
           <Container>
-            <div className="flex items-start justify-between">
+            <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-4">
               <div>
-                <h1 className="text-2xl font-bold text-gray-900">
-                  Saved Properties
+                <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
+                  Saved properties
                 </h1>
-                <p className="text-gray-500 mt-1">
-                  {savedCount === 0
-                    ? "No saved properties"
-                    : `${savedCount} ${savedCount === 1 ? "property" : "properties"}`}
-                </p>
+                {savedCount > 0 && (
+                  <p className="mt-2 text-sm text-gray-600">
+                    {savedCount} {savedCount === 1 ? "property" : "properties"}
+                  </p>
+                )}
               </div>
-
-              {/* Realtime status indicator */}
               {listingIdsToMonitor.length > 0 && (
-                <div className="flex items-center gap-3">
-                  {/* Notification count badge */}
+                <div className="flex flex-wrap items-center gap-x-4 gap-y-2 text-sm font-medium">
                   {notificationCount > 0 && (
-                    <div className="flex items-center gap-1.5 px-2 py-1 bg-orange-100 text-orange-700 rounded-full text-xs font-medium">
-                      <Bell className="w-3 h-3" />
+                    <p className="inline-flex items-center gap-1.5 text-gray-700">
+                      <Bell aria-hidden="true" size={16} />
                       <span>
-                        {notificationCount} update
-                        {notificationCount !== 1 ? "s" : ""}
+                        {notificationCount} unread{" "}
+                        {notificationCount === 1 ? "update" : "updates"}
                       </span>
-                    </div>
+                    </p>
                   )}
-
-                  {/* Connection indicator */}
-                  <div
+                  <p
                     className={cn(
-                      "flex items-center gap-1.5 px-2 py-1 rounded-full text-xs font-medium",
-                      isRealtimeConnected
-                        ? "bg-green-100 text-green-700"
-                        : "bg-gray-100 text-gray-600",
+                      "inline-flex items-center gap-1.5",
+                      isRealtimeConnected ? "text-brand-800" : "text-gray-700",
                     )}
+                    role="status"
                   >
                     {isRealtimeConnected ? (
-                      <>
-                        <Wifi className="w-3 h-3" />
-                        <span className="hidden sm:inline">Live updates</span>
-                      </>
+                      <Wifi aria-hidden="true" size={16} />
                     ) : (
-                      <>
-                        <WifiOff className="w-3 h-3" />
-                        <span className="hidden sm:inline">Offline</span>
-                      </>
+                      <WifiOff aria-hidden="true" size={16} />
                     )}
-                  </div>
+                    <span>
+                      {isRealtimeConnected
+                        ? "Live updates on"
+                        : "Live updates unavailable"}
+                    </span>
+                  </p>
                 </div>
               )}
             </div>
           </Container>
-        </section>
+        </header>
 
-        {/* Content */}
-        <section className="py-8">
+        <section aria-label="Saved rental listings" className="py-6 sm:py-9">
           <Container>
             {error && (
-              <div className="mb-5 text-center">
-                <p className="text-gray-600 mb-3" role="alert">{error}</p>
+              <div className="mb-5 flex flex-wrap items-center justify-between gap-x-4 rounded-lg border border-gray-200 bg-white px-4 py-2">
+                <p className="text-sm text-gray-700" role="alert">
+                  {error}
+                </p>
                 <button
                   type="button"
                   onClick={() => setLoadAttempt((attempt) => attempt + 1)}
-                  className="min-h-11 text-gray-900 hover:text-gray-700 font-medium"
+                  className="min-h-11 font-semibold text-brand-800 underline-offset-4 hover:underline"
                 >
                   Try again
                 </button>
               </div>
             )}
             {isLoading && visibleListings.length === 0 ? (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
-                {Array.from({ length: Math.min(savedIds.length || 3, 6) }).map(
-                  (_, i) => (
+              <>
+                <p className="sr-only" role="status">
+                  Loading saved properties…
+                </p>
+                <div
+                  aria-hidden="true"
+                  className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+                >
+                  {Array.from({
+                    length: Math.min(savedIds.length || 3, 6),
+                  }).map((_, i) => (
                     <ListingCardSkeleton key={i} />
-                  ),
-                )}
-              </div>
+                  ))}
+                </div>
+              </>
             ) : visibleListings.length === 0 ? (
-              error ? null : <EmptyState />
+              error ? null : (
+                <EmptyState />
+              )
             ) : (
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-5">
+              <ul
+                role="list"
+                className="grid grid-cols-1 gap-5 sm:grid-cols-2 lg:grid-cols-3"
+              >
                 {visibleListings.map((listing) => (
-                  <div key={listing.id} className="min-w-0">
+                  <li key={listing.id} className="min-w-0">
                     <ListingCard
                       listing={transformToCardData(listing)}
                       variant="public"
@@ -395,9 +416,9 @@ export default function SavedListingsPage() {
                         <Bell aria-hidden="true" size={16} /> Notify me
                       </button>
                     )}
-                  </div>
+                  </li>
                 ))}
-              </div>
+              </ul>
             )}
           </Container>
         </section>
@@ -423,21 +444,19 @@ export default function SavedListingsPage() {
 
 function EmptyState() {
   return (
-    <div className="text-center py-16">
-      <Heart className="w-12 h-12 text-gray-300 mx-auto mb-4" />
-      <h3 className="text-lg font-semibold text-gray-900 mb-2">
-        No saved properties
-      </h3>
-      <p className="text-gray-500 max-w-sm mx-auto mb-6">
-        Properties you save will appear here for easy access.
+    <div className="rounded-lg border border-gray-200 bg-white p-5 sm:p-8">
+      <Heart aria-hidden="true" className="mb-3 text-brand-800" size={23} />
+      <h2 className="text-xl font-bold tracking-tight text-gray-950">
+        No saved properties yet
+      </h2>
+      <p className="mt-2 max-w-prose text-gray-600">
+        Use the heart on a listing to keep it here while you compare rentals.
       </p>
       <Link
         href="/properties"
-        className="inline-flex items-center gap-2 px-5 min-h-[44px] bg-gray-900 hover:bg-gray-800 text-white text-sm font-medium rounded-lg transition-colors"
+        className="action-primary mt-4 inline-flex min-h-11 items-center gap-2 rounded-md px-4 py-2 text-sm font-semibold"
       >
-        <Search className="w-4 h-4" />
-        Browse Properties
-        <ArrowRight className="w-4 h-4" />
+        Browse rentals <ArrowRight aria-hidden="true" size={16} />
       </Link>
     </div>
   );

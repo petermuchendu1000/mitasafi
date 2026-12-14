@@ -7,7 +7,7 @@ export default function BrowseLoading() {
   return (
     <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
       <HomeNavbar activePage="services" />
-      <main aria-busy="true">
+      <main>
         <div className={styles.intro}>
           <div className={styles.wrap}>
             <div className={styles.breadcrumb}><span>Home services / Browse</span></div>

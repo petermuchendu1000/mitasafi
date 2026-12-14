@@ -44,14 +44,12 @@
 
 import { createClient } from "@/lib/supabase/server";
 import {
-  Building2,
   Users,
   Wallet,
   Clock,
   FileText,
   Wrench,
   AlertCircle,
-  Plus,
   Megaphone,
   Home,
   MessageSquare,
@@ -71,6 +69,7 @@ import {
   type PortfolioLease,
 } from "@/lib/landlord/portfolio";
 import { formatKes, formatKesCompact } from "@/lib/landlord/labels";
+import workspace from "../workspace.module.css";
 
 /**
  * How many rows the activity feed shows.
@@ -367,197 +366,72 @@ export default async function LandlordDashboardPage() {
   const hasNothing = buildings.length === 0 && units.length === 0;
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+    <div className={workspace.home}>
+      <header className={workspace.headline}>
         <div className="min-w-0">
-          <h1 className="text-2xl sm:text-3xl font-bold text-gray-900">
-            Hi {firstName}
-          </h1>
-          {/* The standing line here used to be "Here's what's happening with
-              your properties today." It said nothing the figures below do not
-              say better, and on a phone it cost two lines above the fold. Only
-              the empty-state sentence survives, because an empty page needs
-              telling what to do next. */}
+          <h1 className={workspace.heading}>Property overview</h1>
           {hasNothing && (
-            <p className="text-gray-500 mt-1">
-              Add a building and these figures start filling in.
+            <p className={workspace.description}>
+              {firstName !== "there" && `Hi ${firstName}. `}Add a building to start tracking its units and rent.
             </p>
           )}
         </div>
-
-        <div className="flex gap-2 sm:gap-3">
-          <Link
-            href="/dashboard/landlord/listings/new"
-            className={cn(
-              "flex-1 sm:flex-none inline-flex items-center justify-center gap-2",
-              "px-4 min-h-[44px] rounded-lg",
-              "action-primary font-semibold text-sm",
-              "transition-colors shadow-sm",
-              "focus:outline-none focus-visible:ring-2 focus-visible:ring-cta-400 focus-visible:ring-offset-2",
-            )}
-          >
-            <Megaphone className="w-5 h-5 shrink-0" />
-            List a vacancy
+        <div className={workspace.actions}>
+          <Link href="/dashboard/landlord/listings/new" className={workspace.secondary}>
+            <Megaphone size={17} aria-hidden="true" /> List a vacancy
           </Link>
-          <Link
-            href="/dashboard/landlord/buildings/new"
-            className={cn(
-              "flex-1 sm:flex-none inline-flex items-center justify-center gap-2",
-              "px-4 min-h-[44px] rounded-lg",
-              "bg-brand-500 hover:bg-brand-600 text-white font-semibold text-sm",
-              "transition-colors shadow-sm",
-              "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-400 focus-visible:ring-offset-2",
-            )}
-          >
-            <Home className="w-5 h-5 shrink-0" />
-            Add building
+          <Link href="/dashboard/landlord/buildings/new" className={workspace.primary}>
+            <Home size={17} aria-hidden="true" /> Add building
           </Link>
         </div>
-      </div>
+      </header>
 
-      {/* Stats.
-
-          Two columns on a phone, not one. Four full-width cards put roughly
-          500px of scroll between the landlord and the first thing they can
-          act on, for four numbers that each need about a line.
-
-          Every card is laid out the same way so the eye can skip down the
-          column: icon and a short badge on the top row, the number, what the
-          number is, then at most one line of detail. */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-        <Link
-          href="/dashboard/landlord/buildings"
-          className="min-w-0 bg-white rounded-xl border border-gray-200 p-4 hover:border-gray-300 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="p-2 bg-teal-100 rounded-lg shrink-0">
-              <Building2 className="w-5 h-5 text-teal-600" />
-            </div>
-            {stats.totalUnits > 0 && (
-              <span className="text-xs font-medium text-gray-500 whitespace-nowrap">
-                {stats.occupancyRate}% full
-              </span>
-            )}
-          </div>
-          <p className="mt-3 text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            {stats.totalUnits}
+      <section className={workspace.divided} aria-label="Portfolio figures">
+        <Link href="/dashboard/landlord/buildings">
+          <p className={workspace.metricLabel}>Units</p>
+          <p className={workspace.metricValue}>{stats.totalUnits}</p>
+          <p className={workspace.metricLabel}>
+            {stats.buildings} {stats.buildings === 1 ? "building" : "buildings"}, {stats.vacantUnits} vacant
+            {stats.unavailableUnits > 0 && `, ${stats.unavailableUnits} closed`}
           </p>
-          <p className="text-sm text-gray-500">
-            {stats.totalUnits === 1 ? "Unit" : "Units"}
-          </p>
-          {/* The badge already gives occupancy, so the count of let units
-              would only repeat it. Empty units are the number worth showing:
-              they are the ones the landlord can do something about. */}
-          <p className="mt-1 text-xs text-gray-500">
-            {stats.buildings} {stats.buildings === 1 ? "building" : "buildings"}
-            , {stats.vacantUnits} empty
-            {stats.unavailableUnits > 0
-              ? `, ${stats.unavailableUnits} closed`
-              : ""}
+          {stats.totalUnits > 0 && <p className={workspace.metricLabel}>{stats.occupancyRate}% occupied</p>}
+        </Link>
+        <Link href="/dashboard/landlord/tenants">
+          <p className={workspace.metricLabel}>Active tenants</p>
+          <p className={workspace.metricValue}>{stats.activeTenants}</p>
+          <p className={workspace.metricLabel}>
+            {stats.activeTenants === 0 ? "No active leases" : `Across ${stats.occupiedUnits} ${stats.occupiedUnits === 1 ? "unit" : "units"}`}
           </p>
         </Link>
-
-        <Link
-          href="/dashboard/landlord/tenants"
-          className="min-w-0 bg-white rounded-xl border border-gray-200 p-4 hover:border-gray-300 hover:shadow-sm transition-all"
-        >
-          <div className="p-2 bg-blue-100 rounded-lg w-fit">
-            <Users className="w-5 h-5 text-blue-600" />
-          </div>
-          <p className="mt-3 text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            {stats.activeTenants}
+        <Link href="/dashboard/landlord/rent">
+          <p className={workspace.metricLabel}>{usesRentBills ? "Bills and balances" : "Rent this month"}</p>
+          <p className={workspace.metricValue}>
+            {usesRentBills ? "Rent overview" : stats.collectionRate === null ? "No rent due" : formatKesCompact(stats.rentCollected)}
           </p>
-          <p className="text-sm text-gray-500">Tenants</p>
-          <p className="mt-1 text-xs text-gray-500">
-            {stats.activeTenants === 0
-              ? "No leases yet"
-              : `On ${stats.occupiedUnits} ${
-                  stats.occupiedUnits === 1 ? "unit" : "units"
-                }`}
-          </p>
+          {!usesRentBills && stats.collectionRate !== null && (
+            <p className={workspace.metricLabel}>{stats.collectionRate}% of {formatKesCompact(stats.rentExpected)} collected</p>
+          )}
         </Link>
-
-        <Link
-          href="/dashboard/landlord/rent"
-          className="min-w-0 bg-white rounded-xl border border-gray-200 p-4 hover:border-gray-300 hover:shadow-sm transition-all"
-        >
-          <div className="flex items-center justify-between gap-2">
-            <div className="p-2 bg-success-100 rounded-lg shrink-0">
-              <Wallet className="w-5 h-5 text-success-600" />
-            </div>
-            {!usesRentBills && stats.collectionRate !== null && (
-              <span
-                className={cn(
-                  "text-xs font-medium whitespace-nowrap",
-                  stats.collectionRate >= 80
-                    ? "text-success-600"
-                    : "text-orange-500",
-                )}
-              >
-                {stats.collectionRate}% paid
-              </span>
-            )}
-          </div>
-          {/* The placeholder here was an em dash. A landlord with no lease in
-              force is not collecting nothing, there is nothing to collect, and
-              the words say so. */}
-          <p className="mt-3 text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            {usesRentBills
-              ? "Rent overview"
-              : stats.collectionRate === null
-                ? "Nothing"
-                : formatKesCompact(stats.rentCollected)}
-          </p>
-          <p className="text-sm text-gray-500">
-            {usesRentBills ? "Bills and balances" : "Rent this month"}
-          </p>
-          <p className="mt-1 text-xs text-gray-500">
-            {usesRentBills
-              ? "View this month"
-              : stats.collectionRate === null
-                ? "No lease in force"
-                : `of ${formatKesCompact(stats.rentExpected)}`}
-          </p>
-        </Link>
-
-        <div className="min-w-0 bg-white rounded-xl border border-gray-200 p-4">
-          <div className="p-2 bg-orange-100 rounded-lg w-fit">
-            <Clock className="w-5 h-5 text-orange-600" />
-          </div>
-          <p className="mt-3 text-xl sm:text-2xl font-bold text-gray-900 tabular-nums">
-            {stats.openMaintenance + stats.unansweredInquiries}
-          </p>
-          <p className="text-sm text-gray-500">To handle</p>
-          {/* These two go to different places, so the card cannot be one
-              link. They get a 44px row each instead, pulled back with a
-              negative margin so the card does not grow. */}
-          <div className="mt-1 flex flex-col text-xs">
+        <div>
+          <p className={workspace.metricLabel}>Open tasks</p>
+          <p className={workspace.metricValue}>{stats.openMaintenance + stats.unansweredInquiries}</p>
+          <div className="flex flex-wrap gap-x-4">
             {stats.openMaintenance > 0 && (
-              <Link
-                href="/dashboard/landlord/maintenance"
-                className="-my-1 min-h-[44px] flex items-center gap-1 text-orange-600 hover:underline"
-              >
-                <Wrench className="w-3.5 h-3.5 shrink-0" />
-                {stats.openMaintenance}{" "}
-                {stats.openMaintenance === 1 ? "repair" : "repairs"}
+              <Link href="/dashboard/landlord/maintenance" className={workspace.textAction}>
+                {stats.openMaintenance} {stats.openMaintenance === 1 ? "repair" : "repairs"}
               </Link>
             )}
             {stats.unansweredInquiries > 0 && (
-              <Link
-                href="/dashboard/inquiries"
-                className="-my-1 min-h-[44px] flex items-center gap-1 text-teal-600 hover:underline"
-              >
-                <MessageSquare className="w-3.5 h-3.5 shrink-0" />
-                {stats.unansweredInquiries}{" "}
-                {stats.unansweredInquiries === 1 ? "inquiry" : "inquiries"}
+              <Link href="/dashboard/inquiries" className={workspace.textAction}>
+                {stats.unansweredInquiries} {stats.unansweredInquiries === 1 ? "inquiry" : "inquiries"}
               </Link>
             )}
             {stats.openMaintenance === 0 && stats.unansweredInquiries === 0 && (
-              <span className="text-gray-400">All clear</span>
+              <p className={workspace.metricLabel}>No open tasks</p>
             )}
           </div>
         </div>
-      </div>
+      </section>
 
       {/* Attention needed.
 
@@ -650,14 +524,14 @@ export default async function LandlordDashboardPage() {
         </div>
       )}
 
-      <div className="grid lg:grid-cols-3 gap-6">
+      <div className={workspace.split}>
         {/* Recent activity */}
         {/* min-w-0 is load-bearing. A grid item defaults to
             min-width: auto, so the single column on a phone was sized to
             the widest content inside it: the track became 526px in a 360px
             viewport and pushed the whole page sideways. With it the item
             can shrink and the truncate below actually truncates. */}
-        <div className="min-w-0 lg:col-span-2 bg-white rounded-xl border border-gray-200">
+        <div className="min-w-0 border-y border-gray-200 bg-white">
           <div className="px-5 py-4 border-b border-gray-100">
             <h2 className="font-semibold text-gray-900">Recent activity</h2>
           </div>
@@ -692,11 +566,11 @@ export default async function LandlordDashboardPage() {
                       <p className="text-sm text-gray-500 truncate">
                         {item.description}
                       </p>
-                      <p className="sm:hidden text-xs text-gray-400 mt-0.5">
+                      <p className="sm:hidden text-sm text-gray-600 mt-0.5">
                         {relativeTime(item.at, now)}
                       </p>
                     </div>
-                    <span className="hidden sm:block text-xs text-gray-400 whitespace-nowrap">
+                    <span className="hidden sm:block text-sm text-gray-600 whitespace-nowrap">
                       {relativeTime(item.at, now)}
                     </span>
                   </>
@@ -722,125 +596,27 @@ export default async function LandlordDashboardPage() {
           )}
         </div>
 
-        {/* Quick actions */}
-        <div className="min-w-0 bg-white rounded-xl border border-gray-200">
-          <div className="px-5 py-4 border-b border-gray-100">
-            <h2 className="font-semibold text-gray-900">Quick actions</h2>
-          </div>
-          <div className="p-3 space-y-2">
-            <Link
-              href="/dashboard/landlord/listings/new"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-cta-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-cta-500",
-              )}
-            >
-              <div className="p-2 bg-cta-100 rounded-lg">
-                <Megaphone className="w-4 h-4 text-cta-600" />
-              </div>
-              <span className="font-medium">List a vacancy</span>
-              {stats.vacantUnits > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-gray-100 text-gray-600 rounded-full">
-                  {stats.vacantUnits} empty
-                </span>
-              )}
+        <section className={workspace.rows} aria-labelledby="portfolio-shortcuts">
+          <h2 id="portfolio-shortcuts" className="px-5 py-4 text-lg font-semibold">Manage properties</h2>
+          {[
+            { label: "All tenants", href: "/dashboard/landlord/tenants", icon: Users, count: stats.activeTenants },
+            { label: "Inquiries", href: "/dashboard/inquiries", icon: MessageSquare, count: stats.unansweredInquiries },
+            {
+              label: "Rent overview",
+              href: "/dashboard/landlord/rent",
+              icon: Wallet,
+              count: !usesRentBills && stats.rentOutstanding > 0 ? formatKesCompact(stats.rentOutstanding) : null,
+            },
+            { label: "Maintenance", href: "/dashboard/landlord/maintenance", icon: Wrench, count: stats.openMaintenance },
+          ].map(({ label, href, icon: Icon, count }) => (
+            <Link key={href} href={href} className="flex min-h-12 items-center gap-3 px-5 py-2 text-sm font-semibold">
+              <Icon size={18} aria-hidden="true" className="shrink-0 text-[var(--workspace-accent)]" />
+              <span className="min-w-0 flex-1">{label}</span>
+              {count ? <span className="tabular-nums text-[var(--workspace-muted)]">{count}</span> : null}
+              <ChevronRight size={16} aria-hidden="true" className="shrink-0 text-[var(--workspace-muted)]" />
             </Link>
-
-            <Link
-              href="/dashboard/landlord/buildings/new"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-brand-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-brand-500",
-              )}
-            >
-              <div className="p-2 bg-brand-100 rounded-lg">
-                <Plus className="w-4 h-4 text-brand-600" />
-              </div>
-              <span className="font-medium">Add a building</span>
-            </Link>
-
-            <Link
-              href="/dashboard/landlord/tenants"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-gray-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
-              )}
-            >
-              <div className="p-2 bg-blue-100 rounded-lg">
-                <Users className="w-4 h-4 text-blue-600" />
-              </div>
-              <span className="font-medium">All tenants</span>
-              {stats.activeTenants > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-gray-100 text-gray-600 rounded-full">
-                  {stats.activeTenants}
-                </span>
-              )}
-            </Link>
-
-            <Link
-              href="/dashboard/inquiries"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-orange-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-500",
-              )}
-            >
-              <div className="p-2 bg-orange-100 rounded-lg">
-                <MessageSquare className="w-4 h-4 text-orange-600" />
-              </div>
-              <span className="font-medium">Inquiries</span>
-              {stats.unansweredInquiries > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-orange-100 text-orange-600 rounded-full">
-                  {stats.unansweredInquiries}
-                </span>
-              )}
-            </Link>
-
-            <Link
-              href="/dashboard/landlord/rent"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-gray-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
-              )}
-            >
-              <div className="p-2 bg-success-100 rounded-lg">
-                <Wallet className="w-4 h-4 text-success-600" />
-              </div>
-              <span className="font-medium">Rent overview</span>
-              {/* Compact, because this badge lives in a narrow sidebar
-                  column: the full "KES 165,000" wrapped onto two lines and
-                  pushed the row out of line with the five above it. */}
-              {!usesRentBills && stats.rentOutstanding > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-red-100 text-red-600 rounded-full whitespace-nowrap">
-                  {formatKesCompact(stats.rentOutstanding)}
-                </span>
-              )}
-            </Link>
-
-            <Link
-              href="/dashboard/landlord/maintenance"
-              className={cn(
-                "flex items-center gap-3 px-3 py-3 rounded-lg",
-                "text-gray-700 hover:bg-gray-50 transition-colors",
-                "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500",
-              )}
-            >
-              <div className="p-2 bg-orange-100 rounded-lg">
-                <Wrench className="w-4 h-4 text-orange-600" />
-              </div>
-              <span className="font-medium">Maintenance</span>
-              {stats.openMaintenance > 0 && (
-                <span className="ml-auto px-2 py-0.5 text-xs font-semibold bg-orange-100 text-orange-600 rounded-full">
-                  {stats.openMaintenance}
-                </span>
-              )}
-            </Link>
-          </div>
-        </div>
+          ))}
+        </section>
       </div>
     </div>
   );

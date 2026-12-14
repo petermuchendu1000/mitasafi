@@ -1,6 +1,6 @@
 .page {
   --detail-inset: clamp(16px, 4vw, 36px);
-  padding-bottom: calc(70px + env(safe-area-inset-bottom));
+  padding-bottom: calc(78px + env(safe-area-inset-bottom));
 }
 .wrap {
   width: min(calc(100% - 2 * var(--detail-inset)), 1200px);
@@ -225,25 +225,19 @@
 .details [data-part="offers"] h2 {
   margin-bottom: 11px;
 }
-/* One column on a phone: "Electric fence / Perimeter wall" does not fit two
-   of these across 390px without wrapping every other row. */
-/* Two columns at every width, including a phone. A long label such as
-   "Children's play area" wraps to a second line in a 175px cell, which costs
-   less than eight full-width rows to scroll past. */
 .details [data-part="checks"] {
   display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 8px;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: 18px;
 }
 .details [data-part="checks"] > li {
   display: grid;
   grid-template-columns: auto minmax(0, 1fr);
   gap: 9px;
   align-items: center;
-  min-height: 44px;
-  padding: 8px 13px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  min-height: 39px;
+  padding: 7px 2px;
+  border-bottom: 1px solid var(--line);
   font-size: 0.88rem;
   overflow-wrap: anywhere;
 }
@@ -257,7 +251,7 @@
 }
 .details [data-part="rules"] {
   display: grid;
-  gap: 8px;
+  column-gap: 18px;
 }
 .details [data-part="rules"] > div {
   display: grid;
@@ -265,9 +259,8 @@
   gap: 4px 12px;
   align-items: baseline;
   min-height: 44px;
-  padding: 8px 13px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
+  padding: 8px 2px;
+  border-bottom: 1px solid var(--line);
 }
 .details [data-part="rules"] dt {
   color: var(--muted);
@@ -337,16 +330,16 @@
   position: fixed;
   inset: auto 0 0;
   z-index: 40;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, auto);
   align-items: center;
   gap: 7px;
-  padding: 8px var(--detail-inset) max(8px, env(safe-area-inset-bottom));
+  padding: 8px var(--detail-inset) calc(8px + env(safe-area-inset-bottom));
   border-top: 1px solid var(--line);
   background: white;
 }
 .mobilePrice {
   display: flex;
-  flex: 1;
   flex-direction: column;
   align-items: flex-start;
   min-width: 0;
@@ -364,16 +357,24 @@
   color: var(--muted);
   font-size: 0.73rem;
 }
+.mobileActions {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: minmax(0, auto);
+  gap: 6px;
+  min-width: 0;
+}
 .mobileBar button {
-  flex: none;
   display: inline-flex;
-  min-height: 44px;
+  min-height: 48px;
+  min-width: 0;
   align-items: center;
   justify-content: center;
   gap: 6px;
   border-radius: 8px;
   padding-inline: clamp(9px, 3vw, 16px);
   font-size: 0.83rem;
+  overflow-wrap: anywhere;
   font-weight: 640;
 }
 .primary {
@@ -400,6 +401,34 @@
   to {
     opacity: 1;
     transform: translateY(0);
+  }
+}
+
+@media (max-width: 919px) {
+  :global(html):has(.mobileBar) {
+    scroll-padding-bottom: calc(78px + env(safe-area-inset-bottom));
+  }
+}
+
+@media (max-width: 359px) {
+  :global(html):has(.mobileBar) {
+    scroll-padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+  .page {
+    padding-bottom: calc(104px + env(safe-area-inset-bottom));
+  }
+  .mobileBar {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  .mobilePrice {
+    flex-direction: row;
+    flex-wrap: wrap;
+    align-items: baseline;
+    gap: 3px 8px;
+  }
+  .mobileActions {
+    grid-auto-columns: minmax(0, 1fr);
   }
 }
 

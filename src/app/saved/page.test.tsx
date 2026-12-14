@@ -99,6 +99,9 @@ test("loads more than 50 saved homes in order and keeps availability actions", a
   render(<SavedListingsPage />);
 
   expect(await screen.findByText("Saved home-53")).toBeVisible();
+  expect(screen.getByRole("status")).toHaveTextContent(
+    "Live updates unavailable",
+  );
   expect(
     fetchListings.mock.calls.map(([input]) => requestedIds(input).length),
   ).toEqual([50, 3]);
@@ -160,4 +163,26 @@ test("ignores an older batch after saves change even if that request still resol
     readSavedListings().some(({ listingId }) => listingId === "home-new"),
   ).toBe(true);
   expect(addNotification).not.toHaveBeenCalled();
+});
+
+test("offers a keyboard target and a clear next action when nothing is saved", async () => {
+  render(<SavedListingsPage />);
+
+  expect(screen.getByRole("link", { name: "Skip to content" })).toHaveAttribute(
+    "href",
+    "#main-content",
+  );
+  expect(screen.getByRole("main")).toHaveAttribute("tabindex", "-1");
+  expect(
+    await screen.findByRole("heading", {
+      name: "No saved properties yet",
+      level: 2,
+    }),
+  ).toBeVisible();
+  expect(screen.getByRole("link", { name: "Browse rentals" })).toHaveAttribute(
+    "href",
+    "/properties",
+  );
+  expect(screen.queryByText("Live updates unavailable")).toBeNull();
+  expect(fetchListings).not.toHaveBeenCalled();
 });

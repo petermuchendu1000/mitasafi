@@ -12,6 +12,7 @@ import {
   MessageSquare,
   Heart,
 } from "lucide-react";
+import workspace from "@/app/dashboard/workspace.module.css";
 
 interface QuickActionsProps {
   unreadMessageCount: number;
@@ -21,31 +22,27 @@ interface QuickActionsProps {
 
 const actions = [
   {
-    label: "Browse Services",
+    label: "Browse services",
     href: "/services/browse",
     icon: Search,
-    color: "bg-brand-50 text-brand-600 group-hover:bg-brand-100",
     countKey: null,
   },
   {
-    label: "My Bookings",
+    label: "My bookings",
     href: "/dashboard/bookings",
     icon: Briefcase,
-    color: "bg-amber-50 text-amber-600 group-hover:bg-amber-100",
     countKey: "activeBookingsCount" as const,
   },
   {
     label: "Messages",
     href: "/dashboard/bookings/messages",
     icon: MessageSquare,
-    color: "bg-blue-50 text-blue-600 group-hover:bg-blue-100",
     countKey: "unreadMessageCount" as const,
   },
   {
-    label: "Saved Providers",
+    label: "Saved providers",
     href: "/dashboard/saved-providers",
     icon: Heart,
-    color: "bg-rose-50 text-rose-600 group-hover:bg-rose-100",
     countKey: "savedProvidersCount" as const,
   },
 ] as const;
@@ -55,14 +52,14 @@ export function QuickActions({
   savedProvidersCount,
   activeBookingsCount,
 }: QuickActionsProps) {
-  const counts: Record<string, number> = {
+  const counts = {
     unreadMessageCount,
     savedProvidersCount,
     activeBookingsCount,
   };
 
   return (
-    <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+    <nav className={workspace.divided} aria-label="Service shortcuts">
       {actions.map((action) => {
         const ActionIcon = action.icon;
         const count = action.countKey ? counts[action.countKey] ?? 0 : 0;
@@ -71,22 +68,18 @@ export function QuickActions({
           <Link
             key={action.href}
             href={action.href}
-            className="flex flex-col items-center gap-2 p-4 bg-white rounded-lg border border-gray-200 hover:border-gray-300 hover:shadow-sm transition-all group"
+            className="flex min-h-14 flex-wrap items-center gap-x-2 gap-y-1 font-semibold text-[var(--workspace-ink)]"
           >
-            <div className={`p-2.5 rounded-lg transition-colors ${action.color}`}>
-              <ActionIcon className="w-5 h-5" />
-            </div>
-            <span className="text-sm font-medium text-gray-700 text-center">
+            <ActionIcon size={18} className="shrink-0 text-[var(--workspace-accent)]" aria-hidden="true" />
+            <span className="min-w-0 text-sm">
               {action.label}
             </span>
             {count > 0 && (
-              <span className="text-xs font-medium text-gray-500 bg-gray-100 px-2 py-0.5 rounded-full">
-                {count}
-              </span>
+              <span className="text-sm tabular-nums text-[var(--workspace-muted)]">{count}</span>
             )}
           </Link>
         );
       })}
-    </div>
+    </nav>
   );
 }

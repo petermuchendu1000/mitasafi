@@ -62,7 +62,8 @@ export function parseBrowseFilters(params: URLSearchParams) {
 }
 
 export function browseHref(params: URLSearchParams, anchor = "") {
-  return `${browsePath}${params.size ? `?${params}` : ""}${anchor}`;
+  const query = params.toString();
+  return `${browsePath}${query ? `?${query}` : ""}${anchor}`;
 }
 
 export function locationParams(params: URLSearchParams) {

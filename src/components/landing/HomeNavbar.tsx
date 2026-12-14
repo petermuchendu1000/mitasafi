@@ -1,6 +1,12 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import Link from "next/link";
 import { Logo } from "@/components/ui/Logo";
 import { NotificationCenter } from "@/components/shared/NotificationCenter";
@@ -11,13 +17,22 @@ import {
 } from "@/lib/saved-listings/store";
 import { useSignedIn } from "@/hooks/useSignedIn";
 import { HomeIcon } from "./HomeIcons";
+import { homeFont } from "./home-font";
 import styles from "./HomePage.module.css";
 
-const navLinks = [
+const marketplace = [
   { label: "Rentals", href: "/properties" },
   { label: "Home services", href: "/services" },
+];
+
+const marketplacePartners = [
   { label: "For landlords", href: "/landlords" },
   { label: "For providers", href: "/service-providers" },
+];
+
+const moreLinks = [
+  ...marketplacePartners,
+  { label: "Help centre", href: "/help" },
 ];
 
 function SavedLink() {
@@ -64,6 +79,9 @@ export function HomeNavbar({
 }: { activePage?: "rentals" | "services"; showBookings?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
+  const header = useRef<HTMLElement>(null);
+  const menu = useRef<HTMLDivElement>(null);
+  const openWithKeyboard = useRef(false);
   const activeHref =
     activePage === "rentals"
       ? "/properties"
@@ -78,18 +96,45 @@ export function HomeNavbar({
 
   useEffect(() => {
     if (!open) return;
-
-    function dismiss(event: KeyboardEvent) {
-      if (event.key !== "Escape") return;
-      setOpen(false);
-      button.current?.focus();
+    const desktop = window.matchMedia?.("(min-width: 1050px)");
+    if (openWithKeyboard.current) menu.current?.querySelector("a")?.focus();
+    function closeOnOutsidePointer(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !header.current?.contains(event.target)
+      ) {
+        setOpen(false);
+      }
     }
-    document.addEventListener("keydown", dismiss);
-    return () => document.removeEventListener("keydown", dismiss);
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) setOpen(false);
+    }
+    document.addEventListener("pointerdown", closeOnOutsidePointer);
+    desktop?.addEventListener?.("change", closeOnDesktop);
+    return () => {
+      document.removeEventListener("pointerdown", closeOnOutsidePointer);
+      desktop?.removeEventListener?.("change", closeOnDesktop);
+    };
   }, [open]);
 
+  function onMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape" || !open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    button.current?.focus();
+    setOpen(false);
+  }
+
   return (
-    <header className={styles.header}>
+    <header
+      className={`${homeFont.variable} ${styles.header}`}
+      ref={header}
+      onKeyDown={onMenuKeyDown}
+      onBlur={(event) => {
+        if (open && !event.currentTarget.contains(event.relatedTarget))
+          setOpen(false);
+      }}
+    >
       <div className={styles.wrap}>
         <nav className={styles.nav} aria-label="Main navigation">
           <Link
@@ -101,7 +146,7 @@ export function HomeNavbar({
             <Logo variant="full" color="teal" size="sm" />
           </Link>
           <div className={styles.desktopNav}>
-            {navLinks.map(({ label, href }) => (
+            {[...marketplace, ...marketplacePartners].map(({ label, href }) => (
               <Link
                 key={href}
                 href={href}
@@ -143,17 +188,17 @@ export function HomeNavbar({
               aria-label={open ? "Close menu" : "Open menu"}
               aria-controls="mitasafi-home-menu"
               aria-expanded={open}
-              onClick={() => setOpen((value) => !value)}
+              onClick={(event) => {
+                openWithKeyboard.current = !open && event.detail === 0;
+                setOpen(!open);
+              }}
             >
-              <HomeIcon name={open ? "close" : "menu"} size={23} />
+              <HomeIcon name={open ? "close" : "menu"} size={20} />
+              <span>Menu</span>
             </button>
           </div>
-          <div
-            className={styles.mobileMenu}
-            hidden={!open}
-            id="mitasafi-home-menu"
-          >
-            {navLinks.map(({ label, href }) => (
+          <div className={styles.mobileMarketplace}>
+            {marketplace.map(({ label, href }) => (
               <Link
                 key={href}
                 href={href}
@@ -163,13 +208,23 @@ export function HomeNavbar({
                 {label}
               </Link>
             ))}
-            {/*
-              The wrapper is what separates the account row from the navigation
-              rows: HomePage.module.css:55 gives `.mobileMenu > div` the top
-              border and the gap, and :56 makes its last link the filled button.
-              Without it the account link reads as a sixth place to navigate to
-              rather than the thing to do.
-            */}
+          </div>
+          <div
+            className={styles.mobileMenu}
+            hidden={!open}
+            id="mitasafi-home-menu"
+            ref={menu}
+          >
+            {moreLinks.map(({ label, href }) => (
+              <Link
+                key={href}
+                href={href}
+                aria-current={href === activeHref ? "page" : undefined}
+                onClick={() => setOpen(false)}
+              >
+                {label}
+              </Link>
+            ))}
             {signedIn === true && (
               <div>
                 <Link href={accountHref} onClick={() => setOpen(false)}>

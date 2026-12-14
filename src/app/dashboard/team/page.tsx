@@ -26,6 +26,9 @@ import {
   propertyTeamPath,
 } from "@/lib/security/route-access";
 import { createClient } from "@/lib/supabase/server";
+import { homeFont } from "@/components/landing/home-font";
+import { Logo } from "@/components/ui/Logo";
+import frame from "../workspace.module.css";
 import { RefreshTeamWorkspace, TeamRepairCard } from "./team-repair-card";
 
 export const metadata: Metadata = {
@@ -55,14 +58,16 @@ function TeamFrame({
   children: ReactNode;
 }) {
   return (
-    <div className="min-h-screen bg-gray-50">
-      <header className="border-b border-gray-200 bg-white">
-        <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-6">
+    <div className={`${homeFont.variable} ${frame.shell}`}>
+      <a href="#team-content" className={frame.skip}>Skip to content</a>
+      <header className={`${frame.topBar} border-b`}>
+        <div className="mx-auto flex min-h-16 max-w-6xl flex-wrap items-center justify-between gap-x-4 px-4 py-2 sm:px-6">
           <Link
             href="/"
-            className="inline-flex min-h-11 items-center text-base font-bold text-brand-700 hover:underline"
+            className="inline-flex min-h-11 items-center"
+            aria-label="MitaSafi"
           >
-            MitaSafi
+            <Logo variant="full" color="teal" size="sm" />
           </Link>
           {dashboardLink && (
             <Link href="/dashboard" className={navigationLink}>
@@ -71,11 +76,13 @@ function TeamFrame({
           )}
         </div>
       </header>
-      <main className="mx-auto max-w-6xl space-y-6 px-4 py-6 sm:px-6 sm:py-8">
-        <h1 className="text-2xl font-bold tracking-tight text-gray-950 sm:text-3xl">
-          Property team
-        </h1>
-        {children}
+      <main id="team-content" tabIndex={-1} className={frame.main}>
+        <div className={frame.home}>
+          <header className={frame.headline}>
+            <h1 className={frame.heading}>Property team</h1>
+          </header>
+          {children}
+        </div>
       </main>
     </div>
   );
@@ -83,7 +90,7 @@ function TeamFrame({
 
 function WorkspaceMessage({ children }: { children: ReactNode }) {
   return (
-    <div className="space-y-3 rounded-xl border border-gray-200 bg-white p-4 text-sm leading-relaxed text-gray-700 sm:p-5">
+    <div className={`${frame.rows} space-y-3 p-4 text-sm leading-relaxed text-gray-700 sm:p-5`}>
       {children}
     </div>
   );
@@ -376,7 +383,7 @@ export default async function PropertyTeamPage({
                   ) : (
                     <ul
                       aria-label="Assigned properties"
-                      className="divide-y divide-gray-100 rounded-xl border border-gray-200 bg-white px-4"
+                      className={`${frame.rows} px-4`}
                     >
                       {workspace.properties.map((property) => (
                         <li

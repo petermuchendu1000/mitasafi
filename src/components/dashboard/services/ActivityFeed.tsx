@@ -79,8 +79,8 @@ function timeAgo(isoDate: string): string {
 export function ActivityFeed({ events }: ActivityFeedProps) {
   if (events.length === 0) {
     return (
-      <div className="bg-white rounded-lg border border-gray-200 p-6">
-        <h2 className="font-medium text-gray-900 mb-4">Recent Activity</h2>
+      <div className="min-w-0 border-y border-gray-200 bg-white p-6">
+        <h2 className="text-lg font-semibold text-gray-900 mb-4">Recent activity</h2>
         <p className="text-sm text-gray-500 text-center py-4">
           No recent activity
         </p>
@@ -89,9 +89,9 @@ export function ActivityFeed({ events }: ActivityFeedProps) {
   }
 
   return (
-    <div className="bg-white rounded-lg border border-gray-200">
+    <div className="min-w-0 border-y border-gray-200 bg-white">
       <div className="px-5 py-4 border-b border-gray-100 flex items-center justify-between">
-        <h2 className="font-medium text-gray-900">Recent Activity</h2>
+        <h2 className="text-lg font-semibold text-gray-900">Recent activity</h2>
         <Link
           href="/dashboard/notifications"
           className="text-sm text-gray-500 hover:text-gray-900 transition-colors"
@@ -123,7 +123,7 @@ export function ActivityFeed({ events }: ActivityFeedProps) {
                   </p>
                 )}
               </div>
-              <span className="text-xs text-gray-400 flex-shrink-0 whitespace-nowrap">
+              <span className="text-sm text-gray-600 flex-shrink-0 whitespace-nowrap">
                 {timeAgo(event.created_at ?? "")}
               </span>
             </div>

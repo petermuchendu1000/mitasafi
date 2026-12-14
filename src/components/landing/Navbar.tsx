@@ -1,6 +1,13 @@
 "use client";
 
-import { useState, useSyncExternalStore } from "react";
+import {
+  useEffect,
+  useId,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type KeyboardEvent,
+} from "react";
 import Link from "next/link";
 import { cn } from "@/lib/utils";
 import { Logo, Container } from "@/components/ui";
@@ -73,19 +80,62 @@ function SavedCountBadge() {
 
 export function Navbar() {
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const menuId = useId();
+  const trigger = useRef<HTMLButtonElement>(null);
+  const header = useRef<HTMLElement>(null);
+
+  useEffect(() => {
+    if (!isMobileMenuOpen) return;
+    function dismiss(event: PointerEvent) {
+      if (
+        event.target instanceof Node &&
+        !header.current?.contains(event.target)
+      ) {
+        setIsMobileMenuOpen(false);
+      }
+    }
+    const desktop = window.matchMedia?.("(min-width: 1024px)");
+    function closeOnDesktop(event: MediaQueryListEvent) {
+      if (event.matches) setIsMobileMenuOpen(false);
+    }
+    document.addEventListener("pointerdown", dismiss);
+    desktop?.addEventListener?.("change", closeOnDesktop);
+    return () => {
+      document.removeEventListener("pointerdown", dismiss);
+      desktop?.removeEventListener?.("change", closeOnDesktop);
+    };
+  }, [isMobileMenuOpen]);
+
+  function onMenuKeyDown(event: KeyboardEvent<HTMLElement>) {
+    if (event.key !== "Escape" || !isMobileMenuOpen) return;
+    event.preventDefault();
+    event.stopPropagation();
+    trigger.current?.focus();
+    setIsMobileMenuOpen(false);
+  }
   // This navbar never knew who was looking. /saved, /landlords, /contact and
   // the legal pages all offered "Log In" to people who were already signed in.
   const signedIn = useSignedIn();
 
   return (
     <header
-      className={cn(
-        "fixed top-0 left-0 right-0 z-50 transition-all duration-300",
-        "bg-white/95 backdrop-blur-md shadow-soft",
-      )}
+      ref={header}
+      className="fixed inset-x-0 top-0 z-50 border-b border-gray-200 bg-white"
+      onKeyDown={onMenuKeyDown}
+      onBlur={(event) => {
+        if (
+          isMobileMenuOpen &&
+          !event.currentTarget.contains(event.relatedTarget)
+        ) {
+          setIsMobileMenuOpen(false);
+        }
+      }}
     >
       <Container>
-        <nav className="flex items-center justify-between h-16 lg:h-20">
+        <nav
+          className="flex h-16 items-center justify-between lg:h-20"
+          aria-label="Main navigation"
+        >
           {/* Logo */}
           <Link
             href="/"
@@ -101,7 +151,7 @@ export function Navbar() {
               <Link
                 key={link.label}
                 href={link.href}
-                className="inline-flex items-center min-h-[44px] font-medium transition-colors duration-200 text-gray-600 hover:text-brand-600 focus:outline-none focus-visible:outline-none"
+                className="inline-flex items-center min-h-[44px] font-medium transition-colors duration-200 text-gray-600 hover:text-brand-700 hover:underline underline-offset-4"
               >
                 {link.label}
               </Link>
@@ -146,32 +196,42 @@ export function Navbar() {
             <NotificationCenter />
             <SavedCountBadge />
             <button
+              ref={trigger}
+              type="button"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-              className="min-w-[44px] min-h-[44px] flex items-center justify-center rounded-lg transition-colors text-gray-600 hover:bg-gray-100"
+              className="min-w-[44px] min-h-[44px] flex items-center justify-center gap-1 rounded-md px-2 text-sm font-semibold text-brand-800 hover:bg-brand-50"
               aria-label={isMobileMenuOpen ? "Close menu" : "Open menu"}
               aria-expanded={isMobileMenuOpen}
+              aria-controls={menuId}
             >
               {isMobileMenuOpen ? (
-                <X className="w-6 h-6" />
+                <X className="h-5 w-5" aria-hidden="true" />
               ) : (
-                <Menu className="w-6 h-6" />
+                <Menu className="h-5 w-5" aria-hidden="true" />
               )}
+              <span>Menu</span>
             </button>
           </div>
         </nav>
 
         {/* Mobile Menu */}
         <div
+          hidden={!isMobileMenuOpen}
+          id={menuId}
           className={cn(
-            // max-h-96 is 384px. Five links and two buttons at 44px each,
-            // with the gaps and the two dividers, come to about 416px, so
-            // raising every row to a thumb-sized target would have pushed
-            // "Create Account" behind the clip. Measured, not guessed.
-            "lg:hidden overflow-hidden transition-all duration-300",
-            isMobileMenuOpen ? "max-h-[36rem] pb-6" : "max-h-0",
+            "lg:hidden overflow-hidden",
+            isMobileMenuOpen
+              ? "max-h-[36rem] overflow-y-auto overscroll-contain pb-4"
+              : "max-h-0",
           )}
+          style={
+            isMobileMenuOpen ? { maxHeight: "calc(100dvh - 4rem)" } : undefined
+          }
         >
-          <div className="flex flex-col gap-4 pt-4 border-t border-gray-200">
+          <nav
+            aria-label="More navigation"
+            className="flex flex-col gap-1 border-t border-gray-200 pt-3"
+          >
             {navLinks.map((link) => (
               <Link
                 key={link.label}
@@ -218,7 +278,7 @@ export function Navbar() {
                 )}
               </div>
             )}
-          </div>
+          </nav>
         </div>
       </Container>
     </header>

@@ -67,6 +67,17 @@ function routeMatcher(routes: string[]): (href: string) => boolean {
 }
 
 /** Both link forms, because only scanning one is how this was missed before. */
+function literalInternalHrefs(source: string): string[] {
+  const hrefs: string[] = [];
+  for (const pattern of [/href="(\/[^"]*)"/g, /href:\s*"(\/[^"]*)"/g]) {
+    for (const [, target] of source.matchAll(pattern)) {
+      const href = target.split(/[#?]/)[0];
+      if (href && !href.includes("${")) hrefs.push(href);
+    }
+  }
+  return hrefs;
+}
+
 function internalLinks(): Map<string, string[]> {
   const found = new Map<string, string[]>();
   const walk = (dir: string) => {
@@ -79,12 +90,8 @@ function internalLinks(): Map<string, string[]> {
         walk(rel);
       } else if (/\.(ts|tsx)$/.test(e.name) && !/\.test\.tsx?$/.test(e.name)) {
         const src = fs.readFileSync(path.join(root, rel), "utf8");
-        for (const re of [/href="(\/[^"]*)"/g, /href:\s*"(\/[^"]*)"/g]) {
-          for (const m of src.matchAll(re)) {
-            const href = m[1].split(/[#?]/)[0];
-            if (!href || href.includes("${")) continue;
-            found.set(href, [...(found.get(href) ?? []), rel]);
-          }
+        for (const href of literalInternalHrefs(src)) {
+          found.set(href, [...(found.get(href) ?? []), rel]);
         }
       }
     }
@@ -103,15 +110,24 @@ describe("internal links resolve to real routes", () => {
     expect(links.size).toBeGreaterThan(40);
   });
 
-  it("scans the object-property href form, not just the JSX attribute", () => {
-    // The footer builds its links as `{ label, href }` objects. If this
-    // assertion fails the scanner has regressed to the blind version.
-    const footer = fs.readFileSync(
-      path.join(root, "src/components/landing/Footer.tsx"),
-      "utf8",
-    );
-    expect(footer).toMatch(/href:\s*"\/privacy"/);
-    expect(links.has("/privacy")).toBe(true);
+  it("scans both literal href forms and removes query and hash fragments", () => {
+    const source = [
+      '{ label: "Tenant guide", href: "/guides/tenants?from=footer" }',
+      '<Link href="/privacy#measurement">Analytics preference</Link>',
+    ].join("\n");
+
+    expect(literalInternalHrefs(source)).toEqual([
+      "/privacy",
+      "/guides/tenants",
+    ]);
+  });
+
+  it("finds existing destinations linked from the footer", () => {
+    const footer = "src/components/landing/Footer.tsx";
+    for (const href of ["/guides/tenants", "/help/listing-tips", "/privacy"]) {
+      expect(links.get(href)).toContain(footer);
+      expect(matches(href)).toBe(true);
+    }
   });
 
   it("the three pages this test was written for now exist", () => {

@@ -31,10 +31,10 @@ export function Badge({
   return (
     <span
       className={cn(
-        "inline-flex items-center gap-1.5 rounded-full font-medium",
+        "inline-flex max-w-full items-center gap-1.5 rounded-md font-semibold",
         variantStyles[variant],
         sizeStyles[size],
-        className
+        className,
       )}
     >
       {icon}
