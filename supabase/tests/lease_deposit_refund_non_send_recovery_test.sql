@@ -253,6 +253,19 @@ BEGIN
     RAISE EXCEPTION 'Provider proof could be overwritten';
   EXCEPTION WHEN check_violation THEN NULL; END;
   checks := checks+1;
+
+  -- A recorded refusal plus any other case note must not retire the hold on its own.
+  SET LOCAL ROLE service_role;
+  snapshot := public.get_admin_lease_deposit_refund_case(admin_id,second_id);
+  IF public.record_admin_lease_deposit_refund_case_action(admin_id,second_id,statement_id,snapshot#>>'{case,revision}',
+    gen_random_uuid(),'follow_up','Chasing the provider for a written refusal.')->>'outcome' IS DISTINCT FROM 'recorded'
+  THEN RAISE EXCEPTION 'A follow-up note could not be recorded on the refused send'; END IF;
+  RESET ROLE;
+  BEGIN
+    UPDATE public.lease_deposit_refund_authorizations SET expired_at=clock_timestamp() WHERE id=second_id;
+    RAISE EXCEPTION 'A follow-up note released the hold without a supervised closure';
+  EXCEPTION WHEN check_violation THEN NULL; END;
+  checks := checks+2;
   RAISE EXCEPTION 'LEASE_DEPOSIT_REFUND_NON_SEND_RECOVERY_RESULT pass=% fail=0',checks;
 END;
 $test$;
