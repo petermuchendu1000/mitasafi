@@ -11,6 +11,7 @@ DECLARE
   rejected_payout_id uuid;
   first_reversal_id uuid;
   cancelled_payout_id uuid;
+  receipt_payout_id uuid;
   booking_record uuid;
   booking_payment uuid;
   incoming_transaction uuid := gen_random_uuid();
@@ -275,6 +276,29 @@ BEGIN
   IF public.review_provider_payout(blocked_payout_id,admin_user,version_at,'record_no_transfer',
     'Confirmed on the merchant statement','QA-AUTO-BLOCK1',200,'5721',true) <> 'record_no_transfer'
   THEN RAISE EXCEPTION 'Manual review could not close an unstarted blocked payout'; END IF;
+
+  receipt_payout_id := (public.request_provider_payout(provider_record,200,'mpesa',phone,'PO-PAYOUTDISPATCH8')->>'payout_id')::uuid;
+  SELECT updated_at INTO STRICT version_at FROM public.provider_payouts WHERE id = receipt_payout_id;
+  IF public.queue_provider_payout_dispatch(receipt_payout_id,admin_user,version_at,merchant,channel,sender_key,reader_key)->>'outcome' <> 'queued'
+  THEN RAISE EXCEPTION 'Could not queue subscriber-number receipt fixture'; END IF;
+  row_data := public.claim_provider_payout_dispatch(merchant,channel,sender_key,reader_key,true)->'jobs'->0;
+  claim := (row_data->>'claim_token')::uuid;
+  row_data := public.begin_provider_payout_dispatch(merchant,channel,sender_key,reader_key,receipt_payout_id,claim);
+  started_at := (row_data->>'started_at')::timestamptz;
+  transaction := gen_random_uuid();
+  proof := jsonb_build_object('merchant_id',merchant,'transaction_id',transaction,'reference','PW-' || receipt_payout_id::text,
+    'phone',phone,'amount',200,'currency','KES','status','SUCCESS','created_at',started_at,
+    'occurred_at',started_at,'receipt','A712345678','debit_id',gen_random_uuid(),'debit_at',started_at);
+  IF public.finish_provider_payout_dispatch(merchant,channel,sender_key,reader_key,receipt_payout_id,claim,'completed',NULL,
+    proof)->>'outcome' <> 'evidence_mismatch'
+  THEN RAISE EXCEPTION 'A subscriber number could stand in for an M-Pesa receipt'; END IF;
+  IF public.finish_provider_payout_dispatch(merchant,channel,sender_key,reader_key,receipt_payout_id,claim,'not_sent',NULL,
+    jsonb_build_object('source','gateway_rejection','merchant_id',merchant,'channel_id',channel,
+      'reference','PW-' || receipt_payout_id::text,'status',400,'code','INVALID_PHONE','amount',200))->>'state' <> 'returned'
+  THEN RAISE EXCEPTION 'The rejected receipt left the dispatch unfinishable'; END IF;
+  IF NOT EXISTS (SELECT FROM public.service_providers WHERE id = provider_record AND wallet_balance = 2500)
+  THEN RAISE EXCEPTION 'The subscriber-number receipt check moved money'; END IF;
+
   conflict_payout_id := (public.request_provider_payout(provider_record,300,'mpesa',phone,'PO-PAYOUTDISPATCH4')->>'payout_id')::uuid;
   SELECT updated_at INTO STRICT version_at FROM public.provider_payouts WHERE id = conflict_payout_id;
   IF public.queue_provider_payout_dispatch(conflict_payout_id,admin_user,version_at,merchant,channel,sender_key,reader_key)->>'outcome' <> 'queued'
@@ -299,6 +323,6 @@ BEGIN
     OR NOT EXISTS (SELECT FROM public.service_providers WHERE id = provider_record AND wallet_balance = 2200)
   THEN RAISE EXCEPTION 'Contradictory callback changed payout amount or receipt'; END IF;
   RESET ROLE;
-  RAISE EXCEPTION 'PROVIDER_PAYOUT_DISPATCH_RESULT pass=29 fail=0';
+  RAISE EXCEPTION 'PROVIDER_PAYOUT_DISPATCH_RESULT pass=31 fail=0';
 END;
 $$;
