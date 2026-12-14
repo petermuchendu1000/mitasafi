@@ -96,6 +96,9 @@ it("mounts mobile controls only while open and returns focus after closing", () 
   expect(trigger).toHaveAttribute("aria-controls", closedDialog?.id);
   expect(closedDialog).not.toHaveAttribute("open");
   expect(closedDialog?.querySelector("nav")).toBeNull();
+  // The sidebar is always on screen, so a close button there would be a
+  // focusable control that does nothing.
+  expect(screen.queryByRole("button", { name: "Close menu" })).toBeNull();
 
   document.documentElement.style.overflow = "auto";
   const { dialog } = openMenu();
@@ -151,9 +154,14 @@ it("marks exact and parent destinations and dismisses the drawer on a route chan
     "aria-current",
     "page",
   );
-  expect(
-    drawer.getByRole("link", { name: /messages.*3 unread/i }),
-  ).toHaveAttribute("href", "/dashboard/provider/messages");
+  const messages = drawer.getByRole("link", { name: /messages.*3 unread/i });
+  expect(messages).toHaveAttribute("href", "/dashboard/provider/messages");
+  // The count is spelled out once. The digit beside it is decoration, so it
+  // must not be read out a second time.
+  expect(within(messages).getByText("3")).toHaveAttribute(
+    "aria-hidden",
+    "true",
+  );
   expect(drawer.getByRole("link", { name: "Dashboard" })).not.toHaveAttribute(
     "aria-current",
   );

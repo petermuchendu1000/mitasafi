@@ -1,9 +1,20 @@
 /**
  * The provider dashboard, on a phone.
  *
- * This source check guards 44px touch targets across provider pages. The
- * provider navigation behavior tests and a local browser fixture cover
- * the dashboard shell's interactive states.
+ * This source check guards 44px touch targets across provider pages.
+ * The shell's interactive states are covered in jsdom by
+ * src/app/dashboard/provider/__tests__/provider-navigation.test.tsx.
+ *
+ * WHERE THE PIXEL RULES BELOW COME FROM
+ *   No browser has rendered these pages. The project has no provider
+ *   account, and the route turns everyone else away: an unauthenticated
+ *   request to /dashboard/provider answers 307 to /login, and
+ *   src/app/dashboard/provider/layout.tsx sends a signed-in non-provider
+ *   to /dashboard. Creating an account would write rows to production.
+ *   So TOO_SHORT and SIZED carry over the measurements the
+ *   landlord and renter passes took in Chromium across roughly thirty
+ *   pages: py-2.5 renders 40px, py-2 renders 36px, p-2 around a 20px icon
+ *   renders 36px, py-3 renders 44px.
  *
  * WHY IT PARSES INSTEAD OF GREPPING
  *   The scan in the landlord suite anchors on `focus:ring`, which is
