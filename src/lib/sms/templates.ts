@@ -1,7 +1,7 @@
 // =============================================================================
 // SMS TEMPLATES — BOOKING NOTIFICATIONS
 // =============================================================================
-// Short-form messages dispatched via Africa's Talking for critical booking
+// Short-form messages dispatched via Hashback for critical booking
 // events. Each template targets ≤ 160 characters where feasible (single SMS
 // segment). Longer messages concatenate automatically on the carrier side.
 //

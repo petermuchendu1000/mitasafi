@@ -37,9 +37,8 @@ beforeEach(() => {
     SMS_ENABLED: "false",
     RESEND_API_KEY: "re_examplefixture",
     RESEND_WEBHOOK_SECRET: `whsec_${Buffer.alloc(32, 7).toString("base64")}`,
-    AT_API_KEY: "example_at_test_script",
-    AT_USERNAME: "mitasafi-test-app",
-    AT_SENDER_ID: "MITASAFI",
+    HASHBACK_API_KEY: "example_hashback_test_key",
+    SMS_SENDER_ID: "MITASAFI",
     WHATSAPP_ACCESS_TOKEN: "fake_graph_api_example_token",
     WHATSAPP_APP_SECRET: "fixture-whatsapp-app-secret",
     WHATSAPP_WEBHOOK_VERIFY_TOKEN: "fixture-verify-token",
@@ -72,7 +71,7 @@ test("each channel requires an explicit gate and usable configuration", async ()
   expect(enabledRentNoticeChannels()).toEqual(["email", "sms", "whatsapp"]);
 
   process.env.RESEND_API_KEY = "your-key";
-  process.env.AT_USERNAME = "sandbox";
+  process.env.HASHBACK_API_KEY = "too-short";
   delete process.env.WHATSAPP_RENT_RECEIPT_TEMPLATE;
   expect(enabledRentNoticeChannels()).toEqual([]);
   expect(await sendRentNotice({ ...notice, channel: "sms" })).toEqual({
@@ -164,49 +163,54 @@ test.each([
 });
 
 const sms = { ...notice, channel: "sms" as const, contact: "+254712000780" };
-const smsId = "ATXid_03cb5ecf11ce748794c0f9a85c276259";
+const smsId = "01HQ8ZK3TC4NXE4Z8R9V2W6M7B";
 
-test.each([100, 101, 102])(
-  "a single verified Africa's Talking recipient with code %i is accepted",
-  async (statusCode) => {
+test.each(["queued", "sent", "delivered"])(
+  "a Hashback acknowledgement with status %s is accepted",
+  async (status) => {
     process.env.SMS_ENABLED = "true";
     process.env.RENT_NOTICES_SMS_ENABLED = "true";
-    jest.mocked(fetch).mockResolvedValueOnce(
-      Response.json({
-        SMSMessageData: {
-          Recipients: [{ number: sms.contact, statusCode, messageId: smsId }],
-        },
-      }),
-    );
+    jest
+      .mocked(fetch)
+      .mockResolvedValueOnce(
+        Response.json({ success: true, id: smsId, status, units: 1 }),
+      );
 
     expect(await sendRentNotice(sms)).toEqual({
       status: "accepted",
       providerId: smsId,
     });
     const [url, options] = jest.mocked(fetch).mock.calls[0];
-    expect(url).toBe("https://api.africastalking.com/version1/messaging");
-    expect(options?.body).toBeInstanceOf(URLSearchParams);
-    const form = options?.body as URLSearchParams;
-    expect(form.get("from")).toBe("MITASAFI");
-    expect(form.get("to")).toBe(sms.contact);
-    expect(form.get("message")).not.toContain(sms.contact);
-    expect(form.get("message")).not.toContain("8713");
+    expect(url).toBe("https://api.hashback.co.ke/sms/send");
+    const body = JSON.parse(String(options?.body));
+    expect(body).toEqual({
+      to: "254712000780",
+      message: expect.any(String),
+      sender_id: "MITASAFI",
+    });
+    expect(body.message).not.toContain(sms.contact);
+    expect(body.message).not.toContain("8713");
   },
 );
 
-test("Africa's Talking suppression is recorded only for the requested recipient", async () => {
+test("a Hashback success flag without a message id is not a send", async () => {
   process.env.SMS_ENABLED = "true";
   process.env.RENT_NOTICES_SMS_ENABLED = "true";
-  const result = (number: string) =>
-    Response.json({
-      SMSMessageData: { Recipients: [{ number, statusCode: 406 }] },
-    });
   jest
     .mocked(fetch)
-    .mockResolvedValueOnce(result("+254712000790"))
-    .mockResolvedValueOnce(result(sms.contact));
+    // The gateway answers 200 with success: true for a number it drops.
+    .mockResolvedValueOnce(
+      Response.json({ success: true, recipients: 0, invalid: [sms.contact] }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: { code: "NO_RECIPIENTS" } }, { status: 400 }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ error: { code: "INSUFFICIENT_FUNDS" } }, { status: 402 }),
+    );
   expect(await sendRentNotice(sms)).toEqual({ status: "unknown" });
-  expect(await sendRentNotice(sms)).toEqual({ status: "recipient_suppressed" });
+  expect(await sendRentNotice(sms)).toEqual({ status: "failed" });
+  expect(await sendRentNotice(sms)).toEqual({ status: "retry" });
 });
 
 const whatsapp = {

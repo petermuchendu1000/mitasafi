@@ -10,7 +10,7 @@
 //     → createNotification()       — inserts DB row (always)
 //     → dispatchNotificationChannels() — sends email / SMS (conditional)
 //         → email/booking-emails.ts  (Resend)
-//         → sms/templates.ts + sms/  (Africa's Talking)
+//         → sms/templates.ts + sms/  (Hashback)
 //
 // Delivery failures are caught, logged, and NEVER block the main
 // notification flow. The notification row's email_sent / sms_sent columns

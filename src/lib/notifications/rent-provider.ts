@@ -4,6 +4,7 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 import { Resend } from "resend";
 import { z } from "zod";
 import { MAIL_FROM, siteUrl, SUPPORT_EMAIL } from "@/lib/site/urls";
+import { sendHashbackSms } from "@/lib/sms/hashback";
 
 export type RentNoticeChannel = "email" | "sms" | "whatsapp";
 export type RentNoticeKind = "due_soon" | "due_today" | "overdue" | "receipt";
@@ -27,14 +28,6 @@ export type RentNoticeResult =
 
 const uuid = z.string().uuid();
 const email = z.string().email().max(254);
-const smsRecipient = z.object({
-  number: z.string(),
-  messageId: z.string().nullish(),
-  statusCode: z.number().int(),
-});
-const smsResponse = z.object({
-  SMSMessageData: z.object({ Recipients: z.tuple([smsRecipient]) }),
-});
 const resendResponse = z.object({ id: uuid });
 const resendError = z.object({ name: z.string() });
 const whatsappResponse = z.object({
@@ -141,18 +134,16 @@ function emailConfig() {
 }
 
 function smsConfig() {
-  const apiKey = env("AT_API_KEY");
-  const username = env("AT_USERNAME");
-  const sender = env("AT_SENDER_ID");
+  const apiKey = env("HASHBACK_API_KEY");
+  const sender = env("SMS_SENDER_ID");
   const portal = portalLink();
   return process.env.RENT_NOTICES_SMS_ENABLED === "true" &&
     process.env.SMS_ENABLED === "true" &&
     /^[A-Za-z0-9_-]{16,256}$/.test(apiKey) &&
-    /^[A-Za-z0-9_.-]{1,50}$/.test(username) &&
-    !["sandbox", "your-username"].includes(username.toLowerCase()) &&
-    /^(?=.*[A-Za-z])[A-Za-z0-9_-]{1,11}$/.test(sender) &&
+    // Optional: Hashback falls back to the account's own registered sender.
+    (sender === "" || /^(?=.*[A-Za-z])[A-Za-z0-9_-]{1,11}$/.test(sender)) &&
     portal
-    ? { apiKey, username, sender, portal }
+    ? { apiKey, sender: sender === "" ? undefined : sender, portal }
     : null;
 }
 
@@ -269,38 +260,26 @@ async function sendSms(notice: RentNoticeDelivery): Promise<RentNoticeResult> {
   const config = smsConfig();
   const recipient = phoneNumber(notice.contact);
   if (!config || !recipient) return { status: "failed" };
-  const result = await post(
-    "https://api.africastalking.com/version1/messaging",
-    {
-      apikey: config.apiKey,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    new URLSearchParams({
-      username: config.username,
-      from: config.sender,
-      to: `+${recipient}`,
-      message: `${noticeCopy(notice).message} ${config.portal}`,
-      bulkSMSMode: "1",
-    }),
+  // Hashback reports no per-recipient suppression code, so this channel never
+  // returns recipient_suppressed. The outbox still accepts that outcome from
+  // the other channels, and an opt-out has to be recorded in MitaSafi itself.
+  const dispatch = await sendHashbackSms(
+    { apiKey: config.apiKey, senderId: config.sender },
+    recipient,
+    `${noticeCopy(notice).message} ${config.portal}`,
   );
-
-  if (!result.ok)
-    return { status: rejected(result.status) ? "failed" : "unknown" };
-  const entry = smsResponse.safeParse(result.body).data?.SMSMessageData
-    .Recipients[0];
-  if (!entry || phoneNumber(entry.number) !== recipient)
-    return { status: "unknown" };
-  if (entry.statusCode === 406) return { status: "recipient_suppressed" };
-  if ([100, 101, 102].includes(entry.statusCode)) {
-    return entry.messageId && /^[A-Za-z0-9_-]{1,200}$/.test(entry.messageId)
-      ? { status: "accepted", providerId: entry.messageId }
-      : { status: "unknown" };
+  switch (dispatch.outcome) {
+    case "accepted":
+      return { status: "accepted", providerId: dispatch.id };
+    case "retry":
+      return { status: "retry" };
+    case "failed":
+      return { status: "failed" };
+    // A send is charged when it is queued and the gateway offers no
+    // idempotency key, so an unresolved request is never retried on its own.
+    case "uncertain":
+      return { status: "unknown" };
   }
-  return {
-    status: [401, 402, 403, 404, 405, 407].includes(entry.statusCode)
-      ? "failed"
-      : "unknown",
-  };
 }
 
 async function sendWhatsApp(

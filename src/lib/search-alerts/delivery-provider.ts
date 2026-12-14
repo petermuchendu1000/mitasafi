@@ -2,6 +2,7 @@ import "server-only";
 
 import { z } from "zod";
 import { MAIL_FROM, SITE_URL, SUPPORT_EMAIL } from "@/lib/site/urls";
+import { sendHashbackSms } from "@/lib/sms/hashback";
 
 export type SearchAlertChannel = "email" | "sms";
 export type SearchAlertDeliveryOutcome =
@@ -18,18 +19,6 @@ export interface SearchAlertDeliveryPayload {
 const email = z.string().email().max(254);
 const emailReceipt = z.object({ id: z.string().uuid() });
 const emailConflict = z.object({ name: z.string() });
-const smsReceipt = z.object({
-  SMSMessageData: z.object({
-    Recipients: z.tuple([
-      z.object({
-        number: z.string(),
-        statusCode: z.number().int(),
-        messageId: z.string().nullish(),
-      }),
-    ]),
-  }),
-});
-
 function env(name: string) {
   return process.env[name]?.trim() ?? "";
 }
@@ -40,19 +29,17 @@ function emailApiKey() {
 }
 
 function smsConfig() {
-  const apiKey = env("AT_API_KEY");
-  const username = env("AT_USERNAME");
-  const sender = env("AT_SENDER_ID");
+  const apiKey = env("HASHBACK_API_KEY");
+  const sender = env("SMS_SENDER_ID");
   if (
     process.env.SEARCH_ALERTS_SMS_ENABLED !== "true" ||
     process.env.SMS_ENABLED !== "true" ||
     !/^[A-Za-z0-9_-]{16,256}$/.test(apiKey) ||
-    !/^[A-Za-z0-9_.-]{1,50}$/.test(username) ||
-    ["sandbox", "your-username"].includes(username.toLowerCase()) ||
-    !/^(?=.*[A-Za-z])[A-Za-z0-9_-]{1,11}$/.test(sender)
+    // Optional: Hashback falls back to the account's default sender.
+    (sender !== "" && !/^(?=.*[A-Za-z])[A-Za-z0-9_-]{1,11}$/.test(sender))
   )
     return null;
-  return { apiKey, username, sender };
+  return { apiKey, sender: sender === "" ? undefined : sender };
 }
 
 export function searchAlertEmailConfigured() {
@@ -148,39 +135,17 @@ async function sendSms(
 ): Promise<SearchAlertDeliveryOutcome> {
   const config = smsConfig();
   if (!config) return "retry";
-  const recipient = smsNumber(contact);
-  if (!recipient || !contact.startsWith("+")) return "failed";
-  const result = await post(
-    "https://api.africastalking.com/version1/messaging",
-    {
-      apikey: config.apiKey,
-      "Content-Type": "application/x-www-form-urlencoded",
-    },
-    new URLSearchParams({
-      username: config.username,
-      from: config.sender,
-      to: recipient,
-      message: payload.text,
-      bulkSMSMode: "1",
-    }),
+  // Stored contacts are E.164. A number that is not one is this alert's own
+  // problem, not a transient fault, so it must not be retried forever.
+  if (!contact.startsWith("+") || !smsNumber(contact)) return "failed";
+  // The transport's four outcomes are this subsystem's four outcomes, and it
+  // reports a timeout as uncertain because a queued send is already charged.
+  const dispatch = await sendHashbackSms(
+    { apiKey: config.apiKey, senderId: config.sender },
+    contact,
+    payload.text,
   );
-  if (!result.ok) {
-    if ([401, 403, 429].includes(result.status)) return "retry";
-    if ([400, 404, 405, 413, 415, 422].includes(result.status)) return "failed";
-    return "uncertain";
-  }
-  const entry = smsReceipt.safeParse(result.body).data?.SMSMessageData
-    .Recipients[0];
-  if (!entry || smsNumber(entry.number) !== recipient) return "uncertain";
-  if ([100, 101, 102].includes(entry.statusCode)) {
-    return /^[A-Za-z0-9_-]{1,200}$/.test(entry.messageId ?? "")
-      ? "accepted"
-      : "uncertain";
-  }
-  if ([402, 403, 404, 406, 407, 502].includes(entry.statusCode))
-    return "failed";
-  if (entry.statusCode === 405) return "retry";
-  return "uncertain";
+  return dispatch.outcome;
 }
 
 export async function sendSearchAlertDigest(
@@ -196,7 +161,8 @@ export async function sendSearchAlertDigest(
       : await sendSms(contact, payload);
   } catch {
     // Resend deduplicates this immutable payload with the same durable job ID.
-    // Africa’s Talking has no equivalent. A timeout can follow acceptance.
+    // Hashback has no idempotency key, and it charges a send when it queues
+    // it, so a timeout here can follow acceptance and cannot be retried.
     return channel === "email" ? "retry" : "uncertain";
   }
 }

@@ -27,9 +27,8 @@ beforeEach(() => {
     RESEND_API_KEY: "re_test_reserved_key",
     SEARCH_ALERTS_SMS_ENABLED: "true",
     SMS_ENABLED: "true",
-    AT_API_KEY: "test_at_key_12345",
-    AT_USERNAME: "example-prod",
-    AT_SENDER_ID: "MitaSafi",
+    HASHBACK_API_KEY: "test_hashback_key_reserved",
+    SMS_SENDER_ID: "MitaSafi",
   };
   global.fetch = transport;
 });
@@ -75,52 +74,40 @@ test("a provider conflict over a different email payload does not get a new key 
   expect(transport).toHaveBeenCalledTimes(1);
 });
 
-test("SMS counts only provider acceptance of the exact verified destination", async () => {
+test("SMS counts as sent only when the gateway returns a message id", async () => {
   transport.mockResolvedValueOnce(
-    Response.json({
-      SMSMessageData: {
-        Recipients: [
-          { number: phone, statusCode: 102, messageId: "ATXid_fixture" },
-        ],
-      },
-    }),
+    Response.json({ success: true, id: "hb_fixture", status: "queued" }),
   );
   expect(await sendSearchAlertDigest(alert, "sms", phone, payload)).toBe(
     "accepted",
   );
   const [url, request] = transport.mock.calls[0];
-  expect(url).toBe("https://api.africastalking.com/version1/messaging");
-  expect((request?.body as URLSearchParams).get("to")).toBe(phone);
-  expect((request?.body as URLSearchParams).get("from")).toBe("MitaSafi");
+  expect(url).toBe("https://api.hashback.co.ke/sms/send");
+  expect(JSON.parse(request?.body as string)).toEqual({
+    to: "254700000001",
+    message: payload.text,
+    sender_id: "MitaSafi",
+  });
+  // The gateway answers 200 with success: true for a number it cannot use, so
+  // the flag on its own never counts as a send.
   transport.mockResolvedValueOnce(
-    Response.json({
-      SMSMessageData: {
-        Recipients: [
-          {
-            number: "+254700000002",
-            statusCode: 101,
-            messageId: "ATXid_fixture",
-          },
-        ],
-      },
-    }),
+    Response.json({ success: true, recipients: 0, invalid: [phone] }),
   );
   expect(await sendSearchAlertDigest(alert, "sms", phone, payload)).toBe(
     "uncertain",
   );
 });
 
-test("an SMS timeout is held for review and an explicit opt-out does not retry", async () => {
+test("an SMS timeout is held for review and a rejected message does not retry", async () => {
   transport.mockRejectedValueOnce(new Error("network timeout"));
   expect(await sendSearchAlertDigest(alert, "sms", phone, payload)).toBe(
     "uncertain",
   );
   transport.mockResolvedValueOnce(
-    Response.json({
-      SMSMessageData: {
-        Recipients: [{ number: phone, statusCode: 406, messageId: null }],
-      },
-    }),
+    Response.json(
+      { error: { code: "NO_RECIPIENTS", message: "No valid recipients" } },
+      { status: 400 },
+    ),
   );
   expect(await sendSearchAlertDigest(alert, "sms", phone, payload)).toBe(
     "failed",
@@ -130,8 +117,13 @@ test("an SMS timeout is held for review and an explicit opt-out does not retry",
 test("configuration and stop-link safety are checked before network access", async () => {
   expect(searchAlertEmailConfigured()).toBe(true);
   expect(searchAlertSmsConfigured()).toBe(true);
+  // A stored contact outside the Kenyan mobile range is this alert's own
+  // problem, so it is dropped rather than queued again every run.
+  expect(
+    await sendSearchAlertDigest(alert, "sms", "+447700900000", payload),
+  ).toBe("failed");
   process.env.RESEND_API_KEY = "missing";
-  process.env.AT_USERNAME = "sandbox";
+  process.env.HASHBACK_API_KEY = "short";
   expect(searchAlertEmailConfigured()).toBe(false);
   expect(searchAlertSmsConfigured()).toBe(false);
   expect(await sendSearchAlertDigest(alert, "sms", phone, payload)).toBe(

@@ -1,191 +1,124 @@
 /**
- * SMS Service Module
+ * Outgoing SMS for MitaSafi, delivered through Hashback.
  *
- * Centralised SMS gateway for MitaSafi. Currently backed by Africa's Talking
- * with automatic sandbox/production switching based on environment variables.
+ * Environment:
+ *   SMS_ENABLED        "true" to send. Anything else sends nothing.
+ *   HASHBACK_API_KEY   Hashback API key.
+ *   SMS_SENDER_ID      Optional registered sender. Omitted uses the account default.
  *
- * Environment variables:
- *   SMS_ENABLED   — "true" to send real SMS, anything else = dev mode (console log)
- *   AT_API_KEY    — Africa's Talking API key
- *   AT_USERNAME   — Africa's Talking username (use "sandbox" for sandbox mode)
- *   AT_SENDER_ID  — Optional alphanumeric sender ID (e.g. "MitaSafi")
+ * When SMS is off or unconfigured this reports failure. It used to log the
+ * recipient's number and the whole message body to the server console and
+ * return success, so a caller recorded a delivery that never happened and an
+ * operator could read a stranger's phone number out of the logs. Both are
+ * gone: a message is a success here only once the gateway holds it.
  *
- * Usage:
- *   import { sendSMS, SMSResult } from "@/lib/sms";
- *   const result = await sendSMS("+254712345678", "Your code is 123456");
+ * Nothing in this module writes a phone number or a message body to a log.
  */
 
-// =============================================================================
-// CONFIG
-// =============================================================================
+import {
+  canonicalKenyanMobile,
+  sendHashbackSms,
+  smsMaxCharacters,
+} from "./hashback";
+
+export { smsMaxCharacters } from "./hashback";
+
+export interface SMSResult {
+  /** True only when Hashback has accepted and charged for the message. */
+  success: boolean;
+  /** Safe to log. Never contains the number or the body. */
+  message: string;
+  /** Hashback message id, for a delivery check against /sms/status. */
+  messageId?: string;
+  /**
+   * True when the request may have been queued despite the error. Charging
+   * happens at queue time and Hashback documents no idempotency key, so a
+   * resend risks a second charge and a duplicate text.
+   */
+  uncertain?: boolean;
+}
 
 interface SMSConfig {
   enabled: boolean;
   apiKey: string;
-  username: string;
-  senderId: string;
+  senderId?: string;
 }
 
 function getConfig(): SMSConfig {
+  const senderId = process.env.SMS_SENDER_ID?.trim();
   return {
     enabled: process.env.SMS_ENABLED === "true",
-    apiKey: process.env.AT_API_KEY ?? "",
-    username: process.env.AT_USERNAME ?? "sandbox",
-    senderId: process.env.AT_SENDER_ID ?? "",
+    apiKey: process.env.HASHBACK_API_KEY?.trim() ?? "",
+    senderId: senderId ? senderId : undefined,
   };
 }
 
-// =============================================================================
-// TYPES
-// =============================================================================
-
-export interface SMSResult {
-  /** Whether the SMS was accepted for delivery (or logged in dev mode) */
-  success: boolean;
-  /** Human-readable message about the outcome */
-  message: string;
-  /** Africa's Talking message ID (only in production mode on success) */
-  messageId?: string;
+/** Whether a send would be attempted at all. */
+export function smsConfigured(): boolean {
+  const config = getConfig();
+  return config.enabled && config.apiKey.length > 0;
 }
-
-/** Africa's Talking SDK recipient shape */
-interface ATRecipient {
-  statusCode: number;
-  number: string;
-  status: string;
-  cost: string;
-  messageId: string;
-}
-
-/** Africa's Talking SDK response shape */
-interface ATResponse {
-  SMSMessageData: {
-    Message: string;
-    Recipients: ATRecipient[];
-  };
-}
-
-// =============================================================================
-// CORE
-// =============================================================================
 
 /**
- * Send an SMS message.
+ * Send one SMS.
  *
- * In dev mode (`SMS_ENABLED !== "true"`), the message is logged to the server
- * console and the function returns success immediately — no network call.
- *
- * In production mode, the message is dispatched via Africa's Talking and the
- * response is inspected for per-recipient status.
- *
- * @param to      E.164 phone number (e.g. "+254712345678")
- * @param message SMS body (max 480 chars for 3-part concatenated SMS)
+ * @param to      Kenyan mobile number in any of `07…`, `2547…` or `+2547…`.
+ * @param message Body, up to `smsMaxCharacters`.
  */
 export async function sendSMS(to: string, message: string): Promise<SMSResult> {
   const config = getConfig();
 
-  // ── Dev mode: log and return ──────────────────────────────────────────
-  if (!config.enabled) {
-    console.log(
-      "\n" +
-        "=".repeat(50) +
-        "\n" +
-        "📱 SMS (dev mode — not sent)\n" +
-        `   To:      ${to}\n` +
-        `   Message: ${message}\n` +
-        "=".repeat(50) +
-        "\n",
-    );
-    return { success: true, message: "Dev mode — SMS logged to console" };
-  }
+  if (!config.enabled) return { success: false, message: "SMS is turned off." };
+  if (!config.apiKey)
+    return { success: false, message: "SMS is not configured." };
+  if (!canonicalKenyanMobile(to))
+    return { success: false, message: "Not a Kenyan mobile number." };
+  if (message.trim().length > smsMaxCharacters)
+    return { success: false, message: "Message is too long to send." };
 
-  // ── Production mode: validate config ──────────────────────────────────
-  if (!config.apiKey) {
-    console.error("[SMS] AT_API_KEY is not set");
-    return { success: false, message: "SMS gateway not configured (missing API key)" };
-  }
+  const dispatch = await sendHashbackSms(
+    { apiKey: config.apiKey, senderId: config.senderId },
+    to,
+    message,
+  );
 
-  // ── Send via Africa's Talking ─────────────────────────────────────────
-  try {
-    // Dynamic import so the dependency is only loaded when SMS is enabled.
-    // This keeps bundle size zero in dev and avoids a hard crash if the
-    // package isn't installed while SMS_ENABLED=false.
-    const AfricasTalking = (await import("africastalking")).default;
-
-    const at = AfricasTalking({
-      apiKey: config.apiKey,
-      username: config.username,
-    });
-
-    const sms = at.SMS;
-
-    const options: { to: string[]; message: string; from?: string } = {
-      to: [to],
-      message,
-    };
-
-    // Only attach sender ID if configured (sandbox doesn't support it)
-    if (config.senderId && config.username !== "sandbox") {
-      options.from = config.senderId;
-    }
-
-    const response: ATResponse = await sms.send(options);
-
-    const recipient = response.SMSMessageData?.Recipients?.[0];
-
-    if (!recipient) {
-      console.error("[SMS] No recipient in response:", JSON.stringify(response));
-      return { success: false, message: "SMS gateway returned no recipients" };
-    }
-
-    // Africa's Talking status codes: 100 = queued (success), 101 = sent
-    if (recipient.statusCode === 100 || recipient.statusCode === 101) {
+  switch (dispatch.outcome) {
+    case "accepted":
       return {
         success: true,
-        message: `SMS queued (${recipient.cost})`,
-        messageId: recipient.messageId,
+        message: `Queued with Hashback (${dispatch.units} unit${dispatch.units === 1 ? "" : "s"}).`,
+        messageId: dispatch.id,
       };
-    }
-
-    console.error(
-      `[SMS] Delivery failed: status=${recipient.statusCode}, ` +
-        `reason=${recipient.status}, number=${recipient.number}`,
-    );
-    return {
-      success: false,
-      message: `SMS delivery failed: ${recipient.status}`,
-    };
-  } catch (error) {
-    console.error("[SMS] Send error:", error);
-    return {
-      success: false,
-      message: error instanceof Error ? error.message : "Unknown SMS error",
-    };
+    case "retry":
+      console.error(`[sms] not sent, nothing charged: ${dispatch.reason}`);
+      return { success: false, message: `SMS not sent (${dispatch.reason}).` };
+    case "uncertain":
+      console.error(`[sms] delivery unconfirmed: ${dispatch.reason}`);
+      return {
+        success: false,
+        message: `SMS delivery unconfirmed (${dispatch.reason}).`,
+        uncertain: true,
+      };
+    case "failed":
+      console.error(`[sms] rejected: ${dispatch.reason}`);
+      return { success: false, message: `SMS rejected (${dispatch.reason}).` };
   }
 }
 
-// =============================================================================
-// OTP HELPERS
-// =============================================================================
-
 /**
- * Send an OTP verification SMS.
+ * Send a verification code.
  *
- * This is a convenience wrapper around `sendSMS` that formats the standard
- * MitaSafi OTP message. Use this instead of building the string manually so
- * the wording stays consistent across all OTP flows.
- *
- * @param to           E.164 phone number
- * @param code         The OTP code (e.g. "482901")
- * @param expiryMins   How many minutes until the code expires (default 5)
+ * The shared Hashback sender is registered as promotional. Networks can delay
+ * or drop promotional traffic and apply quiet hours to it, so a registered
+ * transactional sender in SMS_SENDER_ID is what makes codes arrive reliably.
  */
 export async function sendOTP(
   to: string,
   code: string,
   expiryMins: number = 5,
 ): Promise<SMSResult> {
-  const message =
-    `Your MitaSafi verification code is: ${code}. ` +
-    `Valid for ${expiryMins} minutes. Do not share this code.`;
-  return sendSMS(to, message);
+  return sendSMS(
+    to,
+    `Your MitaSafi verification code is: ${code}. Valid for ${expiryMins} minutes. Do not share this code.`,
+  );
 }
