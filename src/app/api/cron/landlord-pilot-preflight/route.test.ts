@@ -139,6 +139,26 @@ it("reports a failed opt-in and an unknown database read as blocked", async () =
   });
 });
 
+it("does not report an unverified database read as ready", async () => {
+  jest.mocked(inspectDepositRefundPilot).mockResolvedValue({
+    dispatch_enabled: true,
+    dispatch_account_configured: true,
+    monitor_account_configured: true,
+    source: { outcome: "unavailable" },
+    external_verification: "not_checked",
+  });
+  const response = await POST(request(refundInput));
+  expect(await response.json()).toMatchObject({
+    status: "configuration_blocked",
+    checks: {
+      application_opt_in: "pass",
+      dispatch_account: "pass",
+      monitoring_account: "pass",
+      approved_funding_source: "unknown",
+    },
+  });
+});
+
 it("keeps invoice readiness separate from the credit-note flag and correction scope", async () => {
   jest.mocked(inspectRentEtimsPilot).mockResolvedValue({
     invoices_enabled: true,
