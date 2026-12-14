@@ -1,19 +1,19 @@
 DO $suite$
 DECLARE
-  customer_id uuid := gen_random_uuid();
-  other_customer_id uuid := gen_random_uuid();
-  provider_user_id uuid := gen_random_uuid();
-  other_provider_user_id uuid := gen_random_uuid();
-  provider_id uuid;
-  other_provider_id uuid;
+  customer_user uuid := gen_random_uuid();
+  other_customer_user uuid := gen_random_uuid();
+  provider_user uuid := gen_random_uuid();
+  other_provider_user uuid := gen_random_uuid();
+  provider_record uuid;
+  other_provider_record uuid;
   catalog_service uuid;
   catalog_type uuid;
   fixture record;
   invalid_target record;
   booking_ids uuid[];
   quote_ids uuid[];
-  booking_id uuid;
-  quote_id uuid;
+  seed_booking uuid;
+  seed_quote uuid;
   other_provider_quote_id uuid;
   prior_response_time timestamptz := now() - interval '2 days';
   result jsonb;
@@ -29,23 +29,23 @@ BEGIN
   pass := pass + 1;
 
   INSERT INTO auth.users (id, email) VALUES
-    (customer_id, 'quote-decline-customer@test.invalid'),
-    (other_customer_id, 'quote-decline-other-customer@test.invalid'),
-    (provider_user_id, 'quote-decline-provider@test.invalid'),
-    (other_provider_user_id, 'quote-decline-other-provider@test.invalid');
+    (customer_user, 'quote-decline-customer@test.invalid'),
+    (other_customer_user, 'quote-decline-other-customer@test.invalid'),
+    (provider_user, 'quote-decline-provider@test.invalid'),
+    (other_provider_user, 'quote-decline-other-provider@test.invalid');
   INSERT INTO public.profiles (id, email) VALUES
-    (customer_id, 'quote-decline-customer@test.invalid'),
-    (other_customer_id, 'quote-decline-other-customer@test.invalid'),
-    (provider_user_id, 'quote-decline-provider@test.invalid'),
-    (other_provider_user_id, 'quote-decline-other-provider@test.invalid');
+    (customer_user, 'quote-decline-customer@test.invalid'),
+    (other_customer_user, 'quote-decline-other-customer@test.invalid'),
+    (provider_user, 'quote-decline-provider@test.invalid'),
+    (other_provider_user, 'quote-decline-other-provider@test.invalid');
   INSERT INTO public.service_providers (user_id, business_name, is_verified, is_active)
-  VALUES (provider_user_id, 'Primary quote provider', true, true) RETURNING id INTO provider_id;
+  VALUES (provider_user, 'Primary quote provider', true, true) RETURNING id INTO provider_record;
   INSERT INTO public.service_providers (user_id, business_name, is_verified, is_active)
-  VALUES (other_provider_user_id, 'Other quote provider', true, true) RETURNING id INTO other_provider_id;
+  VALUES (other_provider_user, 'Other quote provider', true, true) RETURNING id INTO other_provider_record;
   SELECT id, service_type_id INTO STRICT catalog_service, catalog_type
   FROM public.services WHERE slug = 'standard-house-cleaning';
   INSERT INTO public.provider_services (provider_id, service_id, is_active, capacity_scope)
-  VALUES (provider_id, catalog_service, true, 'per_service');
+  VALUES (provider_record, catalog_service, true, 'per_service');
 
   SET LOCAL ROLE service_role;
   FOR fixture IN SELECT * FROM (VALUES
@@ -60,35 +60,35 @@ BEGIN
   LOOP
     INSERT INTO public.bookings (customer_id, provider_id, service_id, service_type_id,
       booking_flow_type, status, estimated_duration_minutes)
-    VALUES (customer_id, provider_id, catalog_service, catalog_type, 'standard', 'submitted', 60)
-    RETURNING id INTO booking_id;
+    VALUES (customer_user, provider_record, catalog_service, catalog_type, 'standard', 'submitted', 60)
+    RETURNING id INTO seed_booking;
     UPDATE public.bookings SET status = 'quote_pending', quoted_price = 1500,
-      pricing_snapshot = '{"total":1500,"currency":"KES"}' WHERE id = booking_id;
+      pricing_snapshot = '{"total":1500,"currency":"KES"}' WHERE id = seed_booking;
     INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status, revision_count,
       superseded_at, valid_until)
-    VALUES (booking_id, provider_id, 1500, fixture.quote_state, fixture.revision,
+    VALUES (seed_booking, provider_record, 1500, fixture.quote_state, fixture.revision,
       CASE WHEN fixture.superseded THEN now() END,
       CASE WHEN fixture.expired THEN now() - interval '1 day' ELSE now() + interval '1 day' END)
-    RETURNING id INTO quote_id;
+    RETURNING id INTO seed_quote;
     IF fixture.sent THEN
-      UPDATE public.bookings SET status = 'quote_sent' WHERE id = booking_id;
+      UPDATE public.bookings SET status = 'quote_sent' WHERE id = seed_booking;
     END IF;
-    booking_ids[fixture.position] := booking_id;
-    quote_ids[fixture.position] := quote_id;
+    booking_ids[fixture.position] := seed_booking;
+    quote_ids[fixture.position] := seed_quote;
   END LOOP;
 
   INSERT INTO public.booking_quotes (booking_id, provider_id, quoted_price, status)
-  VALUES (booking_ids[1], other_provider_id, 1700, 'sent') RETURNING id INTO other_provider_quote_id;
+  VALUES (booking_ids[1], other_provider_record, 1700, 'sent') RETURNING id INTO other_provider_quote_id;
 
   FOR invalid_target IN SELECT * FROM (VALUES
-      (booking_ids[1], quote_ids[1], other_customer_id, 1, 'This booking does not belong to your account.'),
-      (booking_ids[1], quote_ids[2], customer_id,       2, 'Quote not found.'),
-      (booking_ids[1], other_provider_quote_id, customer_id, 0, 'Quote not found.'),
-      (booking_ids[4], quote_ids[4], customer_id,       0, 'Quote not found.'),
-      (booking_ids[1], quote_ids[1], customer_id,       0, 'This quote has changed. Reload to review the latest quote.'),
-      (booking_ids[1], quote_ids[1], customer_id,    NULL, 'This quote has changed. Reload to review the latest quote.'),
-      (booking_ids[6], quote_ids[6], customer_id,       0, 'This quote can no longer be declined.'),
-      (booking_ids[7], quote_ids[7], customer_id,       0, 'This booking cannot decline a quote in its current state.')
+      (booking_ids[1], quote_ids[1], other_customer_user, 1, 'This booking does not belong to your account.'),
+      (booking_ids[1], quote_ids[2], customer_user,       2, 'Quote not found.'),
+      (booking_ids[1], other_provider_quote_id, customer_user, 0, 'Quote not found.'),
+      (booking_ids[4], quote_ids[4], customer_user,       0, 'Quote not found.'),
+      (booking_ids[1], quote_ids[1], customer_user,       0, 'This quote has changed. Reload to review the latest quote.'),
+      (booking_ids[1], quote_ids[1], customer_user,    NULL, 'This quote has changed. Reload to review the latest quote.'),
+      (booking_ids[6], quote_ids[6], customer_user,       0, 'This quote can no longer be declined.'),
+      (booking_ids[7], quote_ids[7], customer_user,       0, 'This booking cannot decline a quote in its current state.')
     ) AS data(booking, quote, actor, revision, expected_error)
   LOOP
     BEGIN
@@ -131,7 +131,7 @@ BEGIN
   pass := pass + 1;
 
   BEGIN
-    PERFORM public.decline_service_booking_quote(booking_ids[3], quote_ids[3], customer_id, 0, 'Failed write');
+    PERFORM public.decline_service_booking_quote(booking_ids[3], quote_ids[3], customer_user, 0, 'Failed write');
     RAISE EXCEPTION 'FAIL booking transition did not exercise rollback';
   EXCEPTION WHEN check_violation THEN
     GET STACKED DIAGNOSTICS failed_constraint = CONSTRAINT_NAME;
@@ -148,7 +148,7 @@ BEGIN
   ALTER TABLE public.bookings DROP CONSTRAINT quote_decline_test_write_failure;
   SET LOCAL ROLE service_role;
 
-  result := public.decline_service_booking_quote(booking_ids[1], quote_ids[1], customer_id, 1, '  Please revise the scope.  ');
+  result := public.decline_service_booking_quote(booking_ids[1], quote_ids[1], customer_user, 1, '  Please revise the scope.  ');
   IF result IS DISTINCT FROM '{"changed":true,"reason":"Please revise the scope."}'::jsonb
     OR NOT EXISTS (SELECT 1 FROM public.booking_quotes AS quote WHERE quote.id = quote_ids[1]
       AND quote.status = 'rejected' AND quote.customer_response = 'Please revise the scope.'
@@ -157,13 +157,13 @@ BEGIN
       AND booking.status = 'quote_rejected' AND booking.quoted_price = 1500 AND booking.agreed_price IS NULL
       AND booking.pricing_snapshot = '{"total":1500,"currency":"KES"}')
     OR NOT EXISTS (SELECT 1 FROM public.booking_status_history AS history WHERE history.booking_id = booking_ids[1]
-      AND history.to_status = 'quote_rejected' AND history.changed_by = customer_id
+      AND history.to_status = 'quote_rejected' AND history.changed_by = customer_user
       AND history.changed_by_role = 'customer') THEN
     RAISE EXCEPTION 'FAIL decline did not jointly save the response, booking and customer audit without changing price';
   END IF;
   pass := pass + 1;
 
-  result := public.decline_service_booking_quote(booking_ids[1], quote_ids[1], customer_id, 1, 'Discard the duplicate reason');
+  result := public.decline_service_booking_quote(booking_ids[1], quote_ids[1], customer_user, 1, 'Discard the duplicate reason');
   IF result IS DISTINCT FROM '{"changed":false,"reason":"Please revise the scope."}'::jsonb
     OR NOT EXISTS (SELECT 1 FROM public.booking_quotes AS quote WHERE quote.id = quote_ids[1]
       AND quote.customer_response = 'Please revise the scope.')
@@ -173,7 +173,7 @@ BEGIN
   END IF;
   pass := pass + 1;
 
-  result := public.decline_service_booking_quote(booking_ids[2], quote_ids[2], customer_id, 2, 'Do not overwrite earlier feedback');
+  result := public.decline_service_booking_quote(booking_ids[2], quote_ids[2], customer_user, 2, 'Do not overwrite earlier feedback');
   IF result IS DISTINCT FROM '{"changed":true,"reason":"Keep this earlier response"}'::jsonb
     OR NOT EXISTS (SELECT 1 FROM public.booking_quotes AS quote WHERE quote.id = quote_ids[2]
       AND quote.status = 'rejected' AND quote.customer_response = 'Keep this earlier response'
@@ -185,8 +185,8 @@ BEGIN
   pass := pass + 1;
 
   UPDATE public.service_providers AS provider SET account_status = 'suspended'
-  WHERE provider.id = provider_id;
-  result := public.decline_service_booking_quote(booking_ids[5], quote_ids[5], customer_id, 0, '   ');
+  WHERE provider.id = provider_record;
+  result := public.decline_service_booking_quote(booking_ids[5], quote_ids[5], customer_user, 0, '   ');
   IF result IS DISTINCT FROM '{"changed":true,"reason":null}'::jsonb
     OR NOT EXISTS (SELECT 1 FROM public.booking_quotes AS quote WHERE quote.id = quote_ids[5]
       AND quote.status = 'rejected' AND quote.customer_response IS NULL)
