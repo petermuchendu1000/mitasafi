@@ -18,6 +18,10 @@ import path from "path";
 
 const FILE = path.join(process.cwd(), "src/app/dashboard/landlord/page.tsx");
 const SOURCE = fs.readFileSync(FILE, "utf8");
+const WORKSPACE = fs.readFileSync(
+  path.join(process.cwd(), "src/app/dashboard/workspace.module.css"),
+  "utf8",
+);
 
 /**
  * The file with every comment removed.
@@ -50,11 +54,24 @@ describe("landlord dashboard home, mobile rules", () => {
     expect(needs).toBeLessThan(activity);
   });
 
-  it("stacks the stat cards two to a row on a phone", () => {
-    // grid-cols-1 here meant four full-width cards: ~500px of scroll for
-    // four numbers.
-    expect(CODE).toMatch(/grid grid-cols-2 lg:grid-cols-4/);
-    expect(CODE).not.toMatch(/grid-cols-1 sm:grid-cols-2 lg:grid-cols-4/);
+  it("shows two shrinkable portfolio figures per row on a phone and four on desktop", () => {
+    expect(CODE).toMatch(
+      /<section\s+className=\{workspace\.divided\}\s+aria-label="Portfolio figures"/,
+    );
+    const figureRules = [...WORKSPACE.matchAll(/\.divided\s*\{([^}]+)\}/g)]
+      .filter(([, body]) => body.includes("grid-template-columns"));
+    expect(figureRules).toHaveLength(2);
+    expect(figureRules[0][1]).toMatch(/display\s*:\s*grid\s*;/);
+    expect(figureRules[0][1]).toMatch(
+      /grid-template-columns\s*:\s*repeat\(2,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    expect(figureRules[1][1]).toMatch(
+      /grid-template-columns\s*:\s*repeat\(4,\s*minmax\(0,\s*1fr\)\)/,
+    );
+    const desktop = WORKSPACE.slice(0, figureRules[1].index).match(
+      /@media\s*\(min-width:\s*(\d+)px\)\s*\{[^@]*$/,
+    );
+    expect(Number(desktop?.[1])).toBeGreaterThanOrEqual(768);
   });
 
   it("makes each attention tile one target instead of a 20px text link", () => {
@@ -72,18 +89,32 @@ describe("landlord dashboard home, mobile rules", () => {
     // A grid item defaults to min-width: auto, so without min-w-0 the single
     // column on a phone sized to its widest content: the track measured
     // 526px in a 360px viewport and pushed the page sideways.
-    const grid = CODE.indexOf('<div className="grid lg:grid-cols-3 gap-6">');
+    const grid = CODE.indexOf('<div className={workspace.split}>');
     expect(grid).toBeGreaterThan(0);
-    const after = CODE.slice(grid, grid + 2500);
-    expect(after).toMatch(/min-w-0 lg:col-span-2/);
-    expect(after.match(/min-w-0/g)?.length).toBeGreaterThanOrEqual(2);
+    const panels = CODE.slice(grid);
+    expect(panels).toContain("Recent activity");
+    expect(panels).toContain('aria-labelledby="portfolio-shortcuts"');
+    expect(WORKSPACE).toMatch(/\.split\s*\{[^}]*min-width\s*:\s*0\s*;/);
+    expect(WORKSPACE).toMatch(
+      /\.split\s*>\s*\*[^{}]*\{[^}]*min-width\s*:\s*0\s*;/,
+    );
+    expect(WORKSPACE).toMatch(
+      /\.split\s*\{[^}]*grid-template-columns\s*:\s*minmax\(0,\s*[\d.]+fr\)\s+minmax\(0,\s*[\d.]+fr\)\s*;/,
+    );
   });
 
   it("drops the timestamp out of its own column below sm", () => {
     // The timestamp held a column at every width, leaving the description
     // 120px at 320px wide. Measured 210px after the change.
-    expect(CODE).toMatch(/sm:hidden text-xs text-gray-400/);
-    expect(CODE).toMatch(/hidden sm:block text-xs text-gray-400/);
+    const timeClasses = [
+      ...CODE.matchAll(
+        /<(?:p|span)\s+className="([^"]+)"\s*>\s*\{relativeTime\(item\.at,\s*now\)\}/g,
+      ),
+    ].map(([, classes]) => classes.split(/\s+/));
+    expect(timeClasses).toHaveLength(2);
+    expect(timeClasses[0]).toContain("sm:hidden");
+    expect(timeClasses[0]).not.toContain("hidden");
+    expect(timeClasses[1]).toEqual(expect.arrayContaining(["hidden", "sm:block"]));
   });
 
   it("shows five activity rows", () => {
