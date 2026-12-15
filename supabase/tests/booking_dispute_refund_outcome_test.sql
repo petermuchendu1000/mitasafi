@@ -144,6 +144,18 @@ BEGIN
   END IF;
   checks := checks + 1;
 
+  -- The collected payment is the ceiling for every open refund on the booking
+  -- together, not for each dispute on its own. 325.25 fits under 1000 alone and
+  -- does not once another 900 is still open beside it.
+  UPDATE public.booking_disputes SET refund_amount = 900 WHERE id = old_referral;
+  IF public.record_booking_dispute_refund_outcome(dispute_record, admin_user, pending_version, 'approve',
+      NULL, NULL, NULL, NULL, NULL) IS DISTINCT FROM 'payment_review_required' THEN
+    RAISE EXCEPTION 'Approval ignored refunds already open on the same booking';
+  END IF;
+  UPDATE public.booking_disputes SET refund_amount = 80 WHERE id = old_referral;
+  checks := checks + 1;
+
+
   IF public.record_booking_dispute_refund_outcome(dispute_record, admin_user, pending_version, 'approve',
       NULL, NULL, NULL, NULL, NULL) IS DISTINCT FROM 'approved' THEN RAISE EXCEPTION 'Valid referral could not be approved'; END IF;
   SELECT updated_at INTO approval_version FROM public.booking_disputes WHERE id = dispute_record;
@@ -281,6 +293,20 @@ BEGIN
     RAISE EXCEPTION 'A nonparticipant could read the booking refund confirmation timestamp';
   END IF;
   RESET ROLE;
+  checks := checks + 1;
+
+  -- Confirmation is five columns or none of them. The function always writes
+  -- the whole set, so only the table itself says what a half-written row
+  -- means. This runs as the owner because no granted role may write here.
+  BEGIN
+    INSERT INTO public.booking_dispute_refund_outcomes
+      (dispute_id, booking_payment_id, amount, approved_by, approved_at, approval_case_version,
+       original_receipt, destination_last_four, confirmed_by)
+    VALUES (old_referral, payment_record, 10, admin_user, clock_timestamp(), clock_timestamp(),
+      'BCPAY00001', '5678', admin_user);
+    RAISE EXCEPTION 'A confirmation stored an actor without its evidence';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
   checks := checks + 1;
   RAISE EXCEPTION 'BOOKING_DISPUTE_REFUND_OUTCOME_RESULT pass=% fail=0', checks;
 END

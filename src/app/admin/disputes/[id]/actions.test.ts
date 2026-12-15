@@ -215,6 +215,10 @@ test.each([
   ["checkedProviderRecord", ""],
   ["refundAmount", "0"],
   ["refundAmount", "1250.501"],
+  // The database refuses anything from 100,000,000 up. Letting a ninth digit
+  // through here would turn a typo into a generic failure from the RPC
+  // instead of the message that says what to fix.
+  ["refundAmount", "123456789"],
   ["refundReceipt", "0712345678"],
   ["refundReceipt", "qm8pd5k2f3"],
   ["originalReceipt", "missing"],
@@ -229,6 +233,26 @@ test.each([
     expect(createAdminClient).not.toHaveBeenCalled();
   },
 );
+
+test("refuses a refund outcome that names no case version", async () => {
+  const form = new FormData();
+  for (const [key, value] of Object.entries(statement)) form.set(key, value);
+  // Approving or confirming money has to state the exact case revision it
+  // acts on. The database refuses a null one as well, but only after a round
+  // trip, and the admin would get the generic failure instead of a reason.
+  expect(
+    (
+      await saveRefundOutcome(
+        disputeId,
+        null,
+        { status: "idle", message: "" },
+        form,
+      )
+    ).status,
+  ).toBe("error");
+  expect(requireAdmin).not.toHaveBeenCalled();
+  expect(createAdminClient).not.toHaveBeenCalled();
+});
 
 test("requires an active admin session to record proof", async () => {
   jest
