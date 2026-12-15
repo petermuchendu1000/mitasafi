@@ -22,6 +22,8 @@ DECLARE
   saved_booking jsonb;
   saved_wallet numeric;
   saved_credits jsonb;
+  unrelated_user uuid := gen_random_uuid();
+  blocking_constraint text;
   checks integer := 0;
   rpc regprocedure := to_regprocedure(
     'public.record_booking_dispute_refund_outcome(uuid,uuid,timestamptz,text,numeric,text,text,text,timestamptz)'
@@ -308,6 +310,44 @@ BEGIN
   EXCEPTION WHEN check_violation THEN NULL;
   END;
   checks := checks + 1;
+
+  -- The catalog check at the top says the two actor references exist. This
+  -- says what they do. A refund that moved money has to keep naming the admin
+  -- who approved it, so that account cannot be deleted out from under the
+  -- record by either route: profiles directly, or auth.users, which cascades
+  -- into profiles and so meets the same restriction one step later. The
+  -- constraint name is checked because several other references to profiles
+  -- also restrict, and any of them would otherwise make this pass for the
+  -- wrong reason.
+  BEGIN
+    DELETE FROM public.profiles WHERE id = admin_user;
+    RAISE EXCEPTION 'The approver of a recorded refund could be deleted';
+  EXCEPTION WHEN foreign_key_violation THEN
+    GET STACKED DIAGNOSTICS blocking_constraint = CONSTRAINT_NAME;
+    IF blocking_constraint IS DISTINCT FROM 'booking_dispute_refund_outcomes_approved_by_fkey' THEN
+      RAISE EXCEPTION 'Approver deletion was held by % rather than the refund actor reference',
+        blocking_constraint;
+    END IF;
+  END;
+  BEGIN
+    DELETE FROM auth.users WHERE id = admin_user;
+    RAISE EXCEPTION 'Deleting the auth account erased a recorded refund approver';
+  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  END;
+
+  -- And it holds that account, not every account. Someone who never approved
+  -- a refund still deletes, or the reference would quietly become a freeze on
+  -- the whole profiles table.
+  INSERT INTO auth.users (id, email)
+  VALUES (unrelated_user, 'test-confirm-refund-unrelated@example.invalid');
+  INSERT INTO public.profiles (id, email)
+  VALUES (unrelated_user, 'test-confirm-refund-unrelated@example.invalid');
+  DELETE FROM auth.users WHERE id = unrelated_user;
+  IF EXISTS (SELECT 1 FROM public.profiles WHERE id = unrelated_user) THEN
+    RAISE EXCEPTION 'An account with no refund history survived its own deletion';
+  END IF;
+  checks := checks + 1;
+
   RAISE EXCEPTION 'BOOKING_DISPUTE_REFUND_OUTCOME_RESULT pass=% fail=0', checks;
 END
 $test$;
