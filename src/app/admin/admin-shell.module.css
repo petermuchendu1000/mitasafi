@@ -240,6 +240,8 @@
   line-height: 1.5;
 }
 
+/* Worn by a submit button, because signing out has to be a POST. These four
+   lines undo the button defaults the browser would otherwise paint over. */
 .signOut {
   display: inline-flex;
   min-height: 44px;
@@ -248,12 +250,16 @@
   gap: 6px;
   border: 1px solid var(--admin-line);
   border-radius: 8px;
+  padding-block: 0;
   padding-inline: 9px;
+  background: none;
   color: var(--admin-muted);
+  font-family: inherit;
   font-size: 0.75rem;
   font-weight: 690;
   text-decoration: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
 .signOut:hover {
@@ -438,7 +444,10 @@
   .navLink,
   .signOut,
   .iconButton {
-    transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease;
+    transition:
+      background-color 140ms ease,
+      color 140ms ease,
+      border-color 140ms ease;
   }
 }
 

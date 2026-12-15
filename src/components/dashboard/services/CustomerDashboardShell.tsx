@@ -15,14 +15,23 @@
 
 "use client";
 
-import { useState, useRef, useEffect, type MouseEvent as ReactMouseEvent, type Ref } from "react";
+import {
+  useState,
+  useRef,
+  useEffect,
+  type MouseEvent as ReactMouseEvent,
+  type Ref,
+} from "react";
 import Link from "next/link";
 import Image from "next/image";
 import { usePathname } from "next/navigation";
 import { cn } from "@/lib/utils";
 import { homeFont } from "@/components/landing/home-font";
 import workspace from "@/app/dashboard/workspace.module.css";
-import { customerServicesOverviewPath, tenantHomePath } from "@/lib/tenant/account-link";
+import {
+  customerServicesOverviewPath,
+  tenantHomePath,
+} from "@/lib/tenant/account-link";
 import { Logo } from "@/components/ui";
 import { ToastProvider } from "@/components/ui";
 import { NotificationCenter } from "@/components/shared/NotificationCenter";
@@ -120,11 +129,16 @@ const navItems = [
 const menuId = "customer-account-sidebar";
 const desktopWidth = "(min-width: 768px)";
 
-export function CustomerDashboardShell({ children, profile }: CustomerDashboardShellProps) {
+export function CustomerDashboardShell({
+  children,
+  profile,
+}: CustomerDashboardShellProps) {
   const pathname = usePathname() ?? "/dashboard";
   const currentItem = [...navItems].reverse().find((item) => {
     const path = item.activePath ?? item.href;
-    return pathname === path || (!item.exact && pathname.startsWith(path + "/"));
+    return (
+      pathname === path || (!item.exact && pathname.startsWith(path + "/"))
+    );
   });
   const modal = useRef<HTMLDialogElement>(null);
   const opener = useRef<HTMLButtonElement>(null);
@@ -152,7 +166,14 @@ export function CustomerDashboardShell({ children, profile }: CustomerDashboardS
   }, []);
 
   function closeForNavigation(event: ReactMouseEvent<HTMLAnchorElement>) {
-    if (!modal.current?.open || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    if (
+      !modal.current?.open ||
+      event.metaKey ||
+      event.ctrlKey ||
+      event.shiftKey ||
+      event.altKey
+    )
+      return;
     focusMain.current = true;
     modal.current.close();
   }
@@ -160,9 +181,15 @@ export function CustomerDashboardShell({ children, profile }: CustomerDashboardS
   return (
     <ToastProvider>
       <div className={`${homeFont.variable} ${workspace.shell}`}>
-        <a href="#customer-content" className={workspace.skip}>Skip to content</a>
+        <a href="#customer-content" className={workspace.skip}>
+          Skip to content
+        </a>
         <aside className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-[var(--workspace-line)] bg-white md:flex">
-          <AccountNavigation profile={profile} pathname={pathname} currentItem={currentItem} />
+          <AccountNavigation
+            profile={profile}
+            pathname={pathname}
+            currentItem={currentItem}
+          />
         </aside>
 
         <dialog
@@ -180,11 +207,20 @@ export function CustomerDashboardShell({ children, profile }: CustomerDashboardS
           onClose={(event) => {
             if (event.currentTarget.open) return;
             setOpen(false);
-            (focusMain.current ? main.current : opener.current)?.focus({ preventScroll: true });
+            (focusMain.current ? main.current : opener.current)?.focus({
+              preventScroll: true,
+            });
             focusMain.current = false;
           }}
         >
-          <AccountNavigation profile={profile} pathname={pathname} currentItem={currentItem} onNavigate={closeForNavigation} closeButton={closeButton} onClose={() => modal.current?.close()} />
+          <AccountNavigation
+            profile={profile}
+            pathname={pathname}
+            currentItem={currentItem}
+            onNavigate={closeForNavigation}
+            closeButton={closeButton}
+            onClose={() => modal.current?.close()}
+          />
         </dialog>
 
         <div className="min-w-0 md:ml-64">
@@ -208,15 +244,33 @@ export function CustomerDashboardShell({ children, profile }: CustomerDashboardS
                 >
                   <Menu size={20} aria-hidden="true" />
                 </button>
-                <Link href="/dashboard" aria-label="MitaSafi dashboard" className="inline-flex min-h-11 min-w-0 items-center md:hidden">
-                  <Logo variant="full" color="teal" size="xs" className="max-w-full" />
+                <Link
+                  href="/dashboard"
+                  aria-label="MitaSafi dashboard"
+                  className="inline-flex min-h-11 min-w-0 items-center md:hidden"
+                >
+                  <Logo
+                    variant="full"
+                    color="teal"
+                    size="xs"
+                    className="max-w-full"
+                  />
                 </Link>
-                <span className={`hidden md:inline ${workspace.topTitle}`}>{currentItem?.label ?? "My account"}</span>
+                <span className={`hidden md:inline ${workspace.topTitle}`}>
+                  {currentItem?.label ?? "My account"}
+                </span>
               </div>
               <NotificationCenter />
             </div>
           </header>
-          <main id="customer-content" tabIndex={-1} ref={main} className={workspace.main}>{children}</main>
+          <main
+            id="customer-content"
+            tabIndex={-1}
+            ref={main}
+            className={workspace.main}
+          >
+            {children}
+          </main>
         </div>
       </div>
     </ToastProvider>
@@ -245,7 +299,8 @@ function AccountNavigation({
   useEffect(() => {
     if (!profileOpen) return;
     function dismissProfile(event: MouseEvent) {
-      if (!profileMenu.current?.contains(event.target as Node)) setProfileOpen(false);
+      if (!profileMenu.current?.contains(event.target as Node))
+        setProfileOpen(false);
     }
     document.addEventListener("mousedown", dismissProfile);
     return () => document.removeEventListener("mousedown", dismissProfile);
@@ -254,16 +309,30 @@ function AccountNavigation({
   return (
     <div className="flex h-full min-h-0 flex-col">
       <div className="flex min-h-16 shrink-0 items-center justify-between gap-2 border-b border-[var(--workspace-line)] px-4">
-        <Link href="/dashboard" onClick={onNavigate} aria-label="MitaSafi dashboard" className="inline-flex min-h-11 items-center">
+        <Link
+          href="/dashboard"
+          onClick={onNavigate}
+          aria-label="MitaSafi dashboard"
+          className="inline-flex min-h-11 items-center"
+        >
           <Logo variant="full" color="teal" size="sm" />
         </Link>
         {onClose && (
-          <button type="button" ref={closeButton} onClick={onClose} aria-label="Close menu" className="grid min-h-11 min-w-11 place-items-center rounded-md text-[var(--workspace-ink)] hover:bg-[var(--workspace-soft)]">
+          <button
+            type="button"
+            ref={closeButton}
+            onClick={onClose}
+            aria-label="Close menu"
+            className="grid min-h-11 min-w-11 place-items-center rounded-md text-[var(--workspace-ink)] hover:bg-[var(--workspace-soft)]"
+          >
             <X size={20} aria-hidden="true" />
           </button>
         )}
       </div>
-      <nav aria-label="Account navigation" className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3">
+      <nav
+        aria-label="Account navigation"
+        className="min-h-0 flex-1 space-y-1 overflow-y-auto overscroll-contain p-3"
+      >
         {navItems.map((item) => {
           const isCurrent = currentItem === item;
           const isExact = pathname === (item.activePath ?? item.href);
@@ -274,10 +343,14 @@ function AccountNavigation({
               key={item.href}
               href={item.href}
               onClick={onNavigate}
-              aria-current={isCurrent ? isExact ? "page" : "location" : undefined}
+              aria-current={
+                isCurrent ? (isExact ? "page" : "location") : undefined
+              }
               className={cn(
                 "flex min-h-11 items-center gap-3 rounded-md px-3 py-1.5 text-sm font-semibold",
-                isCurrent ? "bg-[var(--workspace-soft)] text-[var(--workspace-accent)]" : "text-[var(--workspace-muted)] hover:bg-[var(--workspace-canvas)] hover:text-[var(--workspace-ink)]",
+                isCurrent
+                  ? "bg-[var(--workspace-soft)] text-[var(--workspace-accent)]"
+                  : "text-[var(--workspace-muted)] hover:bg-[var(--workspace-canvas)] hover:text-[var(--workspace-ink)]",
               )}
             >
               <Icon size={18} className="shrink-0" aria-hidden="true" />
@@ -313,12 +386,25 @@ function AccountNavigation({
         >
           <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-full bg-[var(--workspace-soft)] text-sm font-bold text-[var(--workspace-accent)]">
             {profile.avatarUrl ? (
-              <Image src={profile.avatarUrl} alt="" width={36} height={36} unoptimized className="h-full w-full object-cover" />
-            ) : profile.name.charAt(0).toUpperCase()}
+              <Image
+                src={profile.avatarUrl}
+                alt=""
+                width={36}
+                height={36}
+                unoptimized
+                className="h-full w-full object-cover"
+              />
+            ) : (
+              profile.name.charAt(0).toUpperCase()
+            )}
           </span>
           <span className="min-w-0 flex-1">
-            <span className="block truncate text-sm font-semibold">{profile.name}</span>
-            <span className="block truncate text-xs text-[var(--workspace-muted)]">{profile.email}</span>
+            <span className="block truncate text-sm font-semibold">
+              {profile.name}
+            </span>
+            <span className="block truncate text-xs text-[var(--workspace-muted)]">
+              {profile.email}
+            </span>
           </span>
           <ChevronDown size={16} aria-hidden="true" />
         </button>
@@ -326,8 +412,11 @@ function AccountNavigation({
           <div className="absolute inset-x-3 bottom-full z-10 border border-[var(--workspace-line)] bg-white p-1">
             {[
               { label: "My Profile", href: "/dashboard/profile", icon: User },
-              { label: "Settings", href: "/dashboard/settings", icon: Settings },
-              { label: "Sign out", href: "/auth/signout", icon: LogOut },
+              {
+                label: "Settings",
+                href: "/dashboard/settings",
+                icon: Settings,
+              },
             ].map(({ label, href, icon: Icon }) => (
               <Link
                 key={href}
@@ -341,6 +430,16 @@ function AccountNavigation({
                 <Icon size={17} aria-hidden="true" /> {label}
               </Link>
             ))}
+            {/* Sign out posts. As a Link it was prefetched and ended the
+                session as soon as this menu rendered. */}
+            <form action="/auth/signout" method="post">
+              <button
+                type="submit"
+                className="flex min-h-11 w-full items-center gap-3 px-3 text-sm text-[var(--workspace-ink)] hover:bg-[var(--workspace-soft)]"
+              >
+                <LogOut size={17} aria-hidden="true" /> Sign out
+              </button>
+            </form>
           </div>
         )}
       </div>

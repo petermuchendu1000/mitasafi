@@ -193,7 +193,9 @@ export function ProviderDashboardShell({
   return (
     <ToastProvider>
       <div className={`${homeFont.variable} ${workspace.shell}`}>
-        <a className={workspace.skip} href="#provider-content">Skip to content</a>
+        <a className={workspace.skip} href="#provider-content">
+          Skip to content
+        </a>
         <aside
           ref={desktopSidebar}
           className="fixed inset-y-0 left-0 z-40 hidden w-64 flex-col border-r border-[var(--workspace-line)] bg-white md:flex"
@@ -239,7 +241,9 @@ export function ProviderDashboardShell({
         {/* Main content area */}
         <div className="min-w-0 md:ml-64">
           {/* Header */}
-          <header className={`${workspace.topBar} sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 lg:px-6`}>
+          <header
+            className={`${workspace.topBar} sticky top-0 z-30 flex h-16 items-center justify-between border-b px-4 lg:px-6`}
+          >
             <div className="flex min-w-0 items-center gap-1.5">
               <button
                 type="button"
@@ -266,7 +270,9 @@ export function ProviderDashboardShell({
                 />
               </Link>
               <div className="flex items-center gap-2">
-                <span className={`${workspace.topTitle} hidden md:block`}>Provider workspace</span>
+                <span className={`${workspace.topTitle} hidden md:block`}>
+                  Provider workspace
+                </span>
                 {profile.isVerified && (
                   <span className="hidden items-center gap-1 text-sm font-semibold text-[var(--workspace-accent)] md:inline-flex">
                     <BadgeCheck className="w-3.5 h-3.5" />
@@ -309,7 +315,9 @@ export function ProviderDashboardShell({
             )}
 
           {/* Page content */}
-          <main id="provider-content" tabIndex={-1} className={workspace.main}>{children}</main>
+          <main id="provider-content" tabIndex={-1} className={workspace.main}>
+            {children}
+          </main>
         </div>
       </div>
     </ToastProvider>
@@ -510,21 +518,29 @@ function ProviderNavigation({
                 href: "/dashboard/provider/settings",
                 icon: Settings,
               },
-              { label: "Sign out", href: "/auth/signout", icon: LogOut },
             ].map(({ label, href, icon: Icon }) => (
               <Link
                 key={href}
                 href={href}
                 onNavigate={followAccountLink}
-                className={cn(
-                  "flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm hover:bg-gray-100",
-                  href === "/auth/signout" ? "text-red-700" : "text-gray-700",
-                )}
+                className="flex min-h-[44px] items-center gap-3 rounded-lg px-3 text-sm text-gray-700 hover:bg-gray-100"
               >
                 <Icon className="h-4 w-4 shrink-0" aria-hidden="true" />
                 {label}
               </Link>
             ))}
+            {/* Sign out posts. As a Link it sat in this list and was
+                prefetched, which ended the session as soon as the menu
+                rendered. */}
+            <form action="/auth/signout" method="post">
+              <button
+                type="submit"
+                className="flex min-h-[44px] w-full items-center gap-3 rounded-lg px-3 text-sm text-red-700 hover:bg-gray-100"
+              >
+                <LogOut className="h-4 w-4 shrink-0" aria-hidden="true" />
+                Sign out
+              </button>
+            </form>
           </div>
         </div>
       </div>

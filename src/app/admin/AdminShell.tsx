@@ -209,9 +209,13 @@ function AdminAccount({ name, email }: { name: string; email: string }) {
           )}
         </div>
       </div>
-      <a className={styles.signOut} href="/auth/signout">
-        <LogOut size={16} aria-hidden="true" /> Sign out
-      </a>
+      {/* Posts. A GET here is fired by prefetchers and link scanners, which
+          would sign the admin out without a click. */}
+      <form action="/auth/signout" method="post">
+        <button type="submit" className={styles.signOut}>
+          <LogOut size={16} aria-hidden="true" /> Sign out
+        </button>
+      </form>
     </div>
   );
 }

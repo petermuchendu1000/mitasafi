@@ -158,10 +158,14 @@ it("provides a skip target, account controls and a breadcrumb for the active adm
   );
   const utility = within(screen.getByRole("banner"));
   expect(utility.getByText("admin@example.test")).toBeVisible();
-  expect(utility.getByRole("link", { name: "Sign out" })).toHaveAttribute(
-    "href",
-    "/auth/signout",
-  );
+  // Sign out has to submit, not link. Next prefetches links in the viewport
+  // with a GET, and a GET to /auth/signout ends the session, so a link here
+  // signed the admin out as soon as the shell rendered.
+  const signOut = utility.getByRole("button", { name: "Sign out" });
+  expect(signOut).toHaveAttribute("type", "submit");
+  expect(signOut.closest("form")).toHaveAttribute("action", "/auth/signout");
+  expect(signOut.closest("form")).toHaveAttribute("method", "post");
+  expect(utility.queryByRole("link", { name: "Sign out" })).toBeNull();
 });
 
 it("opens a labelled navigation dialog with every destination and restores focus on Escape or Close", () => {
@@ -188,10 +192,13 @@ it("opens a labelled navigation dialog with every destination and restores focus
     "aria-current",
     "location",
   );
-  expect(drawer.getByRole("link", { name: "Sign out" })).toHaveAttribute(
-    "href",
+  const drawerSignOut = drawer.getByRole("button", { name: "Sign out" });
+  expect(drawerSignOut.closest("form")).toHaveAttribute(
+    "action",
     "/auth/signout",
   );
+  expect(drawerSignOut.closest("form")).toHaveAttribute("method", "post");
+  expect(drawer.queryByRole("link", { name: "Sign out" })).toBeNull();
   const close = drawer.getByRole("button", { name: "Close admin navigation" });
   expect(close).toHaveFocus();
 
