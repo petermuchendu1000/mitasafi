@@ -37,6 +37,7 @@ DECLARE
   v_lst   uuid := gen_random_uuid();
   v_staff uuid;
   v_pending uuid;
+  v_own   uuid;
   v_n     int;
   v_txt   text;
 BEGIN
@@ -509,6 +510,41 @@ BEGIN
     WHERE id = v_staff AND user_id = v_next AND status = 'active') THEN
     pass:=pass+1; rep:=rep||'PASS S40 a separate owner save establishes the new verified link'||E'\n';
   ELSE fail:=fail+1; rep:=rep||'FAIL S40 the updated verified account did not link'||E'\n'; END IF;
+
+  -- S39 covers the phone changing on the roster. This covers the other side: the
+  -- number stays, the proof behind it goes. Without it the recheck at the write
+  -- path can be deleted and every case above still passes, because the read
+  -- policy blocks the reads either way and the roster is left saying "active".
+  UPDATE auth.users SET phone_confirmed_at = NULL WHERE id = v_next;
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.property_staff SET first_name = 'Rechecked' WHERE id = v_staff;
+  RESET ROLE;
+  IF EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_staff AND user_id IS NULL AND accepted_at IS NULL AND status = 'invited') THEN
+    pass:=pass+1; rep:=rep||'PASS S41 a save after the proof is withdrawn ends the link'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S41 a withdrawn proof kept the record linked and active'||E'\n'; END IF;
+
+  -- An owner may put their own number on the roster as the contact for a block.
+  -- The match has to decline itself: property_staff_not_self would otherwise
+  -- reject the row outright and the save would fail in front of them.
+  UPDATE auth.users SET phone = '254700000001', phone_confirmed_at = now() - interval '1 day'
+  WHERE id = v_ll;
+  PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    INSERT INTO public.property_staff
+      (first_name, last_name, email, phone, building_ids, access_maintenance)
+    VALUES ('Owner', 'Contact', 'ls-ll@test.invalid', '+254700000001', ARRAY[v_b2], 'view')
+    RETURNING id INTO v_own;
+  EXCEPTION WHEN check_violation THEN
+    v_own := NULL;
+  END;
+  RESET ROLE;
+  IF v_own IS NOT NULL AND EXISTS (SELECT 1 FROM public.property_staff
+    WHERE id = v_own AND user_id IS NULL AND status = 'invited') THEN
+    pass:=pass+1; rep:=rep||'PASS S42 the owner''s own verified number is listed, not linked'||E'\n';
+  ELSE fail:=fail+1; rep:=rep||'FAIL S42 the owner was bound as their own staff member'||E'\n'; END IF;
 
   RAISE EXCEPTION E'LANDLORD_SETTINGS_STAFF_RESULT pass=% fail=%\n%', pass, fail, rep;
 END
