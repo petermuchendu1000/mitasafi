@@ -66,4 +66,7 @@ it("opens the listing message in WhatsApp", () => {
   expect(destination.origin).toBe("https://wa.me");
   expect(destination.searchParams.get("text")).toContain(listingUrl);
   expect(mockTrackOutbound).toHaveBeenCalledWith("social");
+  // Measured in Chromium: window.open leaves window.opener set on the new
+  // page unless noopener is passed, unlike a target="_blank" anchor.
+  expect(show.mock.calls[0]?.[2]).toBe("noopener");
 });

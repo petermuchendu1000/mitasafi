@@ -367,7 +367,12 @@ export function PropertyCard({
     const url = `${window.location.origin}/listings/${listing.slug}`;
     const text = `Check out this ${listing.bedrooms} bed ${listing.property_type} in ${listing.area}: ${url}`;
     trackJourneyOutbound("social");
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
+    // Without noopener the opened page keeps a handle on this one.
+    window.open(
+      `https://wa.me/?text=${encodeURIComponent(text)}`,
+      "_blank",
+      "noopener",
+    );
     setShowShareMenu(false);
   };
 

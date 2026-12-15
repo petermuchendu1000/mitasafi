@@ -83,7 +83,9 @@ export function ShareMenu({
 
   const handleWhatsApp = () => {
     trackJourneyOutbound("social");
-    window.open(whatsappUrl, "_blank");
+    // window.open keeps a window.opener handle on this page unless noopener
+    // is passed. A target="_blank" anchor drops it on its own; this does not.
+    window.open(whatsappUrl, "_blank", "noopener");
     setIsOpen(false);
   };
 
