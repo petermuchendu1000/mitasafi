@@ -379,6 +379,47 @@ BEGIN
     fail:=fail+1; rep:=rep||'FAIL A19 the owner note view access configuration is incorrect'||E'\n';
   END IF;
 
+  -- ===== A20: the note is unreadable on the table itself, by either party ==
+  -- A18 asks the catalogue whether the privilege is there. This asks the
+  -- table. Granting the column back passes every other case in this file,
+  -- including A10b, which only ever looks through the view.
+  v_n := 0;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_app::text, true);
+    SET LOCAL ROLE authenticated;
+    SELECT landlord_notes INTO v_txt FROM public.rental_applications WHERE id = v_application;
+    RESET ROLE;
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE; v_n := v_n + 1;
+  END;
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', v_ll::text, true);
+    SET LOCAL ROLE authenticated;
+    SELECT landlord_notes INTO v_txt FROM public.rental_applications WHERE id = v_application;
+    RESET ROLE;
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE; v_n := v_n + 1;
+  END;
+  IF v_n = 2 THEN
+    pass:=pass+1; rep:=rep||'PASS A20 the note is unreadable on the table, for owner and applicant alike'||E'\n';
+  ELSE
+    fail:=fail+1; rep:=rep||'FAIL A20 landlord_notes was readable on the table ('||v_n||' of 2 refused)'||E'\n';
+  END IF;
+
+  -- ===== A21: the view is out of reach for an anonymous caller =============
+  -- Its owner predicate returns nothing for a caller with no identity, so a
+  -- widened grant leaks no row today and no other case here would notice.
+  BEGIN
+    PERFORM set_config('request.jwt.claim.sub', '', true);
+    SET LOCAL ROLE anon;
+    PERFORM 1 FROM public.rental_application_owner_notes;
+    RESET ROLE;
+    fail:=fail+1; rep:=rep||'FAIL A21 an anonymous caller reached the owner note view'||E'\n';
+  EXCEPTION WHEN insufficient_privilege THEN
+    RESET ROLE;
+    pass:=pass+1; rep:=rep||'PASS A21 the owner note view refuses anonymous callers'||E'\n';
+  END;
+
   RAISE EXCEPTION E'RENTAL_APPLICATIONS_RESULT pass=% fail=%\n%', pass, fail, rep;
 END
 $RA$;
