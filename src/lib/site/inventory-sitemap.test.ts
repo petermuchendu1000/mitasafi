@@ -57,6 +57,16 @@ it("keeps a small inventory together, omits empty groups and propagates count fa
   expect(await planInventorySitemaps(source)).toEqual([""]);
   expect(await planInventorySitemaps(source)).toEqual([]);
   await expect(planInventorySitemaps(source)).rejects.toThrow("count failed");
+
+  // A total that is not a real count must stop the plan. NaN compares false
+  // against the shard target and would split to depth 32, and a negative
+  // total would advertise a document with nothing in it.
+  for (const broken of [Number.NaN, -1, 1.5, Number.POSITIVE_INFINITY]) {
+    count.mockResolvedValueOnce(broken);
+    await expect(planInventorySitemaps(source)).rejects.toThrow(
+      "Invalid sitemap inventory count",
+    );
+  }
 });
 
 it("uses an exclusive cursor and reads until empty even when the database returns fewer rows than requested", async () => {
@@ -102,6 +112,32 @@ it("rejects drifting or stalled responses instead of emitting duplicates or a pa
     .mockResolvedValueOnce([testRow])
     .mockRejectedValueOnce(new Error("page failed"));
   await expect(readInventorySitemap(source, "")).rejects.toThrow("page failed");
+
+  // The cursor and the shard bounds are compared as strings, which only
+  // matches the database's UUID ordering while every ID is canonical and
+  // lower case.
+  for (const id of [testRow.id.toUpperCase(), "not-a-uuid", `${testRow.id}0`]) {
+    readPage.mockResolvedValueOnce([{ id, path: "/listings/x" }]);
+    await expect(readInventorySitemap(source, "a")).rejects.toThrow(
+      "ordered UUID range",
+    );
+  }
+});
+
+it("refuses a path that could point somewhere other than this site", async () => {
+  const source: InventorySitemapSource = {
+    count: async () => 1,
+    readPage: jest.fn(),
+  };
+  const readPage = jest.mocked(source.readPage);
+  // siteUrl concatenates today, so "//host/x" stays on our own domain. This
+  // is what keeps that true if it ever joins with new URL() instead.
+  for (const path of ["//mitasafi.example/listings/a", "listings/a", ""]) {
+    readPage.mockResolvedValueOnce([{ id: row("a", 1).id, path }]);
+    await expect(readInventorySitemap(source, "a")).rejects.toThrow(
+      "Invalid sitemap path",
+    );
+  }
 });
 
 it("refuses a shard that grew beyond the sitemap limit after being advertised", async () => {
