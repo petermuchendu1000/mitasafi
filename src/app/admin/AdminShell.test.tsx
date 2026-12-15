@@ -122,6 +122,23 @@ it.each([
   );
 });
 
+it("treats a destination as current only on its own path segments", () => {
+  // "/admin/payouts-archive" starts with "/admin/payouts" but is not inside
+  // it. Matching the bare prefix would light up the wrong finance entry and
+  // name the wrong section in the breadcrumb, which is the one thing the
+  // sidebar is there to get right.
+  render(shell("/admin/payouts-archive"));
+  const nav = within(screen.getByRole("navigation", { name: "Admin" }));
+  expect(
+    nav.getByRole("link", { name: "Payouts" }).getAttribute("aria-current"),
+  ).toBeNull();
+  const breadcrumb = within(
+    screen.getByRole("navigation", { name: "Breadcrumb" }),
+  );
+  expect(breadcrumb.queryByText("Payouts")).toBeNull();
+  expect(breadcrumb.getByRole("link", { name: "Admin" })).toBeVisible();
+});
+
 it("provides a skip target, account controls and a breadcrumb for the active admin area", () => {
   render(shell("/admin/users/synthetic-account"));
   const skip = screen.getByRole("link", { name: "Skip to content" });
