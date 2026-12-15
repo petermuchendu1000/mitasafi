@@ -9,6 +9,7 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { sendInquiryNotification } from "@/lib/email";
 import { toE164Kenyan, whatsappLink } from "@/lib/listings/phone";
 import {
@@ -31,7 +32,13 @@ interface InquiryRequestBody {
   request_viewing?: boolean;
   preferred_viewing_time?: string | null;
   preferred_viewing_day?: string | null;
-  // User ID if logged in
+  /**
+   * Ignored. The sender is read from the session cookie, never from here.
+   * This route writes with the service-role client, which is outside row-level
+   * security, so a user_id taken from the body would let any caller sign
+   * somebody else's name to a lead. Kept in the type only because the listing
+   * page still sends it.
+   */
   user_id?: string | null;
   // Source tracking
   source?: string;
@@ -147,6 +154,18 @@ export async function POST(request: NextRequest) {
     }
 
     // Use admin client to verify listing (bypasses RLS for reliable check)
+    // Who is sending this. Anonymous is the normal case and stays null; what
+    // matters is that a name on a lead comes from a verified session and not
+    // from the request body.
+    let senderId: string | null = null;
+    try {
+      const sessionClient = await createClient();
+      const { data: session } = await sessionClient.auth.getUser();
+      senderId = session?.user?.id ?? null;
+    } catch {
+      senderId = null;
+    }
+
     console.log("[Inquiries API] Creating admin client...");
     const adminSupabase = createAdminClient();
     console.log(
@@ -195,7 +214,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Optional: Check if logged-in user is the landlord (can't inquire on own listing)
-    if (body.user_id && body.user_id === listing.landlord_id) {
+    if (senderId && senderId === listing.landlord_id) {
       return NextResponse.json(
         { error: "You cannot inquire on your own listing" },
         { status: 400 },
@@ -292,7 +311,7 @@ export async function POST(request: NextRequest) {
       .insert({
         listing_id: body.listing_id,
         landlord_id: listing.landlord_id,
-        user_id: body.user_id || null,
+        user_id: senderId,
         name: derivedName,
         email: body.email?.trim() || null,
         phone: body.phone || null,

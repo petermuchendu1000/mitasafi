@@ -131,8 +131,15 @@ BEGIN
     (actor_id, applicant_id, active_listing, 'Private renter name', '+12025550124', first_at),
     (actor_id, applicant_id, active_listing, 'Private renter name', '+12025550124', first_at - interval '1 microsecond'),
     (actor_id, applicant_id, active_listing, 'Private renter name', '+12025550124', future_at),
-    (other_id, applicant_id, active_listing, 'Legacy incorrect owner', '+12025550124', first_at),
+    (actor_id, applicant_id, active_listing, 'Legacy incorrect owner', '+12025550124', first_at),
     (other_id, applicant_id, other_listing, 'Different renter', '+12025550124', first_at);
+  -- The row above is here to prove the figures still hold when an old inquiry
+  -- names an owner its listing never had. Since
+  -- 20261215000000_inquiry_attribution_integrity.sql a row like that can no
+  -- longer be inserted, so it is made the way the real ones were: written
+  -- first, pointed at the wrong owner afterwards.
+  UPDATE public.inquiries SET landlord_id = other_id
+   WHERE name = 'Legacy incorrect owner';
   INSERT INTO public.listing_inquiries (listing_id, user_id, name, phone, message, created_at) VALUES
     (active_listing, applicant_id, 'Private renter name', '+12025550124', 'Private legacy inquiry', first_at + interval '24 hours'),
     (legacy_listing, applicant_id, 'Private renter name', '+12025550124', 'Private legacy inquiry', first_at),

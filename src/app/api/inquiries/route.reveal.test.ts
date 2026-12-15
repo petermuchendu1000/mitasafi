@@ -10,11 +10,24 @@
  */
 
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
 import { sendInquiryNotification } from "@/lib/email";
 import { POST } from "./route";
 
 jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
+jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 jest.mock("@/lib/email", () => ({ sendInquiryNotification: jest.fn() }));
+
+/**
+ * Who the cookie says is asking. The route writes with the service-role
+ * client, so this is the only account it may put on a lead; the request body
+ * does not get a say.
+ */
+function signedInAs(id: string | null) {
+  jest.mocked(createClient).mockResolvedValue({
+    auth: { getUser: async () => ({ data: { user: id ? { id } : null } }) },
+  } as unknown as Awaited<ReturnType<typeof createClient>>);
+}
 
 const LISTING = "82714eb1-2371-4a8b-92a9-51b4828fa5b9";
 const LANDLORD = "11111111-1111-1111-1111-111111111111";
@@ -139,6 +152,7 @@ beforeEach(() => {
   // x-forwarded-for and buckets every test together as "unknown".
   process.env.TRUSTED_CLIENT_IP_HEADER = "fly-client-ip";
   jest.mocked(sendInquiryNotification).mockResolvedValue(undefined as never);
+  signedInAs(null);
   jest.spyOn(console, "log").mockImplementation(() => {});
   jest.spyOn(console, "error").mockImplementation(() => {});
 });
@@ -299,8 +313,10 @@ describe("with reveal_contact", () => {
       .mockReturnValue(
         client as unknown as ReturnType<typeof createAdminClient>,
       );
+    // The landlord is known by their session, not by the body saying so.
+    signedInAs(LANDLORD);
 
-    const response = await post({ reveal_contact: true, user_id: LANDLORD });
+    const response = await post({ reveal_contact: true });
     const body = await response.json();
 
     expect(response.status).toBe(400);
@@ -432,5 +448,57 @@ describe("the enquirer's own details", () => {
       .join(" ");
     expect(logged).not.toContain("712345678");
     expect(logged).not.toContain("Wanjiku");
+  });
+});
+
+/**
+ * Who a lead is from, and who it is for.
+ *
+ * This route writes with the service-role client, which is outside row-level
+ * security, so nothing the database does can stop it recording whatever it is
+ * told. Before this was pinned, user_id came straight off the request body:
+ * any caller could post a lead signed with somebody else's account, and that
+ * account would then see it among the inquiries it had supposedly sent.
+ */
+describe("the name on a lead", () => {
+  const VICTIM = "99999999-9999-4999-8999-999999999999";
+  const GUEST = "88888888-8888-4888-8888-888888888888";
+
+  function stubbed() {
+    const stub = adminStub();
+    jest
+      .mocked(createAdminClient)
+      .mockReturnValue(
+        stub.client as unknown as ReturnType<typeof createAdminClient>,
+      );
+    return stub;
+  }
+
+  it("records nobody when the sender is not signed in, whatever the body claims", async () => {
+    const { inserted } = stubbed();
+
+    await post({ user_id: VICTIM });
+
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].user_id).toBeNull();
+  });
+
+  it("records the signed-in account, not the one the body names", async () => {
+    const { inserted } = stubbed();
+    signedInAs(GUEST);
+
+    await post({ user_id: VICTIM });
+
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].user_id).toBe(GUEST);
+  });
+
+  it("addresses the lead to the advertiser, not to the landlord the body names", async () => {
+    const { inserted } = stubbed();
+
+    await post({ landlord_id: VICTIM });
+
+    expect(inserted).toHaveLength(1);
+    expect(inserted[0].landlord_id).toBe(LANDLORD);
   });
 });
