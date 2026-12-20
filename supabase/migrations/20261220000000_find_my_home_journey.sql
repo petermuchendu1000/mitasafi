@@ -17,6 +17,8 @@ BEGIN
       WHERE table_schema='public' AND table_name='search_alerts' AND column_name='browse_filters')
     OR NOT EXISTS (SELECT 1 FROM information_schema.columns
       WHERE table_schema='public' AND table_name='public_contact_submissions' AND column_name='review_outcome')
+    OR NOT EXISTS (SELECT 1 FROM information_schema.tables
+      WHERE table_schema='public' AND table_name='listing_waitlist_delivery')
     OR NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='public' AND p.proname='admin_audit_live_profile')
   THEN
@@ -130,6 +132,191 @@ DROP TRIGGER IF EXISTS listing_inquiries_intent_guard ON public.listing_inquirie
 CREATE TRIGGER listing_inquiries_intent_guard
   BEFORE INSERT ON public.listing_inquiries
   FOR EACH ROW EXECUTE FUNCTION public.enforce_rental_listing_engagement();
+
+-- A waitlist is for an unavailable RENTAL becoming active again. Do not reject
+-- inactive rentals: that is the legitimate waitlist case. Sale interest uses
+-- the private team-lead flow instead, including when an old client posts
+-- directly to the waitlist table.
+CREATE OR REPLACE FUNCTION public.enforce_rental_waitlist_listing()
+RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
+DECLARE
+  v_intent text;
+BEGIN
+  SELECT listing.intent INTO v_intent
+    FROM public.listings listing WHERE listing.id = NEW.listing_id;
+  IF NOT FOUND OR v_intent <> 'rent' THEN
+    RAISE EXCEPTION 'Waitlists are only available for rental properties.'
+      USING ERRCODE = '22023';
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.enforce_rental_waitlist_listing() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS listing_waitlist_intent_guard ON public.listing_waitlist;
+CREATE TRIGGER listing_waitlist_intent_guard
+  BEFORE INSERT OR UPDATE OF listing_id ON public.listing_waitlist
+  FOR EACH ROW EXECUTE FUNCTION public.enforce_rental_waitlist_listing();
+
+CREATE OR REPLACE FUNCTION public.notify_waitlist_on_listing_active()
+RETURNS trigger LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.status = 'active' AND OLD.status IS DISTINCT FROM 'active' AND NEW.intent = 'rent' THEN
+    UPDATE public.listing_waitlist SET last_public_activation_at = transaction_timestamp()
+    WHERE listing_id = NEW.id AND cycle_id IS NOT NULL AND is_active IS TRUE AND email_confirmed_at IS NULL;
+    PERFORM public.enqueue_listing_waitlist_availability(NEW.id, NULL, NEW.title, transaction_timestamp());
+  ELSIF OLD.status = 'active' AND NEW.status IS DISTINCT FROM 'active' THEN
+    UPDATE public.listing_waitlist_delivery AS job
+      SET status = CASE WHEN job.dispatch_unresolved THEN 'review' ELSE 'cancelled' END,
+        due_at = NULL, lease_token = NULL
+    FROM public.listing_waitlist AS entry
+    WHERE entry.listing_id = NEW.id AND entry.id = job.entry_id AND entry.cycle_id = job.cycle_id
+      AND job.kind IN ('available_email', 'available_in_app') AND job.status IN ('queued', 'leased');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.join_listing_waitlist(
+  p_listing_id uuid, p_email text, p_actor_id uuid DEFAULT NULL
+)
+RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path = '' SET lock_timeout = '3s' AS $$
+DECLARE
+  v_email text := nullif(lower(btrim(p_email) COLLATE "C"), '');
+  v_listing public.listings%ROWTYPE;
+  v_entry public.listing_waitlist%ROWTYPE;
+  v_existing boolean;
+  v_proved boolean := false;
+  v_now timestamptz;
+  v_title text;
+BEGIN
+  IF p_listing_id IS NULL OR v_email IS NULL OR char_length(v_email) > 254
+    OR v_email COLLATE "C" !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$'
+    OR v_email ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('status', 'unavailable'); END IF;
+
+  SELECT * INTO v_listing FROM public.listings WHERE id = p_listing_id FOR UPDATE;
+  IF NOT FOUND OR v_listing.intent <> 'rent' OR v_listing.status IS NULL OR v_listing.status NOT IN 
+('active', 'paused', 'rented')
+    OR v_listing.landlord_id = p_actor_id THEN RETURN jsonb_build_object('status', 'unavailable'); END IF;
+  IF v_listing.status = 'active' THEN RETURN jsonb_build_object('status', 'available'); END IF;
+
+  IF p_actor_id IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('mitasafi:listing-waitlist:owner'), hashtext(p_actor_id::text));
+    IF NOT public.rent_notice_actor_active(p_actor_id) THEN
+      RETURN jsonb_build_object('status', 'unavailable');
+    END IF;
+    v_proved := EXISTS (SELECT 1 FROM public.rent_notice_contact(p_actor_id, 'email') AS contact
+      WHERE lower(contact.address COLLATE "C") = v_email);
+  END IF;
+  PERFORM pg_advisory_xact_lock(hashtext('mitasafi:listing-waitlist:recipient'), hashtext(v_email));
+  v_now := clock_timestamp();
+
+  -- A signed-in renter has one active waitlist entry per listing. An older,
+  -- untrusted entry was never allowed to establish the account association.
+  IF p_actor_id IS NOT NULL THEN
+    SELECT * INTO v_entry FROM public.listing_waitlist
+    WHERE listing_id = p_listing_id AND user_id = p_actor_id AND cycle_id IS NOT NULL
+      AND is_active IS TRUE AND notified_at IS NULL AND email IS DISTINCT FROM v_email
+    ORDER BY created_at DESC NULLS LAST, id LIMIT 1;
+    IF FOUND THEN RETURN jsonb_build_object('status',
+      CASE WHEN v_entry.email_confirmed_at IS NULL THEN 'confirmation_needed' ELSE 'waiting' END); END IF;
+  END IF;
+
+  SELECT * INTO v_entry FROM public.listing_waitlist
+  WHERE listing_id = p_listing_id AND email = v_email FOR UPDATE;
+  v_existing := FOUND;
+  IF v_existing AND v_entry.cycle_id IS NOT NULL AND v_entry.is_active IS TRUE
+    AND v_entry.notified_at IS NULL
+    AND NOT EXISTS (SELECT 1 FROM public.listing_waitlist_delivery AS job
+      WHERE job.entry_id = v_entry.id AND job.cycle_id = v_entry.cycle_id
+        AND job.kind = 'available_email' AND job.status IN ('failed', 'review')) THEN
+    -- An account that proved this address can adopt a guest's su
+bscription.
+    -- Nobody else can take ownership or discover the subscription's status.
+    IF p_actor_id IS DISTINCT FROM v_entry.user_id
+      AND NOT (v_proved AND v_entry.user_id IS NULL) THEN
+      RETURN jsonb_build_object('status', 'confirmation_needed');
+    END IF;
+    IF v_proved THEN
+      UPDATE public.listing_waitlist SET email_confirmed_at = coalesce(email_confirmed_at, v_now), user_id = p_actor_id
+      WHERE id = v_entry.id;
+      UPDATE public.listing_waitlist_delivery SET status = 'cancelled', lease_token = NULL, due_at = NULL
+      WHERE entry_id = v_entry.id AND cycle_id = v_entry.cycle_id AND kind = 'confirmation'
+        AND status IN ('queued', 'leased');
+      RETURN jsonb_build_object('status', 'waiting');
+    END IF;
+    IF v_entry.email_confirmed_at IS NOT NULL THEN
+      RETURN jsonb_build_object('status', CASE WHEN p_actor_id IS NULL THEN 'confirmation_needed' ELSE 'waiting' END);
+    END IF;
+  ELSE
+    IF v_existing AND v_entry.cycle_id IS NOT NULL AND v_entry.user_id IS NOT NULL
+      AND p_actor_id IS DISTINCT FROM v_entry.user_id THEN
+      RETURN jsonb_build_object('status', 'confirmation_needed');
+    END IF;
+    IF (p_actor_id IS NOT NULL AND (SELECT count(*) FROM public.listing_waitlist
+      WHERE user_id = p_actor_id AND cycle_id IS NOT NULL AND is_active IS TRUE) >= 20)
+      OR (p_actor_id IS NULL AND (SELECT count(*) FROM public.listing_waitlist
+        WHERE email = v_email AND cycle_id IS NOT NULL AND is_active IS TRUE
+          AND (email_confirmed_at IS NOT NULL OR created_at > v_now - interval '24 hours')) >= 5)
+    THEN RETURN jsonb_build_object('status', 'rate_limited'); END IF;
+
+    INSERT INTO public.listing_waitlist (listing_id, user_id, email, notify_email, notify_sms,
+      is_active, created_at, cycle_id, email_confirmed_at)
+    VALUES (p_listing_id, p_actor_id, v_email, true, false, true, v_now, gen_random_uuid(),
+      CASE WHEN v_proved THEN v_now END)
+    ON CONFLICT (listing_id, email) DO UPDATE SET user_i
+d = excluded.user_id, phone = NULL, name = NULL,
+      notify_email = true, notify_sms = false, is_active = true, created_at = excluded.created_at,
+      notified_at = NULL, cycle_id = excluded.cycle_id, email_confirmed_at = excluded.email_confirmed_at,
+      last_public_activation_at = NULL
+    RETURNING * INTO v_entry;
+    IF v_proved THEN RETURN jsonb_build_object('status', 'waiting'); END IF;
+  END IF;
+
+  IF NOT EXISTS (SELECT 1 FROM public.listing_waitlist
+      WHERE email = v_email AND confirmation_requested_at > v_now - interval '15 minutes')
+    AND NOT EXISTS (SELECT 1 FROM public.listing_waitlist_delivery AS job WHERE job.entry_id = v_entry.id
+      AND job.cycle_id = v_entry.cycle_id AND job.kind = 'confirmation'
+      AND job.status IN ('queued', 'leased', 'sending')) THEN
+    v_title := coalesce(nullif(left(btrim(regexp_replace(v_listing.title, '[[:cntrl:]]', ' ', 'g')), 150), ''), 'This rental');
+    UPDATE public.listing_waitlist SET confirmation_requested_at = v_now WHERE id = v_entry.id;
+    INSERT INTO public.listing_waitlist_delivery (entry_id, cycle_id, kind, listing_title,
+      activation_at, status, due_at, created_at, expires_at)
+    VALUES (v_entry.id, v_entry.cycle_id, 'confirmation', v_title, v_now, 'queued', v_now,
+      v_now, v_now + interval '23 hours');
+  END IF;
+  RETURN jsonb_build_object('status', 'confirmation_needed');
+END;
+$$;
+
+-- If an existing rental is reclassified as a sale, stale waitlist entries must
+-- not fire later. Reclassification back to rent does not reactivate them.
+CREATE OR REPLACE FUNCTION public.deactivate_sale_waitlist()
+RETURNS trigger LANGUAGE plpgsql SECURITY DEFINER SET search_path = '' AS $$
+BEGIN
+  IF NEW.intent = 'sale' AND OLD.intent IS DISTINCT FROM 'sale' THEN
+    UPDATE public.listing_waitlist entry
+    SET is_active = false, notified_at = coalesce(entry.notified_at, now())
+    WHERE entry.listing_id = NEW.id AND entry.is_active = true;
+
+    -- Cancel unsent confirmation/availability work and quarantine anything
+    -- already handed to a provider. Its finish RPC will now report stale
+    -- instead of delivering a rental message for a sale listing.
+    UPDATE public.listing_waitlist_delivery job
+    SET status = CASE WHEN job.status = 'sending' OR job.dispatch_unresolved
+      THEN 'review' ELSE 'cancelled' END,
+      due_at = NULL, lease_token = NULL
+    FROM public.listing_waitlist entry
+    WHERE entry.listing_id = NEW.id AND entry.id = job.entry_id
+      AND job.status IN ('queued','leased','sending');
+  END IF;
+  RETURN NEW;
+END;
+$$;
+REVOKE ALL ON FUNCTION public.deactivate_sale_waitlist() FROM PUBLIC, anon, authenticated, service_role;
+DROP TRIGGER IF EXISTS listings_sale_waitlist_guard ON public.listings;
+CREATE TRIGGER listings_sale_waitlist_guard
+  AFTER UPDATE OF intent ON public.listings
+  FOR EACH ROW EXECUTE FUNCTION public.deactivate_sale_waitlist();
 
 -- Alerts keep their existing verification, locking and delivery behavior.
 ALTER TABLE public.search_alerts

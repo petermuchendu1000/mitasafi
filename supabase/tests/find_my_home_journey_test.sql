@@ -197,6 +197,37 @@ BEGIN
   VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', 'I would like to rent this home');
   checks := checks + 1;
 
+  -- Waitlists remain valid for unavailable rentals, but never for sales. The
+  -- current confirmed-delivery path must enqueue rental work, not the legacy
+  -- direct notification trigger replaced by repository main.
+  BEGIN
+    INSERT INTO public.listing_waitlist (listing_id, user_id, email)
+    VALUES (v_sale, v_applicant, 'sale-waitlist@test.invalid');
+    RAISE EXCEPTION 'A sale listing waitlist entry was accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  SET LOCAL ROLE service_role;
+  v_answer := public.join_listing_waitlist(v_sale, 'sale-rpc@test.invalid', v_applicant);
+  RESET ROLE;
+  IF v_answer->>'status' IS DISTINCT FROM 'unavailable' THEN
+    RAISE EXCEPTION 'The waitlist enrollment RPC accepted a sale listing';
+  END IF;
+  INSERT INTO public.listing_waitlist
+    (listing_id, user_id, email, cycle_id, email_confirmed_at)
+  VALUES (v_paused, v_applicant, 'rental-waitlist@test.invalid',
+    gen_random_uuid(), statement_timestamp());
+  UPDATE public.listings SET status = 'active' WHERE id = v_paused;
+  IF NOT EXISTS (SELECT 1 FROM public.listing_waitlist
+      WHERE listing_id = v_paused AND email = 'rental-waitlist@test.invalid'
+        AND is_active = true AND notified_at IS NULL)
+    OR (SELECT count(*) FROM public.listing_waitlist_delivery job
+      JOIN public.listing_waitlist entry ON entry.id = job.entry_id
+      WHERE entry.listing_id = v_paused
+        AND job.kind IN ('available_email','available_in_app')
+        AND job.status = 'queued') <> 2
+  THEN RAISE EXCEPTION 'Inactive rental waitlist or confirmed activation delivery failed'; END IF;
+  checks := checks + 1;
+
   IF has_table_privilege('anon', 'public.home_journey_leads', 'SELECT')
     OR has_table_privilege('anon', 'public.home_journey_leads', 'INSERT')
     OR has_table_privilege('authenticated', 'public.home_journey_leads', 'SELECT')
