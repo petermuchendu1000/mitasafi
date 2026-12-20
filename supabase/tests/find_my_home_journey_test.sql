@@ -34,6 +34,7 @@ DECLARE
   v_request jsonb;
   v_legacy_digest bytea;
   v_count integer;
+  v_index integer;
   v_email text;
   v_phone text;
 BEGIN
@@ -178,14 +179,14 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
-    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
-    VALUES (v_sale, v_owner, 'Buyer', 'buyer@test.invalid', 'Please contact the team');
+    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, phone, message)
+    VALUES (v_sale, v_owner, 'Buyer', 'buyer@test.invalid', '+254700000998', 'Please contact the team');
     RAISE EXCEPTION 'An inquiry was accepted for a sale listing';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
-    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
-    VALUES (v_paused, v_owner, 'Tenant', 'tenant@test.invalid', 'Please contact me');
+    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, phone, message)
+    VALUES (v_paused, v_owner, 'Tenant', 'tenant@test.invalid', '+254700000998', 'Please contact me');
     RAISE EXCEPTION 'An inquiry was accepted for a paused listing';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
@@ -193,8 +194,8 @@ BEGIN
   -- Positive control: the new guards do not disable legitimate rental leads.
   INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
   VALUES (v_rent, 'Tenant', '+254700000997', 'I would like to rent this home');
-  INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
-  VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', 'I would like to rent this home');
+  INSERT INTO public.inquiries (listing_id, landlord_id, name, email, phone, message)
+  VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', '+254700000997', 'I would like to rent this home');
   checks := checks + 1;
 
   -- Waitlists remain valid for unavailable rentals, but never for sales. The
@@ -305,6 +306,27 @@ BEGIN
     OR (SELECT count(*) FROM public.audit_log WHERE entity_id = v_property_lead
       AND entity_type = 'home_journey_lead' AND action = 'home_journey_lead_updated') <> 1
   THEN RAISE EXCEPTION 'Lead update or its audit event was not recorded exactly once'; END IF;
+  checks := checks + 1;
+
+  -- The daily contact limit applies across different email addresses when the
+  -- phone is shared. Both contact keys are locked before this count in the RPC.
+  SET LOCAL ROLE service_role;
+  FOR v_index IN 1..10 LOOP
+    v_answer := public.submit_home_journey_lead(jsonb_build_object(
+      'lead_type', 'search', 'intent', 'rent', 'name', 'Rate Limit ' || v_index,
+      'email', 'rate-limit-' || v_index || '@test.invalid',
+      'phone', '+254700000995'));
+    IF v_answer->>'status' IS DISTINCT FROM 'created' THEN
+      RAISE EXCEPTION 'A lead within the daily contact limit was rejected';
+    END IF;
+  END LOOP;
+  v_answer := public.submit_home_journey_lead(jsonb_build_object(
+    'lead_type', 'search', 'intent', 'rent', 'name', 'Rate Limit 11',
+    'email', 'rate-limit-11@test.invalid', 'phone', '+254700000995'));
+  RESET ROLE;
+  IF v_answer->>'status' IS DISTINCT FROM 'rate_limited' THEN
+    RAISE EXCEPTION 'The shared-phone daily contact limit was not enforced';
+  END IF;
   checks := checks + 1;
 
   -- Alert enrollment: omitted intent is rent, numeric sale budgets exceed the

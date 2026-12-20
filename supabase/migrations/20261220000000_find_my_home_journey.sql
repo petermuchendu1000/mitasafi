@@ -413,8 +413,17 @@ BEGIN
     RETURN jsonb_build_object('status','invalid');
   END IF;
 
-  PERFORM pg_advisory_xact_lock(hashtext('mitasafi:home-journey:lead'),
-    hashtext(coalesce(v_email, v_phone)));
+  -- Lock both contact keys, always email before phone. Locking only
+  -- coalesce(email, phone) let concurrent submissions that shared a phone but
+  -- used different emails both pass the per-contact count check.
+  IF v_email IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('mitasafi:home-journey:lead'),
+      hashtext('email:' || v_email));
+  END IF;
+  IF v_phone IS NOT NULL THEN
+    PERFORM pg_advisory_xact_lock(hashtext('mitasafi:home-journey:lead'),
+      hashtext('phone:' || v_phone));
+  END IF;
   IF (SELECT count(*) FROM public.home_journey_leads lead
       WHERE lead.created_at > v_now - interval '24 hours'
         AND ((v_email IS NOT NULL AND lead.email = v_email)
