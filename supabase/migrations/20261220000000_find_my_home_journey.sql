@@ -194,8 +194,7 @@ BEGIN
     OR v_email ~ '[[:cntrl:]]' THEN RETURN jsonb_build_object('status', 'unavailable'); END IF;
 
   SELECT * INTO v_listing FROM public.listings WHERE id = p_listing_id FOR UPDATE;
-  IF NOT FOUND OR v_listing.intent <> 'rent' OR v_listing.status IS NULL OR v_listing.status NOT IN 
-('active', 'paused', 'rented')
+  IF NOT FOUND OR v_listing.intent <> 'rent' OR v_listing.status IS NULL OR v_listing.status NOT IN ('active', 'paused', 'rented')
     OR v_listing.landlord_id = p_actor_id THEN RETURN jsonb_build_object('status', 'unavailable'); END IF;
   IF v_listing.status = 'active' THEN RETURN jsonb_build_object('status', 'available'); END IF;
 
@@ -229,8 +228,7 @@ BEGIN
     AND NOT EXISTS (SELECT 1 FROM public.listing_waitlist_delivery AS job
       WHERE job.entry_id = v_entry.id AND job.cycle_id = v_entry.cycle_id
         AND job.kind = 'available_email' AND job.status IN ('failed', 'review')) THEN
-    -- An account that proved this address can adopt a guest's su
-bscription.
+    -- An account that proved this address can adopt a guest's subscription.
     -- Nobody else can take ownership or discover the subscription's status.
     IF p_actor_id IS DISTINCT FROM v_entry.user_id
       AND NOT (v_proved AND v_entry.user_id IS NULL) THEN
@@ -263,8 +261,7 @@ bscription.
       is_active, created_at, cycle_id, email_confirmed_at)
     VALUES (p_listing_id, p_actor_id, v_email, true, false, true, v_now, gen_random_uuid(),
       CASE WHEN v_proved THEN v_now END)
-    ON CONFLICT (listing_id, email) DO UPDATE SET user_i
-d = excluded.user_id, phone = NULL, name = NULL,
+    ON CONFLICT (listing_id, email) DO UPDATE SET user_id = excluded.user_id, phone = NULL, name = NULL,
       notify_email = true, notify_sms = false, is_active = true, created_at = excluded.created_at,
       notified_at = NULL, cycle_id = excluded.cycle_id, email_confirmed_at = excluded.email_confirmed_at,
       last_public_activation_at = NULL
