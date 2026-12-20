@@ -1,0 +1,354 @@
+-- =============================================================================
+-- Find My Home: sale/rent invariants, private leads and intent-aware alerts
+-- =============================================================================
+-- Fixtures live inside this DO block. The closing RAISE rolls them back after
+-- reporting the verdict to scripts/ci/run-sql-suites.mjs.
+-- =============================================================================
+
+DO $FMH$
+DECLARE
+  checks integer := 0;
+  v_owner uuid := gen_random_uuid();
+  v_applicant uuid := gen_random_uuid();
+  v_admin uuid := gen_random_uuid();
+  v_stranger uuid := gen_random_uuid();
+  v_owner_email text := 'fmh-owner-' || gen_random_uuid()::text || '@test.invalid';
+  v_admin_email text := 'fmh-admin-' || gen_random_uuid()::text || '@test.invalid';
+  v_stranger_email text := 'fmh-stranger-' || gen_random_uuid()::text || '@test.invalid';
+  v_applicant_email text := 'fmh-applicant-' || gen_random_uuid()::text || '@test.invalid';
+  v_owner_phone text := '+254799001001';
+  v_rent uuid := gen_random_uuid();
+  v_sale uuid := gen_random_uuid();
+  v_large_sale uuid := gen_random_uuid();
+  v_land uuid := gen_random_uuid();
+  v_commercial_land uuid := gen_random_uuid();
+  v_archived uuid := gen_random_uuid();
+  v_paused uuid := gen_random_uuid();
+  v_rent_alert uuid;
+  v_weekly_rent_alert uuid;
+  v_sale_alert uuid;
+  v_large_alert uuid;
+  v_lead uuid;
+  v_property_lead uuid;
+  v_answer jsonb;
+  v_request jsonb;
+  v_legacy_digest bytea;
+  v_count integer;
+  v_email text;
+  v_phone text;
+BEGIN
+  -- The CI auth schema does not provision Supabase's managed confirmation
+  -- columns. Alert enrollment uses them as proof of contact ownership.
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS email_confirmed_at timestamptz;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone_confirmed_at timestamptz;
+  ALTER TABLE auth.users ADD COLUMN IF NOT EXISTS phone text;
+
+  INSERT INTO auth.users (id, email, phone, email_confirmed_at, phone_confirmed_at) VALUES
+    (v_owner, v_owner_email, v_owner_phone, statement_timestamp(), statement_timestamp()),
+    (v_applicant, v_applicant_email, NULL, statement_timestamp(), NULL),
+    (v_admin, v_admin_email, NULL, statement_timestamp(), NULL),
+    (v_stranger, v_stranger_email, NULL, statement_timestamp(), NULL);
+  INSERT INTO public.profiles (id, email, phone, full_name) VALUES
+    (v_owner, v_owner_email, v_owner_phone, 'Journey Owner'),
+    (v_applicant, v_applicant_email, NULL, 'Journey Applicant'),
+    (v_admin, v_admin_email, NULL, 'Journey Admin'),
+    (v_stranger, v_stranger_email, NULL, 'Journey Stranger');
+  INSERT INTO public.user_roles (user_id, role, is_active, is_verified)
+  VALUES (v_admin, 'admin', true, true);
+
+  INSERT INTO public.listings
+    (id, landlord_id, title, description, property_type, address, area, city,
+     rent_amount, currency, status, published_at)
+  VALUES
+    (v_rent, v_owner, 'Legacy rental', 'Existing rental behavior', 'apartment',
+     '1 Test Road', 'Kilimani', 'Nairobi', 50000, 'KES', 'active', statement_timestamp()),
+    (v_paused, v_owner, 'Paused rental', 'Closed rental behavior', 'apartment',
+     '2 Test Road', 'Kilimani', 'Nairobi', 45000, 'KES', 'paused', statement_timestamp());
+
+  INSERT INTO public.listings
+    (id, landlord_id, title, description, property_type, address, area, city,
+     intent, rent_amount, sale_price, deposit_months, deposit_amount, service_charge,
+     rent_negotiable, payment_methods, rent_includes, currency, status, published_at)
+  VALUES
+    (v_sale, v_owner, 'Family house for sale', 'Sale pricing behavior', 'house',
+     '3 Test Road', 'Kilimani', 'Nairobi', 'sale', 999, 50000, 3, 10000, 500,
+     true, ARRAY['mpesa'], ARRAY['water'], 'KES', 'active', statement_timestamp()),
+    (v_large_sale, v_owner, 'Large budget home', 'Numeric sale pricing', 'house',
+     '4 Test Road', 'Nakuru', 'Nakuru', 'sale', 0, 10000000000,
+     NULL, NULL, NULL, false, '{}', '{}', 'KES', 'active', statement_timestamp()),
+    (v_archived, v_owner, 'Archived sale', 'Archived sales stay private', 'house',
+     '5 Test Road', 'Kilimani', 'Nairobi', 'sale', 0, 75000,
+     NULL, NULL, NULL, false, '{}', '{}', 'KES', 'archived', statement_timestamp());
+
+  -- Existing rows and omitted intent remain rentals; sale writes derive all
+  -- legacy rental pricing fields instead of trusting the client.
+  IF NOT EXISTS (SELECT 1 FROM public.listings WHERE id = v_rent
+      AND intent = 'rent' AND rent_amount = 50000 AND sale_price IS NULL)
+    OR NOT EXISTS (SELECT 1 FROM public.listings WHERE id = v_sale
+      AND intent = 'sale' AND rent_amount = 0 AND sale_price = 50000
+      AND deposit_months IS NULL AND deposit_amount IS NULL AND service_charge IS NULL
+      AND rent_negotiable IS FALSE AND payment_methods = '{}'::text[]
+      AND rent_includes = '{}'::text[])
+    OR NOT EXISTS (SELECT 1 FROM public.listings WHERE id = v_large_sale
+      AND sale_price = 10000000000 AND rent_amount = 0)
+  THEN RAISE EXCEPTION 'Legacy rent defaults or sale price derivation failed'; END IF;
+  checks := checks + 1;
+
+  BEGIN
+    INSERT INTO public.listings
+      (landlord_id, title, description, property_type, address, area,
+       intent, rent_amount, sale_price, status)
+    VALUES (v_owner, 'Missing sale price', 'Must not publish', 'house', '6 Test Road',
+      'Kilimani', 'sale', 0, NULL, 'active');
+    RAISE EXCEPTION 'An active sale without a positive price was accepted';
+  EXCEPTION WHEN invalid_parameter_value OR check_violation THEN NULL;
+  END;
+  checks := checks + 1;
+
+  INSERT INTO public.listings
+    (id, landlord_id, title, description, property_type, listing_category,
+     address, area, intent, rent_amount, sale_price, bedrooms, bathrooms,
+     floor_level, total_floors, year_built, furnishing, parking, parking_spaces, status)
+  VALUES
+    (v_land, v_owner, 'Residential plot', 'NULL category remains residential', 'land', NULL,
+     '7 Test Road', 'Naivasha', 'sale', 999, 2500000, 4, 3,
+     '8', 12, 1999, 'fully_furnished', 'garage', 4, 'active'),
+    (v_commercial_land, v_owner, 'Commercial plot', 'Commercial land keeps rental support', 'land', 'commercial',
+     '8 Test Road', 'Naivasha', 'rent', 5000, NULL, 1, 1,
+     NULL, NULL, NULL, 'unfurnished', 'none', 0, 'active');
+
+  IF NOT EXISTS (SELECT 1 FROM public.listings WHERE id = v_land
+      AND intent = 'sale' AND rent_amount = 0 AND bedrooms = 0 AND bathrooms = 0
+      AND floor_level IS NULL AND total_floors IS NULL AND year_built IS NULL
+      AND furnishing = 'unfurnished' AND parking = 'none' AND parking_spaces = 0)
+    OR NOT EXISTS (SELECT 1 FROM public.listings WHERE id = v_commercial_land
+      AND intent = 'rent' AND rent_amount = 5000 AND sale_price IS NULL)
+  THEN RAISE EXCEPTION 'Residential land normalization or commercial land compatibility failed'; END IF;
+  checks := checks + 1;
+
+  BEGIN
+    INSERT INTO public.listings
+      (landlord_id, title, description, property_type, listing_category,
+       address, area, intent, rent_amount, status)
+    VALUES (v_owner, 'Invalid rental plot', 'Residential land is sale only', 'land', 'residential',
+      '9 Test Road', 'Naivasha', 'rent', 1000, 'draft');
+    RAISE EXCEPTION 'Residential rental land was accepted';
+  EXCEPTION WHEN check_violation THEN NULL;
+  END;
+  checks := checks + 1;
+
+  -- The public view exposes sale pricing for visible rows but never leaks an
+  -- archived row. The canonical table projection remains readable to search.
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  SET LOCAL ROLE anon;
+  SELECT count(*) INTO v_count FROM public.listings_public
+  WHERE id IN (v_sale, v_archived);
+  IF v_count <> 1
+    OR NOT EXISTS (SELECT 1 FROM public.listings_public WHERE id = v_sale
+      AND intent = 'sale' AND sale_price = 50000)
+    OR EXISTS (SELECT 1 FROM public.listings_public WHERE id = v_archived)
+  THEN RAISE EXCEPTION 'Sale visibility or archived privacy failed'; END IF;
+  EXECUTE 'SELECT count(*) FROM (SELECT id, intent, sale_price, rent_amount FROM public.listings) projection'
+    INTO v_count;
+  RESET ROLE;
+  checks := checks + 1;
+
+  -- A real applicant cannot open a rental application on a sale row. Both
+  -- legacy inquiry tables reject sale and inactive rows at the database edge.
+  PERFORM set_config('request.jwt.claim.sub', v_applicant::text, true);
+  SET LOCAL ROLE authenticated;
+  BEGIN
+    INSERT INTO public.rental_applications (listing_id, full_name, phone)
+    VALUES (v_sale, 'Journey Applicant', '+254700000999');
+    RAISE EXCEPTION 'A rental application was accepted for a sale listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  RESET ROLE;
+
+  BEGIN
+    INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
+    VALUES (v_sale, 'Buyer', '+254700000998', 'Please contact the team');
+    RAISE EXCEPTION 'A legacy listing inquiry was accepted for a sale listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
+    VALUES (v_paused, 'Tenant', '+254700000998', 'Please contact me');
+    RAISE EXCEPTION 'A legacy listing inquiry was accepted for a paused listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
+    VALUES (v_sale, v_owner, 'Buyer', 'buyer@test.invalid', 'Please contact the team');
+    RAISE EXCEPTION 'An inquiry was accepted for a sale listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
+    VALUES (v_paused, v_owner, 'Tenant', 'tenant@test.invalid', 'Please contact me');
+    RAISE EXCEPTION 'An inquiry was accepted for a paused listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+
+  -- Positive control: the new guards do not disable legitimate rental leads.
+  INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
+  VALUES (v_rent, 'Tenant', '+254700000997', 'I would like to rent this home');
+  INSERT INTO public.inquiries (listing_id, landlord_id, name, email, message)
+  VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', 'I would like to rent this home');
+  checks := checks + 1;
+
+  IF has_table_privilege('anon', 'public.home_journey_leads', 'SELECT')
+    OR has_table_privilege('anon', 'public.home_journey_leads', 'INSERT')
+    OR has_table_privilege('authenticated', 'public.home_journey_leads', 'SELECT')
+    OR has_table_privilege('authenticated', 'public.home_journey_leads', 'INSERT')
+    OR has_table_privilege('authenticated', 'public.home_journey_leads', 'UPDATE')
+    OR has_table_privilege('service_role', 'public.home_journey_leads', 'SELECT')
+    OR has_table_privilege('service_role', 'public.home_journey_leads', 'INSERT')
+    OR has_table_privilege('service_role', 'public.home_journey_leads', 'UPDATE')
+    OR has_function_privilege('anon', 'public.submit_home_journey_lead(jsonb)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.submit_home_journey_lead(jsonb)', 'EXECUTE')
+    OR has_function_privilege('anon', 'public.list_home_journey_leads(uuid,text,integer,timestamptz,uuid)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.get_home_journey_lead(uuid,uuid)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.submit_home_journey_lead(jsonb)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.list_home_journey_leads(uuid,text,integer,timestamptz,uuid)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.get_home_journey_lead(uuid,uuid)', 'EXECUTE')
+    OR NOT has_function_privilege('service_role', 'public.update_home_journey_lead(uuid,uuid,text,text,text)', 'EXECUTE')
+  THEN RAISE EXCEPTION 'Home journey lead table or RPC privileges are unsafe'; END IF;
+  checks := checks + 1;
+
+  SET LOCAL ROLE service_role;
+  v_answer := public.submit_home_journey_lead(jsonb_build_object(
+    'lead_type', 'search', 'intent', 'rent', 'name', 'Rental Seeker',
+    'email', 'rental-seeker@test.invalid',
+    'criteria', jsonb_build_object('intent', 'rent', 'location', 'nairobi', 'timeline', 'asap')));
+  v_lead := (v_answer->>'id')::uuid;
+  v_answer := public.submit_home_journey_lead(jsonb_build_object(
+    'lead_type', 'property', 'intent', 'sale', 'listing_id', v_sale,
+    'name', 'House Buyer', 'phone', '+254700000996',
+    'criteria', jsonb_build_object('intent', 'sale', 'location', 'nairobi')));
+  v_property_lead := (v_answer->>'id')::uuid;
+  IF v_lead IS NULL OR v_property_lead IS NULL
+    OR public.submit_home_journey_lead('{"lead_type":"property","intent":"sale","listing_id":"not-a-uuid","name":"Bad UUID","email":"bad@test.invalid"}'::jsonb)->>'status' IS DISTINCT FROM 'invalid'
+    OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'property', 'intent', 'rent',
+      'listing_id', v_sale, 'name', 'Wrong Intent', 'email', 'wrong@test.invalid'))->>'status' IS DISTINCT FROM 'invalid'
+    OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'property', 'intent', 'sale',
+      'listing_id', v_archived, 'name', 'Archived Buyer', 'email', 'archived@test.invalid'))->>'status' IS DISTINCT FROM 'unavailable'
+  THEN RAISE EXCEPTION 'Lead submission validation or creation failed'; END IF;
+  RESET ROLE;
+
+  IF NOT EXISTS (SELECT 1 FROM public.home_journey_leads WHERE id = v_lead
+      AND lead_type = 'search' AND intent = 'rent' AND listing_id IS NULL)
+    OR NOT EXISTS (SELECT 1 FROM public.home_journey_leads WHERE id = v_property_lead
+      AND lead_type = 'property' AND intent = 'sale' AND listing_id = v_sale
+      AND phone = '+254700000996')
+  THEN RAISE EXCEPTION 'Submitted lead data was not preserved correctly'; END IF;
+  checks := checks + 1;
+
+  SET LOCAL ROLE service_role;
+  BEGIN
+    PERFORM 1 FROM public.list_home_journey_leads(v_stranger, 'all');
+    RAISE EXCEPTION 'A non-admin listed private home journey leads';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM 1 FROM public.get_home_journey_lead(v_stranger, v_property_lead);
+    RAISE EXCEPTION 'A non-admin read a private home journey lead';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  BEGIN
+    PERFORM public.update_home_journey_lead(v_stranger, v_property_lead, 'new', 'closed', NULL);
+    RAISE EXCEPTION 'A non-admin updated a private home journey lead';
+  EXCEPTION WHEN insufficient_privilege THEN NULL;
+  END;
+  SELECT count(*) INTO v_count FROM public.list_home_journey_leads(v_admin, 'all');
+  SELECT email, phone INTO v_email, v_phone FROM public.get_home_journey_lead(v_admin, v_property_lead);
+  IF v_count < 2 OR v_email IS NOT NULL OR v_phone IS DISTINCT FROM '+254700000996'
+    OR public.update_home_journey_lead(v_admin, v_property_lead, 'new', 'in_progress', 'Call the buyer')->>'status' IS DISTINCT FROM 'saved'
+    OR public.update_home_journey_lead(v_admin, v_property_lead, 'new', 'closed', NULL)->>'status' IS DISTINCT FROM 'changed'
+    OR public.update_home_journey_lead(v_admin, v_property_lead, 'in_progress', 'in_progress', 'Call the buyer')->>'status' IS DISTINCT FROM 'unchanged'
+  THEN RAISE EXCEPTION 'Admin lead queue, detail projection or optimistic update failed'; END IF;
+  RESET ROLE;
+
+  IF NOT EXISTS (SELECT 1 FROM public.home_journey_leads WHERE id = v_property_lead
+      AND status = 'in_progress' AND admin_notes = 'Call the buyer')
+    OR (SELECT count(*) FROM public.audit_log WHERE entity_id = v_property_lead
+      AND entity_type = 'home_journey_lead' AND action = 'home_journey_lead_updated') <> 1
+  THEN RAISE EXCEPTION 'Lead update or its audit event was not recorded exactly once'; END IF;
+  checks := checks + 1;
+
+  -- Alert enrollment: omitted intent is rent, numeric sale budgets exceed the
+  -- old integer range, and a sale request can never consume a legacy rent digest.
+  v_request := jsonb_build_object('email', v_owner_email, 'notify_email', true,
+    'frequency', 'daily', 'price_min', 40000, 'price_max', 60000, 'source', 'manual');
+  SET LOCAL ROLE service_role;
+  v_answer := public.create_search_alert(v_request, v_owner);
+  v_rent_alert := (v_answer->>'id')::uuid;
+  IF v_answer->>'status' IS DISTINCT FROM 'created' OR v_rent_alert IS NULL
+    OR NOT EXISTS (SELECT 1 FROM public.search_alerts WHERE id = v_rent_alert AND intent = 'rent')
+  THEN RAISE EXCEPTION 'Legacy alert enrollment did not default to rent'; END IF;
+  RESET ROLE;
+  checks := checks + 1;
+
+  SELECT sha256(convert_to(jsonb_build_array(
+    alert.user_id, alert.email, alert.phone, alert.notify_email, alert.notify_sms,
+    alert.frequency, alert.name, alert.areas, alert.property_types,
+    alert.bedrooms_min, alert.bedrooms_max, alert.price_min::integer, alert.price_max::integer,
+    alert.verified_only, alert.available_now, alert.source, alert.source_listing_id,
+    alert.search_query, alert.has_tour, alert.browse_filters)::text, 'UTF8'))
+  INTO v_legacy_digest FROM public.search_alerts alert WHERE alert.id = v_rent_alert;
+  UPDATE public.search_alerts SET enrollment_digest = v_legacy_digest WHERE id = v_rent_alert;
+  SET LOCAL ROLE service_role;
+  v_answer := public.create_search_alert(v_request, v_owner);
+  IF v_answer->>'status' IS DISTINCT FROM 'duplicate'
+    OR v_answer->>'id' IS DISTINCT FROM v_rent_alert::text
+    OR NOT EXISTS (SELECT 1 FROM public.search_alerts WHERE id = v_rent_alert
+      AND enrollment_digest IS DISTINCT FROM v_legacy_digest)
+  THEN RAISE EXCEPTION 'A legacy rental digest was not deduplicated and upgraded'; END IF;
+  RESET ROLE;
+  checks := checks + 1;
+
+  v_request := v_request || jsonb_build_object('frequency', 'weekly');
+  SET LOCAL ROLE service_role;
+  v_answer := public.create_search_alert(v_request, v_owner);
+  v_weekly_rent_alert := (v_answer->>'id')::uuid;
+  RESET ROLE;
+  SELECT sha256(convert_to(jsonb_build_array(
+    alert.user_id, alert.email, alert.phone, alert.notify_email, alert.notify_sms,
+    alert.frequency, alert.name, alert.areas, alert.property_types,
+    alert.bedrooms_min, alert.bedrooms_max, alert.price_min::integer, alert.price_max::integer,
+    alert.verified_only, alert.available_now, alert.source, alert.source_listing_id,
+    alert.search_query, alert.has_tour, alert.browse_filters)::text, 'UTF8'))
+  INTO v_legacy_digest FROM public.search_alerts alert WHERE alert.id = v_weekly_rent_alert;
+  UPDATE public.search_alerts SET enrollment_digest = v_legacy_digest WHERE id = v_weekly_rent_alert;
+  SET LOCAL ROLE service_role;
+  v_answer := public.create_search_alert(v_request || '{"intent":"sale"}'::jsonb, v_owner);
+  v_sale_alert := (v_answer->>'id')::uuid;
+  IF v_answer->>'status' IS DISTINCT FROM 'created' OR v_sale_alert IS NULL
+    OR v_sale_alert = v_weekly_rent_alert
+    OR NOT EXISTS (SELECT 1 FROM public.search_alerts WHERE id = v_sale_alert AND intent = 'sale')
+  THEN RAISE EXCEPTION 'A sale alert consumed a legacy rental identity'; END IF;
+
+  v_answer := public.create_search_alert(v_request || jsonb_build_object(
+    'intent', 'sale', 'source', 'find_my_home',
+    'price_min', 8000000000, 'price_max', 12000000000), v_owner);
+  v_large_alert := (v_answer->>'id')::uuid;
+  IF v_answer->>'status' IS DISTINCT FROM 'created' OR v_large_alert IS NULL
+    OR NOT EXISTS (SELECT 1 FROM public.search_alerts WHERE id = v_large_alert
+      AND intent = 'sale' AND price_min = 8000000000 AND price_max = 12000000000)
+  THEN RAISE EXCEPTION 'A large numeric sale alert budget was truncated or rejected'; END IF;
+  RESET ROLE;
+  checks := checks + 1;
+
+  -- Matching selects both the intent and its price column. The large sale match
+  -- proves that the database path does not reintroduce an integer cast.
+  IF NOT EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_rent) WHERE alert_id = v_rent_alert)
+    OR EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_rent) WHERE alert_id = v_sale_alert)
+    OR NOT EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_sale) WHERE alert_id = v_sale_alert)
+    OR EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_sale) WHERE alert_id IN (v_rent_alert, v_weekly_rent_alert))
+    OR NOT EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_large_sale) WHERE alert_id = v_large_alert)
+  THEN RAISE EXCEPTION 'Alert matching leaked intent or used the wrong price column'; END IF;
+  checks := checks + 1;
+
+  RAISE EXCEPTION 'FIND_MY_HOME_RESULT pass=% fail=0', checks;
+END;
+$FMH$;

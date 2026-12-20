@@ -28,7 +28,7 @@ DECLARE
   owner_read_columns constant text[] := ARRAY[
     'areas', 'available_now', 'bedrooms_max', 'bedrooms_min', 'browse_filters',
     'created_at', 'email', 'email_confirmed_at', 'email_delivery_needs_review',
-    'frequency', 'has_tour', 'id', 'is_active', 'last_email_sent_at',
+    'frequency', 'has_tour', 'id', 'intent', 'is_active', 'last_email_sent_at',
     'last_sent_at', 'last_sms_sent_at', 'matches_count', 'name', 'notify_email',
     'notify_sms', 'phone', 'price_max', 'price_min', 'property_types',
     'search_query', 'sms_confirmed_at', 'sms_delivery_needs_review', 'source',
