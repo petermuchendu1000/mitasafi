@@ -103,3 +103,10 @@ test.each([
   expect(response.status).toBe(status);
   expect(await response.json()).not.toHaveProperty("reference");
 });
+
+test("aligns the contact rate-limit retry header with the database's 24-hour window", async () => {
+  outcome({ status: "rate_limited" });
+  const response = await post(searchLead);
+  expect(response.status).toBe(429);
+  expect(response.headers.get("Retry-After")).toBe("86400");
+});

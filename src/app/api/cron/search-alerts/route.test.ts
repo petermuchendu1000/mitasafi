@@ -121,11 +121,20 @@ function formRequest(search: string, bearer = "fixture-cron") {
   );
 }
 
+type ListingFixture = Omit<typeof listing, "intent"> & {
+  intent: "rent" | "sale";
+};
+
 function database({
   alerts = [alert],
   listings = [listing],
   batch = deliveries,
   rejectBeginId = "",
+}: {
+  alerts?: (typeof alert)[];
+  listings?: ListingFixture[];
+  batch?: typeof deliveries;
+  rejectBeginId?: string;
 } = {}) {
   const alertsQuery = query(alerts);
   const listingsQuery = query(listings);

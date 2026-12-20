@@ -85,7 +85,7 @@ export async function POST(request: Request) {
         return reply(
           { error: "Too many requests for this contact. Try again tomorrow." },
           429,
-          { "Retry-After": "900" },
+          { "Retry-After": "86400" },
         );
       case "unavailable":
         return reply(

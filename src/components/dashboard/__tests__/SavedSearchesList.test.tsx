@@ -8,6 +8,7 @@ jest.mock("next/navigation", () => ({ useRouter: () => ({ refresh }) }));
 
 const alert: SavedSearch = {
   id: "05b10785-56ee-4624-9ca9-a0f16a285b4a",
+  intent: "rent",
   name: "Studio near Juja",
   areas: ["Juja"],
   property_types: ["bedsitter"],
@@ -72,6 +73,40 @@ it("shows paused alerts, one actual send timestamp and browse filters for a Stud
     tour: "true",
     q: "near campus",
   });
+});
+
+it("keeps sale alerts intent-isolated and uses sale pricing without rental wording", () => {
+  render(
+    <SavedSearchesList
+      searches={[{
+        ...alert,
+        intent: "sale",
+        name: null,
+        property_types: ["house"],
+        bedrooms_min: null,
+        bedrooms_max: null,
+        price_min: 8_000_000,
+        price_max: 12_000_000,
+        browse_filters: null,
+        search_query: null,
+        has_tour: false,
+      }]}
+      smsAvailable={false}
+    />,
+  );
+
+  expect(
+    screen.getByRole("heading", { name: "Homes for sale in Juja" }),
+  ).toBeVisible();
+  expect(screen.getByText(/KES 8,000,000/)).not.toHaveTextContent("/ mo");
+  const link = screen.getByRole("link", { name: "View sale results" });
+  const query = new URL(
+    link.getAttribute("href")!,
+    "https://example.invalid",
+  ).searchParams;
+  expect(query.get("intent")).toBe("sale");
+  expect(query.get("minPrice")).toBe("8000000");
+  expect(query.get("maxPrice")).toBe("12000000");
 });
 
 it("changes visible status only after PATCH is acknowledged", async () => {

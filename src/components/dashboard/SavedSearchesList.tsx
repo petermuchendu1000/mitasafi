@@ -37,6 +37,7 @@ function cleanList(values: string[] | null) {
 
 function browseHref(search: SavedSearch) {
   const params = new URLSearchParams();
+  if (search.intent === "sale") params.set("intent", "sale");
   const areas = cleanList(search.areas);
   if (search.browse_filters) {
     const { area, location, currency, residential } = search.browse_filters;
@@ -95,10 +96,13 @@ function criteriaLabels(search: SavedSearch) {
     );
   } else if (minBed !== null) labels.push(`${minBed}+ beds`);
   else if (maxBed !== null) labels.push(`Up to ${maxBed} beds`);
+  const priceSuffix = search.intent === "sale" ? "" : " / mo";
   if (minPrice !== null && maxPrice !== null)
-    labels.push(`${price(minPrice)}–${price(maxPrice)} / mo`);
-  else if (minPrice !== null) labels.push(`From ${price(minPrice)} / mo`);
-  else if (maxPrice !== null) labels.push(`Up to ${price(maxPrice)} / mo`);
+    labels.push(`${price(minPrice)}–${price(maxPrice)}${priceSuffix}`);
+  else if (minPrice !== null)
+    labels.push(`From ${price(minPrice)}${priceSuffix}`);
+  else if (maxPrice !== null)
+    labels.push(`Up to ${price(maxPrice)}${priceSuffix}`);
   if (search.verified_only) labels.push("Verified only");
   if (search.available_now) labels.push("Available now");
   if (search.has_tour) labels.push("Video tour");
@@ -139,10 +143,10 @@ export function SavedSearchesList({
             No saved searches yet
           </h2>
           <p className="text-sm leading-relaxed text-gray-600">
-            Browse rentals and choose Get alerts on a search you want to follow.
+            Browse homes and choose Get alerts on a search you want to follow.
           </p>
-          <Link href="/properties" className={action}>
-            Browse rentals <ArrowUpRight size={16} aria-hidden="true" />
+          <Link href="/find-my-home" className={action}>
+            Find a home <ArrowUpRight size={16} aria-hidden="true" />
           </Link>
         </div>
       ) : (
@@ -209,7 +213,13 @@ function SearchCard({
   const sent = search.last_sent_at ? new Date(search.last_sent_at) : null;
   const name =
     search.name?.trim() ||
-    (places.length === 1 ? `Rentals in ${places[0]}` : "Rental alert");
+    (search.intent === "sale"
+      ? places.length === 1
+        ? `Homes for sale in ${places[0]}`
+        : "Property sale alert"
+      : places.length === 1
+        ? `Rentals in ${places[0]}`
+        : "Rental alert");
 
   async function act(operation: "toggle" | "delete" | "resend") {
     if (activeRequest.current) return;
@@ -345,7 +355,8 @@ function SearchCard({
       </div>
       <div className="flex flex-wrap items-center gap-1 border-t border-gray-100 pt-2">
         <Link href={browseHref(search)} className={`${action} text-brand-700`}>
-          View rentals <ArrowUpRight size={15} aria-hidden="true" />
+          {search.intent === "sale" ? "View sale results" : "View rentals"}{" "}
+          <ArrowUpRight size={15} aria-hidden="true" />
         </Link>
         <button
           type="button"
