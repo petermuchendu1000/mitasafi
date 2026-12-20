@@ -29,6 +29,7 @@ import type { BrowseAlertFilters } from "@/lib/search-alerts/view";
 /** Criteria as the browse UI builds them. Every field is optional. */
 
 export interface SearchCriteria {
+  intent?: "rent" | "sale";
   browseFilters?: BrowseAlertFilters;
   areas?: string[];
   propertyTypes?: string[];
