@@ -12,8 +12,8 @@ const validSale = {
   propertyType: "house",
   location: "nairobi",
   area: "Kilimani",
-  priceMin: 8_000_000,
-  priceMax: 12_000_000,
+  priceMin: 8_000_000_000,
+  priceMax: 12_000_000_000,
   bedroomsMin: 3,
   bedroomsMax: 4,
   timeline: "1-3-months" as const,
@@ -22,6 +22,8 @@ const validSale = {
 describe("find my home criteria", () => {
   it("round-trips a sale search without losing its intent or large budget", () => {
     const params = homeJourneySearchParams(validSale);
+    expect(params.get("currency")).toBe("KES");
+    expect(params.get("residential")).toBe("1");
     const parsed = parseHomeJourneySearchParams(params);
     expect(parsed.success).toBe(true);
     if (parsed.success) expect(parsed.data).toEqual(validSale);
@@ -35,7 +37,7 @@ describe("find my home criteria", () => {
 
   it("projects intent into alert identity", () => {
     expect(homeJourneyAlertCriteria(validSale).intent).toBe("sale");
-    expect(homeJourneyAlertCriteria(validSale).priceMax).toBe(12_000_000);
+    expect(homeJourneyAlertCriteria(validSale).priceMax).toBe(12_000_000_000);
   });
 
   it("does not treat an empty initial location as a valid final search", () => {

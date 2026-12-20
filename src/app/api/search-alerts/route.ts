@@ -35,11 +35,12 @@ const emailAddress = z
   .max(254)
   .email()
   .transform((value) => value.toLowerCase());
-const optionalPrice = z.number().int().min(0).max(2_147_483_647).nullish();
+const optionalPrice = z.number().int().min(0).max(999_999_999_999).nullish();
 const optionalBedrooms = z.number().int().min(0).max(100).nullish();
 const criterion = z.string().trim().min(1).max(100);
 const alertRequest = z
   .object({
+    intent: z.enum(["rent", "sale"]).default("rent"),
     name: z.string().trim().max(120).nullish(),
     email: z.union([emailAddress, z.literal("")]).nullish(),
     phone: z.string().trim().max(32).nullish(),
@@ -71,7 +72,13 @@ const alertRequest = z
       .strict()
       .nullish(),
     source: z
-      .enum(["manual", "no_results", "unavailable_listing", "similar_search"])
+      .enum([
+        "manual",
+        "no_results",
+        "unavailable_listing",
+        "similar_search",
+        "find_my_home",
+      ])
       .optional(),
     source_listing_id: uuid.nullish(),
   })
@@ -197,6 +204,7 @@ export async function POST(request: Request) {
       .rpc("create_search_alert", {
         ...(actor && { p_actor_id: actor }),
         p_alert: {
+          intent: value.intent,
           email,
           phone,
           name: value.name || null,

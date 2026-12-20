@@ -3258,6 +3258,8 @@ export type Database = {
           hide_exact_address: boolean | null;
           id: string;
           inquiries_count: number | null;
+          intent: string;
+          sale_price: number | null;
           is_verified: boolean | null;
           kitchen_area_sqm: number | null;
           landlord_id: string;
@@ -3365,6 +3367,8 @@ export type Database = {
           hide_exact_address?: boolean | null;
           id?: string;
           inquiries_count?: number | null;
+          intent?: string;
+          sale_price?: number | null;
           is_verified?: boolean | null;
           kitchen_area_sqm?: number | null;
           landlord_id: string;
@@ -3470,6 +3474,8 @@ export type Database = {
           hide_exact_address?: boolean | null;
           id?: string;
           inquiries_count?: number | null;
+          intent?: string;
+          sale_price?: number | null;
           is_verified?: boolean | null;
           kitchen_area_sqm?: number | null;
           landlord_id?: string;
@@ -6001,6 +6007,7 @@ export type Database = {
           email: string | null;
           frequency: string | null;
           id: string;
+          intent: string;
           is_active: boolean | null;
           email_confirmed_at: string | null;
           sms_confirmed_at: string | null;
@@ -6040,6 +6047,7 @@ export type Database = {
           email?: string | null;
           frequency?: string | null;
           id?: string;
+          intent?: string;
           is_active?: boolean | null;
           email_confirmed_at?: string | null;
           sms_confirmed_at?: string | null;
@@ -6079,6 +6087,7 @@ export type Database = {
           email?: string | null;
           frequency?: string | null;
           id?: string;
+          intent?: string;
           is_active?: boolean | null;
           email_confirmed_at?: string | null;
           sms_confirmed_at?: string | null;
@@ -8154,6 +8163,8 @@ export type Database = {
           hide_exact_address: boolean | null;
           id: string | null;
           inquiries_count: number | null;
+          intent: string | null;
+          sale_price: number | null;
           is_verified: boolean | null;
           kitchen_area_sqm: number | null;
           landlord_id: string | null;
@@ -8569,6 +8580,57 @@ export type Database = {
           p_error_code: string | null;
         };
         Returns: boolean;
+      };
+      submit_home_journey_lead: {
+        Args: { p_lead: Json };
+        Returns: Json;
+      };
+      list_home_journey_leads: {
+        Args: {
+          p_admin_id: string;
+          p_status: string;
+          p_limit?: number;
+          p_after_at?: string | null;
+          p_after_id?: string | null;
+        };
+        Returns: {
+          id: string;
+          lead_type: string;
+          intent: string;
+          listing_id: string | null;
+          name: string;
+          status: string;
+          created_at: string;
+          updated_at: string;
+        }[];
+      };
+      get_home_journey_lead: {
+        Args: { p_admin_id: string; p_lead_id: string };
+        Returns: {
+          id: string;
+          lead_type: string;
+          intent: string;
+          listing_id: string | null;
+          name: string;
+          email: string | null;
+          phone: string | null;
+          criteria: Json;
+          message: string | null;
+          status: string;
+          admin_notes: string | null;
+          created_at: string;
+          updated_at: string;
+        }[];
+      };
+      update_home_journey_lead: {
+        Args: {
+          p_admin_id: string;
+          p_lead_id: string;
+          p_expected_status: string;
+          p_status: string;
+          p_admin_notes?: string | null;
+        };
+        Returns: Json;
       };
       join_listing_waitlist: {
         Args: { p_listing_id: string; p_email: string; p_actor_id?: string };

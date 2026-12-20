@@ -13,6 +13,7 @@
 import Link from "next/link";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
+import { isResidentialLand, listingPrice } from "@/lib/listings/intent";
 import {
   Bed,
   Bath,
@@ -208,6 +209,22 @@ function CommercialMetrics({ listing }: { listing: ListingCardData }) {
 function ListingMetrics({ listing }: { listing: ListingCardData }) {
   const isCommercial = listing.listing_category === "commercial";
 
+  if (isResidentialLand(listing)) {
+    const plotSize =
+      listing.plot_size_acres ?? listing.size_sqm ?? listing.size_sqft;
+    const unit =
+      listing.plot_size_acres != null
+        ? "acres"
+        : listing.size_sqm != null
+          ? "sqm"
+          : "sqft";
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+        <Metric icon={<LandPlot className="w-3 h-3" />} value={plotSize} unit={unit} />
+      </div>
+    );
+  }
+
   if (isCommercial) {
     return <CommercialMetrics listing={listing} />;
   }
@@ -251,6 +268,8 @@ export function ListingCard({
   // Status badge
   const statusBadge =
     STATUS_BADGE_CONFIG[listing.status] || STATUS_BADGE_CONFIG.draft;
+  const isSale = listing.intent === "sale";
+  const price = listingPrice(listing);
 
   // Property type label
   const propertyTypeLabel =
@@ -353,6 +372,12 @@ export function ListingCard({
           </div>
         )}
 
+        {isSale && (
+          <span className="absolute left-2 top-2 z-10 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-brand-800 shadow-sm">
+            For sale
+          </span>
+        )}
+
         {/* Video tour marker. On the image rather than in the status row,
             because that row already carries Verified or Available and a tour is
             a different kind of fact. Hidden on an unavailable listing, where the
@@ -368,7 +393,9 @@ export function ListingCard({
           <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
             <span className="px-3 py-1.5 bg-white/95 rounded-full text-xs font-semibold text-gray-700 shadow-sm">
               {listing.status === "rented"
-                ? "Rented Out"
+                ? isSale
+                  ? "No longer available"
+                  : "Rented Out"
                 : "Currently Unavailable"}
             </span>
           </div>
@@ -390,8 +417,12 @@ export function ListingCard({
                 : "text-gray-900",
             )}
           >
-            {formatCurrency(listing.rent_amount, listing.currency)}
-            <span className="text-sm font-normal text-gray-500">/mo</span>
+            {price === null
+              ? "Price on request"
+              : formatCurrency(price, listing.currency)}
+            {!isSale && price !== null && (
+              <span className="text-sm font-normal text-gray-500">/mo</span>
+            )}
           </span>
 
           {variant === "landlord" ? (

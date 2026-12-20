@@ -159,7 +159,7 @@ export async function POST(request: NextRequest) {
       adminSupabase as any
     )
       .from("listings")
-      .select("id, landlord_id, title, area, status, inquiries_count")
+      .select("id, landlord_id, title, area, status, intent, inquiries_count")
       .eq("id", body.listing_id)
       .single();
 
@@ -173,6 +173,7 @@ export async function POST(request: NextRequest) {
       title: string;
       area: string;
       status: string;
+      intent: "rent" | "sale" | null;
       inquiries_count: number;
     }
 
@@ -190,6 +191,16 @@ export async function POST(request: NextRequest) {
     if (listing.status !== "active") {
       return NextResponse.json(
         { error: "This listing is no longer accepting inquiries" },
+        { status: 400 },
+      );
+    }
+
+    // Purchase enquiries go through the private Find My Home team-lead flow.
+    // Keep this legacy rental endpoint closed even if an older client posts
+    // directly to it; the database trigger is the final independent guard.
+    if ((listing.intent ?? "rent") !== "rent") {
+      return NextResponse.json(
+        { error: "Use the purchase enquiry form for this property" },
         { status: 400 },
       );
     }

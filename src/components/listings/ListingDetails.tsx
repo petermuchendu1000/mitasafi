@@ -29,6 +29,7 @@ import {
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import { isResidentialLand, normalizeListingIntent } from "@/lib/listings/intent";
 import { AMENITY_CATEGORIES } from "@/app/dashboard/landlord/listings/new/types";
 import type {
   Listing,
@@ -50,6 +51,7 @@ const PROPERTY_TYPE_LABELS: Record<Listing["property_type"], string> = {
   townhouse: "Townhouse",
   maisonette: "Maisonette",
   villa: "Villa",
+  land: "Land",
 };
 
 // Condition labels
@@ -326,6 +328,8 @@ const ISP_LABELS: Record<string, string> = {
 
 export function ListingDetails({ listing, className }: ListingDetailsProps) {
   const [showFullDescription, setShowFullDescription] = useState(false);
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
+  const isLand = isResidentialLand(listing);
 
   // Every stored amenity, readable and deduplicated. Nothing is dropped.
   const amenities: ResolvedAmenity[] = [];
@@ -409,10 +413,18 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
             {listing.bedrooms === 1 ? "bedroom" : "bedrooms"}
           </li>
         )}
-        <li data-part="spec">
-          <Bath size={19} aria-hidden="true" /> {listing.bathrooms}{" "}
-          {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
-        </li>
+        {!isLand && (
+          <li data-part="spec">
+            <Bath size={19} aria-hidden="true" /> {listing.bathrooms}{" "}
+            {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
+          </li>
+        )}
+        {isLand && listing.plot_size_acres != null && (
+          <li data-part="spec">
+            <Square size={19} aria-hidden="true" />{" "}
+            {listing.plot_size_acres.toLocaleString("en-KE")} acres
+          </li>
+        )}
         {listing.size_sqft && (
           <li data-part="spec">
             <Square size={19} aria-hidden="true" />{" "}
@@ -433,12 +445,12 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           <Home size={15} aria-hidden="true" />{" "}
           {PROPERTY_TYPE_LABELS[listing.property_type] ?? listing.property_type}
         </span>
-        {furnishing && (
+        {furnishing && !isLand && (
           <span>
             <FurnishingIcon size={15} aria-hidden="true" /> {furnishing}
           </span>
         )}
-        {condition && (
+        {condition && !isLand && (
           <span>
             <Sparkles size={15} aria-hidden="true" /> {condition}
           </span>
@@ -528,8 +540,8 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
         </section>
       )}
 
-      {/* House rules. Pairs rather than a checklist: each one is a question a
-          tenant has, and the answer is as often no as yes. */}
+      {/* House rules belong to rentals, not a property purchase. */}
+      {!isSale && (
       <section data-part="offers">
         <h2>House rules</h2>
         <dl data-part="rules">
@@ -561,6 +573,7 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           )}
         </dl>
       </section>
+      )}
     </div>
   );
 }

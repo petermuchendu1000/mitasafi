@@ -7,6 +7,8 @@
  * Supports both residential and commercial property types.
  */
 
+import type { ListingIntent } from "@/lib/listings/intent";
+
 // =============================================================================
 // ENUMS & CONSTANTS
 // =============================================================================
@@ -46,9 +48,11 @@ export interface ListingCardData {
   title: string;
   slug?: string;
   property_type: string;
+  intent?: ListingIntent;
   area: string;
   city?: string;
   rent_amount: number;
+  sale_price?: number | null;
   currency: string;
 
   // Status & verification
@@ -111,6 +115,7 @@ export const PROPERTY_TYPE_LABELS: Record<string, string> = {
   townhouse: "Townhouse",
   maisonette: "Maisonette",
   villa: "Villa",
+  land: "Land",
   // Commercial
   office: "Office",
   retail: "Retail",

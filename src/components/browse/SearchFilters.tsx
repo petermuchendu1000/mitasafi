@@ -15,6 +15,7 @@ const propertyTypes = [
   { value: "townhouse", label: "Townhouse" },
   { value: "villa", label: "Villa" },
   { value: "maisonette", label: "Maisonette" },
+  { value: "land", label: "Land" },
 ];
 
 const bedroomOptions = [
@@ -33,6 +34,14 @@ const priceOptions = [
   { value: "70000-100000", label: "KES 70,000–100,000" },
   { value: "100000-150000", label: "KES 100,000–150,000" },
   { value: "150000+", label: "KES 150,000+" },
+];
+
+const salePriceOptions = [
+  { value: "0-5000000", label: "Up to KES 5 million" },
+  { value: "5000000-10000000", label: "KES 5–10 million" },
+  { value: "10000000-20000000", label: "KES 10–20 million" },
+  { value: "20000000-50000000", label: "KES 20–50 million" },
+  { value: "50000000+", label: "KES 50 million+" },
 ];
 
 const sortOptions = [
@@ -95,6 +104,20 @@ function FilterSelect({
 export function SearchFilters() {
   const router = useRouter();
   const search = useSearchParams();
+  const isSale = search.get("intent") === "sale";
+  const residentialOnly = search.get("residential") === "1";
+  const availablePropertyTypes = propertyTypes.filter(({ value }) =>
+    isSale
+      ? value !== "bedsitter"
+      : !(residentialOnly && value === "land"),
+  );
+  const availablePriceOptions = isSale ? salePriceOptions : priceOptions;
+  const availableSortOptions = sortOptions.map((option) => ({
+    ...option,
+    label: isSale
+      ? option.label.replace(/rent/i, "price")
+      : option.label,
+  }));
   const [pending, startTransition] = useTransition();
   const dialog = useRef<HTMLDialogElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
@@ -105,7 +128,20 @@ export function SearchFilters() {
   const locationValue = location?.slug ?? (area ? "legacy" : "");
   const type = search.get("type") ?? "";
   const exactBeds = search.get("bedrooms");
-  const beds = exactBeds ? "exact" : (search.get("beds") ?? "");
+  const journeyMinBeds = search.get("bedroomsMin");
+  const journeyMaxBeds = search.get("bedroomsMax");
+  const hasJourneyBeds = journeyMinBeds !== null || journeyMaxBeds !== null;
+  const beds = hasJourneyBeds
+    ? "custom"
+    : exactBeds
+      ? "exact"
+      : (search.get("beds") ?? "");
+  const journeyBedroomsLabel =
+    journeyMinBeds !== null && journeyMaxBeds !== null
+      ? `${journeyMinBeds}–${journeyMaxBeds} bedrooms`
+      : journeyMinBeds !== null
+        ? `${journeyMinBeds}+ bedrooms`
+        : `Up to ${journeyMaxBeds} bedrooms`;
   const minPrice = search.get("minPrice");
   const maxPrice = search.get("maxPrice");
   const explicitRange = /^(\d+)(?:-(\d+)|\+)$/.exec(search.get("price") ?? "");
@@ -126,6 +162,8 @@ export function SearchFilters() {
       ? `Up to KES ${formatRent.format(shownMaximum)}`
       : shownMinimum !== null
         ? `From KES ${formatRent.format(shownMinimum)}`
+        : isSale
+        ? "Custom price range"
         : "Custom rent range";
   const sort =
     sortOptions.find((option) => option.value === search.get("sort"))?.value ??
@@ -141,24 +179,28 @@ export function SearchFilters() {
   ];
   const typeOptions = [
     { value: "", label: "Any home type" },
-    ...propertyTypes,
-    ...(type && !propertyTypes.some((item) => item.value === type)
+    ...availablePropertyTypes,
+    ...(type && !availablePropertyTypes.some((item) => item.value === type)
       ? [{ value: type, label: type.replace(/_/g, " ") }]
       : []),
   ];
   const budgetOptions = [
-    { value: "", label: "Any rent" },
-    ...priceOptions,
-    ...(price && !priceOptions.some((option) => option.value === price)
+    { value: "", label: isSale ? "Any budget" : "Any rent" },
+    ...availablePriceOptions,
+    ...(price && !availablePriceOptions.some((option) => option.value === price)
       ? [{ value: price, label: customBudgetLabel }]
       : []),
   ];
   const bedsOptions = [
     { value: "", label: "Any bedrooms" },
     ...(exactBeds ? [{ value: "exact", label: `Exactly ${exactBeds}` }] : []),
+    ...(hasJourneyBeds
+      ? [{ value: "custom", label: journeyBedroomsLabel }]
+      : []),
     ...bedroomOptions,
     ...(beds &&
     beds !== "exact" &&
+    beds !== "custom" &&
     !bedroomOptions.some((item) => item.value === beds)
       ? [{ value: beds, label: `${beds}+ bedrooms` }]
       : []),
@@ -167,7 +209,7 @@ export function SearchFilters() {
   function navigate(next: URLSearchParams) {
     next.delete("page");
     const query = next.toString();
-    if (query !== search.toString())
+    if (!isSale && query !== search.toString())
       trackMarketplaceSignal("rentals", "filter_use");
     startTransition(() =>
       router.push(query ? `/properties?${query}` : "/properties", {
@@ -182,6 +224,10 @@ export function SearchFilters() {
       if (value) next.set(key, value);
       else next.delete(key);
     }
+    if (values.type === "land") {
+      for (const key of ["beds", "bedrooms", "bedroomsMin", "bedroomsMax"])
+        next.delete(key);
+    }
     navigate(next);
   }
 
@@ -190,12 +236,19 @@ export function SearchFilters() {
       price: value,
       minPrice: null,
       maxPrice: null,
-      currency: value === "0-5000" ? "KES" : null,
+      currency: isSale
+        ? value
+          ? "KES"
+          : null
+        : value === "0-5000"
+          ? "KES"
+          : null,
     };
   }
 
   function clear() {
     const next = new URLSearchParams();
+    if (isSale) next.set("intent", "sale");
     if (search.get("residential") === "1") next.set("residential", "1");
     dialog.current?.close();
     navigate(next);
@@ -206,15 +259,24 @@ export function SearchFilters() {
     const data = new FormData(event.currentTarget);
     const nextLocation = String(data.get("location"));
     const nextPrice = String(data.get("price"));
-    const nextBeds = String(data.get("beds"));
+    const nextType = String(data.get("type"));
+    const nextBeds =
+      isSale && nextType === "land" ? "" : String(data.get("beds") ?? "");
     update({
       ...(nextLocation !== locationValue && {
         location: nextLocation,
         area: null,
       }),
-      type: String(data.get("type")),
+      type: nextType,
       ...(nextPrice !== price && priceUpdate(nextPrice)),
-      ...(nextBeds !== beds && { beds: nextBeds, bedrooms: null }),
+      ...(nextBeds !== beds && nextBeds !== "custom"
+        ? {
+            beds: nextBeds,
+            bedrooms: null,
+            bedroomsMin: null,
+            bedroomsMax: null,
+          }
+        : {}),
       verified: data.has("verified") ? "true" : null,
       available: data.has("available") ? "true" : null,
       tour: data.has("tour") ? "true" : null,
@@ -240,13 +302,13 @@ export function SearchFilters() {
           {
             label:
               budgetOptions.find((item) => item.value === price)?.label ??
-              "Rent range",
+              (isSale ? "Price range" : "Rent range"),
             reset: priceUpdate(""),
           },
         ]
       : []),
     ...(!price && search.get("currency") === "KES"
-      ? [{ label: "Rent in KES", reset: { currency: null } }]
+      ? [{ label: isSale ? "Price in KES" : "Rent in KES", reset: { currency: null } }]
       : []),
     ...(beds
       ? [
@@ -254,7 +316,12 @@ export function SearchFilters() {
             label:
               bedsOptions.find((item) => item.value === beds)?.label ??
               "Bedrooms",
-            reset: { beds: null, bedrooms: null },
+            reset: {
+              beds: null,
+              bedrooms: null,
+              bedroomsMin: null,
+              bedroomsMax: null,
+            },
           },
         ]
       : []),
@@ -267,7 +334,7 @@ export function SearchFilters() {
   ];
 
   return (
-    <section className={styles.filters} aria-label="Rental filters">
+    <section className={styles.filters} aria-label={isSale ? "Property sale filters" : "Rental filters"}>
       <div className={styles.filterRow} aria-busy={pending}>
         <div className={styles.quickFilters}>
           <FilterSelect
@@ -286,7 +353,7 @@ export function SearchFilters() {
           />
           <FilterSelect
             name="price"
-            label="Monthly rent"
+            label={isSale ? "Purchase budget" : "Monthly rent"}
             value={price}
             options={budgetOptions}
             onChange={(value) => update(priceUpdate(value))}
@@ -315,7 +382,7 @@ export function SearchFilters() {
           name="sort"
           label="Sort by"
           value={sort}
-          options={sortOptions}
+          options={availableSortOptions}
           onChange={(value) =>
             update({ sort: value === "newest" ? null : value })
           }
@@ -351,7 +418,7 @@ export function SearchFilters() {
       >
         <form key={search.toString()} onSubmit={apply}>
           <div className={styles.dialogHeader}>
-            <h2 id="rental-filter-title">Filter rentals</h2>
+            <h2 id="rental-filter-title">{isSale ? "Filter properties for sale" : "Filter rentals"}</h2>
             <button
               type="button"
               className={styles.dialogClose}
@@ -376,16 +443,18 @@ export function SearchFilters() {
             />
             <FilterSelect
               name="price"
-              label="Monthly rent"
+              label={isSale ? "Purchase budget" : "Monthly rent"}
               value={price}
               options={budgetOptions}
             />
-            <FilterSelect
-              name="beds"
-              label="Bedrooms"
-              value={beds}
-              options={bedsOptions}
-            />
+            {!(isSale && type === "land") && (
+              <FilterSelect
+                name="beds"
+                label="Bedrooms"
+                value={beds}
+                options={bedsOptions}
+              />
+            )}
             <label className={styles.checkbox}>
               <input
                 type="checkbox"
@@ -418,7 +487,7 @@ export function SearchFilters() {
         </form>
       </dialog>
       <p className={styles.srOnly} role="status">
-        {pending ? "Updating rental results" : ""}
+        {pending ? `Updating ${isSale ? "property" : "rental"} results` : ""}
       </p>
     </section>
   );

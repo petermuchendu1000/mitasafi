@@ -4,6 +4,8 @@
  * Type definitions for listing data used in the public-facing pages.
  */
 
+import type { ListingIntent } from "./intent";
+
 // Property type options
 export type PropertyType =
   | "apartment"
@@ -12,7 +14,8 @@ export type PropertyType =
   | "house"
   | "townhouse"
   | "villa"
-  | "maisonette";
+  | "maisonette"
+  | "land";
 
 // Photo structure stored in JSONB
 export interface ListingPhoto {
@@ -101,6 +104,9 @@ export interface Listing {
   bathrooms: number;
   size_sqft: number | null;
   size_unit: "sqft" | "sqm" | null;
+  size_sqm?: number | null;
+  plot_size_acres?: number | null;
+  listing_category?: "residential" | "commercial" | null;
   floor_level: string | null;
   total_floors: number | null;
   year_built: number | null;
@@ -137,8 +143,11 @@ export interface Listing {
   /** Generated from tour_path, so it cannot be self-awarded. */
   has_tour: boolean | null;
 
-  // Pricing
+  // Pricing. Sale rows keep legacy rent_amount at zero; use listingPrice().
+  // Optional only for legacy callers and fixtures; migrated rows always have both.
+  intent?: ListingIntent;
   rent_amount: number;
+  sale_price?: number | null;
   currency: string;
   rent_negotiable: boolean;
   deposit_months: number | null;
@@ -210,11 +219,13 @@ export interface ListingCard {
   title: string;
   slug: string;
   property_type: string;
+  intent?: ListingIntent;
   area: string;
   city: string;
   bedrooms: number;
   bathrooms: number;
   rent_amount: number;
+  sale_price?: number | null;
   currency: string;
   cover_photo: string | null;
   is_verified: boolean;

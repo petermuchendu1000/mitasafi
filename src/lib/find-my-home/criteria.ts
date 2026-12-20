@@ -127,14 +127,43 @@ export function homeJourneyStepError(step: number, criteria: HomeJourneyCriteria
     );
     return allowed ? null : "Choose a property type.";
   }
-  if (step === 3 && !findPlace(criteria.location)) return "Choose a town or area.";
+  if (step === 3) {
+    const place = findPlace(criteria.location);
+    if (!place) return "Choose a town or area.";
+    if (
+      criteria.area &&
+      !place.areas.some(
+        (area) => area.toLowerCase() === criteria.area.toLowerCase(),
+      )
+    ) {
+      return "Choose a neighbourhood within the selected town.";
+    }
+  }
   if (step === 4) {
+    if (
+      [criteria.priceMin, criteria.priceMax].some(
+        (price) =>
+          price !== null &&
+          (!Number.isSafeInteger(price) || price < 0 || price > MAX_HOME_JOURNEY_PRICE),
+      )
+    ) {
+      return "Enter a valid budget within the supported range.";
+    }
     if (criteria.priceMax === 0) return "Maximum budget must be greater than zero.";
     if (criteria.priceMin !== null && criteria.priceMax !== null && criteria.priceMin > criteria.priceMax) {
       return "Maximum budget must be at least the minimum budget.";
     }
   }
   if (step === 5) {
+    if (
+      [criteria.bedroomsMin, criteria.bedroomsMax].some(
+        (bedrooms) =>
+          bedrooms !== null &&
+          (!Number.isSafeInteger(bedrooms) || bedrooms < 0 || bedrooms > 20),
+      )
+    ) {
+      return "Enter a bedroom count between 0 and 20.";
+    }
     if (criteria.propertyType === "land" && (criteria.bedroomsMin !== null || criteria.bedroomsMax !== null)) {
       return "Bedrooms do not apply to land.";
     }
@@ -176,6 +205,8 @@ export function homeJourneySearchParams(criteria: HomeJourneyCriteria): URLSearc
     type: criteria.propertyType,
     location: criteria.location,
     timeline: criteria.timeline,
+    currency: "KES",
+    residential: "1",
   });
   if (criteria.area) params.set("area", criteria.area);
   if (criteria.priceMin !== null) params.set("minPrice", String(criteria.priceMin));

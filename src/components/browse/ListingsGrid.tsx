@@ -63,6 +63,8 @@ function resultsHref(search: string, page: number) {
 }
 
 export function ListingsGrid({ listings, total, page, totalPages, error, criteria, location, userAuth }: ListingsGridProps) {
+  const isSale = criteria.intent === "sale";
+  const noun = isSale ? "properties for sale" : "rentals";
   const router = useRouter();
   const search = useSearchParams().toString();
   const filters = {
@@ -79,6 +81,7 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
   };
   const alertCriteria = {
     ...filters,
+    intent: criteria.intent,
     browseFilters: {
       area: criteria.area,
       location: location?.slug,
@@ -89,7 +92,10 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
   const searchKey = canonicalSearchHash(alertCriteria);
   const hasFilters =
     Boolean(criteria.currency) || Object.values(filters).some((value) => value !== undefined);
-  const allRentalsHref = resultsHref(criteria.residentialOnly ? "residential=1" : "", 1);
+  const clearParams = new URLSearchParams();
+  if (isSale) clearParams.set("intent", "sale");
+  if (criteria.residentialOnly) clearParams.set("residential", "1");
+  const allListingsHref = resultsHref(clearParams.toString(), 1);
 
   useEffect(() => {
     let lastRefresh = Date.now();
@@ -114,7 +120,7 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
     <section id="rental-results" className={styles.results} aria-labelledby="rental-results-title" tabIndex={-1}>
       <div className={styles.resultsHeader}>
         <div>
-          <h2 id="rental-results-title">Rental results</h2>
+          <h2 id="rental-results-title">{isSale ? "Properties for sale" : "Rental results"}</h2>
           <p role="status">{error ? "Results unavailable" : `${formatCount.format(total)} ${total === 1 ? "listing" : "listings"}`}</p>
         </div>
         {!error && (
@@ -127,23 +133,23 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
         <div className={styles.empty}>
           <HomeIcon name="home" size={29} />
           <h3>We couldn’t load the listings</h3>
-          <p>Try again to see the latest rentals.</p>
+          <p>Try again to see the latest {noun}.</p>
           <button type="button" className={styles.outlineButton} onClick={() => router.refresh()}>Try again</button>
         </div>
       ) : listings.length === 0 ? (
         <div className={styles.empty}>
           <HomeIcon name="search" size={30} />
-          <h3>{total > 0 ? "No rentals on this page" : "No matching rentals"}</h3>
+          <h3>{total > 0 ? `No ${noun} on this page` : `No matching ${noun}`}</h3>
           <p>{total > 0 ? "Go back to the first page to see your results." : hasFilters
             ? "Try a different location, a wider budget or fewer filters."
-            : "Browse another place or get alerts when new homes are listed."}</p>
+            : `Browse another place or get alerts when new ${noun} are listed.`}</p>
           {total > 0 ? <Link className={styles.outlineButton} href={resultsHref(search, 1)}>Back to page 1</Link>
-            : hasFilters ? <Link className={styles.outlineButton} href={allRentalsHref}>Clear filters</Link>
-              : <Link className={styles.outlineButton} href="/find">Explore places</Link>}
+            : hasFilters ? <Link className={styles.outlineButton} href={allListingsHref}>Clear filters</Link>
+              : <Link className={styles.outlineButton} href={isSale ? "/find-my-home" : "/find"}>{isSale ? "Start a new search" : "Explore places"}</Link>}
         </div>
       ) : (
         <>
-          <ul key={search} className={styles.cards} aria-label="Rental listings" role="list">
+          <ul key={search} className={styles.cards} aria-label={isSale ? "Properties for sale" : "Rental listings"} role="list">
             {listings.map((listing, index) => (
               <li key={listing.id}>
                 <ListingCard listing={toCardData(listing)} variant="public" priority={index === 0}
@@ -152,7 +158,7 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
             ))}
           </ul>
           {totalPages > 1 && (
-            <nav className={styles.pagination} aria-label="Rental results pages">
+            <nav className={styles.pagination} aria-label={isSale ? "Property result pages" : "Rental results pages"}>
               {page > 1
                 ? <Link rel="prev" href={resultsHref(search, page - 1)} aria-label="Previous page"><ChevronLeft size={19} aria-hidden="true" /><span>Previous</span></Link>
                 : <span className={styles.inactive}><ChevronLeft size={19} aria-hidden="true" /><span>Previous</span></span>}

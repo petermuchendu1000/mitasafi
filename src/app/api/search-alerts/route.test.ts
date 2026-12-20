@@ -130,6 +130,29 @@ test("guest saves a pending search without accepting the client-supplied account
   expect(send).not.toHaveBeenCalled();
   await afterResponse.mock.calls[0][0]();
   expect(send).toHaveBeenCalledWith(alertId, actor.email);
+  expect(args.p_alert.intent).toBe("rent");
+});
+
+test("a Find My Home sale alert keeps its intent and a budget above the legacy integer range", async () => {
+  const result = await post({
+    ...base,
+    intent: "sale",
+    source: "find_my_home",
+    price_min: 8_000_000_000,
+    price_max: 12_000_000_000,
+  });
+  expect(result.status).toBe(202);
+  expect(rpc).toHaveBeenCalledWith(
+    "create_search_alert",
+    expect.objectContaining({
+      p_alert: expect.objectContaining({
+        intent: "sale",
+        source: "find_my_home",
+        price_min: 8_000_000_000,
+        price_max: 12_000_000_000,
+      }),
+    }),
+  );
 });
 
 test.each([

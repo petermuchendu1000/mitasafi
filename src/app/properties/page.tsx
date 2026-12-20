@@ -23,23 +23,28 @@ import styles from "./rentals.module.css";
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const title = "Apartments, Bedsitters & Houses for Rent in Kenya | MitaSafi";
 const keywordLength = 160;
-const description =
-  "Browse rental homes across Kenya by town, neighbourhood, rent and bedroom count. Save listings and contact landlords about availability and viewings.";
 
-export const metadata: Metadata = {
-  title,
-  description,
-  keywords: null,
-  alternates: { canonical: siteUrl("/properties") },
-  openGraph: {
+export async function generateMetadata({
+  searchParams,
+}: PageProps): Promise<Metadata> {
+  const params = await searchParams;
+  const isSale = params.intent === "sale";
+  const title = isSale
+    ? "Houses & Land for Sale in Kenya | MitaSafi"
+    : "Apartments, Bedsitters & Houses for Rent in Kenya | MitaSafi";
+  const description = isSale
+    ? "Browse homes and residential land for sale across Kenya by town, neighbourhood, budget and bedroom count. Save searches and ask the MitaSafi team about a property."
+    : "Browse rental homes across Kenya by town, neighbourhood, rent and bedroom count. Save listings and contact landlords about availability and viewings.";
+  const canonical = siteUrl(isSale ? "/properties?intent=sale" : "/properties");
+  return {
     title,
     description,
-    type: "website",
-    url: siteUrl("/properties"),
-  },
-};
+    keywords: null,
+    alternates: { canonical },
+    openGraph: { title, description, type: "website", url: canonical },
+  };
+}
 
 interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
@@ -55,16 +60,20 @@ export default async function BrowsePropertiesPage({
   searchParams,
 }: PageProps) {
   const params = await searchParams;
+  const isSale = params.intent === "sale";
   const location = findPlace(
     typeof params.location === "string" ? params.location : undefined,
   );
   const exactBedrooms = numeric(params.bedrooms);
   const minimumBedrooms = numeric(params.beds);
+  const journeyMinBedrooms = numeric(params.bedroomsMin);
+  const journeyMaxBedrooms = numeric(params.bedroomsMax);
   const priceRange =
     typeof params.price === "string"
       ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price)
       : null;
   const criteria: SearchParams = {
+    intent: isSale ? "sale" : "rent",
     area:
       typeof params.area === "string"
         ? params.area.trim().slice(0, 100).trim() || undefined
@@ -73,8 +82,11 @@ export default async function BrowsePropertiesPage({
     currency: params.currency === "KES" ? "KES" : undefined,
     residentialOnly: params.residential === "1",
     propertyType: typeof params.type === "string" ? params.type : undefined,
-    minBedrooms: exactBedrooms ?? minimumBedrooms,
-    maxBedrooms: exactBedrooms ?? (minimumBedrooms === 0 ? 0 : undefined),
+    minBedrooms: journeyMinBedrooms ?? exactBedrooms ?? minimumBedrooms,
+    maxBedrooms:
+      journeyMaxBedrooms ??
+      exactBedrooms ??
+      (minimumBedrooms === 0 ? 0 : undefined),
     minPrice: numeric(params.minPrice) ?? numeric(priceRange?.[1]),
     maxPrice: numeric(params.maxPrice) ?? numeric(priceRange?.[2]),
     verified: params.verified === "true",
@@ -123,6 +135,7 @@ export default async function BrowsePropertiesPage({
         : {},
   };
   const measuresDemand =
+    !isSale &&
     criteria.page === 1 &&
     Boolean(
       criteria.query ||
@@ -141,32 +154,40 @@ export default async function BrowsePropertiesPage({
   return (
     <div className={`${homeFont.variable} ${homeStyles.home} ${styles.page}`}>
       <a href="#rental-results" className={homeStyles.skipLink}>
-        Skip to rental results
+        Skip to {isSale ? "property" : "rental"} results
       </a>
-      <HomeNavbar activePage="rentals" />
+      <HomeNavbar activePage={isSale ? "find-my-home" : "rentals"} />
       <main>
         <section className={styles.intro} aria-labelledby="rentals-title">
           <div className={styles.wrap}>
             <nav className={styles.breadcrumb} aria-label="Breadcrumb">
               <Link href="/">Home</Link>
               <span aria-hidden="true">/</span>
-              <span aria-current="page">Rentals</span>
+              <span aria-current="page">{isSale ? "Buy" : "Rentals"}</span>
             </nav>
             <div className={styles.introLayout}>
               <div className={styles.introText}>
                 <h1 id="rentals-title">
                   {locationName
-                    ? `Rentals in ${locationName}`
-                    : "Find your next home in Kenya"}
+                    ? isSale
+                      ? `Properties for sale in ${locationName}`
+                      : `Rentals in ${locationName}`
+                    : isSale
+                      ? "Find a home or land to buy in Kenya"
+                      : "Find your next home in Kenya"}
                 </h1>
-                <p>Browse apartments, bedsitters and houses for rent.</p>
+                <p>
+                  {isSale
+                    ? "Browse houses, apartments and residential land for sale."
+                    : "Browse apartments, bedsitters and houses for rent."}
+                </p>
               </div>
               <form
                 action="/properties"
                 method="GET"
                 className={styles.search}
                 role="search"
-                aria-label="Search rentals"
+                aria-label={isSale ? "Search properties for sale" : "Search rentals"}
               >
                 {Object.entries(params).map(([key, value]) =>
                   key !== "q" &&
@@ -200,7 +221,7 @@ export default async function BrowsePropertiesPage({
 
         <div className={styles.wrap}>
           <SearchFilters />
-          {!result.error && criteria.page === 1 && criteria.query && (
+          {!isSale && !result.error && criteria.page === 1 && criteria.query && (
             <SearchResultSignal surface="rentals" found={result.total > 0} />
           )}
           {measuresDemand && (
@@ -232,21 +253,29 @@ export default async function BrowsePropertiesPage({
             aria-labelledby="rental-resources"
           >
             <h2 id="rental-resources" className={styles.srOnly}>
-              Rental resources
+              {isSale ? "Buying resources" : "Rental resources"}
             </h2>
-            <Link href="/find">
+            <Link href={isSale ? "/find-my-home" : "/find"}>
               <HomeIcon name="pin" size={23} />
               <span>
-                <strong>Explore places</strong>
-                <small>Find rentals by town or neighbourhood.</small>
+                <strong>{isSale ? "Find My Home" : "Explore places"}</strong>
+                <small>
+                  {isSale
+                    ? "Set your buying criteria and get matched."
+                    : "Find rentals by town or neighbourhood."}
+                </small>
               </span>
               <HomeIcon name="arrow" size={17} />
             </Link>
-            <Link href="/guides/tenants">
+            <Link href={isSale ? { pathname: "/find-my-home", query: params } : "/guides/tenants"}>
               <HomeIcon name="key" size={23} />
               <span>
-                <strong>Tenant guide</strong>
-                <small>What to ask before you rent.</small>
+                <strong>{isSale ? "Review your buying criteria" : "Tenant guide"}</strong>
+                <small>
+                  {isSale
+                    ? "Change your budget, location or property type."
+                    : "What to ask before you rent."}
+                </small>
               </span>
               <HomeIcon name="arrow" size={17} />
             </Link>

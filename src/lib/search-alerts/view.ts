@@ -1,5 +1,5 @@
 export const savedSearchColumns =
-  "id,name,areas,property_types,bedrooms_min,bedrooms_max,price_min,price_max,verified_only,available_now,search_query,has_tour,browse_filters,frequency,notify_email,notify_sms,is_active,email_confirmed_at,sms_confirmed_at,email_delivery_needs_review,sms_delivery_needs_review,last_sent_at,email,phone" as const;
+  "id,intent,name,areas,property_types,bedrooms_min,bedrooms_max,price_min,price_max,verified_only,available_now,search_query,has_tour,browse_filters,frequency,notify_email,notify_sms,is_active,email_confirmed_at,sms_confirmed_at,email_delivery_needs_review,sms_delivery_needs_review,last_sent_at,email,phone" as const;
 
 export interface BrowseAlertFilters {
   area?: string;
@@ -10,6 +10,7 @@ export interface BrowseAlertFilters {
 
 export interface SavedSearch {
   id: string;
+  intent: "rent" | "sale";
   name: string | null;
   areas: string[] | null;
   property_types: string[] | null;

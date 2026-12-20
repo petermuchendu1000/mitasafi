@@ -22,6 +22,7 @@ import styles from "./HomePage.module.css";
 
 const marketplace = [
   { label: "Rentals", href: "/properties" },
+  { label: "Find My Home", href: "/find-my-home" },
   { label: "Home services", href: "/services" },
 ];
 
@@ -76,7 +77,7 @@ function SavedLink() {
 export function HomeNavbar({
   activePage,
   showBookings,
-}: { activePage?: "rentals" | "services"; showBookings?: boolean } = {}) {
+}: { activePage?: "rentals" | "find-my-home" | "services"; showBookings?: boolean } = {}) {
   const [open, setOpen] = useState(false);
   const button = useRef<HTMLButtonElement>(null);
   const header = useRef<HTMLElement>(null);
@@ -85,9 +86,11 @@ export function HomeNavbar({
   const activeHref =
     activePage === "rentals"
       ? "/properties"
-      : activePage === "services"
-        ? "/services"
-        : undefined;
+      : activePage === "find-my-home"
+        ? "/find-my-home"
+        : activePage === "services"
+          ? "/services"
+          : undefined;
   const signedIn = useSignedIn(showBookings ? true : undefined);
   // /dashboard sends providers and landlords to their own dashboards, so one
   // link is right for every role.

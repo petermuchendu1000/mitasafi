@@ -75,6 +75,25 @@ export async function submitRentalApplication(
     return { success: false, error: "Please give a phone number." };
   }
 
+  // Do not rely on a hidden Apply button or on the insert trigger alone.
+  // This server action is itself a public endpoint, so verify the target is
+  // an active rental before accepting any application payload.
+  const { data: listing, error: listingError } = await supabase
+    .from("listings")
+    .select("id, status, intent")
+    .eq("id", input.listingId)
+    .maybeSingle();
+
+  if (listingError || !listing) {
+    return { success: false, error: "This listing is no longer available." };
+  }
+  if (listing.status !== "active" || (listing.intent ?? "rent") !== "rent") {
+    return {
+      success: false,
+      error: "This listing is not accepting rental applications.",
+    };
+  }
+
   const { data: saved, error } = await supabase.from("rental_applications").insert({
     listing_id: input.listingId,
     full_name: fullName,

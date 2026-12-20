@@ -14,6 +14,7 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { authorizeCronRequest } from "@/lib/security/cron-auth";
 import { siteUrl } from "@/lib/site/urls";
 import { findPlace } from "@/lib/site/places";
+import { listingPrice, listingPriceColumn } from "@/lib/listings/intent";
 import {
   listingAreaFilter,
   listingKesFilter,
@@ -66,6 +67,7 @@ const jobs = z.object({
 });
 const alertRow = z.object({
   id: uuid,
+  intent: z.enum(["rent", "sale"]).default("rent"),
   areas: z.array(z.string()).nullable(),
   property_types: z.array(z.string()).nullable(),
   bedrooms_min: z.number().nullable(),
@@ -97,7 +99,9 @@ const listingRow = z.object({
   area: z.string().nullable(),
   bedrooms: z.number().nullable(),
   currency: z.string().nullable(),
+  intent: z.enum(["rent", "sale"]).default("rent"),
   rent_amount: z.number().nullable(),
+  sale_price: z.number().nullable().default(null),
   published_at: z.string().datetime({ offset: true }),
 });
 const reserveResult = z.object({
@@ -128,6 +132,7 @@ function listingUrl(listing: Listing) {
 
 function browseUrl(alert: Alert) {
   const params = new URLSearchParams();
+  if (alert.intent === "sale") params.set("intent", "sale");
   const filters = alert.browse_filters;
   if (filters) {
     if (filters.area) params.set("area", filters.area);
@@ -141,11 +146,20 @@ function browseUrl(alert: Alert) {
   }
   if (alert.property_types?.length === 1)
     params.set("type", alert.property_types[0]);
-  if (alert.bedrooms_min !== null) {
-    params.set(
-      alert.bedrooms_min === alert.bedrooms_max ? "bedrooms" : "beds",
-      String(alert.bedrooms_min),
-    );
+  if (alert.bedrooms_min !== null || alert.bedrooms_max !== null) {
+    if (
+      alert.bedrooms_min !== null &&
+      alert.bedrooms_min === alert.bedrooms_max
+    ) {
+      params.set("bedrooms", String(alert.bedrooms_min));
+    } else if (alert.bedrooms_max === null && alert.bedrooms_min !== null) {
+      params.set("beds", String(alert.bedrooms_min));
+    } else {
+      if (alert.bedrooms_min !== null)
+        params.set("bedroomsMin", String(alert.bedrooms_min));
+      if (alert.bedrooms_max !== null)
+        params.set("bedroomsMax", String(alert.bedrooms_max));
+    }
   }
   if (alert.price_min !== null) params.set("minPrice", String(alert.price_min));
   if (alert.price_max !== null) params.set("maxPrice", String(alert.price_max));
@@ -169,7 +183,14 @@ function buildPayload(
   );
   if (!unsubscribeUrl) return null;
   const matches = listings.length;
-  const label = matches === 1 ? "new rental match" : "new rental matches";
+  const isSale = alert.intent === "sale";
+  const label = isSale
+    ? matches === 1
+      ? "new property for sale"
+      : "new properties for sale"
+    : matches === 1
+      ? "new rental match"
+      : "new rental matches";
   let text: string;
   if (channel === "sms") {
     const destination =
@@ -178,14 +199,16 @@ function buildPayload(
   } else {
     const links = listings.map((listing) => {
       const currency = line(listing.currency, 3) || "KES";
-      const rent =
-        listing.rent_amount === null
+      const price = listingPrice(listing);
+      const priceText =
+        price === null
           ? ""
-          : `${currency} ${listing.rent_amount.toLocaleString("en-KE")} per month`;
-      const details = [line(listing.area, 70), rent]
+          : `${currency} ${price.toLocaleString("en-KE")}${isSale ? "" : " per month"}`;
+      const details = [line(listing.area, 70), priceText]
         .filter(Boolean)
         .join(" · ");
-      return `${line(listing.title, 110) || "Rental listing"}${details ? `\n${details}` : ""}\n${listingUrl(listing)}`;
+      const fallback = isSale ? "Property for sale" : "Rental listing";
+      return `${line(listing.title, 110) || fallback}${details ? `\n${details}` : ""}\n${listingUrl(listing)}`;
     });
     const preface = `MitaSafi found ${matches} ${label}.`;
     const stop = `Stop email alerts: ${unsubscribeUrl}`;
@@ -232,7 +255,7 @@ function findAlerts(
   const query = db
     .from("search_alerts")
     .select(
-      "id,areas,property_types,bedrooms_min,bedrooms_max,price_min,price_max,verified_only,available_now,has_tour,search_query,browse_filters,notify_email,notify_sms,email_confirmed_at,sms_confirmed_at,last_notified_at,last_sms_notified_at",
+      "id,intent,areas,property_types,bedrooms_min,bedrooms_max,price_min,price_max,verified_only,available_now,has_tour,search_query,browse_filters,notify_email,notify_sms,email_confirmed_at,sms_confirmed_at,last_notified_at,last_sms_notified_at",
     )
     .eq("is_active", true)
     .eq("frequency", frequency)
@@ -248,10 +271,12 @@ async function findMatches(db: Admin, alert: Alert, since: Date, now: Date) {
   // Cursor precision is one millisecond. A match just above the stored
   // instant but still in its millisecond was selected with the earlier tie.
   const firstNewMs = new Date(since.getTime() + 1).toISOString();
+  const priceColumn = listingPriceColumn(alert.intent);
   let query = db
     .from("listings_public")
-    .select("id,title,area,bedrooms,currency,rent_amount,published_at")
+    .select("id,title,area,bedrooms,currency,intent,rent_amount,sale_price,published_at")
     .eq("status", "active")
+    .eq("intent", alert.intent)
     .gte("published_at", firstNewMs)
     .lt("published_at", now.toISOString())
     .order("published_at", { ascending: true })
@@ -279,9 +304,9 @@ async function findMatches(db: Admin, alert: Alert, since: Date, now: Date) {
   if (alert.bedrooms_max !== null)
     query = query.lte("bedrooms", alert.bedrooms_max);
   if (alert.price_min !== null)
-    query = query.gte("rent_amount", alert.price_min);
+    query = query.gte(priceColumn, alert.price_min);
   if (alert.price_max !== null)
-    query = query.lte("rent_amount", alert.price_max);
+    query = query.lte(priceColumn, alert.price_max);
   if (alert.verified_only) query = query.eq("is_verified", true);
   if (alert.available_now) query = query.eq("available_now", true);
   if (alert.has_tour) query = query.eq("has_tour", true);
