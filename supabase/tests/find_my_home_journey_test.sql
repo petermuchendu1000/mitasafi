@@ -203,14 +203,16 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
-  v_stage := 'positive rental engagement inserts';
   -- Positive controls: the new guards do not disable legitimate rental leads.
+  v_stage := 'positive rental application insert';
   INSERT INTO public.rental_applications (listing_id, full_name, phone)
   VALUES (v_rent, 'Journey Applicant', '+254700000997')
   RETURNING id INTO v_rental_application;
+  v_stage := 'positive listing inquiry insert';
   INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
   VALUES (v_rent, 'Tenant', '+254700000997', 'I would like to rent this home')
   RETURNING id INTO v_listing_inquiry;
+  v_stage := 'positive legacy inquiry insert';
   INSERT INTO public.inquiries (listing_id, landlord_id, name, email, phone, message)
   VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', '+254700000997', 'I would like to rent this home')
   RETURNING id INTO v_inquiry;
@@ -615,11 +617,11 @@ EXCEPTION WHEN OTHERS THEN
   IF SQLERRM LIKE 'FIND_MY_HOME_RESULT pass=%' THEN
     RAISE;
   END IF;
-  SELECT string_agg(policyname || ':' || cmd || ':using=' || coalesce(qual, '') || ':check=' || coalesce(with_check, ''), ' | ')
+  SELECT string_agg(policyname || ':' || cmd || ':roles=' || roles::text || ':using=' || coalesce(qual, '') || ':check=' || coalesce(with_check, ''), ' | ')
     INTO v_policy_summary
     FROM pg_policies
-   WHERE schemaname = 'public' AND tablename = 'listings';
-  RAISE EXCEPTION 'Find My Home diagnostic stage [%], role [%]: %; listing policies: %',
-    v_stage, current_user, SQLERRM, coalesce(v_policy_summary, 'none');
+   WHERE schemaname = 'public' AND tablename = 'listing_inquiries';
+  RAISE EXCEPTION 'Find My Home diagnostic stage [%]: %; listing_inquiries policies: %',
+    v_stage, SQLERRM, coalesce(v_policy_summary, 'none');
 END;
 $FMH$;
