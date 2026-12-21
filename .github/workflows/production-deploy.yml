@@ -1,0 +1,302 @@
+name: Production deploy
+
+on:
+  workflow_dispatch:
+    inputs:
+      expected_commit:
+        description: Full main commit SHA to deploy. It must equal the dispatched main HEAD.
+        required: true
+        type: string
+      expected_pending_migrations:
+        description: Exact number of pending migrations expected before applying them.
+        required: true
+        default: 49
+        type: number
+      confirmation:
+        description: Type mitasafi-web-production to authorize migrations and deployment.
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: mitasafi-web-production
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Migrate and deploy production
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      EXPECTED_COMMIT: ${{ inputs.expected_commit }}
+      EXPECTED_PENDING: ${{ inputs.expected_pending_migrations }}
+      CONFIRMATION: ${{ inputs.confirmation }}
+      SUPABASE_PROJECT_REF: qnlhhojnagwvqzsqvmuz
+      FLY_APP: mitasafi-web
+      FLY_API_TOKEN: ${{ secrets.FLY_API_TOKEN }}
+      DATABASE_URL: ${{ secrets.DATABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+      NEXT_PUBLIC_SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+      NEXT_PUBLIC_APP_URL: ${{ secrets.NEXT_PUBLIC_APP_URL }}
+      NEXT_PUBLIC_APP_NAME: ${{ secrets.NEXT_PUBLIC_APP_NAME }}
+      NEXT_PUBLIC_APP_ENV: ${{ secrets.NEXT_PUBLIC_APP_ENV }}
+      NEXT_PUBLIC_MAPBOX_TOKEN: ${{ secrets.NEXT_PUBLIC_MAPBOX_TOKEN }}
+      NEXT_PUBLIC_GOOGLE_CLIENT_ID: ${{ secrets.NEXT_PUBLIC_GOOGLE_CLIENT_ID }}
+    steps:
+      - name: Check out the dispatched commit
+        uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+
+      - name: Validate release inputs and secrets
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { printf 'Preflight failed: %s\n' "$1" >&2; exit 1; }
+
+          [[ "$GITHUB_EVENT_NAME" == "workflow_dispatch" ]] || fail "manual dispatch is required"
+          [[ "$GITHUB_REF" == "refs/heads/main" ]] || fail "dispatch must target main"
+          [[ "$EXPECTED_COMMIT" =~ ^[0-9a-f]{40}$ ]] || fail "expected_commit must be a full lowercase SHA"
+          [[ "$GITHUB_SHA" == "$EXPECTED_COMMIT" ]] || fail "expected_commit does not match the dispatched main HEAD"
+          [[ "$CONFIRMATION" == "mitasafi-web-production" ]] || fail "confirmation phrase does not match"
+          [[ "$EXPECTED_PENDING" =~ ^[0-9]+$ ]] || fail "expected_pending_migrations must be a non-negative integer"
+
+          required=(
+            FLY_API_TOKEN
+            DATABASE_URL
+            NEXT_PUBLIC_SUPABASE_URL
+            NEXT_PUBLIC_SUPABASE_ANON_KEY
+            NEXT_PUBLIC_APP_URL
+            NEXT_PUBLIC_APP_NAME
+            NEXT_PUBLIC_APP_ENV
+            NEXT_PUBLIC_MAPBOX_TOKEN
+            NEXT_PUBLIC_GOOGLE_CLIENT_ID
+          )
+          missing=()
+          for name in "${required[@]}"; do
+            [[ -n "${!name}" ]] || missing+=("$name")
+          done
+          if (( ${#missing[@]} > 0 )); then
+            printf 'Missing required GitHub Actions secrets: %s\n' "${missing[*]}" >&2
+            exit 1
+          fi
+
+          [[ "$NEXT_PUBLIC_SUPABASE_URL" == "https://qnlhhojnagwvqzsqvmuz.supabase.co" ]] || fail "NEXT_PUBLIC_SUPABASE_URL does not match the mitasafi project"
+          [[ "$NEXT_PUBLIC_SUPABASE_ANON_KEY" == sb_publishable_* ]] || fail "NEXT_PUBLIC_SUPABASE_ANON_KEY must be a new sb_publishable_* key"
+          [[ "${#NEXT_PUBLIC_SUPABASE_ANON_KEY}" -eq 46 ]] || fail "NEXT_PUBLIC_SUPABASE_ANON_KEY must be 46 characters"
+          [[ "$NEXT_PUBLIC_APP_ENV" == "production" ]] || fail "NEXT_PUBLIC_APP_ENV must be production"
+          [[ "$NEXT_PUBLIC_APP_URL" == https://* ]] || fail "NEXT_PUBLIC_APP_URL must use HTTPS"
+          [[ "$NEXT_PUBLIC_MAPBOX_TOKEN" == pk.* ]] || fail "NEXT_PUBLIC_MAPBOX_TOKEN must be a public pk.* token"
+          [[ "$NEXT_PUBLIC_GOOGLE_CLIENT_ID" == *".apps.googleusercontent.com" ]] || fail "NEXT_PUBLIC_GOOGLE_CLIENT_ID has an invalid format"
+          [[ "$DATABASE_URL" == *"$SUPABASE_PROJECT_REF"* ]] || fail "DATABASE_URL does not identify the mitasafi project"
+
+          printf 'Release preflight passed for %s. Expected pending migrations: %s.\n' "$GITHUB_SHA" "$EXPECTED_PENDING"
+
+      - name: Require successful main CI
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const { data } = await github.rest.actions.listWorkflowRunsForRepo({
+              owner: context.repo.owner,
+              repo: context.repo.repo,
+              head_sha: context.sha,
+              per_page: 100,
+            });
+            const runs = data.workflow_runs
+              .filter((run) => run.name === "CI" && run.head_branch === "main" && run.event === "push")
+              .sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+            if (runs.length === 0) {
+              core.setFailed(`No main-branch CI run found for ${context.sha}.`);
+              return;
+            }
+            const latest = runs[0];
+            if (latest.status !== "completed" || latest.conclusion !== "success") {
+              core.setFailed(`Main CI is not successful: ${latest.html_url}`);
+              return;
+            }
+            core.info(`Verified successful main CI: ${latest.html_url}`);
+
+      - name: Install pinned flyctl
+        uses: superfly/flyctl-actions/setup-flyctl@master
+        with:
+          version: 0.5.4
+
+      - name: Validate CLIs, Fly access, and migration guards
+        shell: bash
+        run: |
+          set -euo pipefail
+          fail() { printf 'Tool preflight failed: %s\n' "$1" >&2; exit 1; }
+
+          sudo apt-get update -qq
+          sudo apt-get install -y --no-install-recommends postgresql-client
+          npm ci --ignore-scripts
+          npm rebuild supabase@2.76.15
+
+          [[ "$(npx supabase --version)" == "2.76.15" ]] || fail "the locked Supabase CLI 2.76.15 is required"
+          npx supabase --help > "$RUNNER_TEMP/supabase-help.txt"
+          npx supabase db push --help > "$RUNNER_TEMP/db-push-help.txt"
+          cat "$RUNNER_TEMP/supabase-help.txt" "$RUNNER_TEMP/db-push-help.txt" > "$RUNNER_TEMP/supabase-all-help.txt"
+          grep -q -- '--workdir' "$RUNNER_TEMP/supabase-all-help.txt" || fail "Supabase CLI lacks --workdir"
+          grep -q -- '--yes' "$RUNNER_TEMP/supabase-all-help.txt" || fail "Supabase CLI lacks --yes"
+          grep -q -- '--db-url' "$RUNNER_TEMP/supabase-all-help.txt" || fail "Supabase CLI lacks --db-url"
+          grep -q -- '--dry-run' "$RUNNER_TEMP/supabase-all-help.txt" || fail "Supabase CLI lacks --dry-run"
+
+          flyctl version
+          flyctl --help > "$RUNNER_TEMP/fly-help.txt"
+          flyctl deploy --help > "$RUNNER_TEMP/fly-deploy-help.txt"
+          cat "$RUNNER_TEMP/fly-help.txt" "$RUNNER_TEMP/fly-deploy-help.txt" > "$RUNNER_TEMP/fly-all-help.txt"
+          for flag in --depot --remote-only --strategy --build-arg --yes; do
+            grep -q -- "$flag" "$RUNNER_TEMP/fly-all-help.txt" || fail "flyctl lacks $flag"
+          done
+          flyctl status --app "$FLY_APP" > "$RUNNER_TEMP/fly-status-before.txt" || fail "Fly token cannot read $FLY_APP"
+
+          node scripts/ci/check-destructive-migrations.mjs
+
+      - name: Prepare and verify the exact migration set
+        id: prepare_migrations
+        shell: bash
+        run: |
+          set -euo pipefail
+          workdir="$RUNNER_TEMP/mitasafi-supabase"
+          rm -rf "$workdir"
+          mkdir -p "$workdir/supabase/migrations"
+          printf 'project_id = "%s"\n' "$SUPABASE_PROJECT_REF" > "$workdir/supabase/config.toml"
+
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc \
+            'SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;' \
+            > "$RUNNER_TEMP/applied-before.txt"
+
+          : > "$RUNNER_TEMP/local-versions.txt"
+          : > "$RUNNER_TEMP/pending-migrations.txt"
+          declare -A seen=()
+          for path in supabase/migrations/*.sql; do
+            base="${path##*/}"
+            case "$base" in
+              00000000000000_reset_database.sql|_skip_*|_test_*) continue ;;
+            esac
+            [[ "$base" =~ ^([0-9]{14})_ ]] || {
+              printf 'Invalid migration filename: %s\n' "$base" >&2
+              exit 1
+            }
+            version="${BASH_REMATCH[1]}"
+            [[ -z "${seen[$version]:-}" ]] || {
+              printf 'Duplicate migration version: %s\n' "$version" >&2
+              exit 1
+            }
+            seen[$version]="$base"
+            cp "$path" "$workdir/supabase/migrations/$base"
+            printf '%s\n' "$version" >> "$RUNNER_TEMP/local-versions.txt"
+            if ! grep -qxF "$version" "$RUNNER_TEMP/applied-before.txt"; then
+              printf '%s\n' "$base" >> "$RUNNER_TEMP/pending-migrations.txt"
+            fi
+          done
+          sort -o "$RUNNER_TEMP/local-versions.txt" "$RUNNER_TEMP/local-versions.txt"
+
+          while IFS= read -r version; do
+            [[ -n "$version" ]] || continue
+            grep -qxF "$version" "$RUNNER_TEMP/local-versions.txt" || {
+              printf 'Ledger version is missing from the repository: %s\n' "$version" >&2
+              exit 1
+            }
+          done < "$RUNNER_TEMP/applied-before.txt"
+
+          pending=$(grep -c . "$RUNNER_TEMP/pending-migrations.txt" || true)
+          applicable=$(grep -c . "$RUNNER_TEMP/local-versions.txt" || true)
+          [[ "$pending" -eq "$EXPECTED_PENDING" ]] || {
+            printf 'Expected %s pending migrations, found %s.\n' "$EXPECTED_PENDING" "$pending" >&2
+            cat "$RUNNER_TEMP/pending-migrations.txt" >&2
+            exit 1
+          }
+          [[ "$applicable" -gt 0 ]] || {
+            printf 'No applicable migrations found.\n' >&2
+            exit 1
+          }
+
+          printf 'Prepared %s applicable migrations. Pending: %s.\n' "$applicable" "$pending"
+          cat "$RUNNER_TEMP/pending-migrations.txt"
+          {
+            echo "workdir=$workdir"
+            echo "pending=$pending"
+            echo "applicable=$applicable"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Dry-run and apply pending migrations
+        shell: bash
+        env:
+          MIGRATION_WORKDIR: ${{ steps.prepare_migrations.outputs.workdir }}
+          PENDING_COUNT: ${{ steps.prepare_migrations.outputs.pending }}
+        run: |
+          set -euo pipefail
+          if [[ "$PENDING_COUNT" == "0" ]]; then
+            printf 'No pending migrations to apply.\n'
+            exit 0
+          fi
+          npx supabase --workdir "$MIGRATION_WORKDIR" db push --db-url "$DATABASE_URL" --dry-run
+          npx supabase --workdir "$MIGRATION_WORKDIR" db push --db-url "$DATABASE_URL" --yes
+
+      - name: Verify the migration ledger
+        shell: bash
+        run: |
+          set -euo pipefail
+          psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -Atc \
+            'SELECT version FROM supabase_migrations.schema_migrations ORDER BY version;' \
+            > "$RUNNER_TEMP/applied-after.txt"
+          diff -u "$RUNNER_TEMP/local-versions.txt" "$RUNNER_TEMP/applied-after.txt"
+          count=$(grep -c . "$RUNNER_TEMP/applied-after.txt" || true)
+          printf 'Migration ledger verified: %s versions, with no pending or unknown versions.\n' "$count"
+
+      - name: Deploy the verified commit to Fly
+        shell: bash
+        run: |
+          set -euo pipefail
+          flyctl deploy \
+            --app "$FLY_APP" \
+            --config fly.toml \
+            --depot=false \
+            --remote-only \
+            --strategy rolling \
+            --yes \
+            --build-arg "NEXT_PUBLIC_SUPABASE_URL=$NEXT_PUBLIC_SUPABASE_URL" \
+            --build-arg "NEXT_PUBLIC_SUPABASE_ANON_KEY=$NEXT_PUBLIC_SUPABASE_ANON_KEY" \
+            --build-arg "NEXT_PUBLIC_APP_URL=$NEXT_PUBLIC_APP_URL" \
+            --build-arg "NEXT_PUBLIC_APP_NAME=$NEXT_PUBLIC_APP_NAME" \
+            --build-arg "NEXT_PUBLIC_APP_ENV=$NEXT_PUBLIC_APP_ENV" \
+            --build-arg "NEXT_PUBLIC_MAPBOX_TOKEN=$NEXT_PUBLIC_MAPBOX_TOKEN" \
+            --build-arg "NEXT_PUBLIC_GOOGLE_CLIENT_ID=$NEXT_PUBLIC_GOOGLE_CLIENT_ID"
+
+      - name: Verify the Fly release and public health
+        shell: bash
+        run: |
+          set -euo pipefail
+          flyctl status --app "$FLY_APP"
+          flyctl releases --app "$FLY_APP"
+
+          base="${NEXT_PUBLIC_APP_URL%/}"
+          code=""
+          for attempt in {1..12}; do
+            code=$(curl -sS -o "$RUNNER_TEMP/home.html" -w '%{http_code}' "$base/" || true)
+            [[ "$code" == "200" ]] && break
+            sleep 10
+          done
+          [[ "$code" == "200" ]] || {
+            printf 'Public app check failed with HTTP %s.\n' "$code" >&2
+            exit 1
+          }
+
+          health=$(curl -sS -o "$RUNNER_TEMP/mpesa-health.txt" -w '%{http_code}' "$base/api/payments/mpesa/health")
+          [[ "$health" == "401" ]] || {
+            printf 'M-Pesa health must return 401 in production, got %s.\n' "$health" >&2
+            exit 1
+          }
+          printf 'Public app returned 200 and M-Pesa health returned the required 401.\n'
