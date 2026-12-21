@@ -20,28 +20,14 @@ import { useSuccessModalContent } from "./useWizardContent";
 import {
   Step1PropertyType,
   Step2Location,
-  Step3Details,
   Step3Commercial,
-  Step4Amenities,
   Step4CommercialAmenities,
-  Step5Photos,
   Step5CommercialPhotos,
-  Step6Pricing,
   Step6CommercialPricing,
-  Step7Review,
   Step7CommercialReview,
 } from "./steps";
+import { ResidentialFlowStep } from "./residential-flow";
 
-// Step components mapped by step number - residential flow
-const RESIDENTIAL_STEPS: Record<number, React.ComponentType> = {
-  1: Step1PropertyType,
-  2: Step2Location,
-  3: Step3Details,
-  4: Step4Amenities,
-  5: Step5Photos,
-  6: Step6Pricing,
-  7: Step7Review,
-};
 
 // Step components mapped by step number - commercial flow
 const COMMERCIAL_STEPS: Record<number, React.ComponentType> = {
@@ -66,10 +52,11 @@ function WizardContent() {
     null,
   );
 
-  // Select step component based on listing category
+  // Residential sale and land steps are selected inside the shared flow.
   const isCommercial = formData.listingCategory === "commercial";
-  const STEP_COMPONENTS = isCommercial ? COMMERCIAL_STEPS : RESIDENTIAL_STEPS;
-  const StepComponent = STEP_COMPONENTS[currentStep];
+  const StepComponent = isCommercial
+    ? COMMERCIAL_STEPS[currentStep]
+    : null;
 
   // Handle save draft
   const handleSaveDraft = async () => {
@@ -140,6 +127,8 @@ function WizardContent() {
 
   // Get dynamic success modal content based on listing type
   const successContent = useSuccessModalContent();
+  const isSale =
+    !isCommercial && formData.intent === "sale";
 
   return (
     <div className="min-h-screen bg-gray-50">
@@ -163,7 +152,11 @@ function WizardContent() {
       <div className="py-8 px-4 sm:px-6 lg:px-8">
         <div className="max-w-5xl mx-auto">
           <StepValidationSummary />
-          {StepComponent && <StepComponent />}
+          {isCommercial ? (
+            StepComponent && <StepComponent />
+          ) : (
+            <ResidentialFlowStep step={currentStep} />
+          )}
         </div>
       </div>
 
@@ -177,10 +170,16 @@ function WizardContent() {
       <SuccessModal
         isOpen={showSuccessModal}
         onClose={handleSuccessClose}
-        title={successContent.title || "Your listing is live! 🎉"}
+        title={
+          isSale
+            ? "Your sale listing is live!"
+            : successContent.title || "Your listing is live! 🎉"
+        }
         message={
-          successContent.message ||
-          "Your listing is now visible to potential clients."
+          isSale
+            ? "Buyers can now find your property. Enquiries go to the MitaSafi team for viewings and purchase support."
+            : successContent.message ||
+              "Your listing is now visible to potential clients."
         }
         primaryAction={{
           label: successContent.primaryLabel || "View My Listings",

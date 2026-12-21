@@ -27,31 +27,16 @@ import type { Database } from "@/types/database";
 import {
   Step1PropertyType,
   Step2Location,
-  Step3Details,
   Step3Commercial,
-  Step4Amenities,
   Step4CommercialAmenities,
-  Step5Photos,
   Step5CommercialPhotos,
-  Step6Pricing,
   Step6CommercialPricing,
-  Step7Review,
   Step7CommercialReview,
 } from "../../new/steps";
+import { ResidentialFlowStep } from "../../new/residential-flow";
 import { Loader2, ArrowLeft } from "lucide-react";
 
 type ListingRow = Database["public"]["Tables"]["listings"]["Row"];
-
-// Step components mapped by step number - residential flow
-const RESIDENTIAL_STEPS: Record<number, React.ComponentType> = {
-  1: Step1PropertyType,
-  2: Step2Location,
-  3: Step3Details,
-  4: Step4Amenities,
-  5: Step5Photos,
-  6: Step6Pricing,
-  7: Step7Review,
-};
 
 // Step components mapped by step number - commercial flow
 const COMMERCIAL_STEPS: Record<number, React.ComponentType> = {
@@ -85,10 +70,11 @@ function WizardContent({
     null,
   );
 
-  // Select step component based on listing category
+  // Residential sale and land steps are selected inside the shared flow.
   const isCommercial = formData.listingCategory === "commercial";
-  const STEP_COMPONENTS = isCommercial ? COMMERCIAL_STEPS : RESIDENTIAL_STEPS;
-  const StepComponent = STEP_COMPONENTS[currentStep];
+  const StepComponent = isCommercial
+    ? COMMERCIAL_STEPS[currentStep]
+    : null;
 
   // Handle save (update)
   const handleSaveDraft = async () => {
@@ -195,7 +181,11 @@ function WizardContent({
       <div className="py-8 px-4 sm:px-6 lg:px-8">
         <div className="max-w-5xl mx-auto">
           <StepValidationSummary />
-          {StepComponent && <StepComponent />}
+          {isCommercial ? (
+            StepComponent && <StepComponent />
+          ) : (
+            <ResidentialFlowStep step={currentStep} />
+          )}
         </div>
       </div>
 

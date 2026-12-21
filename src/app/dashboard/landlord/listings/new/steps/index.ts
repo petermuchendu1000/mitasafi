@@ -12,6 +12,10 @@ export { Step3Details } from "./Step3Details";
 export { Step4Amenities } from "./Step4Amenities";
 export { Step6Pricing } from "./Step6Pricing";
 export { Step7Review } from "./Step7Review";
+export { SalePricing } from "./SalePricing";
+export { SaleReview } from "./SaleReview";
+export { LandDetails } from "./LandDetails";
+export { LandAmenities } from "./LandAmenities";
 
 // Commercial steps
 export { Step3Commercial } from "./Step3Commercial";

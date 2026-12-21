@@ -6,6 +6,16 @@ import type { PropertyFormData } from "./types";
 
 export { MAX_LISTING_SALE_PRICE } from "@/lib/listings/intent";
 
+export const MIN_SALE_DESCRIPTION_LENGTH = 50;
+export const RESIDENTIAL_LAND_FEATURE_IDS = [
+  "road_access",
+  "water_nearby",
+  "electricity_nearby",
+  "fenced",
+  "title_deed_available",
+  "ready_for_development",
+] as const;
+
 export function isValidSalePrice(value: unknown): value is number {
   return (
     typeof value === "number" &&
@@ -82,7 +92,9 @@ export function normalizePropertyFormData(
           condition: null,
           lastRenovated: null,
           furnishing: "unfurnished" as const,
-          amenities: [],
+          amenities: formData.amenities.filter((feature) =>
+            (RESIDENTIAL_LAND_FEATURE_IDS as readonly string[]).includes(feature),
+          ),
           parking: "none" as const,
           parkingSpaces: 0,
           visitorParking: false,

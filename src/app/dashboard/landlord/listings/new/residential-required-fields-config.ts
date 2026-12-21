@@ -9,7 +9,10 @@
  */
 
 import type { PropertyFormData, PropertyType, PropertyCondition } from "./types";
-import { isValidSalePrice } from "./listing-intent";
+import {
+  isValidSalePrice,
+  MIN_SALE_DESCRIPTION_LENGTH,
+} from "./listing-intent";
 
 // =============================================================================
 // TYPES
@@ -254,12 +257,13 @@ const STEP7_REQUIREMENTS: ResidentialFieldConfig[] = [
     field: "title",
     label: "Listing Title",
     step: 7,
-    validate: (value) => {
+    validate: (value, formData) => {
       if (!value || typeof value !== "string" || value.trim().length < 10) {
         return "Title must be at least 10 characters";
       }
-      if (value.length > 100) {
-        return "Title must be less than 100 characters";
+      const maximum = formData.intent === "sale" ? 60 : 100;
+      if (value.length > maximum) {
+        return `Title must be ${maximum} characters or fewer`;
       }
       return null;
     },
@@ -269,11 +273,23 @@ const STEP7_REQUIREMENTS: ResidentialFieldConfig[] = [
     label: "Description",
     step: 7,
     validate: (value) => {
-      if (!value || typeof value !== "string" || value.trim().length < 50) {
-        return "Description must be at least 50 characters";
+      if (
+        !value ||
+        typeof value !== "string" ||
+        value.trim().length < MIN_SALE_DESCRIPTION_LENGTH
+      ) {
+        return `Description must be at least ${MIN_SALE_DESCRIPTION_LENGTH} characters`;
       }
       return null;
     },
+  },
+  {
+    field: "salePrice",
+    label: "Sale Price",
+    step: 7,
+    validate: (value) =>
+      isValidSalePrice(value) ? null : "Enter a valid whole sale price in KES",
+    when: (formData) => formData.intent === "sale",
   },
 ];
 
