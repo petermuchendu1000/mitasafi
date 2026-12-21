@@ -63,6 +63,7 @@ export function transformListingToFormData(
     listingCategory,
 
     // Step 1: Property Type
+    intent: listing.intent === "sale" ? "sale" : "rent",
     propertyType: listing.property_type as PropertyFormData["propertyType"],
 
     // Step 2: Location
@@ -139,6 +140,7 @@ export function transformListingToFormData(
     tourDurationSeconds: listing.tour_duration_seconds ?? null,
 
     // Step 6: Pricing
+    salePrice: listing.sale_price,
     rentAmount: listing.rent_amount,
     currency: listing.currency || "KES",
     rentNegotiable: listing.rent_negotiable ?? false,

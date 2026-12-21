@@ -327,7 +327,7 @@ export function ListingDetailClient({
             <aside className={styles.pricing} aria-label="Rent and next steps">
               <ListingPriceCard
                 price={priceBreakdown}
-                availableNow={listing.available_now}
+                availableNow={listing.available_now ?? false}
                 availableFrom={listing.available_from}
                 onContact={isUnavailable ? openNotify : openContact}
                 onApply={isUnavailable ? undefined : openApply}

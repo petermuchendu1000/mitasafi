@@ -20,6 +20,7 @@
 import { Metadata } from "next";
 import { notFound } from "next/navigation";
 import { resolveListingRef } from "@/lib/listings/id-prefix";
+import { listingPrice, normalizeListingIntent } from "@/lib/listings/intent";
 import { getListingById } from "@/lib/listings/get-listing";
 import { getSimilarListings } from "@/lib/listings/get-similar";
 import {
@@ -30,6 +31,7 @@ import { createClient } from "@/lib/supabase/server";
 import { siteUrl } from "@/lib/site/urls";
 import { homeFont } from "@/components/landing/home-font";
 import { ListingDetailClient } from "./ListingDetailClient";
+import { SaleListingDetail } from "./SaleListingDetail";
 
 interface PageProps {
   params: Promise<{ slug: string }>;
@@ -52,7 +54,9 @@ export async function generateMetadata({
     city: string;
     bedrooms: number;
     property_type: string;
+    intent?: "rent" | "sale";
     rent_amount: number;
+    sale_price?: number | null;
     currency: string | null;
     cover_photo: string | null;
   }
@@ -68,7 +72,7 @@ export async function generateMetadata({
     const base = supabase
       .from("listings")
       .select(
-        "id, status, title, description, area, city, bedrooms, property_type, rent_amount, currency, cover_photo",
+        "id, status, title, description, area, city, bedrooms, property_type, intent, rent_amount, sale_price, currency, cover_photo",
       )
       .in("status", LISTING_DETAIL_STATUSES);
     const query =
@@ -88,14 +92,19 @@ export async function generateMetadata({
     };
   }
 
-  const priceFormatted = new Intl.NumberFormat("en-KE", {
-    style: "currency",
-    currency: listing.currency || "KES",
-    minimumFractionDigits: 0,
-  }).format(listing.rent_amount);
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
+  const price = listingPrice(listing);
+  const priceFormatted =
+    price === null
+      ? "Price on request"
+      : new Intl.NumberFormat("en-KE", {
+          style: "currency",
+          currency: listing.currency || "KES",
+          minimumFractionDigits: 0,
+        }).format(price);
 
-  const title = `${listing.title} | ${priceFormatted}/mo | MitaSafi`;
-  const description = [`${listing.property_type} for rent in ${listing.area}, ${listing.city}.`, listing.description?.trim().slice(0, 150)].filter(Boolean).join(" ");
+  const title = `${listing.title} | ${priceFormatted}${isSale ? "" : "/mo"} | MitaSafi`;
+  const description = [`${listing.property_type} for ${isSale ? "sale" : "rent"} in ${listing.area}, ${listing.city}.`, listing.description?.trim().slice(0, 150)].filter(Boolean).join(" ");
   const canonical = siteUrl(`/listings/${generateListingSlug(listing)}`);
 
   return {
@@ -164,13 +173,12 @@ export default async function ListingDetailPage({ params }: PageProps) {
   const { listings: similarListings } = await getSimilarListings({
     id: listing.id,
     area: listing.area,
+    intent: normalizeListingIntent(listing.intent),
     rent_amount: listing.rent_amount,
+    sale_price: listing.sale_price,
     bedrooms: listing.bedrooms,
     property_type: listing.property_type,
   });
-
-  // Calculate price breakdown
-  const priceBreakdown = calculatePriceBreakdown(listing);
 
   // Check if user is authenticated
   const {
@@ -199,6 +207,24 @@ export default async function ListingDetailPage({ params }: PageProps) {
       profileData?.full_name || user.user_metadata?.full_name || undefined;
     userEmail = profileData?.email || user.email || undefined;
   }
+
+  if (normalizeListingIntent(listing.intent) === "sale") {
+    return (
+      <div className={homeFont.variable}>
+        <SaleListingDetail
+          key={listing.id}
+          listing={listing}
+          similarListings={similarListings}
+          userName={userName}
+          userEmail={userEmail}
+          userPhone={userPhone}
+        />
+      </div>
+    );
+  }
+
+  // Rental move-in arithmetic is never calculated for a sale listing.
+  const priceBreakdown = calculatePriceBreakdown(listing);
 
   return (
     <div className={homeFont.variable}>

@@ -131,6 +131,7 @@ export function usePropertyType() {
     isTownhouse: propertyType === "townhouse",
     isMaisonette: propertyType === "maisonette",
     isVilla: propertyType === "villa",
+    isLand: propertyType === "land",
     
     // Grouped checks
     isSmallUnit: propertyType === "bedsitter" || propertyType === "studio",

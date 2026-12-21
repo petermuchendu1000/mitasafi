@@ -29,6 +29,11 @@ import {
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
+import {
+  isResidentialLand,
+  listingSize,
+  normalizeListingIntent,
+} from "@/lib/listings/intent";
 import { AMENITY_CATEGORIES } from "@/app/dashboard/landlord/listings/new/types";
 import type {
   Listing,
@@ -50,6 +55,7 @@ const PROPERTY_TYPE_LABELS: Record<Listing["property_type"], string> = {
   townhouse: "Townhouse",
   maisonette: "Maisonette",
   villa: "Villa",
+  land: "Land",
 };
 
 // Condition labels
@@ -291,7 +297,10 @@ const SMOKING_POLICY_LABELS: Record<
   allowed: { label: "Smoking Allowed", color: "text-success-600" },
 };
 
-const LEASE_TERM_LABELS: Record<Listing["lease_term"], string> = {
+const LEASE_TERM_LABELS: Record<
+  NonNullable<Listing["lease_term"]>,
+  string
+> = {
   monthly: "Month-to-Month",
   fixed: "Fixed Term",
   flexible: "Flexible",
@@ -326,6 +335,12 @@ const ISP_LABELS: Record<string, string> = {
 
 export function ListingDetails({ listing, className }: ListingDetailsProps) {
   const [showFullDescription, setShowFullDescription] = useState(false);
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
+  const isLand = isResidentialLand(listing);
+  const size = listingSize(listing);
+  const leaseTerm = listing.lease_term
+    ? LEASE_TERM_LABELS[listing.lease_term]
+    : null;
 
   // Every stored amenity, readable and deduplicated. Nothing is dropped.
   const amenities: ResolvedAmenity[] = [];
@@ -409,15 +424,16 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
             {listing.bedrooms === 1 ? "bedroom" : "bedrooms"}
           </li>
         )}
-        <li data-part="spec">
-          <Bath size={19} aria-hidden="true" /> {listing.bathrooms}{" "}
-          {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
-        </li>
-        {listing.size_sqft && (
+        {!isLand && (
+          <li data-part="spec">
+            <Bath size={19} aria-hidden="true" /> {listing.bathrooms}{" "}
+            {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
+          </li>
+        )}
+        {size && (
           <li data-part="spec">
             <Square size={19} aria-hidden="true" />{" "}
-            {listing.size_sqft.toLocaleString("en-KE")}{" "}
-            {listing.size_unit === "sqm" ? "m²" : "sq ft"}
+            {size.value.toLocaleString("en-KE")} {size.unit}
           </li>
         )}
         {listing.floor_level && (
@@ -433,12 +449,12 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           <Home size={15} aria-hidden="true" />{" "}
           {PROPERTY_TYPE_LABELS[listing.property_type] ?? listing.property_type}
         </span>
-        {furnishing && (
+        {furnishing && !isLand && (
           <span>
             <FurnishingIcon size={15} aria-hidden="true" /> {furnishing}
           </span>
         )}
-        {condition && (
+        {condition && !isLand && (
           <span>
             <Sparkles size={15} aria-hidden="true" /> {condition}
           </span>
@@ -528,8 +544,8 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
         </section>
       )}
 
-      {/* House rules. Pairs rather than a checklist: each one is a question a
-          tenant has, and the answer is as often no as yes. */}
+      {/* House rules belong to rentals, not a property purchase. */}
+      {!isSale && (
       <section data-part="offers">
         <h2>House rules</h2>
         <dl data-part="rules">
@@ -548,8 +564,9 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           <div>
             <dt>Lease</dt>
             <dd>
-              {LEASE_TERM_LABELS[listing.lease_term] ?? "Not specified"}
-              {listing.min_lease_months > 1 &&
+              {leaseTerm ?? "Not specified"}
+              {listing.min_lease_months != null &&
+                listing.min_lease_months > 1 &&
                 `, min ${listing.min_lease_months} months`}
             </dd>
           </div>
@@ -561,6 +578,7 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           )}
         </dl>
       </section>
+      )}
     </div>
   );
 }

@@ -9,6 +9,11 @@ import { createClient } from "@/lib/supabase/server";
 import type { ListingCard, ListingRow } from "./types";
 import { generateListingSlug, parseListingPhotos } from "./types";
 import {
+  listingPriceColumn,
+  normalizeListingIntent,
+  type ListingIntent,
+} from "./intent";
+import {
   listingAreaFilter,
   listingKesFilter,
   listingKeywordFilter,
@@ -18,6 +23,9 @@ import {
 
 // Search parameters interface
 export interface SearchParams {
+  /** Existing callers and URLs remain rental searches unless sale is explicit. */
+  intent?: ListingIntent;
+
   // Location
   area?: string;
   city?: string;
@@ -71,21 +79,24 @@ interface RawSearchListing {
   id: string;
   title: string;
   property_type: string;
+  intent: string;
   area: string;
   city: string;
   bedrooms: number;
   bathrooms: number;
   rent_amount: number;
+  sale_price: number | null;
   currency: string | null;
   cover_photo: string | null;
   photos: unknown;
   is_verified: boolean;
   has_tour: boolean | null;
   tour_duration_seconds: number | null;
-  available_now: boolean;
+  available_now: boolean | null;
   published_at: string | null;
   views_count: number;
   size_sqft: number | null;
+  size_unit: "sqft" | "sqm" | null;
   furnishing: string | null;
   floor_level: string | null;
   parking: string | null;
@@ -113,6 +124,8 @@ export async function searchListings(
   client?: Awaited<ReturnType<typeof createClient>>,
 ): Promise<SearchResult> {
   const supabase = client ?? (await createClient());
+  const intent = normalizeListingIntent(params.intent);
+  const priceColumn = listingPriceColumn(intent);
 
   const {
     area,
@@ -145,11 +158,13 @@ export async function searchListings(
         id,
         title,
         property_type,
+        intent,
         area,
         city,
         bedrooms,
         bathrooms,
         rent_amount,
+        sale_price,
         currency,
         cover_photo,
         photos,
@@ -160,6 +175,7 @@ export async function searchListings(
         published_at,
         views_count,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -179,7 +195,8 @@ export async function searchListings(
       `,
         { count: "exact" },
       )
-      .eq("status", "active");
+      .eq("status", "active")
+      .eq("intent", intent);
 
     // Apply filters
     if (area) {
@@ -211,11 +228,11 @@ export async function searchListings(
     }
 
     if (minPrice !== undefined) {
-      queryBuilder = queryBuilder.gte("rent_amount", minPrice);
+      queryBuilder = queryBuilder.gte(priceColumn, minPrice);
     }
 
     if (maxPrice !== undefined) {
-      queryBuilder = queryBuilder.lte("rent_amount", maxPrice);
+      queryBuilder = queryBuilder.lte(priceColumn, maxPrice);
     }
 
     if (currency) {
@@ -259,10 +276,10 @@ export async function searchListings(
 
     switch (sortBy) {
       case "price_low":
-        queryBuilder = queryBuilder.order("rent_amount", { ascending: true });
+        queryBuilder = queryBuilder.order(priceColumn, { ascending: true });
         break;
       case "price_high":
-        queryBuilder = queryBuilder.order("rent_amount", { ascending: false });
+        queryBuilder = queryBuilder.order(priceColumn, { ascending: false });
         break;
       case "popular":
         queryBuilder = queryBuilder.order("views_count", { ascending: false });
@@ -304,11 +321,13 @@ export async function searchListings(
         title: listing.title,
         slug: generateListingSlug(listing as unknown as ListingRow),
         property_type: listing.property_type,
+        intent: normalizeListingIntent(listing.intent),
         area: listing.area,
         city: listing.city,
         bedrooms: listing.bedrooms,
         bathrooms: listing.bathrooms,
         rent_amount: listing.rent_amount,
+        sale_price: listing.sale_price,
         currency: listing.currency || "KES",
         cover_photo: coverPhoto,
         is_verified: listing.is_verified,
@@ -318,6 +337,7 @@ export async function searchListings(
         published_at: listing.published_at,
         // Residential details
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],
@@ -376,6 +396,7 @@ export async function getFilterOptions(): Promise<{
       .from("listings")
       .select("area")
       .eq("status", "active")
+      .eq("intent", "rent")
       .order("area");
 
     const areas = [
@@ -389,7 +410,8 @@ export async function getFilterOptions(): Promise<{
     const { data: typeData } = await (supabase as any)
       .from("listings")
       .select("property_type")
-      .eq("status", "active");
+      .eq("status", "active")
+      .eq("intent", "rent");
 
     const propertyTypes = [
       ...new Set(
@@ -405,6 +427,7 @@ export async function getFilterOptions(): Promise<{
       .from("listings")
       .select("rent_amount")
       .eq("status", "active")
+      .eq("intent", "rent")
       .order("rent_amount");
 
     const prices =
@@ -440,7 +463,8 @@ export async function getListingCountsByArea(): Promise<
     const { data } = await (supabase as any)
       .from("listings")
       .select("area")
-      .eq("status", "active");
+      .eq("status", "active")
+      .eq("intent", "rent");
 
     if (!data) return [];
 

@@ -9,6 +9,12 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingCard, ListingRow, CommercialType } from "./types";
 import { generateListingSlug, parseListingPhotos } from "./types";
+import {
+  listingPrice,
+  listingPriceColumn,
+  normalizeListingIntent,
+  type ListingIntent,
+} from "./intent";
 
 export interface GetSimilarResult {
   listings: ListingCard[];
@@ -20,18 +26,21 @@ interface RawListingCard {
   id: string;
   title: string;
   property_type: string;
+  intent: string;
   area: string;
   city: string;
   bedrooms: number;
   bathrooms: number;
   rent_amount: number;
+  sale_price: number | null;
   currency: string | null;
   cover_photo: string | null;
   photos: unknown;
   is_verified: boolean;
-  available_now: boolean;
+  available_now: boolean | null;
   published_at: string | null;
   size_sqft: number | null;
+  size_unit: "sqft" | "sqm" | null;
   furnishing: string | null;
   floor_level: string | null;
   parking: string | null;
@@ -58,7 +67,9 @@ export async function getSimilarListings(
   currentListing: {
     id: string;
     area: string;
+    intent?: ListingIntent;
     rent_amount: number;
+    sale_price?: number | null;
     bedrooms: number;
     property_type: string;
   },
@@ -67,9 +78,15 @@ export async function getSimilarListings(
   const supabase = await createClient();
 
   try {
-    // Price range: 70% to 130% of current listing
-    const minPrice = Math.floor(currentListing.rent_amount * 0.7);
-    const maxPrice = Math.ceil(currentListing.rent_amount * 1.3);
+    const intent = normalizeListingIntent(currentListing.intent);
+    const priceColumn = listingPriceColumn(intent);
+    const currentPrice = listingPrice(currentListing);
+    if (currentPrice === null || currentPrice <= 0) {
+      return { listings: [], error: null };
+    }
+    // Price range: 70% to 130% of the current listing's own intent price.
+    const minPrice = Math.floor(currentPrice * 0.7);
+    const maxPrice = Math.ceil(currentPrice * 1.3);
 
     // Query similar listings (includes commercial fields)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -78,12 +95,13 @@ export async function getSimilarListings(
       .select(`
         id,
         title,
-        property_type,
+        property_type, intent,
         area,
         city,
         bedrooms,
         bathrooms,
         rent_amount,
+        sale_price,
         currency,
         cover_photo,
         photos,
@@ -91,6 +109,7 @@ export async function getSimilarListings(
         available_now,
         published_at,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -109,10 +128,11 @@ export async function getSimilarListings(
         plot_size_acres
       `)
       .eq("status", "active")
+      .eq("intent", intent)
       .neq("id", currentListing.id)
       .eq("area", currentListing.area)
-      .gte("rent_amount", minPrice)
-      .lte("rent_amount", maxPrice)
+      .gte(priceColumn, minPrice)
+      .lte(priceColumn, maxPrice)
       .order("published_at", { ascending: false })
       .limit(limit);
 
@@ -128,12 +148,13 @@ export async function getSimilarListings(
         .select(`
           id,
           title,
-          property_type,
+          property_type, intent,
           area,
           city,
           bedrooms,
           bathrooms,
           rent_amount,
+          sale_price,
           currency,
           cover_photo,
           photos,
@@ -141,6 +162,7 @@ export async function getSimilarListings(
           available_now,
           published_at,
           size_sqft,
+          size_unit,
           furnishing,
           floor_level,
           parking,
@@ -159,11 +181,12 @@ export async function getSimilarListings(
           plot_size_acres
         `)
         .eq("status", "active")
+        .eq("intent", intent)
         .neq("id", currentListing.id)
         .neq("area", currentListing.area) // Different area
         .eq("bedrooms", currentListing.bedrooms) // Same bedrooms
-        .gte("rent_amount", minPrice)
-        .lte("rent_amount", maxPrice)
+        .gte(priceColumn, minPrice)
+        .lte(priceColumn, maxPrice)
         .order("published_at", { ascending: false })
         .limit(limit - results.length);
 
@@ -186,17 +209,20 @@ export async function getSimilarListings(
         title: listing.title,
         slug: generateListingSlug(listing as unknown as ListingRow),
         property_type: listing.property_type,
+        intent: normalizeListingIntent(listing.intent),
         area: listing.area,
         city: listing.city,
         bedrooms: listing.bedrooms,
         bathrooms: listing.bathrooms,
         rent_amount: listing.rent_amount,
+        sale_price: listing.sale_price,
         currency: listing.currency || "KES",
         cover_photo: coverPhoto,
         is_verified: listing.is_verified,
         available_now: listing.available_now,
         published_at: listing.published_at,
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],
@@ -231,8 +257,12 @@ export async function getSimilarListings(
  * Fetch featured/promoted listings
  * (for homepage or sidebar)
  */
-export async function getFeaturedListings(limit: number = 6): Promise<GetSimilarResult> {
+export async function getFeaturedListings(
+  limit: number = 6,
+  requestedIntent: ListingIntent = "rent",
+): Promise<GetSimilarResult> {
   const supabase = await createClient();
+  const intent = normalizeListingIntent(requestedIntent);
 
   try {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -241,12 +271,13 @@ export async function getFeaturedListings(limit: number = 6): Promise<GetSimilar
       .select(`
         id,
         title,
-        property_type,
+        property_type, intent,
         area,
         city,
         bedrooms,
         bathrooms,
         rent_amount,
+        sale_price,
         currency,
         cover_photo,
         photos,
@@ -254,6 +285,7 @@ export async function getFeaturedListings(limit: number = 6): Promise<GetSimilar
         available_now,
         published_at,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -272,6 +304,7 @@ export async function getFeaturedListings(limit: number = 6): Promise<GetSimilar
         plot_size_acres
       `)
       .eq("status", "active")
+      .eq("intent", intent)
       .eq("is_verified", true)
       .order("views_count", { ascending: false })
       .limit(limit);
@@ -292,17 +325,20 @@ export async function getFeaturedListings(limit: number = 6): Promise<GetSimilar
         title: listing.title,
         slug: generateListingSlug(listing as unknown as ListingRow),
         property_type: listing.property_type,
+        intent: normalizeListingIntent(listing.intent),
         area: listing.area,
         city: listing.city,
         bedrooms: listing.bedrooms,
         bathrooms: listing.bathrooms,
         rent_amount: listing.rent_amount,
+        sale_price: listing.sale_price,
         currency: listing.currency || "KES",
         cover_photo: coverPhoto,
         is_verified: listing.is_verified,
         available_now: listing.available_now,
         published_at: listing.published_at,
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],

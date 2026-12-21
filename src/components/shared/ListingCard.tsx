@@ -14,6 +14,13 @@ import Link from "next/link";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
 import {
+  isResidentialLand,
+  listingPrice,
+  listingRentedStatusLabel,
+  listingSize,
+  normalizeListingIntent,
+} from "@/lib/listings/intent";
+import {
   Bed,
   Bath,
   Maximize2,
@@ -97,15 +104,16 @@ function Metric({ icon, value, unit }: MetricProps) {
 }
 
 function ResidentialMetrics({ listing }: { listing: ListingCardData }) {
+  const size = listingSize(listing);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
       <Metric icon={<Bed className="w-3 h-3" />} value={listing.bedrooms} />
       <Metric icon={<Bath className="w-3 h-3" />} value={listing.bathrooms} />
-      {listing.size_sqft && (
+      {size && (
         <Metric
           icon={<Maximize2 className="w-3 h-3" />}
-          value={listing.size_sqft}
-          unit="sqft"
+          value={size.value}
+          unit={size.unit}
         />
       )}
     </div>
@@ -208,6 +216,19 @@ function CommercialMetrics({ listing }: { listing: ListingCardData }) {
 function ListingMetrics({ listing }: { listing: ListingCardData }) {
   const isCommercial = listing.listing_category === "commercial";
 
+  if (isResidentialLand(listing)) {
+    const size = listingSize(listing);
+    return (
+      <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
+        <Metric
+          icon={<LandPlot className="w-3 h-3" />}
+          value={size?.value}
+          unit={size?.unit}
+        />
+      </div>
+    );
+  }
+
   if (isCommercial) {
     return <CommercialMetrics listing={listing} />;
   }
@@ -251,6 +272,12 @@ export function ListingCard({
   // Status badge
   const statusBadge =
     STATUS_BADGE_CONFIG[listing.status] || STATUS_BADGE_CONFIG.draft;
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
+  const price = listingPrice(listing);
+  const statusLabel =
+    listing.status === "rented"
+      ? listingRentedStatusLabel(listing.intent)
+      : statusBadge.label;
 
   // Property type label
   const propertyTypeLabel =
@@ -353,6 +380,12 @@ export function ListingCard({
           </div>
         )}
 
+        {isSale && (
+          <span className="absolute left-2 top-2 z-10 rounded-full bg-white/95 px-2.5 py-1 text-xs font-semibold text-brand-800 shadow-sm">
+            For sale
+          </span>
+        )}
+
         {/* Video tour marker. On the image rather than in the status row,
             because that row already carries Verified or Available and a tour is
             a different kind of fact. Hidden on an unavailable listing, where the
@@ -368,7 +401,9 @@ export function ListingCard({
           <div className="absolute inset-0 bg-black/20 flex items-center justify-center">
             <span className="px-3 py-1.5 bg-white/95 rounded-full text-xs font-semibold text-gray-700 shadow-sm">
               {listing.status === "rented"
-                ? "Rented Out"
+                ? isSale
+                  ? "No longer available"
+                  : "Rented Out"
                 : "Currently Unavailable"}
             </span>
           </div>
@@ -390,8 +425,12 @@ export function ListingCard({
                 : "text-gray-900",
             )}
           >
-            {formatCurrency(listing.rent_amount, listing.currency)}
-            <span className="text-sm font-normal text-gray-500">/mo</span>
+            {price === null
+              ? "Price on request"
+              : formatCurrency(price, listing.currency)}
+            {!isSale && price !== null && (
+              <span className="text-sm font-normal text-gray-500">/mo</span>
+            )}
           </span>
 
           {variant === "landlord" ? (
@@ -399,12 +438,12 @@ export function ListingCard({
               <span
                 className={cn("w-1.5 h-1.5 rounded-full", statusBadge.dot)}
               />
-              {statusBadge.label}
+              {statusLabel}
             </span>
           ) : listing.status === "rented" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600">
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-              Rented
+              {listingRentedStatusLabel(listing.intent)}
             </span>
           ) : listing.status === "paused" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600">
@@ -416,7 +455,7 @@ export function ListingCard({
               <CheckCircle className="w-3.5 h-3.5" />
               Verified
             </span>
-          ) : listing.available_now ? (
+          ) : !isSale && listing.available_now ? (
             <span className="text-xs font-semibold text-teal-600 uppercase tracking-wide">
               Available
             </span>

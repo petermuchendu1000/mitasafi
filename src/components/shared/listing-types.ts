@@ -7,6 +7,8 @@
  * Supports both residential and commercial property types.
  */
 
+import type { ListingIntent } from "@/lib/listings/intent";
+
 // =============================================================================
 // ENUMS & CONSTANTS
 // =============================================================================
@@ -46,20 +48,23 @@ export interface ListingCardData {
   title: string;
   slug?: string;
   property_type: string;
+  intent?: ListingIntent;
   area: string;
   city?: string;
   rent_amount: number;
+  sale_price?: number | null;
   currency: string;
 
   // Status & verification
   status: ListingStatus;
   is_verified?: boolean;
-  available_now?: boolean;
+  available_now?: boolean | null;
 
   // Residential fields
   bedrooms: number;
   bathrooms: number;
   size_sqft: number | null;
+  size_unit?: "sqft" | "sqm" | null;
   furnishing?: "unfurnished" | "semi_furnished" | "fully_furnished" | null;
   parking?: "none" | "covered" | "open" | "garage" | null;
   parking_spaces?: number | null;
@@ -111,6 +116,7 @@ export const PROPERTY_TYPE_LABELS: Record<string, string> = {
   townhouse: "Townhouse",
   maisonette: "Maisonette",
   villa: "Villa",
+  land: "Land",
   // Commercial
   office: "Office",
   retail: "Retail",

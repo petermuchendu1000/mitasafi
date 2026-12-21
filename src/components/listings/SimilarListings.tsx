@@ -16,14 +16,22 @@ import {
   Bath, 
   MapPin, 
   CheckCircle,
-  ChevronRight
+  ChevronRight,
+  LandPlot
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ListingCard } from "@/lib/listings/types";
+import {
+  isResidentialLand,
+  listingPrice,
+  listingSize,
+  type ListingIntent,
+} from "@/lib/listings/intent";
 
 interface SimilarListingsProps {
   listings: ListingCard[];
   currentArea: string;
+  intent?: ListingIntent;
   className?: string;
 }
 
@@ -46,22 +54,25 @@ const PROPERTY_TYPE_LABELS: Record<string, string> = {
   townhouse: "Townhouse",
   maisonette: "Maisonette",
   villa: "Villa",
+  land: "Land",
 };
 
-export function SimilarListings({ listings, currentArea, className }: SimilarListingsProps) {
+export function SimilarListings({ listings, currentArea, intent = "rent", className }: SimilarListingsProps) {
   if (listings.length === 0) return null;
+  const isSale = intent === "sale";
+  const noun = isSale ? "properties for sale" : "rentals";
 
   return (
     <section className={cn("pt-6", className)}>
       <div className="flex flex-wrap items-center justify-between gap-2 mb-4">
         <div>
-          <h2 className="text-xl font-bold text-gray-900">Similar rentals</h2>
+          <h2 className="text-xl font-bold text-gray-900">Similar {noun}</h2>
         </div>
         <Link
-          href={{ pathname: "/properties", query: currentArea ? { area: currentArea } : {} }}
+          href={{ pathname: "/properties", query: { ...(isSale ? { intent: "sale" } : {}), ...(currentArea ? { area: currentArea } : {}) } }}
           className="text-brand-700 hover:underline underline-offset-4 font-medium text-sm inline-flex min-h-11 items-center gap-1"
         >
-          {currentArea ? `All rentals in ${currentArea}` : "All rentals"}
+          {currentArea ? `All ${noun} in ${currentArea}` : `All ${noun}`}
           <ChevronRight className="w-4 h-4" />
         </Link>
       </div>
@@ -80,6 +91,10 @@ interface SimilarListingCardProps {
 }
 
 function SimilarListingCard({ listing }: SimilarListingCardProps) {
+  const isSale = listing.intent === "sale";
+  const isLand = isResidentialLand(listing);
+  const price = listingPrice(listing);
+  const size = listingSize(listing);
   return (
     <Link
       href={`/listings/${listing.slug}`}
@@ -109,7 +124,10 @@ function SimilarListingCard({ listing }: SimilarListingCardProps) {
       {/* Content */}
       <div className="p-3">
         <div className="flex flex-wrap items-center justify-between gap-1 mb-1">
-          <p className="font-bold text-brand-800">{formatPrice(listing.rent_amount, listing.currency)} <span className="text-xs font-normal text-gray-500">/mo</span></p>
+          <p className="font-bold text-brand-800">
+            {price === null ? "Price on request" : formatPrice(price, listing.currency)}
+            {!isSale && price !== null && <span className="text-xs font-normal text-gray-500">/mo</span>}
+          </p>
           {listing.is_verified && <span className="inline-flex items-center gap-1 text-xs text-brand-700"><CheckCircle size={13} aria-hidden="true" /> Verified</span>}
         </div>
         {/* Title */}
@@ -125,14 +143,25 @@ function SimilarListingCard({ listing }: SimilarListingCardProps) {
 
         {/* Specs */}
         <div className="flex items-center gap-3 mt-2 text-sm text-gray-600">
-          <span className="flex items-center gap-1">
-            <Bed className="w-3.5 h-3.5 text-brand-500" />
-            {listing.bedrooms} bed
-          </span>
-          <span className="flex items-center gap-1">
-            <Bath className="w-3.5 h-3.5 text-brand-500" />
-            {listing.bathrooms} bath
-          </span>
+          {isLand ? (
+            <span className="flex items-center gap-1">
+              <LandPlot className="w-3.5 h-3.5 text-brand-500" />
+              {size
+                ? `${size.value.toLocaleString("en-KE")} ${size.unit}`
+                : "Plot size on request"}
+            </span>
+          ) : (
+            <>
+              <span className="flex items-center gap-1">
+                <Bed className="w-3.5 h-3.5 text-brand-500" />
+                {listing.bedrooms} bed
+              </span>
+              <span className="flex items-center gap-1">
+                <Bath className="w-3.5 h-3.5 text-brand-500" />
+                {listing.bathrooms} bath
+              </span>
+            </>
+          )}
           <span className="text-xs text-gray-600">
             {PROPERTY_TYPE_LABELS[listing.property_type] || listing.property_type}
           </span>

@@ -9,6 +9,7 @@ import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { resolveListingRef } from "./id-prefix";
 import { maskPhone } from "./phone";
+import { normalizeListingIntent } from "./intent";
 import type { Listing, LandlordInfo, PropertyType } from "./types";
 import {
   parseListingPhotos,
@@ -32,6 +33,7 @@ interface RawListingData {
   title: string;
   description: string;
   property_type: string;
+  intent: string;
 
   // Location
   building_name: string | null;
@@ -48,6 +50,9 @@ interface RawListingData {
   bathrooms: number;
   size_sqft: number | null;
   size_unit: string | null;
+  size_sqm: number | null;
+  plot_size_acres: number | null;
+  listing_category: "residential" | "commercial" | null;
   floor_level: string | null;
   total_floors: number | null;
   year_built: number | null;
@@ -83,6 +88,7 @@ interface RawListingData {
 
   // Pricing
   rent_amount: number;
+  sale_price: number | null;
   currency: string;
   rent_negotiable: boolean;
   deposit_months: number | null;
@@ -90,12 +96,12 @@ interface RawListingData {
   service_charge: number | null;
 
   // Lease Terms
-  lease_term: string;
-  min_lease_months: number;
+  lease_term: string | null;
+  min_lease_months: number | null;
 
   // Availability
   available_from: string | null;
-  available_now: boolean;
+  available_now: boolean | null;
 
   // Payment
   payment_methods: string[];
@@ -263,7 +269,9 @@ export async function getListingById(
 
     // Parse JSON fields and structure landlord info
     let profileData: LandlordInfo | null = null;
-    if (listing.landlord_id) {
+    // Sale enquiries go to the MitaSafi team, not through the rental contact
+    // flow. Do not serialize a landlord contact card into a sale page payload.
+    if (listing.landlord_id && normalizeListingIntent(listing.intent) === "rent") {
       const { data: landlordRow, error: landlordError } = await supabase
         .from("profiles_public")
         .select("id, full_name, avatar_url, is_verified")
@@ -293,6 +301,8 @@ export async function getListingById(
     const parsedListing: Listing = {
       ...listing,
       property_type: listing.property_type as PropertyType,
+      intent: normalizeListingIntent(listing.intent),
+      sale_price: listing.sale_price ?? null,
       size_unit: listing.size_unit as "sqft" | "sqm" | null,
       condition: listing.condition as Listing["condition"],
       furnishing: listing.furnishing as Listing["furnishing"],

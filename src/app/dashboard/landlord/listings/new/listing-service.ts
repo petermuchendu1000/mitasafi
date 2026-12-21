@@ -6,7 +6,13 @@
  */
 
 import { createClient } from "@/lib/supabase/client";
+import type { ListingIntent } from "@/lib/listings/intent";
 import type { PropertyFormData, PropertyPhoto } from "./types";
+import {
+  listingIntentError,
+  normalizePropertyFormData,
+  normalizedListingIntent,
+} from "./listing-intent";
 
 // Note: We use explicit types here instead of Database["public"]["Tables"]["listings"]
 // because the TypeScript server sometimes has issues recognizing dynamically added tables.
@@ -21,6 +27,8 @@ export interface ListingInsertData {
   title: string;
   description: string;
   property_type: string;
+  intent: ListingIntent;
+  sale_price: number | null;
   building_name: string;
   address: string;
   area: string;
@@ -58,13 +66,13 @@ export interface ListingInsertData {
   rent_amount: number;
   currency: string;
   rent_negotiable: boolean;
-  deposit_months: number;
+  deposit_months: number | null;
   deposit_amount: number | null;
   service_charge: number | null;
-  lease_term: string;
-  min_lease_months: number;
+  lease_term: string | null;
+  min_lease_months: number | null;
   available_from: string | null;
-  available_now: boolean;
+  available_now: boolean | null;
   payment_methods: string[];
   rent_includes: string[];
   /** Omitted entirely when an edit must not change the listing's status. */
@@ -102,10 +110,18 @@ export interface PublishResult {
  * Transform form data into database insert format
  */
 function transformFormDataToInsert(
-  formData: PropertyFormData,
+  inputFormData: PropertyFormData,
   userId: string,
   intent: StatusIntent,
 ): ListingInsertData {
+  // Repeat normalization at the write boundary. A stale browser or a direct
+  // service caller must not be able to persist rental fields on a sale, or
+  // bedroom/bathroom fields on residential land.
+  const formData = normalizePropertyFormData(inputFormData);
+  const isSale = normalizedListingIntent(formData) === "sale";
+  const isLand =
+    formData.listingCategory === "residential" &&
+    formData.propertyType === "land";
   const photos = (formData.photos || [])
     .filter(
       (p): p is PropertyPhoto & { url: string; path: string } =>
@@ -128,6 +144,8 @@ function transformFormDataToInsert(
     title: formData.title,
     description: formData.description,
     property_type: formData.propertyType || "apartment",
+    intent: normalizedListingIntent(formData),
+    sale_price: isSale ? formData.salePrice : null,
     building_name: formData.buildingName,
     address: formData.address || formData.streetAddress,
     area: formData.area.trim(),
@@ -136,18 +154,18 @@ function transformFormDataToInsert(
     latitude: formData.latitude,
     longitude: formData.longitude,
     hide_exact_address: formData.hideExactAddress,
-    bedrooms: formData.bedrooms,
-    bathrooms: formData.bathrooms,
+    bedrooms: isLand ? 0 : formData.bedrooms,
+    bathrooms: isLand ? 0 : formData.bathrooms,
     size_sqft: formData.sizeSqft,
     size_unit: formData.sizeUnit,
-    floor_level: formData.floorLevel || null,
-    total_floors: formData.totalFloors,
-    year_built: formData.yearBuilt,
-    condition: formData.condition,
-    furnishing: formData.furnishing,
+    floor_level: isLand ? null : formData.floorLevel || null,
+    total_floors: isLand ? null : formData.totalFloors,
+    year_built: isLand ? null : formData.yearBuilt,
+    condition: isLand ? null : formData.condition,
+    furnishing: isLand ? "unfurnished" : formData.furnishing,
     amenities: formData.amenities,
-    parking: formData.parking,
-    parking_spaces: formData.parkingSpaces,
+    parking: isLand ? "none" : formData.parking,
+    parking_spaces: isLand ? 0 : formData.parkingSpaces,
     pet_policy: formData.petPolicy,
     smoking_policy: formData.smokingPolicy,
     security_features: {
@@ -170,18 +188,18 @@ function transformFormDataToInsert(
     tour_duration_seconds: formData.tourPath
       ? formData.tourDurationSeconds
       : null,
-    rent_amount: formData.rentAmount || 0,
-    currency: formData.currency,
-    rent_negotiable: formData.rentNegotiable,
-    deposit_months: formData.depositMonths,
-    deposit_amount: formData.depositAmount,
-    service_charge: formData.serviceCharge,
-    lease_term: formData.leaseTerm,
-    min_lease_months: formData.minLeaseMonths,
-    available_from: formData.availableFrom,
-    available_now: formData.availableNow,
-    payment_methods: formData.paymentMethods,
-    rent_includes: formData.rentIncludes,
+    rent_amount: isSale ? 0 : formData.rentAmount || 0,
+    currency: isSale ? "KES" : formData.currency,
+    rent_negotiable: isSale ? false : formData.rentNegotiable,
+    deposit_months: isSale ? null : formData.depositMonths,
+    deposit_amount: isSale ? null : formData.depositAmount,
+    service_charge: isSale ? null : formData.serviceCharge,
+    lease_term: isSale ? null : formData.leaseTerm,
+    min_lease_months: isSale ? null : formData.minLeaseMonths,
+    available_from: isSale ? null : formData.availableFrom,
+    available_now: isSale ? null : formData.availableNow,
+    payment_methods: isSale ? [] : formData.paymentMethods,
+    rent_includes: isSale ? [] : formData.rentIncludes,
     // Omitted when preserving, so the UPDATE does not mention the column at all.
     ...(intent === "preserve" ? {} : { status: intent }),
     // Stamped only when actually publishing. The defect this fixes was an edit
@@ -221,6 +239,9 @@ export async function saveDraft(
     if (!user) {
       return { success: false, error: "You must be logged in to save a draft" };
     }
+
+    const intentError = listingIntentError(formData, false);
+    if (intentError) return { success: false, error: intentError };
 
     const insertData = transformFormDataToInsert(
       formData,
@@ -290,6 +311,9 @@ export async function publishListing(
       return { success: false, error: "You must be logged in to publish" };
     }
 
+    const intentError = listingIntentError(formData, true);
+    if (intentError) return { success: false, error: intentError };
+
     // Validate required fields
     if (!formData.title || formData.title.trim().length < 10) {
       return { success: false, error: "Title must be at least 10 characters" };
@@ -328,8 +352,9 @@ export async function publishListing(
           return { success: false, error: "Please enter a valid rent amount" };
         }
       }
-    } else {
-      // Residential pricing validation
+    } else if (normalizedListingIntent(formData) !== "sale") {
+      // Residential rental pricing validation. Sale prices were validated by
+      // listingIntentError before any database call.
       if (!formData.rentAmount || formData.rentAmount <= 0) {
         return { success: false, error: "Please enter a valid rent amount" };
       }

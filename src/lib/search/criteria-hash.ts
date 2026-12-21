@@ -29,6 +29,7 @@ import type { BrowseAlertFilters } from "@/lib/search-alerts/view";
 /** Criteria as the browse UI builds them. Every field is optional. */
 
 export interface SearchCriteria {
+  intent?: "rent" | "sale";
   browseFilters?: BrowseAlertFilters;
   areas?: string[];
   propertyTypes?: string[];
@@ -81,7 +82,13 @@ export function canonicalSearchHash(criteria: unknown): string {
   }
 
   const entries = Object.entries(criteria as Record<string, unknown>)
-    .filter(([, value]) => isSet(value))
+    // Rent was the only intent before this field existed. Omitting the default
+    // keeps new rent searches matched to browser entries written by the old UI;
+    // sale remains explicit so it can never inherit a legacy rental alert.
+    .filter(
+      ([key, value]) =>
+        isSet(value) && !(key === "intent" && value === "rent"),
+    )
     .map(([key, value]) => [key, normaliseValue(value)] as const)
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
 

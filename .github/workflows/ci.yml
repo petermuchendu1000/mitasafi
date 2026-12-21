@@ -41,7 +41,23 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Tests
-        run: npx jest --ci --runInBand
+        run: |
+          set +e
+          npx jest --ci --runInBand > /tmp/mitasafi-jest.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/mitasafi-jest.log
+          if [ "$status" -ne 0 ]; then
+            # The Actions web UI can hide detailed logs from signed-out viewers.
+            # Promote only the failure summary and assertion lines to annotations
+            # so a red run remains actionable without dumping the environment.
+            sed -r 's/\x1B\[[0-9;]*m//g' /tmp/mitasafi-jest.log |
+              grep -E '^(FAIL|  ●|    ([A-Za-z]*Error|Expected|Received)|Test Suites:|Tests:)' |
+              grep -v '^  ● Console' |
+              head -n 60 |
+              sed 's/^/::error::Jest /' || true
+          fi
+          exit "$status"
 
       - name: Rent settlement feed sender tests
         run: node --test scripts/rent-settlement-feed.test.mjs
@@ -153,7 +169,13 @@ jobs:
               _skip_*|_test_*)                   echo "skip  $base"; continue ;;
             esac
             echo "apply $base"
-            psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f"
+            if ! output="$(psql "$DATABASE_URL" -v ON_ERROR_STOP=1 -q -f "$f" 2>&1)"; then
+              printf '%s\n' "$output"
+              message="$(printf '%s\n' "$output" | grep -m1 -E 'ERROR|FATAL' || true)"
+              echo "::error::${message:-$base failed during clean apply}"
+              exit 1
+            fi
+            printf '%s\n' "$output"
             applied=$((applied + 1))
           done
           echo "applied $applied migrations"

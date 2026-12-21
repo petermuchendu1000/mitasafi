@@ -13,6 +13,7 @@
 
 import { useEffect, useState } from "react";
 import { cn } from "@/lib/utils";
+import type { ListingIntent } from "@/lib/listings/intent";
 import {
   Building2,
   Home,
@@ -37,6 +38,7 @@ import { FieldError, fieldErrorId } from "../FieldError";
 import {
   PROPERTY_TYPES,
   LISTING_CATEGORIES,
+  LISTING_INTENT_OPTIONS,
   COMMERCIAL_CATEGORIES,
   COMMERCIAL_SUBTYPES,
   type PropertyType,
@@ -54,6 +56,7 @@ const residentialIconMap: Record<string, React.ElementType> = {
   townhouse: Warehouse,
   maisonette: Castle,
   villa: Crown,
+  land: Map,
 };
 
 // Map commercial category IDs to icons
@@ -73,8 +76,13 @@ const commercialIconMap: Record<string, React.ElementType> = {
 export function Step1PropertyType() {
   const { state, updateFormData, setValidation } = useWizard();
   const stepErrors = state.validation[1]?.errors ?? {};
-  const { listingCategory, propertyType, commercialType, commercialSubtype } =
-    state.formData;
+  const {
+    intent,
+    listingCategory,
+    propertyType,
+    commercialType,
+    commercialSubtype,
+  } = state.formData;
 
   // Track if subtype selection is shown
   const [showSubtypes, setShowSubtypes] = useState(false);
@@ -85,8 +93,17 @@ export function Step1PropertyType() {
     const errors: Record<string, string> = {};
 
     if (listingCategory === "residential") {
-      isValid = propertyType !== null;
-      if (!isValid) errors.propertyType = "Please select a property type";
+      const unsupported =
+        (propertyType === "land" && intent !== "sale") ||
+        (propertyType === "bedsitter" && intent === "sale");
+      isValid = propertyType !== null && !unsupported;
+      if (propertyType === "land" && intent !== "sale") {
+        errors.propertyType = "Residential land must be listed for sale";
+      } else if (propertyType === "bedsitter" && intent === "sale") {
+        errors.propertyType = "Bedsitters are currently available for rent only";
+      } else if (!isValid) {
+        errors.propertyType = "Please select a property type";
+      }
     } else if (listingCategory === "commercial") {
       isValid = commercialType !== null && commercialSubtype !== null;
       if (!commercialType) errors.commercialType = "Please select a category";
@@ -100,6 +117,7 @@ export function Step1PropertyType() {
       touched: { listingCategory: true },
     });
   }, [
+    intent,
     listingCategory,
     propertyType,
     commercialType,
@@ -110,6 +128,7 @@ export function Step1PropertyType() {
   // Handle category toggle
   const handleCategoryChange = (category: ListingCategory) => {
     updateFormData({
+      intent: category === "commercial" ? "rent" : intent,
       listingCategory: category,
       // Reset selections when switching
       propertyType: null,
@@ -117,6 +136,10 @@ export function Step1PropertyType() {
       commercialSubtype: null,
     });
     setShowSubtypes(false);
+  };
+
+  const handleIntentChange = (nextIntent: ListingIntent) => {
+    updateFormData({ intent: nextIntent });
   };
 
   // Handle residential property type selection
@@ -129,6 +152,7 @@ export function Step1PropertyType() {
       townhouse: 3,
       maisonette: 3,
       villa: 4,
+      land: 0,
     };
 
     updateFormData({
@@ -162,6 +186,44 @@ export function Step1PropertyType() {
           Choose the category and type of property
         </p>
       </div>
+
+      {listingCategory === "residential" && (
+        <fieldset className="mb-8">
+          <legend className="sr-only">Listing intent</legend>
+          <div className="grid gap-3 sm:grid-cols-2">
+            {LISTING_INTENT_OPTIONS.map((option) => {
+              const selected = intent === option.id;
+              return (
+                <button
+                  key={option.id}
+                  type="button"
+                  aria-pressed={selected}
+                  onClick={() => handleIntentChange(option.id)}
+                  className={cn(
+                    "rounded-xl border-2 p-4 text-left transition-all",
+                    "focus:outline-none focus-visible:ring-2 focus-visible:ring-teal-500 focus-visible:ring-offset-2",
+                    selected
+                      ? "border-teal-600 bg-teal-50"
+                      : "border-gray-200 bg-white hover:border-gray-300",
+                  )}
+                >
+                  <span
+                    className={cn(
+                      "block text-sm font-semibold",
+                      selected ? "text-teal-700" : "text-gray-900",
+                    )}
+                  >
+                    {option.label}
+                  </span>
+                  <span className="mt-1 block text-xs text-gray-500">
+                    {option.description}
+                  </span>
+                </button>
+              );
+            })}
+          </div>
+        </fieldset>
+      )}
 
       {/* Category Toggle */}
       <div className="flex justify-center mb-8">
@@ -200,13 +262,19 @@ export function Step1PropertyType() {
             }
             className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4"
           >
-            {PROPERTY_TYPES.map((type) => {
+            {PROPERTY_TYPES.filter(
+              (type) =>
+                (type.id !== "land" || intent === "sale") &&
+                (type.id !== "bedsitter" || intent === "rent"),
+            ).map((type) => {
               const Icon = residentialIconMap[type.id] || Building2;
               const isSelected = propertyType === type.id;
 
               return (
                 <button
                   key={type.id}
+                  type="button"
+                  aria-pressed={isSelected}
                   onClick={() => handleResidentialSelect(type.id)}
                   className={cn(
                     "relative flex flex-col items-center gap-3 p-5 rounded-xl",
@@ -417,8 +485,8 @@ export function Step1PropertyType() {
               </p>
               <p className="text-xs text-gray-500">
                 {listingCategory === "residential"
-                  ? "Residential Property"
-                  : "Commercial Property"}
+                  ? `Residential Property · ${intent === "sale" ? "For sale" : "For rent"}`
+                  : "Commercial Property · For rent"}
               </p>
             </div>
           </div>

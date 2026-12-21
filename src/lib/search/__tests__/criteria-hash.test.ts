@@ -88,6 +88,12 @@ describe("different searches stay different", () => {
       canonicalSearchHash({}),
     );
   });
+
+  it("keeps sale searches separate from legacy rental searches", () => {
+    expect(canonicalSearchHash({ intent: "sale", areas: ["Kilimani"] })).not.toBe(
+      canonicalSearchHash({ areas: ["Kilimani"] }),
+    );
+  });
 });
 
 describe("entries already in users' browsers keep matching", () => {
@@ -138,6 +144,11 @@ describe("entries already in users' browsers keep matching", () => {
   it("storedListContains says no when the search really is new", () => {
     const stored = [JSON.stringify({ areas: ["Westlands"] })];
     expect(storedListContains(stored, criteria)).toBe(false);
+  });
+
+  it("an explicit rent intent still matches an entry from before intents existed", () => {
+    const stored = [JSON.stringify(criteria)];
+    expect(storedListContains(stored, { ...criteria, intent: "rent" })).toBe(true);
   });
 });
 

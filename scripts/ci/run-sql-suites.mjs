@@ -159,14 +159,23 @@ function main() {
       failed++;
       if (verdict === null) {
         console.log(`  FAIL  ${file.padEnd(36)} no verdict line — the suite did not run`);
+        const errorLines = output
+          .split("\n")
+          .filter((l) => /ERROR|FATAL|psql:/.test(l))
+          .slice(0, 6);
         console.log(
-          output
-            .split("\n")
-            .filter((l) => /ERROR|FATAL|psql:/.test(l))
-            .slice(0, 6)
-            .map((l) => `          ${l.trim()}`)
-            .join("\n")
+          errorLines.map((l) => `          ${l.trim()}`).join("\n")
         );
+        // The Actions web page truncates large raw logs. Keep the actual SQL
+        // error in an annotation as well so a failing suite is diagnosable
+        // without downloading the whole run log.
+        if (errorLines[0]) {
+          const message = `${file}: ${errorLines[0].trim()}`
+            .replace(/%/g, "%25")
+            .replace(/\r/g, "%0D")
+            .replace(/\n/g, "%0A");
+          console.log(`::error::${message}`);
+        }
       } else {
         totalPass += verdict.pass;
         totalFail += verdict.fail;

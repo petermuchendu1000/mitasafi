@@ -76,6 +76,12 @@ const destinations: { label?: string; links: Destination[] }[] = [
     links: [
       { href: "/admin/disputes", label: "Disputes", icon: MessagesSquare },
       {
+        href: "/admin/home-journey",
+        label: "Home journey leads",
+        icon: ContactRound,
+        prefetch: false,
+      },
+      {
         href: "/admin/contact-review",
         label: "Contact review",
         icon: Inbox,

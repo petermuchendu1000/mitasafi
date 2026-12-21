@@ -97,7 +97,9 @@ beforeEach(() => {
 });
 
 /** A form that passes publishListing's validation gate. */
-const validForm = (): PropertyFormData => ({
+const validForm = (
+  overrides: Partial<PropertyFormData> = {},
+): PropertyFormData => ({
   ...DEFAULT_FORM_DATA,
   listingCategory: "residential",
   title: "Beautiful 2BR Apartment in Kilimani",
@@ -109,6 +111,20 @@ const validForm = (): PropertyFormData => ({
   bedrooms: 2,
   bathrooms: 2,
   propertyType: "apartment",
+  ...overrides,
+});
+
+const validSaleForm = (
+  overrides: Partial<PropertyFormData> = {},
+): PropertyFormData => ({
+  ...validForm(),
+  intent: "sale",
+  propertyType: "house",
+  salePrice: 8_500_000,
+  rentAmount: 125_000,
+  depositAmount: 250_000,
+  serviceCharge: 5_000,
+  ...overrides,
 });
 
 describe("saveDraft", () => {
@@ -223,6 +239,105 @@ describe("publishListing published_at", () => {
   it("does NOT touch it on a preserving save-draft either", async () => {
     await saveDraft(validForm(), "listing-1", { preserveStatus: true });
     expect(Object.keys(recorded.payload!)).not.toContain("published_at");
+  });
+});
+
+describe("sale and residential-land write payloads", () => {
+  it("writes sale intent and clears rental-only columns", async () => {
+    const result = await publishListing(validSaleForm());
+
+    expect(result.success).toBe(true);
+    expect(recorded.payload).toMatchObject({
+      intent: "sale",
+      sale_price: 8_500_000,
+      rent_amount: 0,
+      currency: "KES",
+      rent_negotiable: false,
+      deposit_months: null,
+      deposit_amount: null,
+      service_charge: null,
+      lease_term: null,
+      min_lease_months: null,
+      available_from: null,
+      available_now: null,
+      payment_methods: [],
+      rent_includes: [],
+      status: "active",
+    });
+  });
+
+  it("normalizes land fields and preserves only supported land features", async () => {
+    const result = await publishListing(
+      validSaleForm({
+        propertyType: "land",
+        bedrooms: 4,
+        bathrooms: 3,
+        floorLevel: "3",
+        totalFloors: 6,
+        yearBuilt: 2018,
+        condition: "good",
+        furnishing: "fully_furnished",
+        parking: "garage",
+        parkingSpaces: 2,
+        amenities: ["road_access", "gym", "fenced"],
+      }),
+    );
+
+    expect(result.success).toBe(true);
+    expect(recorded.payload).toMatchObject({
+      intent: "sale",
+      property_type: "land",
+      bedrooms: 0,
+      bathrooms: 0,
+      floor_level: null,
+      total_floors: null,
+      year_built: null,
+      condition: null,
+      furnishing: "unfurnished",
+      parking: "none",
+      parking_spaces: 0,
+      amenities: ["road_access", "fenced"],
+    });
+  });
+
+  it("allows an incomplete sale draft but refuses to publish it", async () => {
+    const draft = validSaleForm({ salePrice: null });
+    const draftResult = await saveDraft(draft);
+
+    expect(draftResult.success).toBe(true);
+    expect(recorded.payload).toMatchObject({
+      intent: "sale",
+      sale_price: null,
+      rent_amount: 0,
+      status: "draft",
+    });
+
+    recorded.op = null;
+    recorded.payload = null;
+    const publishResult = await publishListing(draft);
+    expect(publishResult.success).toBe(false);
+    expect(publishResult.error).toMatch(/sale price/i);
+    expect(recorded.op).toBeNull();
+  });
+
+  it("rejects residential land for rent even when saving a draft", async () => {
+    const result = await saveDraft(
+      validForm({ propertyType: "land", intent: "rent" }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/land must be listed for sale/i);
+    expect(recorded.op).toBeNull();
+  });
+
+  it("rejects a bedsitter for sale", async () => {
+    const result = await publishListing(
+      validSaleForm({ propertyType: "bedsitter" }),
+    );
+
+    expect(result.success).toBe(false);
+    expect(result.error).toMatch(/bedsitters.*rent only/i);
+    expect(recorded.op).toBeNull();
   });
 });
 

@@ -39,10 +39,11 @@ const deliveries = jobs.map((channel, i) => ({
 const originEnv = process.env;
 const alert: {
   id: string;
+  intent: "rent" | "sale";
   areas: string[];
   property_types: string[];
-  bedrooms_min: number;
-  bedrooms_max: number;
+  bedrooms_min: number | null;
+  bedrooms_max: number | null;
   price_min: number;
   price_max: number;
   verified_only: boolean;
@@ -63,6 +64,7 @@ const alert: {
   last_sms_notified_at: string;
 } = {
   id: alertId,
+  intent: "rent",
   areas: ["Ruiru"],
   property_types: ["apartment"],
   bedrooms_min: 0,
@@ -87,7 +89,9 @@ const listing = {
   area: "Ruiru",
   bedrooms: 1,
   currency: "KES",
+  intent: "rent" as const,
   rent_amount: 8500,
+  sale_price: null as number | null,
   published_at: "2026-12-11T08:30:00.000Z",
 };
 
@@ -117,11 +121,20 @@ function formRequest(search: string, bearer = "fixture-cron") {
   );
 }
 
+type ListingFixture = Omit<typeof listing, "intent"> & {
+  intent: "rent" | "sale";
+};
+
 function database({
   alerts = [alert],
   listings = [listing],
   batch = deliveries,
   rejectBeginId = "",
+}: {
+  alerts?: (typeof alert)[];
+  listings?: ListingFixture[];
+  batch?: typeof deliveries;
+  rejectBeginId?: string;
 } = {}) {
   const alertsQuery = query(alerts);
   const listingsQuery = query(listings);
@@ -203,6 +216,7 @@ test("selects each confirmed channel with its independent watermark and acknowle
   expect(listingsQuery.gte).toHaveBeenCalledWith("bedrooms", 0);
   expect(listingsQuery.gte).toHaveBeenCalledWith("rent_amount", 0);
   expect(listingsQuery.eq).toHaveBeenCalledWith("currency", "KES");
+  expect(listingsQuery.eq).toHaveBeenCalledWith("intent", "rent");
   expect(listingsQuery.eq).toHaveBeenCalledWith("is_verified", true);
   expect(listingsQuery.eq).toHaveBeenCalledWith("available_now", true);
   expect(listingsQuery.eq).not.toHaveBeenCalledWith("has_tour", true);
@@ -254,6 +268,76 @@ test("applies saved keywords and video tours before selecting matches and links 
       p_channel: "sms",
       p_payload: expect.objectContaining({
         text: expect.stringContaining(filterParams.toString()),
+      }),
+    }),
+  );
+});
+
+test("sale alerts use sale_price, stay intent-isolated, and never inherit rental wording", async () => {
+  const saleListing = {
+    ...listing,
+    title: "Family house with a garden",
+    intent: "sale" as const,
+    rent_amount: 0,
+    sale_price: 12_000_000_000,
+  };
+  const { rpc, listingsQuery } = database({
+    alerts: [{
+      ...alert,
+      intent: "sale",
+      bedrooms_min: null,
+      bedrooms_max: 4,
+      price_min: 8_000_000_000,
+      price_max: 12_000_000_000,
+      browse_filters: { location: "nairobi", currency: "KES", residential: true },
+    }],
+    listings: [
+      saleListing,
+      {
+        ...saleListing,
+        id: "20000000-0000-4000-8000-000000000002",
+        title: "Another family home",
+        sale_price: 10_000_000_000,
+      },
+    ],
+    batch: [],
+  });
+  expect((await GET(formRequest("frequency=daily")))).toHaveProperty("status", 200);
+  expect(listingsQuery.eq).toHaveBeenCalledWith("intent", "sale");
+  expect(listingsQuery.gte).toHaveBeenCalledWith("sale_price", 8_000_000_000);
+  expect(listingsQuery.lte).toHaveBeenCalledWith("sale_price", 12_000_000_000);
+  expect(listingsQuery.lte).toHaveBeenCalledWith("bedrooms", 4);
+  expect(listingsQuery.gte).not.toHaveBeenCalledWith("bedrooms", 0);
+  expect(listingsQuery.gte).not.toHaveBeenCalledWith("rent_amount", 8_000_000_000);
+  expect(rpc).toHaveBeenCalledWith(
+    "reserve_search_alert_digest",
+    expect.objectContaining({
+      p_channel: "email",
+      p_payload: expect.objectContaining({
+        text: expect.stringContaining("KES 12,000,000,000"),
+      }),
+    }),
+  );
+  const emailReserve = rpc.mock.calls.find(([name, args]) =>
+    name === "reserve_search_alert_digest" &&
+    (args as { p_channel?: string }).p_channel === "email"
+  );
+  const emailText = (emailReserve?.[1] as { p_payload?: { text?: string } })?.p_payload?.text ?? "";
+  expect(emailText).toContain("new properties for sale");
+  expect(emailText).not.toContain("per month");
+  expect(rpc).toHaveBeenCalledWith(
+    "reserve_search_alert_digest",
+    expect.objectContaining({
+      p_channel: "sms",
+      p_payload: expect.objectContaining({ text: expect.stringContaining("intent=sale") }),
+    }),
+  );
+  expect(rpc).toHaveBeenCalledWith(
+    "reserve_search_alert_digest",
+    expect.objectContaining({
+      p_channel: "sms",
+      p_payload: expect.objectContaining({
+        text: expect.stringContaining("bedroomsMax=4"),
       }),
     }),
   );

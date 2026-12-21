@@ -25,6 +25,12 @@ interface SaveSearchButtonProps {
   variant?: "default" | "compact" | "banner";
   className?: string;
   buttonText?: string;
+  source?:
+    | "manual"
+    | "no_results"
+    | "unavailable_listing"
+    | "similar_search"
+    | "find_my_home";
 }
 
 function formatCriteriaLabel(criteria: SearchCriteria): string {
@@ -40,7 +46,10 @@ function formatCriteriaLabel(criteria: SearchCriteria): string {
   if (criteria.areas?.length) parts.push(`in ${criteria.areas[0]}`);
   if (criteria.areas && criteria.areas.length > 1)
     parts.push(`and ${criteria.areas.length - 1} more`);
-  return parts.join(" ") || "New rentals";
+  return (
+    parts.join(" ") ||
+    (criteria.intent === "sale" ? "New properties for sale" : "New rentals")
+  );
 }
 
 export function SaveSearchButton({
@@ -52,8 +61,11 @@ export function SaveSearchButton({
   variant = "default",
   className,
   buttonText = "Notify Me",
+  source = "manual",
 }: SaveSearchButtonProps) {
   const { success, error } = useToast();
+  const isSale = searchCriteria.intent === "sale";
+  const noun = isSale ? "properties for sale" : "rentals";
   const [modalOpen, setModalOpen] = useState(false);
   const [pending, setPending] = useState(false);
   const [receipt, setReceipt] = useState<SearchAlertReceipt | null>(null);
@@ -111,6 +123,7 @@ export function SaveSearchButton({
         headers: { "Content-Type": "application/json" },
         signal: controller.signal,
         body: JSON.stringify({
+          intent: searchCriteria.intent ?? "rent",
           email: userEmail,
           name: formatCriteriaLabel(searchCriteria).slice(0, 100),
           frequency: "instant",
@@ -127,7 +140,7 @@ export function SaveSearchButton({
           has_tour: searchCriteria.hasTour,
           browse_filters: searchCriteria.browseFilters,
           search_query: searchCriteria.query?.trim() || undefined,
-          source: "manual",
+          source,
         }),
       });
       const next = response.ok
@@ -141,8 +154,8 @@ export function SaveSearchButton({
             ? "Check your email to confirm this alert."
             : "This alert still needs email confirmation."
           : next.verified
-            ? "Rental alert active."
-            : "Rental alert saved.",
+            ? `${isSale ? "Property sale" : "Rental"} alert active.`
+            : `${isSale ? "Property sale" : "Rental"} alert saved.`,
       );
     } catch {
       error("We couldn’t confirm the alert. Check your details and try again.");
@@ -197,7 +210,7 @@ export function SaveSearchButton({
           )}
         >
           <span className="text-sm text-gray-700">
-            Get notified when new rentals match this search.
+            Get notified when new {noun} match this search.
           </span>
           {button}
         </div>
@@ -211,6 +224,7 @@ export function SaveSearchButton({
         searchCriteria={searchCriteria}
         isAuthenticated={isAuthenticated}
         userEmail={userEmail}
+        source={source}
       />
     </>
   );

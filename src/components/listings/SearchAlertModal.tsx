@@ -27,7 +27,12 @@ interface SearchAlertModalProps {
   userId?: string;
   userEmail?: string;
   userPhone?: string;
-  source?: "manual" | "no_results" | "unavailable_listing" | "similar_search";
+  source?:
+    | "manual"
+    | "no_results"
+    | "unavailable_listing"
+    | "similar_search"
+    | "find_my_home";
 }
 
 const frequencies: { value: Frequency; label: string }[] = [
@@ -54,7 +59,10 @@ function criteriaName(criteria: SearchCriteria) {
   if (criteria.areas?.length) parts.push(`in ${criteria.areas[0]}`);
   if (criteria.areas && criteria.areas.length > 1)
     parts.push(`and ${criteria.areas.length - 1} more`);
-  return parts.join(" ") || "New rentals";
+  return (
+    parts.join(" ") ||
+    (criteria.intent === "sale" ? "New properties for sale" : "New rentals")
+  );
 }
 
 export function SearchAlertModal(props: SearchAlertModalProps) {
@@ -70,6 +78,8 @@ function SearchAlertModalContent({
   userEmail,
   source = "manual",
 }: SearchAlertModalProps) {
+  const isSale = searchCriteria.intent === "sale";
+  const noun = isSale ? "properties for sale" : "rentals";
   const titleId = useId();
   const emailId = useId();
   const frequencyId = useId();
@@ -185,6 +195,7 @@ function SearchAlertModalContent({
         headers: { "Content-Type": "application/json" },
         signal: request.signal,
         body: JSON.stringify({
+          intent: searchCriteria.intent ?? "rent",
           email: emailEnabled ? address : null,
           phone,
           name: criteriaName(searchCriteria).slice(0, 100),
@@ -247,7 +258,7 @@ function SearchAlertModalContent({
       >
         <header className="flex items-center justify-between gap-4 border-b border-gray-200 px-4 py-2.5 sm:px-6">
           <h2 id={titleId} className="text-lg font-semibold text-gray-950">
-            Rental alerts
+            {isSale ? "Property sale alerts" : "Rental alerts"}
           </h2>
           <button
             type="button"
@@ -288,7 +299,7 @@ function SearchAlertModalContent({
                   ? "Use the link in your email to turn on email alerts for this search."
                   : "If a confirmation link is needed, it can take a minute to arrive. Check your inbox and spam folder, or try again in 15 minutes."
                 : receipt.verified
-                  ? "We’ll notify you when new rentals match this search. You can stop alerts from any message."
+                  ? `We’ll notify you when new ${noun} match this search. You can stop alerts from any message.`
                   : "You can check this alert’s status in Saved searches."}
             </p>
             <button
@@ -306,7 +317,7 @@ function SearchAlertModalContent({
             aria-busy={pending}
           >
             <p className="text-sm leading-relaxed text-gray-600">
-              Get notified when new rentals match this search.
+              Get notified when new {noun} match this search.
             </p>
             {verifiedPhone && (
               <fieldset className="space-y-1.5">
