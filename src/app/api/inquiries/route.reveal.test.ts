@@ -19,7 +19,7 @@ jest.mock("@/lib/supabase/admin", () => ({ createAdminClient: jest.fn() }));
 jest.mock("@/lib/supabase/server", () => ({ createClient: jest.fn() }));
 jest.mock("@/lib/email", () => ({ sendInquiryNotification: jest.fn() }));
 
-const SUPABASE_URL = "https://example.supabase.co";
+const SUPABASE_URL = "https://example.invalid";
 const AUTH_COOKIE = "sb-example-auth-token";
 
 function authError(name: string, status?: number) {
