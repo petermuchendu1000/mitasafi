@@ -9,6 +9,11 @@
 
 import { NextRequest, NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { createClient } from "@/lib/supabase/server";
+import {
+  classifyInquirySession,
+  hasSupabaseAuthCookie,
+} from "@/lib/supabase/inquiry-session";
 import { sendInquiryNotification } from "@/lib/email";
 import { toE164Kenyan, whatsappLink } from "@/lib/listings/phone";
 import {
@@ -20,6 +25,7 @@ import {
 
 interface InquiryRequestBody {
   listing_id: string;
+  /** Required for compatibility; the listing row remains authoritative. */
   landlord_id: string;
   property_id?: string;
   // Contact info
@@ -31,7 +37,10 @@ interface InquiryRequestBody {
   request_viewing?: boolean;
   preferred_viewing_time?: string | null;
   preferred_viewing_day?: string | null;
-  // User ID if logged in
+  /**
+   * Ignored. Attribution comes only from a verified session; this remains
+   * in the type because the listing page still sends it.
+   */
   user_id?: string | null;
   // Source tracking
   source?: string;
@@ -46,6 +55,36 @@ interface InquiryRequestBody {
    * until this route has recorded who asked for it.
    */
   reveal_contact?: boolean;
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+function hasValidInquiryBodyTypes(body: Record<string, unknown>): boolean {
+  const optionalString = (value: unknown) =>
+    value === undefined || value === null || typeof value === "string";
+  const optionalBoolean = (value: unknown) =>
+    value === undefined || value === null || typeof value === "boolean";
+
+  // Missing required fields are handled below to preserve their specific 400
+  // responses. This guard only prevents runtime type errors and truthy non-
+  // boolean values from reaching the contact-reveal branch.
+  return (
+    optionalString(body.listing_id) &&
+    optionalString(body.landlord_id) &&
+    optionalString(body.property_id) &&
+    optionalString(body.name) &&
+    optionalString(body.email) &&
+    optionalString(body.phone) &&
+    optionalString(body.message) &&
+    optionalBoolean(body.request_viewing) &&
+    optionalString(body.preferred_viewing_time) &&
+    optionalString(body.preferred_viewing_day) &&
+    optionalString(body.user_id) &&
+    optionalString(body.source) &&
+    optionalBoolean(body.reveal_contact)
+  );
 }
 
 /**
@@ -76,7 +115,16 @@ async function revealLandlordContact(
 
 export async function POST(request: NextRequest) {
   try {
-    const body: InquiryRequestBody = await request.json();
+    let rawBody: unknown;
+    try {
+      rawBody = await request.json();
+    } catch (error) {
+      console.error("[Inquiries API] Invalid JSON body:", error);
+      return NextResponse.json(
+        { error: "Invalid JSON body" },
+        { status: 400 },
+      );
+    }
 
     // Throttle on the client IP, BEFORE anything else and before any branch
     // that can return a phone number.
@@ -97,6 +145,14 @@ export async function POST(request: NextRequest) {
     if (!inquiryQuota.allowed) {
       return rateLimitResponse(inquiryQuota);
     }
+
+    if (!isRecord(rawBody) || !hasValidInquiryBodyTypes(rawBody)) {
+      return NextResponse.json(
+        { error: "Invalid request body" },
+        { status: 400 },
+      );
+    }
+    const body = rawBody as unknown as InquiryRequestBody;
 
     if (body.reveal_contact) {
       const revealQuota = contactRevealLimiter.check(clientIp);
@@ -143,6 +199,51 @@ export async function POST(request: NextRequest) {
       return NextResponse.json(
         { error: "Please provide a valid email address" },
         { status: 400 },
+      );
+    }
+
+    // API routes bypass src/proxy.ts, so this route must validate the session
+    // itself. Cookie presence distinguishes a true no-cookie guest from a
+    // presented but invalid/terminated session when getUser returns
+    // AuthSessionMissingError. Never turn a thrown or returned validation
+    // error into a guest: that would write an unattributed lead and could
+    // reveal the landlord's contact after a failed validation.
+    const authCookiePresent = hasSupabaseAuthCookie(
+      request.cookies.getAll().map(({ name }) => name),
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+    );
+
+    let senderId: string | null = null;
+    try {
+      const sessionClient = await createClient();
+      const { data: session, error: sessionError } =
+        await sessionClient.auth.getUser();
+      const classification = classifyInquirySession({
+        cookiePresent: authCookiePresent,
+        user: session?.user ?? null,
+        error: sessionError ?? null,
+      });
+
+      if (classification.kind === "verified") {
+        senderId = classification.userId;
+      } else if (classification.kind === "guest") {
+        senderId = null;
+      } else {
+        const unavailable = classification.kind === "unavailable";
+        return NextResponse.json(
+          {
+            error: unavailable
+              ? "We could not verify your session. Please try again."
+              : "Your session is invalid or has expired. Please sign in again.",
+          },
+          { status: unavailable ? 503 : 401 },
+        );
+      }
+    } catch (error) {
+      console.error("[Inquiries API] Session validation failed:", error);
+      return NextResponse.json(
+        { error: "We could not verify your session. Please try again." },
+        { status: 503 },
       );
     }
 
@@ -194,8 +295,8 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Optional: Check if logged-in user is the landlord (can't inquire on own listing)
-    if (body.user_id && body.user_id === listing.landlord_id) {
+    // Only a verified session user can trigger the own-listing rejection.
+    if (senderId && senderId === listing.landlord_id) {
       return NextResponse.json(
         { error: "You cannot inquire on your own listing" },
         { status: 400 },
@@ -212,13 +313,26 @@ export async function POST(request: NextRequest) {
     // stops a second lead row being written, but the number is still returned.
     if (body.reveal_contact) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: alreadyAsked } = await (adminSupabase as any)
+      const { data: alreadyAsked, error: alreadyAskedError } = await (
+        adminSupabase as any
+      )
         .from("inquiries")
         .select("id")
         .eq("listing_id", body.listing_id)
         .eq("phone", body.phone)
         .gte("created_at", oneHourAgo)
         .limit(1);
+
+      if (alreadyAskedError) {
+        console.error(
+          "[Inquiries API] Repeat reveal lookup failed:",
+          alreadyAskedError.code,
+        );
+        return NextResponse.json(
+          { error: "We could not verify recent inquiries. Please try again." },
+          { status: 503 },
+        );
+      }
 
       if (alreadyAsked && alreadyAsked.length > 0) {
         const contact = await revealLandlordContact(
@@ -238,13 +352,26 @@ export async function POST(request: NextRequest) {
     // Check by email if provided
     if (body.email) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: existingByEmail } = await (adminSupabase as any)
+      const { data: existingByEmail, error: existingByEmailError } = await (
+        adminSupabase as any
+      )
         .from("inquiries")
         .select("id")
         .eq("listing_id", body.listing_id)
         .eq("email", body.email)
         .gte("created_at", oneHourAgo)
         .limit(1);
+
+      if (existingByEmailError) {
+        console.error(
+          "[Inquiries API] Email duplicate lookup failed:",
+          existingByEmailError.code,
+        );
+        return NextResponse.json(
+          { error: "We could not verify recent inquiries. Please try again." },
+          { status: 503 },
+        );
+      }
 
       if (existingByEmail && existingByEmail.length > 0) {
         return NextResponse.json(
@@ -260,13 +387,26 @@ export async function POST(request: NextRequest) {
     // Check by phone if provided
     if (body.phone) {
       // eslint-disable-next-line @typescript-eslint/no-explicit-any
-      const { data: existingByPhone } = await (adminSupabase as any)
+      const { data: existingByPhone, error: existingByPhoneError } = await (
+        adminSupabase as any
+      )
         .from("inquiries")
         .select("id")
         .eq("listing_id", body.listing_id)
         .eq("phone", body.phone)
         .gte("created_at", oneHourAgo)
         .limit(1);
+
+      if (existingByPhoneError) {
+        console.error(
+          "[Inquiries API] Phone duplicate lookup failed:",
+          existingByPhoneError.code,
+        );
+        return NextResponse.json(
+          { error: "We could not verify recent inquiries. Please try again." },
+          { status: 503 },
+        );
+      }
 
       if (existingByPhone && existingByPhone.length > 0) {
         return NextResponse.json(
@@ -292,7 +432,7 @@ export async function POST(request: NextRequest) {
       .insert({
         listing_id: body.listing_id,
         landlord_id: listing.landlord_id,
-        user_id: body.user_id || null,
+        user_id: senderId,
         name: derivedName,
         email: body.email?.trim() || null,
         phone: body.phone || null,
@@ -322,14 +462,34 @@ export async function POST(request: NextRequest) {
       .eq("id", body.listing_id)
       .then(() => {});
 
-    // Send notification email to landlord (fire and forget)
-    // Fetch landlord details for email
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    const { data: landlordData } = await (adminSupabase as any)
-      .from("profiles")
-      .select("email, full_name")
-      .eq("id", listing.landlord_id)
-      .single();
+    // The lead already exists, so notification-profile failures must not turn
+    // its successful response into an outer 500. Email remains best-effort.
+    let landlordData: {
+      email?: string | null;
+      full_name?: string | null;
+    } | null = null;
+    try {
+      // eslint-disable-next-line @typescript-eslint/no-explicit-any
+      const { data, error: landlordProfileError } = await (adminSupabase as any)
+        .from("profiles")
+        .select("email, full_name")
+        .eq("id", listing.landlord_id)
+        .single();
+
+      if (landlordProfileError) {
+        console.error(
+          "[Inquiries API] Landlord notification lookup failed:",
+          landlordProfileError.code,
+        );
+      } else {
+        landlordData = data;
+      }
+    } catch (error) {
+      console.error(
+        "[Inquiries API] Landlord notification lookup failed:",
+        error,
+      );
+    }
 
     if (landlordData?.email) {
       sendInquiryNotification({
