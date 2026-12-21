@@ -51,7 +51,10 @@ jobs:
             # The Actions web UI can hide detailed logs from signed-out viewers.
             # Promote only the failure summary and assertion lines to annotations
             # so a red run remains actionable without dumping the environment.
-            grep -E -m 40 '^(FAIL|  ●|    ([A-Za-z]*Error|Expected|Received)|Test Suites:|Tests:)' /tmp/mitasafi-jest.log |
+            sed -r 's/\x1B\[[0-9;]*m//g' /tmp/mitasafi-jest.log |
+              grep -E '^(FAIL|  ●|    ([A-Za-z]*Error|Expected|Received)|Test Suites:|Tests:)' |
+              grep -v '^  ● Console' |
+              head -n 60 |
               sed 's/^/::error::Jest /' || true
           fi
           exit "$status"

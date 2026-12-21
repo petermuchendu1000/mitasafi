@@ -29,7 +29,11 @@ import {
   Layers,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
-import { isResidentialLand, normalizeListingIntent } from "@/lib/listings/intent";
+import {
+  isResidentialLand,
+  listingSize,
+  normalizeListingIntent,
+} from "@/lib/listings/intent";
 import { AMENITY_CATEGORIES } from "@/app/dashboard/landlord/listings/new/types";
 import type {
   Listing,
@@ -293,7 +297,10 @@ const SMOKING_POLICY_LABELS: Record<
   allowed: { label: "Smoking Allowed", color: "text-success-600" },
 };
 
-const LEASE_TERM_LABELS: Record<Listing["lease_term"], string> = {
+const LEASE_TERM_LABELS: Record<
+  NonNullable<Listing["lease_term"]>,
+  string
+> = {
   monthly: "Month-to-Month",
   fixed: "Fixed Term",
   flexible: "Flexible",
@@ -330,6 +337,10 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
   const [showFullDescription, setShowFullDescription] = useState(false);
   const isSale = normalizeListingIntent(listing.intent) === "sale";
   const isLand = isResidentialLand(listing);
+  const size = listingSize(listing);
+  const leaseTerm = listing.lease_term
+    ? LEASE_TERM_LABELS[listing.lease_term]
+    : null;
 
   // Every stored amenity, readable and deduplicated. Nothing is dropped.
   const amenities: ResolvedAmenity[] = [];
@@ -419,17 +430,10 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
             {listing.bathrooms === 1 ? "bathroom" : "bathrooms"}
           </li>
         )}
-        {isLand && listing.plot_size_acres != null && (
+        {size && (
           <li data-part="spec">
             <Square size={19} aria-hidden="true" />{" "}
-            {listing.plot_size_acres.toLocaleString("en-KE")} acres
-          </li>
-        )}
-        {listing.size_sqft && (
-          <li data-part="spec">
-            <Square size={19} aria-hidden="true" />{" "}
-            {listing.size_sqft.toLocaleString("en-KE")}{" "}
-            {listing.size_unit === "sqm" ? "m²" : "sq ft"}
+            {size.value.toLocaleString("en-KE")} {size.unit}
           </li>
         )}
         {listing.floor_level && (
@@ -560,8 +564,9 @@ export function ListingDetails({ listing, className }: ListingDetailsProps) {
           <div>
             <dt>Lease</dt>
             <dd>
-              {LEASE_TERM_LABELS[listing.lease_term] ?? "Not specified"}
-              {listing.min_lease_months > 1 &&
+              {leaseTerm ?? "Not specified"}
+              {listing.min_lease_months != null &&
+                listing.min_lease_months > 1 &&
                 `, min ${listing.min_lease_months} months`}
             </dd>
           </div>

@@ -58,12 +58,13 @@ export interface ListingCardData {
   // Status & verification
   status: ListingStatus;
   is_verified?: boolean;
-  available_now?: boolean;
+  available_now?: boolean | null;
 
   // Residential fields
   bedrooms: number;
   bathrooms: number;
   size_sqft: number | null;
+  size_unit?: "sqft" | "sqm" | null;
   furnishing?: "unfurnished" | "semi_furnished" | "fully_furnished" | null;
   parking?: "none" | "covered" | "open" | "garage" | null;
   parking_spaces?: number | null;

@@ -13,7 +13,13 @@
 import Link from "next/link";
 import Image from "next/image";
 import { cn } from "@/lib/utils";
-import { isResidentialLand, listingPrice } from "@/lib/listings/intent";
+import {
+  isResidentialLand,
+  listingPrice,
+  listingRentedStatusLabel,
+  listingSize,
+  normalizeListingIntent,
+} from "@/lib/listings/intent";
 import {
   Bed,
   Bath,
@@ -98,15 +104,16 @@ function Metric({ icon, value, unit }: MetricProps) {
 }
 
 function ResidentialMetrics({ listing }: { listing: ListingCardData }) {
+  const size = listingSize(listing);
   return (
     <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
       <Metric icon={<Bed className="w-3 h-3" />} value={listing.bedrooms} />
       <Metric icon={<Bath className="w-3 h-3" />} value={listing.bathrooms} />
-      {listing.size_sqft && (
+      {size && (
         <Metric
           icon={<Maximize2 className="w-3 h-3" />}
-          value={listing.size_sqft}
-          unit="sqft"
+          value={size.value}
+          unit={size.unit}
         />
       )}
     </div>
@@ -210,17 +217,14 @@ function ListingMetrics({ listing }: { listing: ListingCardData }) {
   const isCommercial = listing.listing_category === "commercial";
 
   if (isResidentialLand(listing)) {
-    const plotSize =
-      listing.plot_size_acres ?? listing.size_sqm ?? listing.size_sqft;
-    const unit =
-      listing.plot_size_acres != null
-        ? "acres"
-        : listing.size_sqm != null
-          ? "sqm"
-          : "sqft";
+    const size = listingSize(listing);
     return (
       <div className="flex flex-wrap items-center gap-2 text-xs text-gray-600">
-        <Metric icon={<LandPlot className="w-3 h-3" />} value={plotSize} unit={unit} />
+        <Metric
+          icon={<LandPlot className="w-3 h-3" />}
+          value={size?.value}
+          unit={size?.unit}
+        />
       </div>
     );
   }
@@ -268,8 +272,12 @@ export function ListingCard({
   // Status badge
   const statusBadge =
     STATUS_BADGE_CONFIG[listing.status] || STATUS_BADGE_CONFIG.draft;
-  const isSale = listing.intent === "sale";
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
   const price = listingPrice(listing);
+  const statusLabel =
+    listing.status === "rented"
+      ? listingRentedStatusLabel(listing.intent)
+      : statusBadge.label;
 
   // Property type label
   const propertyTypeLabel =
@@ -430,12 +438,12 @@ export function ListingCard({
               <span
                 className={cn("w-1.5 h-1.5 rounded-full", statusBadge.dot)}
               />
-              {statusBadge.label}
+              {statusLabel}
             </span>
           ) : listing.status === "rented" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-blue-600">
               <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-              Rented
+              {listingRentedStatusLabel(listing.intent)}
             </span>
           ) : listing.status === "paused" ? (
             <span className="inline-flex items-center gap-1.5 text-xs font-medium text-amber-600">
@@ -447,7 +455,7 @@ export function ListingCard({
               <CheckCircle className="w-3.5 h-3.5" />
               Verified
             </span>
-          ) : listing.available_now ? (
+          ) : !isSale && listing.available_now ? (
             <span className="text-xs font-semibold text-teal-600 uppercase tracking-wide">
               Available
             </span>

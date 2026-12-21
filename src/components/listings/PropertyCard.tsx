@@ -39,6 +39,13 @@ import {
 import { cn } from "@/lib/utils";
 import type { ListingCard } from "@/lib/listings/types";
 import {
+  isResidentialLand,
+  listingPrice,
+  listingShareDescription,
+  listingSize,
+  normalizeListingIntent,
+} from "@/lib/listings/intent";
+import {
   addSavedListing,
   removeSavedListing,
 } from "@/lib/saved-listings/store";
@@ -90,6 +97,7 @@ const PROPERTY_TYPE_LABELS: Record<string, string> = {
   townhouse: "Townhouse",
   villa: "Villa",
   maisonette: "Maisonette",
+  land: "Land",
   // Commercial
   office: "Office",
   retail: "Retail",
@@ -142,8 +150,21 @@ function MetricItem({ icon, value, unit, title, inactive }: MetricItemProps) {
 function ListingMetrics({ listing }: { listing: ListingCard }) {
   const isCommercial = listing.listing_category === "commercial";
 
-  // Residential metrics: beds, baths, parking, size, furnishing
   if (!isCommercial) {
+    const size = listingSize(listing);
+    if (isResidentialLand(listing)) {
+      return (
+        <div className="flex items-center text-sm text-gray-600">
+          <MetricItem
+            icon={<LandPlot className="w-4 h-4" />}
+            value={size?.value}
+            unit={size?.unit}
+            title="Plot size"
+          />
+        </div>
+      );
+    }
+
     return (
       <div className="flex items-center justify-between text-sm text-gray-600">
         <MetricItem
@@ -167,8 +188,8 @@ function ListingMetrics({ listing }: { listing: ListingCard }) {
         />
         <MetricItem
           icon={<Maximize className="w-4 h-4" />}
-          value={listing.size_sqft}
-          unit="m²"
+          value={size?.value}
+          unit={size?.unit}
           title="Size"
         />
         <span
@@ -312,6 +333,8 @@ export function PropertyCard({
   // property from its detail page, from /saved, or from the ListingCard showing it
   // elsewhere on the page left this heart empty until the route remounted.
   const isSaved = useIsListingSaved(listing.id);
+  const isSale = normalizeListingIntent(listing.intent) === "sale";
+  const price = listingPrice(listing);
 
   // Close share menu when clicking outside
   useEffect(() => {
@@ -365,7 +388,7 @@ export function PropertyCard({
     e.preventDefault();
     e.stopPropagation();
     const url = `${window.location.origin}/listings/${listing.slug}`;
-    const text = `Check out this ${listing.bedrooms} bed ${listing.property_type} in ${listing.area}: ${url}`;
+    const text = `Check out this ${listingShareDescription(listing)}: ${url}`;
     trackJourneyOutbound("social");
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank");
     setShowShareMenu(false);
@@ -410,7 +433,7 @@ export function PropertyCard({
                 Verified
               </span>
             )}
-            {listing.available_now && (
+            {!isSale && listing.available_now && (
               <span className="inline-flex items-center gap-1 px-3 py-1.5 bg-success-500 text-white text-xs font-bold uppercase tracking-wider rounded-sm shadow-md">
                 AVAILABLE NOW
               </span>
@@ -491,6 +514,7 @@ export function PropertyCard({
         {/* Property type badge */}
         <div className="absolute bottom-3 left-3">
           <span className="px-2.5 py-1 bg-white/95 backdrop-blur-sm text-gray-700 text-xs font-medium rounded-full">
+            {isSale ? "For sale · " : ""}
             {PROPERTY_TYPE_LABELS[listing.property_type] ||
               listing.property_type}
           </span>
@@ -502,8 +526,12 @@ export function PropertyCard({
         {/* Price */}
         <div className="flex items-baseline justify-between mb-2">
           <p className="text-xl font-bold text-gray-900">
-            {formatPrice(listing.rent_amount, listing.currency)}
-            <span className="text-sm font-normal text-gray-500">/mo</span>
+            {price === null
+              ? "Price on request"
+              : formatPrice(price, listing.currency)}
+            {!isSale && price !== null && (
+              <span className="text-sm font-normal text-gray-500">/mo</span>
+            )}
           </p>
           {listing.published_at && (
             <span className="text-xs text-gray-400">

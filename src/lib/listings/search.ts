@@ -92,10 +92,11 @@ interface RawSearchListing {
   is_verified: boolean;
   has_tour: boolean | null;
   tour_duration_seconds: number | null;
-  available_now: boolean;
+  available_now: boolean | null;
   published_at: string | null;
   views_count: number;
   size_sqft: number | null;
+  size_unit: "sqft" | "sqm" | null;
   furnishing: string | null;
   floor_level: string | null;
   parking: string | null;
@@ -174,6 +175,7 @@ export async function searchListings(
         published_at,
         views_count,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -335,6 +337,7 @@ export async function searchListings(
         published_at: listing.published_at,
         // Residential details
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],

@@ -154,13 +154,13 @@ export interface Listing {
   deposit_amount: number | null;
   service_charge: number | null;
 
-  // Lease Terms
-  lease_term: "monthly" | "fixed" | "flexible";
-  min_lease_months: number;
+  // Lease Terms. Sale rows deliberately store null for these rental-only fields.
+  lease_term: "monthly" | "fixed" | "flexible" | null;
+  min_lease_months: number | null;
 
   // Availability
   available_from: string | null;
-  available_now: boolean;
+  available_now: boolean | null;
 
   // Payment
   payment_methods: string[];
@@ -207,7 +207,7 @@ export interface ListingRow {
   cover_photo: string | null;
   security_features: unknown;
   utilities: unknown;
-  available_now: boolean;
+  available_now: boolean | null;
   is_verified: boolean;
   published_at: string | null;
 }
@@ -229,7 +229,7 @@ export interface ListingCard {
   currency: string;
   cover_photo: string | null;
   is_verified: boolean;
-  available_now: boolean;
+  available_now: boolean | null;
   /** Generated in the database from tour_path, so it cannot be self-awarded. */
   has_tour?: boolean;
   tour_duration_seconds?: number | null;
@@ -238,6 +238,7 @@ export interface ListingCard {
   status?: "active" | "paused" | "rented" | "deleted";
   // Residential details
   size_sqft?: number | null;
+  size_unit?: "sqft" | "sqm" | null;
   furnishing?: "unfurnished" | "semi_furnished" | "fully_furnished" | null;
   floor_level?: string | null;
   parking?: "none" | "covered" | "open" | "garage" | null;

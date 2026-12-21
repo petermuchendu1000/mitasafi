@@ -21,7 +21,12 @@ import {
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import type { ListingCard } from "@/lib/listings/types";
-import { isResidentialLand, listingPrice, type ListingIntent } from "@/lib/listings/intent";
+import {
+  isResidentialLand,
+  listingPrice,
+  listingSize,
+  type ListingIntent,
+} from "@/lib/listings/intent";
 
 interface SimilarListingsProps {
   listings: ListingCard[];
@@ -89,6 +94,7 @@ function SimilarListingCard({ listing }: SimilarListingCardProps) {
   const isSale = listing.intent === "sale";
   const isLand = isResidentialLand(listing);
   const price = listingPrice(listing);
+  const size = listingSize(listing);
   return (
     <Link
       href={`/listings/${listing.slug}`}
@@ -140,8 +146,8 @@ function SimilarListingCard({ listing }: SimilarListingCardProps) {
           {isLand ? (
             <span className="flex items-center gap-1">
               <LandPlot className="w-3.5 h-3.5 text-brand-500" />
-              {listing.plot_size_acres != null
-                ? `${listing.plot_size_acres} acres`
+              {size
+                ? `${size.value.toLocaleString("en-KE")} ${size.unit}`
                 : "Plot size on request"}
             </span>
           ) : (

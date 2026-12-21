@@ -37,9 +37,10 @@ interface RawListingCard {
   cover_photo: string | null;
   photos: unknown;
   is_verified: boolean;
-  available_now: boolean;
+  available_now: boolean | null;
   published_at: string | null;
   size_sqft: number | null;
+  size_unit: "sqft" | "sqm" | null;
   furnishing: string | null;
   floor_level: string | null;
   parking: string | null;
@@ -108,6 +109,7 @@ export async function getSimilarListings(
         available_now,
         published_at,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -160,6 +162,7 @@ export async function getSimilarListings(
           available_now,
           published_at,
           size_sqft,
+          size_unit,
           furnishing,
           floor_level,
           parking,
@@ -219,6 +222,7 @@ export async function getSimilarListings(
         available_now: listing.available_now,
         published_at: listing.published_at,
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],
@@ -281,6 +285,7 @@ export async function getFeaturedListings(
         available_now,
         published_at,
         size_sqft,
+        size_unit,
         furnishing,
         floor_level,
         parking,
@@ -333,6 +338,7 @@ export async function getFeaturedListings(
         available_now: listing.available_now,
         published_at: listing.published_at,
         size_sqft: listing.size_sqft,
+        size_unit: listing.size_unit,
         furnishing: listing.furnishing as ListingCard["furnishing"],
         floor_level: listing.floor_level,
         parking: listing.parking as ListingCard["parking"],

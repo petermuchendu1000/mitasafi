@@ -96,12 +96,12 @@ interface RawListingData {
   service_charge: number | null;
 
   // Lease Terms
-  lease_term: string;
-  min_lease_months: number;
+  lease_term: string | null;
+  min_lease_months: number | null;
 
   // Availability
   available_from: string | null;
-  available_now: boolean;
+  available_now: boolean | null;
 
   // Payment
   payment_methods: string[];
