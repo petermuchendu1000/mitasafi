@@ -43,6 +43,8 @@ DECLARE
   v_request jsonb;
   v_legacy_digest bytea;
   v_count integer;
+  v_stage text := 'fixtures';
+  v_policy_summary text;
   v_index integer;
   v_email text;
   v_phone text;
@@ -169,6 +171,7 @@ BEGIN
   -- than the migration owner's bypass privileges.
   PERFORM set_config('request.jwt.claim.sub', v_applicant::text, true);
   SET LOCAL ROLE authenticated;
+  v_stage := 'negative rental/sale engagement inserts';
   BEGIN
     INSERT INTO public.rental_applications (listing_id, full_name, phone)
     VALUES (v_sale, 'Journey Applicant', '+254700000999');
@@ -200,6 +203,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
+  v_stage := 'positive rental engagement inserts';
   -- Positive controls: the new guards do not disable legitimate rental leads.
   INSERT INTO public.rental_applications (listing_id, full_name, phone)
   VALUES (v_rent, 'Journey Applicant', '+254700000997')
@@ -216,6 +220,7 @@ BEGIN
   RESET ROLE;
   checks := checks + 1;
 
+  v_stage := 'owner ordinary response updates';
   -- A landlord can still perform ordinary response work. Repointing that same
   -- row to a sale or paused listing must fail even though the landlord owns
   -- both the old and new listings and has the underlying UPDATE privilege.
@@ -238,6 +243,7 @@ BEGIN
   IF v_count <> 1 THEN RAISE EXCEPTION 'Rental application response fixture did not update one row'; END IF;
 
   BEGIN
+    v_stage := 'owner listing-inquiry sale repoint';
     UPDATE public.listing_inquiries SET listing_id = v_sale WHERE id = v_listing_inquiry;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     IF v_count <> 1 THEN RAISE EXCEPTION 'Listing inquiry sale repoint fixture did not update one row'; END IF;
@@ -245,6 +251,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
+    v_stage := 'owner listing-inquiry paused repoint';
     UPDATE public.listing_inquiries SET listing_id = v_paused WHERE id = v_listing_inquiry;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     IF v_count <> 1 THEN RAISE EXCEPTION 'Listing inquiry paused repoint fixture did not update one row'; END IF;
@@ -252,6 +259,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
+    v_stage := 'owner legacy-inquiry sale repoint';
     UPDATE public.inquiries SET listing_id = v_sale WHERE id = v_inquiry;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     IF v_count <> 1 THEN RAISE EXCEPTION 'Inquiry sale repoint fixture did not update one row'; END IF;
@@ -259,6 +267,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
+    v_stage := 'owner legacy-inquiry paused repoint';
     UPDATE public.inquiries SET listing_id = v_paused WHERE id = v_inquiry;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     IF v_count <> 1 THEN RAISE EXCEPTION 'Inquiry paused repoint fixture did not update one row'; END IF;
@@ -281,6 +290,7 @@ BEGIN
   -- so this isolates the new listing-intent boundary.
   PERFORM set_config('request.jwt.claim.sub', '', true);
   SET LOCAL ROLE service_role;
+  v_stage := 'service-role rental-application sale repoint';
   BEGIN
     UPDATE public.rental_applications SET listing_id = v_sale WHERE id = v_rental_application;
     GET DIAGNOSTICS v_count = ROW_COUNT;
@@ -289,6 +299,7 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
   BEGIN
+    v_stage := 'service-role rental-application paused repoint';
     UPDATE public.rental_applications SET listing_id = v_paused WHERE id = v_rental_application;
     GET DIAGNOSTICS v_count = ROW_COUNT;
     IF v_count <> 1 THEN RAISE EXCEPTION 'Service-role paused repoint fixture did not update one row'; END IF;
@@ -571,16 +582,19 @@ BEGIN
   UPDATE public.listings SET status = 'archived' WHERE id = v_rent;
   PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
   SET LOCAL ROLE authenticated;
+  v_stage := 'historical listing-inquiry update';
   UPDATE public.listing_inquiries
     SET status = 'closed', landlord_response = 'Historical response'
     WHERE id = v_listing_inquiry;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   IF v_count <> 1 THEN RAISE EXCEPTION 'Historical listing inquiry update was blocked'; END IF;
+  v_stage := 'historical legacy-inquiry update';
   UPDATE public.inquiries
     SET status = 'archived', landlord_notes = 'Historical note'
     WHERE id = v_inquiry;
   GET DIAGNOSTICS v_count = ROW_COUNT;
   IF v_count <> 1 THEN RAISE EXCEPTION 'Historical inquiry update was blocked'; END IF;
+  v_stage := 'historical rental-application update';
   UPDATE public.rental_applications
     SET status = 'rejected', landlord_notes = 'Historical decision'
     WHERE id = v_rental_application;
@@ -597,5 +611,15 @@ BEGIN
   checks := checks + 1;
 
   RAISE EXCEPTION 'FIND_MY_HOME_RESULT pass=% fail=0', checks;
+EXCEPTION WHEN OTHERS THEN
+  IF SQLERRM LIKE 'FIND_MY_HOME_RESULT pass=%' THEN
+    RAISE;
+  END IF;
+  SELECT string_agg(policyname || ':' || cmd || ':using=' || coalesce(qual, '') || ':check=' || coalesce(with_check, ''), ' | ')
+    INTO v_policy_summary
+    FROM pg_policies
+   WHERE schemaname = 'public' AND tablename = 'listings';
+  RAISE EXCEPTION 'Find My Home diagnostic stage [%], role [%]: %; listing policies: %',
+    v_stage, current_user, SQLERRM, coalesce(v_policy_summary, 'none');
 END;
 $FMH$;
