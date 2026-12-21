@@ -1,5 +1,8 @@
 import { z } from "zod";
-import type { ListingIntent } from "@/lib/listings/intent";
+import {
+  MAX_LISTING_SALE_PRICE,
+  type ListingIntent,
+} from "@/lib/listings/intent";
 import type { SearchCriteria } from "@/lib/search/criteria-hash";
 import { findPlace } from "@/lib/site/places";
 
@@ -21,7 +24,7 @@ export const HOME_JOURNEY_PROPERTY_TYPES = [
   { value: "land", label: "Land", intents: ["sale"] },
 ] as const;
 
-export const MAX_HOME_JOURNEY_PRICE = 999_999_999_999;
+export const MAX_HOME_JOURNEY_PRICE = MAX_LISTING_SALE_PRICE;
 
 const optionalPrice = z.number().int().min(0).max(MAX_HOME_JOURNEY_PRICE).nullable();
 const optionalBedrooms = z.number().int().min(0).max(20).nullable();

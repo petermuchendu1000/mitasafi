@@ -9,6 +9,7 @@
  */
 
 import type { PropertyFormData, PropertyType, PropertyCondition } from "./types";
+import { isValidSalePrice } from "./listing-intent";
 
 // =============================================================================
 // TYPES
@@ -95,9 +96,19 @@ const STEP1_REQUIREMENTS: ResidentialFieldConfig[] = [
     field: "propertyType",
     label: "Property Type",
     step: 1,
-    validate: validOption("Property Type", [
-      "bedsitter", "studio", "apartment", "house", "townhouse", "maisonette", "villa"
-    ] as const),
+    validate: (value, formData) => {
+      const error = validOption("Property Type", [
+        "bedsitter", "studio", "apartment", "house", "townhouse", "maisonette", "villa", "land"
+      ] as const)(value);
+      if (error) return error;
+      if (value === "land" && formData.intent !== "sale") {
+        return "Residential land must be listed for sale";
+      }
+      if (value === "bedsitter" && formData.intent === "sale") {
+        return "Bedsitters are currently available for rent only";
+      }
+      return null;
+    },
   },
 ];
 
@@ -130,14 +141,16 @@ const STEP3_REQUIREMENTS: ResidentialFieldConfig[] = [
     label: "Bedrooms",
     step: 3,
     validate: nonNegativeNumber("Bedrooms"),
-    // Bedsitters and studios have fixed bedrooms (0)
-    when: (formData) => !["bedsitter", "studio"].includes(formData.propertyType || ""),
+    // Bedsitters and studios have fixed bedrooms (0); land has none.
+    when: (formData) =>
+      !["bedsitter", "studio", "land"].includes(formData.propertyType || ""),
   },
   {
     field: "bathrooms",
     label: "Bathrooms",
     step: 3,
     validate: positiveNumber("Bathrooms"),
+    when: (formData) => formData.propertyType !== "land",
   },
   {
     field: "condition",
@@ -146,12 +159,14 @@ const STEP3_REQUIREMENTS: ResidentialFieldConfig[] = [
     validate: validOption("Property Condition", [
       "excellent", "good", "fair", "needs_work"
     ] as const),
+    when: (formData) => formData.propertyType !== "land",
   },
   {
     field: "yearBuilt",
     label: "Year Built",
     step: 3,
     validate: validYear("Year Built"),
+    when: (formData) => formData.propertyType !== "land",
   },
 ];
 
@@ -197,24 +212,36 @@ const STEP6_REQUIREMENTS: ResidentialFieldConfig[] = [
     label: "Rent Amount",
     step: 6,
     validate: positiveNumber("Rent amount"),
+    when: (formData) => formData.intent === "rent",
+  },
+  {
+    field: "salePrice",
+    label: "Sale Price",
+    step: 6,
+    validate: (value) =>
+      isValidSalePrice(value) ? null : "Enter a valid whole sale price in KES",
+    when: (formData) => formData.intent === "sale",
   },
   {
     field: "availableFrom",
     label: "Available From",
     step: 6,
     validate: notEmpty("Availability date"),
+    when: (formData) => formData.intent === "rent",
   },
   {
     field: "paymentMethods",
     label: "Payment Methods",
     step: 6,
     validate: minArrayLength("Payment Method", 1),
+    when: (formData) => formData.intent === "rent",
   },
   {
     field: "depositMonths",
     label: "Deposit",
     step: 6,
     validate: positiveNumber("Deposit months"),
+    when: (formData) => formData.intent === "rent",
   },
 ];
 

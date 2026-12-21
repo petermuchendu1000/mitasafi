@@ -26,6 +26,7 @@ import {
   DEFAULT_FORM_DATA,
   TOTAL_STEPS,
 } from "./types";
+import { normalizePropertyFormData } from "./listing-intent";
 
 // =============================================================================
 // ACTION TYPES
@@ -93,12 +94,20 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
         currentStep: Math.max(state.currentStep - 1, 1),
       };
 
-    case "UPDATE_FORM_DATA":
-      // Use immer for efficient immutable updates
-      return produce(state, (draft) => {
-        Object.assign(draft.formData, action.payload);
-        draft.isDirty = true;
-      });
+    case "UPDATE_FORM_DATA": {
+      const candidate = { ...state.formData, ...action.payload };
+      const intentChanged =
+        "intent" in action.payload ||
+        "listingCategory" in action.payload ||
+        "propertyType" in action.payload;
+      return {
+        ...state,
+        formData: intentChanged
+          ? normalizePropertyFormData(candidate)
+          : candidate,
+        isDirty: true,
+      };
+    }
 
     case "SET_VALIDATION":
       // Use immer for efficient nested state updates
@@ -167,7 +176,7 @@ function wizardReducer(state: WizardState, action: WizardAction): WizardState {
       const loadedHighest = action.payload.highestStepReached || loadedStep;
       return {
         ...state,
-        formData: action.payload.formData,
+        formData: normalizePropertyFormData(action.payload.formData),
         currentStep: loadedStep,
         highestStepReached: Math.max(loadedHighest, loadedStep),
         draftId: action.payload.draftId,
@@ -226,9 +235,11 @@ export function WizardProvider({
     ...initialState,
     currentStep: initialStep,
     highestStepReached: isEditMode ? TOTAL_STEPS : initialStep,
-    formData: initialData 
-      ? { ...DEFAULT_FORM_DATA, ...initialData }
-      : DEFAULT_FORM_DATA,
+    formData: normalizePropertyFormData(
+      initialData
+        ? { ...DEFAULT_FORM_DATA, ...initialData }
+        : DEFAULT_FORM_DATA,
+    ),
     draftId: draftId || null,
   });
 

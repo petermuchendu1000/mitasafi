@@ -15,6 +15,24 @@ import {
   type CommercialFormData,
   DEFAULT_COMMERCIAL_FORM_DATA,
 } from "./commercial-types";
+import type { ListingIntent } from "@/lib/listings/intent";
+
+export const LISTING_INTENT_OPTIONS = [
+  {
+    id: "rent",
+    label: "For rent",
+    description: "Monthly rental with lease and move-in details",
+  },
+  {
+    id: "sale",
+    label: "For sale",
+    description: "One sale price with buyer enquiries routed to the team",
+  },
+] as const satisfies ReadonlyArray<{
+  id: ListingIntent;
+  label: string;
+  description: string;
+}>;
 
 // =============================================================================
 // ENUMS & CONSTANTS
@@ -73,6 +91,12 @@ export const PROPERTY_TYPES = [
     label: "Villa",
     icon: "castle",
     description: "Premium standalone",
+  },
+  {
+    id: "land",
+    label: "Land",
+    icon: "map",
+    description: "Residential plot for sale",
   },
 ] as const;
 
@@ -481,6 +505,10 @@ export interface CustomFee {
 }
 
 export interface PropertyFormData {
+  // Residential listings can be rentals or sales. Commercial remains rent-only
+  // in this wizard because its pricing models are monthly rental models.
+  intent: ListingIntent;
+
   // Listing Category (Residential or Commercial)
   listingCategory: ListingCategory;
 
@@ -566,6 +594,7 @@ export interface PropertyFormData {
   tourDurationSeconds: number | null;
 
   // Step 6: Pricing
+  salePrice: number | null;
   rentAmount: number | null;
   currency: string;
   rentNegotiable: boolean;
@@ -628,6 +657,8 @@ export interface WizardState {
 // =============================================================================
 
 export const DEFAULT_FORM_DATA: PropertyFormData = {
+  intent: "rent",
+
   // Listing Category
   listingCategory: "residential",
 
@@ -698,6 +729,7 @@ export const DEFAULT_FORM_DATA: PropertyFormData = {
   tourDurationSeconds: null,
 
   // Step 6
+  salePrice: null,
   rentAmount: null,
   currency: "KES",
   rentNegotiable: false,

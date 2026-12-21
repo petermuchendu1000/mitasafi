@@ -1,4 +1,5 @@
 export const LISTING_INTENTS = ["rent", "sale"] as const;
+export const MAX_LISTING_SALE_PRICE = 999_999_999_999;
 
 export type ListingIntent = (typeof LISTING_INTENTS)[number];
 
