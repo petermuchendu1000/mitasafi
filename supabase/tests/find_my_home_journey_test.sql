@@ -30,6 +30,15 @@ DECLARE
   v_large_alert uuid;
   v_lead uuid;
   v_property_lead uuid;
+  v_rental_application uuid;
+  v_listing_inquiry uuid;
+  v_inquiry uuid;
+  v_phone_variants text[] := ARRAY[
+    '0700000995', '700000995', '254700000995', '+254700000995',
+    '00254700000995', '+254 700 000 995', '0700 000 995',
+    '+254 (700) 000-995', '00 254 700 000 995', '0700-000-995',
+    '+254 700 000 995'
+  ];
   v_answer jsonb;
   v_request jsonb;
   v_legacy_digest bytea;
@@ -154,8 +163,10 @@ BEGIN
   RESET ROLE;
   checks := checks + 1;
 
-  -- A real applicant cannot open a rental application on a sale row. Both
-  -- legacy inquiry tables reject sale and inactive rows at the database edge.
+  -- A real applicant cannot open rental engagement on a sale row; both legacy
+  -- inquiry tables also reject inactive rows. Keep the authenticated role
+  -- active for every insert so these exercise RLS and column privileges rather
+  -- than the migration owner's bypass privileges.
   PERFORM set_config('request.jwt.claim.sub', v_applicant::text, true);
   SET LOCAL ROLE authenticated;
   BEGIN
@@ -164,8 +175,6 @@ BEGIN
     RAISE EXCEPTION 'A rental application was accepted for a sale listing';
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
-  RESET ROLE;
-
   BEGIN
     INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
     VALUES (v_sale, 'Buyer', '+254700000998', 'Please contact the team');
@@ -191,11 +200,105 @@ BEGIN
   EXCEPTION WHEN invalid_parameter_value THEN NULL;
   END;
 
-  -- Positive control: the new guards do not disable legitimate rental leads.
+  -- Positive controls: the new guards do not disable legitimate rental leads.
+  INSERT INTO public.rental_applications (listing_id, full_name, phone)
+  VALUES (v_rent, 'Journey Applicant', '+254700000997')
+  RETURNING id INTO v_rental_application;
   INSERT INTO public.listing_inquiries (listing_id, name, phone, message)
-  VALUES (v_rent, 'Tenant', '+254700000997', 'I would like to rent this home');
+  VALUES (v_rent, 'Tenant', '+254700000997', 'I would like to rent this home')
+  RETURNING id INTO v_listing_inquiry;
   INSERT INTO public.inquiries (listing_id, landlord_id, name, email, phone, message)
-  VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', '+254700000997', 'I would like to rent this home');
+  VALUES (v_rent, v_owner, 'Tenant', 'tenant@test.invalid', '+254700000997', 'I would like to rent this home')
+  RETURNING id INTO v_inquiry;
+  IF v_rental_application IS NULL OR v_listing_inquiry IS NULL OR v_inquiry IS NULL THEN
+    RAISE EXCEPTION 'A legitimate rental engagement insert failed';
+  END IF;
+  RESET ROLE;
+  checks := checks + 1;
+
+  -- A landlord can still perform ordinary response work. Repointing that same
+  -- row to a sale or paused listing must fail even though the landlord owns
+  -- both the old and new listings and has the underlying UPDATE privilege.
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.listing_inquiries
+    SET status = 'read', landlord_response = 'I will contact you'
+    WHERE id = v_listing_inquiry;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Listing inquiry response fixture did not update one row'; END IF;
+  UPDATE public.inquiries
+    SET status = 'viewed', landlord_notes = 'Called the tenant'
+    WHERE id = v_inquiry;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Inquiry response fixture did not update one row'; END IF;
+  UPDATE public.rental_applications
+    SET status = 'reviewing', landlord_notes = 'Reviewing application'
+    WHERE id = v_rental_application;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Rental application response fixture did not update one row'; END IF;
+
+  BEGIN
+    UPDATE public.listing_inquiries SET listing_id = v_sale WHERE id = v_listing_inquiry;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Listing inquiry sale repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A landlord repointed a listing inquiry to a sale';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.listing_inquiries SET listing_id = v_paused WHERE id = v_listing_inquiry;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Listing inquiry paused repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A landlord repointed a listing inquiry to a paused listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.inquiries SET listing_id = v_sale WHERE id = v_inquiry;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Inquiry sale repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A landlord repointed an inquiry to a sale';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.inquiries SET listing_id = v_paused WHERE id = v_inquiry;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Inquiry paused repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A landlord repointed an inquiry to a paused listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  RESET ROLE;
+
+  IF NOT EXISTS (SELECT 1 FROM public.listing_inquiries WHERE id = v_listing_inquiry
+      AND listing_id = v_rent AND status = 'read' AND landlord_response = 'I will contact you')
+    OR NOT EXISTS (SELECT 1 FROM public.inquiries WHERE id = v_inquiry
+      AND listing_id = v_rent AND status = 'viewed' AND landlord_notes = 'Called the tenant')
+    OR NOT EXISTS (SELECT 1 FROM public.rental_applications WHERE id = v_rental_application
+      AND listing_id = v_rent AND status = 'reviewing' AND landlord_notes = 'Reviewing application')
+  THEN RAISE EXCEPTION 'A rejected repoint changed history or an ordinary response update failed'; END IF;
+  checks := checks + 1;
+
+  -- The application guard also covers a maintenance/service-role writer with
+  -- no JWT. Its older BEFORE UPDATE trigger deliberately permits that writer,
+  -- so this isolates the new listing-intent boundary.
+  PERFORM set_config('request.jwt.claim.sub', '', true);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    UPDATE public.rental_applications SET listing_id = v_sale WHERE id = v_rental_application;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Service-role sale repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A service-role writer repointed an application to a sale';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  BEGIN
+    UPDATE public.rental_applications SET listing_id = v_paused WHERE id = v_rental_application;
+    GET DIAGNOSTICS v_count = ROW_COUNT;
+    IF v_count <> 1 THEN RAISE EXCEPTION 'Service-role paused repoint fixture did not update one row'; END IF;
+    RAISE EXCEPTION 'A service-role writer repointed an application to a paused listing';
+  EXCEPTION WHEN invalid_parameter_value THEN NULL;
+  END;
+  RESET ROLE;
+  IF NOT EXISTS (SELECT 1 FROM public.rental_applications WHERE id = v_rental_application
+      AND listing_id = v_rent AND status = 'reviewing')
+  THEN RAISE EXCEPTION 'A service-role repoint changed rental application history'; END IF;
   checks := checks + 1;
 
   -- Waitlists remain valid for unavailable rentals, but never for sales. The
@@ -237,6 +340,9 @@ BEGIN
     OR has_table_privilege('service_role', 'public.home_journey_leads', 'SELECT')
     OR has_table_privilege('service_role', 'public.home_journey_leads', 'INSERT')
     OR has_table_privilege('service_role', 'public.home_journey_leads', 'UPDATE')
+    OR has_function_privilege('anon', 'public.home_journey_canonical_phone(text)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.home_journey_canonical_phone(text)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.home_journey_canonical_phone(text)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.submit_home_journey_lead(jsonb)', 'EXECUTE')
     OR has_function_privilege('authenticated', 'public.submit_home_journey_lead(jsonb)', 'EXECUTE')
     OR has_function_privilege('anon', 'public.list_home_journey_leads(uuid,text,integer,timestamptz,uuid)', 'EXECUTE')
@@ -256,11 +362,20 @@ BEGIN
   v_lead := (v_answer->>'id')::uuid;
   v_answer := public.submit_home_journey_lead(jsonb_build_object(
     'lead_type', 'property', 'intent', 'sale', 'listing_id', v_sale,
-    'name', 'House Buyer', 'phone', '+254700000996',
+    'name', 'House Buyer', 'phone', '0700 000 996',
     'criteria', jsonb_build_object('intent', 'sale', 'location', 'nairobi')));
   v_property_lead := (v_answer->>'id')::uuid;
   IF v_lead IS NULL OR v_property_lead IS NULL
     OR public.submit_home_journey_lead('{"lead_type":"property","intent":"sale","listing_id":"not-a-uuid","name":"Bad UUID","email":"bad@test.invalid"}'::jsonb)->>'status' IS DISTINCT FROM 'invalid'
+    OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'search', 'intent', 'rent',
+      'name', 'Bare International', 'email', 'bare-international@test.invalid',
+      'phone', '14155552671'))->>'status' IS DISTINCT FROM 'invalid'
+    OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'search', 'intent', 'rent',
+      'name', 'Invalid International Prefix', 'email', 'invalid-prefix@test.invalid',
+      'phone', '+00254712345678'))->>'status' IS DISTINCT FROM 'invalid'
+    OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'search', 'intent', 'rent',
+      'name', 'Invalid Phone Formatting', 'email', 'invalid-formatting@test.invalid',
+      'phone', E'0712\t345678'))->>'status' IS DISTINCT FROM 'invalid'
     OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'property', 'intent', 'rent',
       'listing_id', v_sale, 'name', 'Wrong Intent', 'email', 'wrong@test.invalid'))->>'status' IS DISTINCT FROM 'invalid'
     OR public.submit_home_journey_lead(jsonb_build_object('lead_type', 'property', 'intent', 'sale',
@@ -308,24 +423,44 @@ BEGIN
   THEN RAISE EXCEPTION 'Lead update or its audit event was not recorded exactly once'; END IF;
   checks := checks + 1;
 
-  -- The daily contact limit applies across different email addresses when the
-  -- phone is shared. Both contact keys are locked before this count in the RPC.
+  -- The daily contact limit applies across different email addresses and
+  -- equivalent phone formats. New rows store the canonical E.164 key.
   SET LOCAL ROLE service_role;
   FOR v_index IN 1..10 LOOP
     v_answer := public.submit_home_journey_lead(jsonb_build_object(
       'lead_type', 'search', 'intent', 'rent', 'name', 'Rate Limit ' || v_index,
       'email', 'rate-limit-' || v_index || '@test.invalid',
-      'phone', '+254700000995'));
+      'phone', v_phone_variants[v_index]));
     IF v_answer->>'status' IS DISTINCT FROM 'created' THEN
-      RAISE EXCEPTION 'A lead within the daily contact limit was rejected';
+      RAISE EXCEPTION 'A lead within the daily contact limit was rejected for variant %', v_index;
     END IF;
   END LOOP;
   v_answer := public.submit_home_journey_lead(jsonb_build_object(
     'lead_type', 'search', 'intent', 'rent', 'name', 'Rate Limit 11',
-    'email', 'rate-limit-11@test.invalid', 'phone', '+254700000995'));
+    'email', 'rate-limit-11@test.invalid', 'phone', v_phone_variants[11]));
   RESET ROLE;
   IF v_answer->>'status' IS DISTINCT FROM 'rate_limited' THEN
-    RAISE EXCEPTION 'The shared-phone daily contact limit was not enforced';
+    RAISE EXCEPTION 'The shared canonical-phone daily contact limit was not enforced';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM public.home_journey_leads
+      WHERE email = 'rate-limit-1@test.invalid' AND phone = '+254700000995')
+    OR NOT EXISTS (SELECT 1 FROM public.home_journey_leads
+      WHERE email = 'rate-limit-6@test.invalid' AND phone = '+254700000995')
+  THEN RAISE EXCEPTION 'A formatted phone was not stored in canonical form'; END IF;
+
+  -- Simulate a pre-canonicalization row. Counting only the stored text would
+  -- see nine matching rows and incorrectly allow this twelfth submission.
+  UPDATE public.home_journey_leads SET phone = '0700 000 995'
+    WHERE email = 'rate-limit-1@test.invalid';
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Legacy phone fixture did not update one row'; END IF;
+  SET LOCAL ROLE service_role;
+  v_answer := public.submit_home_journey_lead(jsonb_build_object(
+    'lead_type', 'search', 'intent', 'rent', 'name', 'Rate Limit 12',
+    'email', 'rate-limit-12@test.invalid', 'phone', '254700000995'));
+  RESET ROLE;
+  IF v_answer->>'status' IS DISTINCT FROM 'rate_limited' THEN
+    RAISE EXCEPTION 'A legacy formatted phone escaped the canonical contact limit';
   END IF;
   checks := checks + 1;
 
@@ -400,6 +535,65 @@ BEGIN
     OR EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_sale) WHERE alert_id IN (v_rent_alert, v_weekly_rent_alert))
     OR NOT EXISTS (SELECT 1 FROM public.match_listing_to_alerts(v_large_sale) WHERE alert_id = v_large_alert)
   THEN RAISE EXCEPTION 'Alert matching leaked intent or used the wrong price column'; END IF;
+  checks := checks + 1;
+
+  -- The established export envelope keeps its legacy rental_alerts key. Sale
+  -- rows carry intent and exact numeric bounds rather than passing through an
+  -- integer or floating-point cast. Replacement must not widen EXECUTE back to
+  -- client roles or PUBLIC (which anon and authenticated inherit).
+  IF has_function_privilege('anon', 'public.account_export_customer(uuid,timestamptz,timestamptz)', 'EXECUTE')
+    OR has_function_privilege('authenticated', 'public.account_export_customer(uuid,timestamptz,timestamptz)', 'EXECUTE')
+    OR has_function_privilege('service_role', 'public.account_export_customer(uuid,timestamptz,timestamptz)', 'EXECUTE')
+  THEN RAISE EXCEPTION 'Account export replacement widened function privileges'; END IF;
+  v_answer := public.account_export_customer(v_owner, NULL, NULL);
+  IF jsonb_typeof(v_answer->'rental_alerts') IS DISTINCT FROM 'array' THEN
+    RAISE EXCEPTION 'The legacy rental_alerts export envelope was not preserved';
+  END IF;
+  IF NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_answer->'rental_alerts') AS exported(value)
+      WHERE exported.value->>'id' = v_large_alert::text
+        AND exported.value->>'intent' = 'sale'
+        AND (exported.value->>'price_min')::numeric = 8000000000::numeric
+        AND (exported.value->>'price_max')::numeric = 12000000000::numeric
+    )
+    OR NOT EXISTS (
+      SELECT 1 FROM jsonb_array_elements(v_answer->'rental_alerts') AS exported(value)
+      WHERE exported.value->>'id' = v_rent_alert::text
+        AND exported.value->>'intent' = 'rent'
+        AND (exported.value->>'price_max')::numeric = 60000::numeric
+    )
+  THEN RAISE EXCEPTION 'Account export lost alert intent or exact sale price bounds'; END IF;
+  checks := checks + 1;
+
+  -- Historical rental engagement remains manageable after its listing becomes
+  -- inactive. The guard fires for INSERT or UPDATE OF listing_id, not for
+  -- ordinary status and response updates on an existing historical row.
+  UPDATE public.listings SET status = 'archived' WHERE id = v_rent;
+  PERFORM set_config('request.jwt.claim.sub', v_owner::text, true);
+  SET LOCAL ROLE authenticated;
+  UPDATE public.listing_inquiries
+    SET status = 'closed', landlord_response = 'Historical response'
+    WHERE id = v_listing_inquiry;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Historical listing inquiry update was blocked'; END IF;
+  UPDATE public.inquiries
+    SET status = 'archived', landlord_notes = 'Historical note'
+    WHERE id = v_inquiry;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Historical inquiry update was blocked'; END IF;
+  UPDATE public.rental_applications
+    SET status = 'rejected', landlord_notes = 'Historical decision'
+    WHERE id = v_rental_application;
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  IF v_count <> 1 THEN RAISE EXCEPTION 'Historical rental application update was blocked'; END IF;
+  RESET ROLE;
+  IF NOT EXISTS (SELECT 1 FROM public.listing_inquiries WHERE id = v_listing_inquiry
+      AND listing_id = v_rent AND status = 'closed' AND landlord_response = 'Historical response')
+    OR NOT EXISTS (SELECT 1 FROM public.inquiries WHERE id = v_inquiry
+      AND listing_id = v_rent AND status = 'archived' AND landlord_notes = 'Historical note')
+    OR NOT EXISTS (SELECT 1 FROM public.rental_applications WHERE id = v_rental_application
+      AND listing_id = v_rent AND status = 'rejected' AND landlord_notes = 'Historical decision')
+  THEN RAISE EXCEPTION 'Historical rental engagement was not preserved'; END IF;
   checks := checks + 1;
 
   RAISE EXCEPTION 'FIND_MY_HOME_RESULT pass=% fail=0', checks;

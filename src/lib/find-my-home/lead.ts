@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { canonicalizeHomeJourneyPhone } from "./phone";
 
 const uuid = z.string().uuid();
 const emailAddress = z
@@ -8,16 +9,19 @@ const emailAddress = z
   .email()
   .transform((value) => value.toLowerCase());
 const optionalEmail = z.union([emailAddress, z.literal(""), z.null()]).optional();
+const phone = z.string().transform((value, context) => {
+  const canonical = canonicalizeHomeJourneyPhone(value);
+  if (canonical === null) {
+    context.addIssue({
+      code: z.ZodIssueCode.custom,
+      message: "Provide a valid phone number, including its country code.",
+    });
+    return z.NEVER;
+  }
+  return canonical;
+});
 const optionalPhone = z
-  .union([
-    z
-      .string()
-      .trim()
-      .max(32)
-      .regex(/^\+?[0-9][0-9\s()-]{7,30}$/),
-    z.literal(""),
-    z.null(),
-  ])
+  .union([phone, z.literal(""), z.null()])
   .optional();
 
 export const homeJourneyLeadSchema = z

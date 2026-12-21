@@ -21,6 +21,10 @@ BEGIN
       WHERE table_schema='public' AND table_name='listing_waitlist_delivery')
     OR NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
       WHERE n.nspname='public' AND p.proname='admin_audit_live_profile')
+    OR NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='account_export_customer')
+    OR NOT EXISTS (SELECT 1 FROM pg_proc p JOIN pg_namespace n ON n.oid=p.pronamespace
+      WHERE n.nspname='public' AND p.proname='account_export_checked')
   THEN
     RAISE EXCEPTION 'Find My Home requires repository main through 20261212013500. Apply the pending migrations first; this backend has drifted.'
       USING ERRCODE = '55000';
@@ -103,7 +107,9 @@ GRANT INSERT (intent, sale_price), UPDATE (intent, sale_price)
   ON public.listings TO authenticated;
 
 -- Rental applications and both legacy inquiry tables are closed to sale rows
--- at the database boundary, not merely hidden in the browser.
+-- at the database boundary, not merely hidden in the browser. UPDATE OF listing_id
+-- also stops a privileged writer from repointing an existing rental lead to a
+-- sale or inactive row; ordinary status and response updates remain available.
 CREATE OR REPLACE FUNCTION public.enforce_rental_listing_engagement()
 RETURNS trigger LANGUAGE plpgsql SECURITY INVOKER SET search_path = '' AS $$
 DECLARE
@@ -122,15 +128,15 @@ $$;
 REVOKE ALL ON FUNCTION public.enforce_rental_listing_engagement() FROM PUBLIC, anon, authenticated, service_role;
 DROP TRIGGER IF EXISTS rental_applications_intent_guard ON public.rental_applications;
 CREATE TRIGGER rental_applications_intent_guard
-  BEFORE INSERT ON public.rental_applications
+  BEFORE INSERT OR UPDATE OF listing_id ON public.rental_applications
   FOR EACH ROW EXECUTE FUNCTION public.enforce_rental_listing_engagement();
 DROP TRIGGER IF EXISTS inquiries_intent_guard ON public.inquiries;
 CREATE TRIGGER inquiries_intent_guard
-  BEFORE INSERT ON public.inquiries
+  BEFORE INSERT OR UPDATE OF listing_id ON public.inquiries
   FOR EACH ROW EXECUTE FUNCTION public.enforce_rental_listing_engagement();
 DROP TRIGGER IF EXISTS listing_inquiries_intent_guard ON public.listing_inquiries;
 CREATE TRIGGER listing_inquiries_intent_guard
-  BEFORE INSERT ON public.listing_inquiries
+  BEFORE INSERT OR UPDATE OF listing_id ON public.listing_inquiries
   FOR EACH ROW EXECUTE FUNCTION public.enforce_rental_listing_engagement();
 
 -- A waitlist is for an unavailable RENTAL becoming active again. Do not reject
@@ -361,6 +367,46 @@ CREATE INDEX IF NOT EXISTS home_journey_leads_queue_idx
 CREATE INDEX IF NOT EXISTS home_journey_leads_listing_idx
   ON public.home_journey_leads (listing_id) WHERE listing_id IS NOT NULL;
 
+-- Canonicalize contact keys before locking or counting them. Kenyan local
+-- formats are accepted; other international numbers need + or 00 so a bare
+-- national number is never guessed to be a country-code number.
+CREATE OR REPLACE FUNCTION public.home_journey_canonical_phone(p_phone text)
+RETURNS text LANGUAGE sql IMMUTABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  WITH input AS (
+    SELECT btrim(p_phone) AS phone,
+      regexp_replace(btrim(p_phone), '[ ()-]', '', 'g') AS compact
+  ), raw AS (
+    SELECT phone, compact,
+      CASE WHEN left(compact, 1) = '+' THEN substr(compact, 2) ELSE compact END AS digits
+    FROM input
+  ), normalized AS (
+    SELECT phone, compact, digits,
+      CASE
+        WHEN digits ~ '^00' THEN substr(digits, 3)
+        WHEN digits ~ '^0[17][0-9]{8}$' OR digits ~ '^[17][0-9]{8}$'
+          THEN '254' || right(digits, 9)
+        ELSE digits
+      END AS canonical_digits
+    FROM raw
+  )
+  SELECT CASE
+    WHEN phone IS NULL OR char_length(phone) > 32
+      OR phone !~ '^\+?[0-9][0-9 ()-]{7,30}$' THEN NULL
+    WHEN compact !~ '^\+?[0-9]+$' THEN NULL
+    WHEN left(compact, 1) = '+' AND digits ~ '^00' THEN NULL
+    WHEN digits !~ '^00'
+      AND NOT (digits ~ '^0[17][0-9]{8}$' OR digits ~ '^[17][0-9]{8}$'
+        OR digits ~ '^254[17][0-9]{8}$')
+      AND left(compact, 1) <> '+' THEN NULL
+    WHEN canonical_digits !~ '^[0-9]{8,15}$' OR left(canonical_digits, 1) = '0' THEN NULL
+    ELSE '+' || canonical_digits
+  END
+  FROM normalized;
+$$;
+REVOKE ALL ON FUNCTION public.home_journey_canonical_phone(text)
+  FROM PUBLIC, anon, authenticated, service_role;
+
 CREATE OR REPLACE FUNCTION public.submit_home_journey_lead(p_lead jsonb)
 RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = '' SET lock_timeout = '3s' AS $$
@@ -390,7 +436,7 @@ BEGIN
     OR (v_email IS NULL AND v_phone IS NULL)
     OR (v_email IS NOT NULL AND (char_length(v_email) > 254
       OR v_email COLLATE "C" !~ '^[^[:space:]@]+@[^[:space:]@]+\.[^[:space:]@]+$' OR v_email ~ '[[:cntrl:]]'))
-    OR (v_phone IS NOT NULL AND (char_length(v_phone) > 32 OR v_phone !~ '^\+?[0-9][0-9 [:space:]()-]{7,30}$'))
+    OR (v_phone IS NOT NULL AND (char_length(v_phone) > 32 OR v_phone !~ '^\+?[0-9][0-9 ()-]{7,30}$'))
     OR char_length(v_message) > 2000
     OR coalesce(jsonb_typeof(p_lead->'name'), 'null') NOT IN ('string','null')
     OR coalesce(jsonb_typeof(p_lead->'email'), 'null') NOT IN ('string','null')
@@ -398,6 +444,11 @@ BEGIN
     OR coalesce(jsonb_typeof(p_lead->'message'), 'null') NOT IN ('string','null')
     OR coalesce(jsonb_typeof(p_lead->'listing_id'), 'null') NOT IN ('string','null')
   THEN RETURN jsonb_build_object('status','invalid'); END IF;
+
+  IF v_phone IS NOT NULL THEN
+    v_phone := public.home_journey_canonical_phone(v_phone);
+    IF v_phone IS NULL THEN RETURN jsonb_build_object('status','invalid'); END IF;
+  END IF;
 
   v_listing := v_listing_text::uuid;
   IF v_type = 'property' THEN
@@ -413,9 +464,10 @@ BEGIN
     RETURN jsonb_build_object('status','invalid');
   END IF;
 
-  -- Lock both contact keys, always email before phone. Locking only
+  -- Lock both canonical contact keys, always email before phone. Locking only
   -- coalesce(email, phone) let concurrent submissions that shared a phone but
-  -- used different emails both pass the per-contact count check.
+  -- used different emails both pass the per-contact count check. Canonicalizing
+  -- the stored side too keeps older formatting variants inside the same limit.
   IF v_email IS NOT NULL THEN
     PERFORM pg_advisory_xact_lock(hashtext('mitasafi:home-journey:lead'),
       hashtext('email:' || v_email));
@@ -427,7 +479,8 @@ BEGIN
   IF (SELECT count(*) FROM public.home_journey_leads lead
       WHERE lead.created_at > v_now - interval '24 hours'
         AND ((v_email IS NOT NULL AND lead.email = v_email)
-          OR (v_phone IS NOT NULL AND lead.phone = v_phone))) >= 10 THEN
+          OR (v_phone IS NOT NULL
+            AND public.home_journey_canonical_phone(lead.phone) = v_phone))) >= 10 THEN
     RETURN jsonb_build_object('status','rate_limited');
   END IF;
 
@@ -756,6 +809,207 @@ REVOKE ALL ON FUNCTION public.create_search_alert(jsonb, uuid)
   FROM PUBLIC, anon, authenticated, service_role;
 GRANT EXECUTE ON FUNCTION public.create_search_alert(jsonb, uuid)
   TO service_role;
+
+-- Keep the legacy export key for compatibility; intent identifies sale alerts.
+CREATE OR REPLACE FUNCTION public.account_export_customer(
+  p_user_id uuid,
+  p_start timestamptz,
+  p_until timestamptz
+) RETURNS jsonb
+LANGUAGE sql STABLE SECURITY INVOKER SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'saved_rentals', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, listing_id, created_at
+        FROM public.saved_listings WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'saved_providers', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, provider_id, created_at
+        FROM public.saved_providers WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'rental_alerts', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, created_at, intent, bedrooms_min, bedrooms_max, price_min, price_max,
+          available_now, verified_only, notify_email, notify_sms, frequency, is_active
+        FROM public.search_alerts WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'search_activity', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, created_at, results_count
+        FROM public.search_queries WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'rental_inquiries', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC, entry.source ASC))
+      FROM (
+        SELECT id, listing_id, created_at, status, 'inquiry'::text AS source
+        FROM public.inquiries WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        UNION ALL
+        SELECT id, listing_id, created_at, status, 'listing_inquiry'::text
+        FROM public.listing_inquiries WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC, source ASC LIMIT 2001
+      ) AS entry
+    ),
+    'rental_waitlist', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, listing_id, created_at, is_active, notify_email, notify_sms
+        FROM public.listing_waitlist WHERE user_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'saved_service_locations', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, created_at, location_type
+        FROM public.locations WHERE user_id = p_user_id AND is_saved IS TRUE
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'service_bookings', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, service_id, created_at, requested_at, scheduled_start, scheduled_end,
+          completed_at, status, booking_flow_type, quoted_price, agreed_price,
+          CASE WHEN currency = 'KES' THEN currency END AS currency
+        FROM public.bookings WHERE customer_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'service_payments', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT pay.id, pay.booking_id, pay.created_at, pay.amount, pay.currency,
+          pay.payment_method, pay.status, pay.confirmed_at, pay.refunded_at
+        FROM public.booking_payments AS pay
+        JOIN public.bookings AS booking ON booking.id = pay.booking_id
+        WHERE pay.payer_id = p_user_id AND booking.customer_id = p_user_id
+          AND (p_start IS NULL OR pay.created_at >= p_start)
+          AND (p_until IS NULL OR pay.created_at < p_until)
+        ORDER BY pay.created_at DESC NULLS LAST, pay.id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'service_reviews', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT review.id, review.booking_id, review.created_at, review.rating,
+          review.quality_rating, review.communication_rating, review.timeliness_rating,
+          review.professionalism_rating, review.value_rating
+        FROM public.reviews AS review
+        JOIN public.bookings AS booking ON booking.id = review.booking_id
+        WHERE review.reviewer_id = p_user_id AND booking.customer_id = p_user_id
+          AND (p_start IS NULL OR review.created_at >= p_start)
+          AND (p_until IS NULL OR review.created_at < p_until)
+        ORDER BY review.created_at DESC NULLS LAST, review.id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'service_disputes', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT dispute.id, dispute.booking_id, dispute.created_at, dispute.resolved_at,
+          CASE WHEN dispute.dispute_type IN ('quality', 'pricing', 'cancellation', 'safety', 'damage', 'no_show', 'other')
+            THEN dispute.dispute_type END AS dispute_type,
+          CASE WHEN dispute.status IN ('open', 'investigating', 'resolved', 'closed') THEN dispute.status END AS status,
+          CASE WHEN dispute.refund_status IN ('none', 'pending', 'approved', 'rejected', 'processed')
+            THEN dispute.refund_status END AS refund_status,
+          dispute.refund_amount
+        FROM public.booking_disputes AS dispute
+        JOIN public.bookings AS booking ON booking.id = dispute.booking_id
+        WHERE booking.customer_id = p_user_id AND dispute.reported_by = p_user_id
+          AND dispute.reported_by_role = 'customer'
+          AND (p_start IS NULL OR dispute.created_at >= p_start)
+          AND (p_until IS NULL OR dispute.created_at < p_until)
+        ORDER BY dispute.created_at DESC NULLS LAST, dispute.id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'rental_applications', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT id, listing_id, created_at, decided_at, status, move_in_date,
+          lease_months, household_size, monthly_income
+        FROM public.rental_applications WHERE applicant_id = p_user_id
+          AND (p_start IS NULL OR created_at >= p_start)
+          AND (p_until IS NULL OR created_at < p_until)
+        ORDER BY created_at DESC NULLS LAST, id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'tenancies', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT lease.id, lease.created_at, lease.start_date, lease.end_date, lease.lease_type,
+          lease.status, lease.monthly_rent, lease.rent_due_day, lease.deposit_amount,
+          lease.deposit_status, lease.deposit_refunded, lease.terminated_at
+        FROM public.leases AS lease
+        JOIN public.tenants AS tenant ON tenant.id = lease.tenant_id
+        WHERE tenant.user_id = p_user_id
+          AND (p_start IS NULL OR lease.created_at >= p_start)
+          AND (p_until IS NULL OR lease.created_at < p_until)
+        ORDER BY lease.created_at DESC NULLS LAST, lease.id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'rent_payments', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT pay.id, pay.lease_id, pay.created_at, pay.payment_date, pay.amount,
+          pay.payment_type, pay.payment_method, pay.status, pay.period_start,
+          pay.period_end, pay.period_month, pay.period_year, pay.confirmed_at
+        FROM public.payments AS pay
+        JOIN public.leases AS lease ON lease.id = pay.lease_id
+        JOIN public.tenants AS tenant ON tenant.id = lease.tenant_id
+        WHERE tenant.user_id = p_user_id
+          AND (p_start IS NULL OR pay.created_at >= p_start)
+          AND (p_until IS NULL OR pay.created_at < p_until)
+        ORDER BY pay.created_at DESC NULLS LAST, pay.id DESC LIMIT 2001
+      ) AS entry
+    ),
+    'maintenance_requests', (
+      SELECT public.account_export_checked(jsonb_agg(to_jsonb(entry) ORDER BY entry.created_at DESC NULLS LAST, entry.id DESC))
+      FROM (
+        SELECT req.id, req.created_at, req.reported_at, req.category, req.urgency,
+          req.status, req.scheduled_date, req.completed_at, req.tenant_rating
+        FROM public.maintenance_requests AS req
+        JOIN public.tenants AS tenant ON tenant.id = req.tenant_id
+        WHERE tenant.user_id = p_user_id
+          AND (p_start IS NULL OR req.created_at >= p_start)
+          AND (p_until IS NULL OR req.created_at < p_until)
+        ORDER BY req.created_at DESC NULLS LAST, req.id DESC LIMIT 2001
+      ) AS entry
+    )
+  );
+$$;
+REVOKE ALL ON FUNCTION public.account_export_customer(uuid, timestamptz, timestamptz)
+  FROM PUBLIC, anon, authenticated, service_role;
 
 CREATE OR REPLACE VIEW public.listings_public AS
  WITH v AS (

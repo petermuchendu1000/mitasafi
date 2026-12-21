@@ -67,7 +67,7 @@ test("accepts a property lead only for a sale listing", async () => {
     lead_type: "property",
     listing_id: listingId,
     email: "",
-    phone: "+254712345678",
+    phone: "0712 345 678",
   });
   expect(response.status).toBe(201);
   expect(rpc).toHaveBeenCalledWith(
@@ -86,6 +86,8 @@ test("accepts a property lead only for a sale listing", async () => {
 
 test("rejects missing contact details, rental property leads, and intent mismatches before any write", async () => {
   expect((await post({ ...searchLead, email: "", phone: "" })).status).toBe(422);
+  expect((await post({ ...searchLead, email: "", phone: "14155552671" })).status).toBe(422);
+  expect((await post({ ...searchLead, email: "", phone: "+00254712345678" })).status).toBe(422);
   expect((await post({ ...searchLead, lead_type: "property", listing_id: listingId, intent: "rent", criteria: { intent: "rent" } })).status).toBe(422);
   expect((await post({ ...searchLead, criteria: { intent: "rent" } })).status).toBe(422);
   expect((await post(searchLead, "https://foreign.example.invalid")).status).toBe(403);
