@@ -41,7 +41,20 @@ jobs:
         run: npx tsc --noEmit
 
       - name: Tests
-        run: npx jest --ci --runInBand
+        run: |
+          set +e
+          npx jest --ci --runInBand > /tmp/mitasafi-jest.log 2>&1
+          status=$?
+          set -e
+          cat /tmp/mitasafi-jest.log
+          if [ "$status" -ne 0 ]; then
+            # The Actions web UI can hide detailed logs from signed-out viewers.
+            # Promote only the failure summary and assertion lines to annotations
+            # so a red run remains actionable without dumping the environment.
+            grep -E -m 40 '^(FAIL|  ●|    ([A-Za-z]*Error|Expected|Received)|Test Suites:|Tests:)' /tmp/mitasafi-jest.log |
+              sed 's/^/::error::Jest /' || true
+          fi
+          exit "$status"
 
       - name: Rent settlement feed sender tests
         run: node --test scripts/rent-settlement-feed.test.mjs
