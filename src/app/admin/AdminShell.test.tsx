@@ -14,6 +14,7 @@ jest.mock("next/link", () => ({
 }));
 
 const reviewPath = "/admin/deposit-refund-evidence";
+const leadId = "c9788bce-5c10-48f1-98da-cafda29cf48f";
 const desktopMedia = new EventTarget();
 
 beforeAll(() => {
@@ -60,6 +61,31 @@ it("links to the social publishing queue and marks nested editor routes", () => 
   expect(posts).toHaveAttribute("href", "/admin/social-posts");
   expect(posts).toHaveAttribute("aria-current", "location");
 });
+
+it.each([
+  { pathname: "/admin/home-journey", current: "page" },
+  { pathname: `/admin/home-journey/${leadId}`, current: "location" },
+  { pathname: "/admin/users", current: null },
+])(
+  "links to the private home journey queue from $pathname",
+  ({ pathname, current }) => {
+    jest.mocked(usePathname).mockReturnValue(pathname);
+    jest.mocked(Link).mockClear();
+    render(
+      <AdminShell adminName="Admin" adminEmail="admin@example.test">
+        <h1>Admin page</h1>
+      </AdminShell>,
+    );
+
+    const nav = within(screen.getByRole("navigation", { name: "Admin" }));
+    const leads = nav.getByRole("link", { name: "Home journey leads" });
+    expect(leads).toHaveAttribute("href", "/admin/home-journey");
+    expect(leads.getAttribute("aria-current")).toBe(current);
+    expect(jest.mocked(Link).mock.calls.map(([props]) => props)).toContainEqual(
+      expect.objectContaining({ href: "/admin/home-journey", prefetch: false }),
+    );
+  },
+);
 
 it.each([
   { pathname: "/admin/payouts", current: null },
@@ -154,7 +180,7 @@ it("opens a labelled navigation dialog with every destination and restores focus
   const hrefs = desktop
     .getAllByRole("link")
     .map((link) => link.getAttribute("href"));
-  expect(hrefs).toHaveLength(17);
+  expect(hrefs).toHaveLength(18);
   expect(open).toHaveAttribute("aria-expanded", "false");
   expect(screen.queryByRole("dialog")).toBeNull();
 
