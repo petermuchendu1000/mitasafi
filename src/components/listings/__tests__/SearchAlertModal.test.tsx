@@ -141,3 +141,41 @@ it("keeps the draft after errors and describes confirmation without claiming a n
     screen.getByText(/if a confirmation link is needed/i),
   ).toBeVisible();
 });
+
+it("shows the server’s session error instead of misreporting invalid alert details", async () => {
+  jest.mocked(fetch).mockResolvedValue({
+    ok: false,
+    status: 403,
+    json: async () => ({
+      error: "We couldn’t verify this browser session. Refresh the page and try again.",
+    }),
+  } as Response);
+  render(<SearchAlertModal {...props} />);
+  fireEvent.change(screen.getByLabelText("Email address"), {
+    target: { value: "renter@example.invalid" },
+  });
+  fireEvent.click(screen.getByRole("button", { name: "Set up alert" }));
+  expect(await screen.findByRole("alert")).toHaveTextContent(
+    "We couldn’t verify this browser session. Refresh the page and try again.",
+  );
+  expect(screen.getByRole("alert")).not.toHaveTextContent(
+    "Check your alert details and try again.",
+  );
+  expect(screen.getByLabelText("Email address")).toHaveValue(
+    "renter@example.invalid",
+  );
+});
+
+it("surfaces an error from the direct save attempt when the modal opens", () => {
+  const message =
+    "We couldn’t verify this browser session. Refresh the page and try again.";
+  const view = render(
+    <SearchAlertModal {...props} isOpen={false} initialError={null} />,
+  );
+  expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+
+  view.rerender(<SearchAlertModal {...props} initialError={message} />);
+
+  expect(screen.getByRole("dialog")).toBeInTheDocument();
+  expect(screen.getByRole("alert")).toHaveTextContent(message);
+});

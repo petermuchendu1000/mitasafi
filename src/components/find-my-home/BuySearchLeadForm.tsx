@@ -59,8 +59,7 @@ export function BuySearchLeadForm({
         <CheckCircle2 className="mb-3 size-6 text-brand-700" aria-hidden="true" />
         <h2 className="text-lg font-semibold">Your buying request is with the MitaSafi team</h2>
         <p className="mt-2 text-sm leading-relaxed text-brand-900">
-          We’ll contact you about your purchase criteria and the help you selected.
-          This is private, does not contact the seller and is not a purchase offer.
+          We’ll contact you about your criteria. This is private and is not a purchase offer.
         </p>
       </div>
     );
@@ -76,8 +75,7 @@ export function BuySearchLeadForm({
       <div>
         <h2 className="text-lg font-semibold text-gray-950">Talk to our buying team</h2>
         <p className="mt-1 text-sm leading-relaxed text-gray-600">
-          Send your purchase criteria privately and choose the buying help you need.
-          We will not contact the seller or submit an offer for you.
+          Send your criteria privately. We will not contact a seller or submit an offer.
         </p>
       </div>
       <div>

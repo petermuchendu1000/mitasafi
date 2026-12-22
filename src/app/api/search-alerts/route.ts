@@ -8,6 +8,7 @@ import {
   trustedBrowserRequest,
 } from "@/lib/security/browser-json";
 import { findPlace } from "@/lib/site/places";
+import { MAX_SEARCH_BEDROOMS } from "@/lib/listings/search-bedrooms";
 import { searchAlertLinksConfigured } from "@/lib/search-alerts/action-links";
 import { sendSearchAlertConfirmation } from "@/lib/search-alerts/confirmation";
 import {
@@ -36,7 +37,7 @@ const emailAddress = z
   .email()
   .transform((value) => value.toLowerCase());
 const optionalPrice = z.number().int().min(0).max(999_999_999_999).nullish();
-const optionalBedrooms = z.number().int().min(0).max(100).nullish();
+const optionalBedrooms = z.number().int().min(0).max(MAX_SEARCH_BEDROOMS).nullish();
 const criterion = z.string().trim().min(1).max(100);
 const alertRequest = z
   .object({
@@ -116,6 +117,9 @@ const unavailable = {
   error: "We couldn’t update the alert right now. Try again in a moment.",
 };
 const invalid = { error: "Check your alert details and try again." };
+const browserRejected = {
+  error: "We couldn’t verify this browser session. Refresh the page and try again.",
+};
 const limited = {
   error:
     "You’ve reached the alert limit. Wait and try again or remove an old alert.",
@@ -148,7 +152,11 @@ function criteriaList(values: string[] | null | undefined) {
 }
 
 export async function POST(request: Request) {
-  if (!trustedBrowserRequest(request)) return reply(invalid, 403);
+  if (
+    !trustedBrowserRequest(request, { allowSameSiteCanonicalHost: true })
+  ) {
+    return reply(browserRejected, 403);
+  }
   if (
     !clientLimit.check(getClientIp(request.headers)).allowed ||
     !machineLimit.check("all").allowed
@@ -314,7 +322,11 @@ export async function GET() {
 }
 
 export async function PATCH(request: Request) {
-  if (!trustedBrowserRequest(request)) return reply(invalid, 403);
+  if (
+    !trustedBrowserRequest(request, { allowSameSiteCanonicalHost: true })
+  ) {
+    return reply(browserRejected, 403);
+  }
   const id = uuid.safeParse(new URL(request.url).searchParams.get("id"));
   const change = updateRequest.safeParse(await boundedJson(request, maxBody));
   if (!id.success || !change.success) return reply(invalid, 422);
@@ -368,7 +380,11 @@ export async function PATCH(request: Request) {
 }
 
 export async function DELETE(request: Request) {
-  if (!trustedBrowserRequest(request)) return reply(invalid, 403);
+  if (
+    !trustedBrowserRequest(request, { allowSameSiteCanonicalHost: true })
+  ) {
+    return reply(browserRejected, 403);
+  }
   const id = uuid.safeParse(new URL(request.url).searchParams.get("id"));
   if (!id.success) return reply(invalid, 422);
   try {

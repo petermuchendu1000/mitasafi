@@ -10,6 +10,7 @@ interface RentSearchLeadFormProps {
   userName?: string;
   userEmail?: string;
   userPhone?: string;
+  assistedLabel?: string;
 }
 
 const fieldClass =
@@ -21,6 +22,7 @@ export function RentSearchLeadForm({
   userName = "",
   userEmail = "",
   userPhone = "",
+  assistedLabel,
 }: RentSearchLeadFormProps) {
   const [name, setName] = useState(userName);
   const [email, setEmail] = useState(userEmail);
@@ -58,8 +60,7 @@ export function RentSearchLeadForm({
         <CheckCircle2 className="mb-3 size-6 text-brand-700" aria-hidden="true" />
         <h2 className="text-lg font-semibold">Your rental request is with the MitaSafi team</h2>
         <p className="mt-2 text-sm leading-relaxed text-brand-900">
-          We’ll use your contact details to follow up about these rental criteria.
-          This is private, does not contact the landlord and is not a rental application.
+          We’ll contact you about these criteria. This is private and is not a rental application.
         </p>
       </div>
     );
@@ -73,10 +74,13 @@ export function RentSearchLeadForm({
       aria-busy={pending}
     >
       <div>
-        <h2 className="text-lg font-semibold text-gray-950">Ask for help finding a rental</h2>
+        <h2 className="text-lg font-semibold text-gray-950">
+          {assistedLabel ? `Ask for help with ${assistedLabel.toLowerCase()}` : "Ask for help finding a rental"}
+        </h2>
         <p className="mt-1 text-sm leading-relaxed text-gray-600">
-          Send your monthly budget and rental criteria privately to our rental team.
-          We will not contact the landlord or submit a rental application for you.
+          {assistedLabel
+            ? "Our team will search manually. We will not contact a landlord or submit an application."
+            : "Send your criteria privately. We will not contact a landlord or submit an application."}
         </p>
       </div>
       <div>

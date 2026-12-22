@@ -68,6 +68,7 @@ export function SaveSearchButton({
   const noun = isSale ? "properties for sale" : "rentals";
   const [modalOpen, setModalOpen] = useState(false);
   const [pending, setPending] = useState(false);
+  const [requestError, setRequestError] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<SearchAlertReceipt | null>(null);
   const requestInFlight = useRef(false);
   const saved = useLocalStore(savedAlertCache);
@@ -82,6 +83,7 @@ export function SaveSearchButton({
   const confirmationPending = receipt?.confirmationRequired;
 
   function record(next: SearchAlertReceipt) {
+    setRequestError(null);
     setReceipt(next);
     if (
       next.verified &&
@@ -110,11 +112,13 @@ export function SaveSearchButton({
   async function start() {
     if (requestInFlight.current) return;
     if (!isAuthenticated || !userEmail || userPhone || confirmationPending) {
+      setRequestError(null);
       setModalOpen(true);
       return;
     }
     requestInFlight.current = true;
     setPending(true);
+    setRequestError(null);
     const controller = new AbortController();
     const timeout = window.setTimeout(() => controller.abort(), 15_000);
     try {
@@ -143,9 +147,18 @@ export function SaveSearchButton({
           source,
         }),
       });
-      const next = response.ok
-        ? readSearchAlertReceipt(await response.json())
-        : null;
+      const data = await response.json().catch(() => null) as { error?: unknown } | null;
+      if (!response.ok) {
+        const message =
+          response.status < 500 && typeof data?.error === "string"
+            ? data.error
+            : "We couldn’t confirm the alert. Try again in a moment.";
+        setRequestError(message);
+        error(message);
+        setModalOpen(true);
+        return;
+      }
+      const next = readSearchAlertReceipt(data);
       if (!next) throw new Error();
       record(next);
       success(
@@ -158,7 +171,9 @@ export function SaveSearchButton({
             : `${isSale ? "Property sale" : "Rental"} alert saved.`,
       );
     } catch {
-      error("We couldn’t confirm the alert. Check your details and try again.");
+      const message = "We couldn’t confirm the alert. Check your connection and try again.";
+      setRequestError(message);
+      error(message);
       setModalOpen(true);
     } finally {
       window.clearTimeout(timeout);
@@ -219,11 +234,15 @@ export function SaveSearchButton({
       )}
       <SearchAlertModal
         isOpen={modalOpen}
-        onClose={() => setModalOpen(false)}
+        onClose={() => {
+          setModalOpen(false);
+          setRequestError(null);
+        }}
         onSuccess={record}
         searchCriteria={searchCriteria}
         isAuthenticated={isAuthenticated}
         userEmail={userEmail}
+        initialError={requestError}
         source={source}
       />
     </>

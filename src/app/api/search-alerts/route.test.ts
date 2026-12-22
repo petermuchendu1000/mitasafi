@@ -64,7 +64,7 @@ const base = {
   browse_filters: { location: "juja", currency: "KES", residential: true },
 };
 
-function post(value: object, origin = site) {
+function post(value: object, origin = site, fetchSite?: string) {
   return POST(
     new Request(`${site}/api/search-alerts`, {
       method: "POST",
@@ -72,6 +72,7 @@ function post(value: object, origin = site) {
       headers: {
         Origin: origin,
         "Content-Type": "application/json",
+        ...(fetchSite ? { "Sec-Fetch-Site": fetchSite } : {}),
         "X-Forwarded-For": `203.0.113.${counter++}`,
       },
     }),
@@ -283,9 +284,32 @@ test("invalid ranges and foreign origin stop before any write", async () => {
   expect((await post({ ...base, search_query: "x".repeat(161) })).status).toBe(
     422,
   );
-  expect((await post(base, "https://foreign.example.invalid")).status).toBe(
-    403,
+  expect((await post({ ...base, bedrooms_max: 7 })).status).toBe(422);
+  const foreign = await post(base, "https://foreign.example.invalid");
+  expect(foreign.status).toBe(403);
+  expect(await foreign.json()).toEqual({
+    error: "We couldn’t verify this browser session. Refresh the page and try again.",
+  });
+  expect(rpc).not.toHaveBeenCalled();
+});
+
+test("a www same-site origin survives a canonical-host redirect", async () => {
+  const result = await post(
+    base,
+    "https://www.rentals.example.invalid",
+    "same-site",
   );
+  expect(result.status).toBe(202);
+  expect(rpc).toHaveBeenCalledTimes(1);
+});
+
+test("same-site headers do not make a foreign origin trustworthy", async () => {
+  const result = await post(
+    base,
+    "https://foreign.example.invalid",
+    "same-site",
+  );
+  expect(result.status).toBe(403);
   expect(rpc).not.toHaveBeenCalled();
 });
 

@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { isValidSearchBedrooms, MAX_SEARCH_BEDROOMS } from "@/lib/listings/search-bedrooms";
 import { canonicalizeHomeJourneyPhone } from "./phone";
 
 const uuid = z.string().uuid();
@@ -70,6 +71,36 @@ export const homeJourneyLeadSchema = z
         path: ["criteria"],
         message: "The criteria intent must match the lead intent.",
       });
+    }
+    if (value.lead_type === "search") {
+      for (const key of ["bedroomsMin", "bedroomsMax", "bedrooms_min", "bedrooms_max"]) {
+        const bedrooms = value.criteria[key];
+        if (
+          bedrooms !== undefined &&
+          bedrooms !== null &&
+          bedrooms !== "" &&
+          !isValidSearchBedrooms(bedrooms)
+        ) {
+          context.addIssue({
+            code: z.ZodIssueCode.custom,
+            path: ["criteria", key],
+            message: `Bedrooms must be a whole number between 0 and ${MAX_SEARCH_BEDROOMS}.`,
+          });
+        }
+      }
+      const minimum = value.criteria.bedroomsMin ?? value.criteria.bedrooms_min;
+      const maximum = value.criteria.bedroomsMax ?? value.criteria.bedrooms_max;
+      if (
+        isValidSearchBedrooms(minimum) &&
+        isValidSearchBedrooms(maximum) &&
+        minimum > maximum
+      ) {
+        context.addIssue({
+          code: z.ZodIssueCode.custom,
+          path: ["criteria", "bedroomsMax"],
+          message: "Maximum bedrooms must be at least the minimum bedrooms.",
+        });
+      }
     }
     if (JSON.stringify(value.criteria).length > 12_000) {
       context.addIssue({

@@ -60,15 +60,13 @@ export default async function BuyHomePage({ searchParams }: PageProps) {
           </nav>
           <p className="mb-2 text-sm font-bold uppercase tracking-wide text-brand-700">Buy a home or land</p>
           <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
-            Search with a purchase budget, not monthly rent
+            Buy a home or land in Kenya
           </h1>
           <p className="mt-3 text-base leading-relaxed text-gray-600">
-            Choose a home or residential land, a purchase location and price,
-            then see sale listings or get help with viewings and ownership
-            documents. This journey is only for properties to buy.
+            Set your location, purchase budget and timing.
           </p>
           <p className="mt-3 text-sm text-gray-600">
-            Looking for monthly rentals instead? <Link href="/find-my-home/rent" className="font-semibold text-brand-700 underline underline-offset-4">Go to Find a rental</Link>.
+            Looking to rent? <Link href="/find-my-home/rent" className="font-semibold text-brand-700 underline underline-offset-4">Go to Find a rental</Link>.
           </p>
         </header>
         <BuyHomeJourney

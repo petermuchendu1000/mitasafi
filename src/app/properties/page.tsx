@@ -14,6 +14,7 @@ import {
 import { SearchResultSignal } from "@/lib/analytics/use-analytics";
 import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { searchListings, type SearchParams } from "@/lib/listings/search";
+import { parseSearchBedroomRange } from "@/lib/listings/search-bedrooms";
 import { createClient } from "@/lib/supabase/server";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
 import { findPlace } from "@/lib/site/places";
@@ -64,10 +65,7 @@ export default async function BrowsePropertiesPage({
   const location = findPlace(
     typeof params.location === "string" ? params.location : undefined,
   );
-  const exactBedrooms = numeric(params.bedrooms);
-  const minimumBedrooms = numeric(params.beds);
-  const journeyMinBedrooms = numeric(params.bedroomsMin);
-  const journeyMaxBedrooms = numeric(params.bedroomsMax);
+  const { minBedrooms, maxBedrooms } = parseSearchBedroomRange(params);
   const priceRange =
     typeof params.price === "string"
       ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price)
@@ -82,11 +80,8 @@ export default async function BrowsePropertiesPage({
     currency: params.currency === "KES" ? "KES" : undefined,
     residentialOnly: params.residential === "1",
     propertyType: typeof params.type === "string" ? params.type : undefined,
-    minBedrooms: journeyMinBedrooms ?? exactBedrooms ?? minimumBedrooms,
-    maxBedrooms:
-      journeyMaxBedrooms ??
-      exactBedrooms ??
-      (minimumBedrooms === 0 ? 0 : undefined),
+    minBedrooms,
+    maxBedrooms,
     minPrice: numeric(params.minPrice) ?? numeric(priceRange?.[1]),
     maxPrice: numeric(params.maxPrice) ?? numeric(priceRange?.[2]),
     verified: params.verified === "true",
