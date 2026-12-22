@@ -3,8 +3,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { Footer } from "@/components/landing/Footer";
 import { HomeNavbar } from "@/components/landing/HomeNavbar";
+import { HomeHero } from "@/components/landing/HomeHero";
 import { HomeIcon, type HomeIconName } from "@/components/landing/HomeIcons";
-import { HomeSearch } from "@/components/landing/HomeSearch";
 import { RecentlyViewedSection } from "@/components/landing/RecentlyViewedSection";
 import { CONTACT_EMAIL, siteUrl } from "@/lib/site/urls";
 import { places } from "@/lib/site/places";
@@ -237,42 +237,7 @@ export default function HomePage() {
       </a>
       <HomeNavbar />
       <main id="main-content" tabIndex={-1}>
-        <section className={styles.hero} aria-labelledby="hero-heading">
-          <div className={styles.wrap}>
-            <div className={styles.heroGrid}>
-              <div className={styles.heroCopy}>
-                <h1 id="hero-heading">Find your next rental in Kenya.</h1>
-                <p className={styles.heroLead}>
-                  Search apartments, bedsitters and houses by location. When
-                  it’s time to move, find local movers, cleaners and repair
-                  services.
-                </p>
-                <HomeSearch areas={searchAreas} types={types} />
-                <nav
-                  className={styles.heroLinks}
-                  aria-label="Browse marketplace"
-                >
-                  <Link href="/properties?residential=1">
-                    Browse all rentals <HomeIcon name="arrow" size={16} />
-                  </Link>
-                  <Link href="/services/browse">
-                    Browse all services <HomeIcon name="arrow" size={16} />
-                  </Link>
-                </nav>
-              </div>
-
-              <figure className={styles.heroVisual}>
-                <Image
-                  src={heroImage}
-                  alt="Illustration of a sunlit apartment with a balcony and city view."
-                  fill
-                  preload
-                  sizes="(max-width: 859px) calc(100vw - 36px), (max-width: 1290px) 49vw, 625px"
-                />
-              </figure>
-            </div>
-          </div>
-        </section>
+        <HomeHero areas={searchAreas} types={types} imageSrc={heroImage} />
 
         <section
           className={styles.section}

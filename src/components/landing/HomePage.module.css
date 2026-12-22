@@ -197,29 +197,108 @@
 
 .hero {
   padding: clamp(32px, 4.6vw, 66px) 0;
-  background: #eef4ec;
+  background:
+    radial-gradient(circle at 88% 12%, rgb(255 255 255 / 82%), transparent 34%),
+    linear-gradient(135deg, #eaf2e8 0%, #f7f3e8 100%);
 }
 
 .heroGrid {
   display: grid;
-  gap: 24px;
+  gap: 30px;
   align-items: center;
 }
 
+.heroCopy {
+  min-width: 0;
+}
+.heroEyebrow {
+  margin-bottom: 11px;
+  color: var(--brand-link);
+  font-size: 0.76rem;
+  font-weight: 760;
+  letter-spacing: 0.11em;
+  line-height: 1.4;
+  text-transform: uppercase;
+}
 .hero h1 {
   font-size: clamp(2.45rem, 8.5vw, 4.75rem);
   line-height: 1.045;
   font-weight: 720;
-  letter-spacing: -0.059em;
+  letter-spacing: -0.052em;
   max-width: 16ch;
   text-wrap: balance;
 }
 .heroLead {
   max-width: 48ch;
   color: var(--muted);
-  margin: 14px 0 16px;
+  margin: 14px 0 19px;
   font-size: clamp(1rem, 1.55vw, 1.125rem);
   line-height: 1.6;
+}
+.heroCtas {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin-bottom: 18px;
+}
+.findMyHomeCta {
+  display: grid;
+  flex: 1 1 280px;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 12px;
+  min-height: 76px;
+  padding: 12px 15px;
+  color: var(--action-text);
+  border: 1px solid var(--action-bg);
+  border-radius: 12px;
+  background: var(--action-bg);
+  box-shadow: 0 12px 26px rgb(19 47 33 / 17%);
+  transition: background-color 160ms ease, box-shadow 160ms ease;
+}
+.findMyHomeCta:hover {
+  color: var(--action-text);
+  background: var(--action-hover-bg);
+  box-shadow: 0 15px 30px rgb(19 47 33 / 22%);
+}
+.findMyHomeIcon {
+  display: inline-grid;
+  width: 44px;
+  height: 44px;
+  place-items: center;
+  border-radius: 10px;
+  background: rgb(255 255 255 / 14%);
+}
+.findMyHomeCopy {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+.findMyHomeCopy strong {
+  font-size: 1.08rem;
+  letter-spacing: -0.01em;
+  line-height: 1.25;
+}
+.findMyHomeCopy > span {
+  font-size: 0.83rem;
+  line-height: 1.35;
+  opacity: 0.84;
+}
+.findMyHomeCta > svg {
+  flex-shrink: 0;
+}
+.heroSecondaryCta {
+  flex: 0 0 auto;
+  min-width: 144px;
+  min-height: 52px;
+  align-self: center;
+  background: var(--paper);
+}
+.searchPrompt {
+  margin-bottom: 8px;
+  color: var(--muted);
+  font-size: 0.85rem;
+  font-weight: 650;
 }
 .searchPanel {
   display: grid;
@@ -390,8 +469,10 @@
   aspect-ratio: 1.38;
   min-width: 0;
   overflow: hidden;
+  border: 1px solid rgb(23 42 35 / 10%);
+  border-radius: 18px;
   background: #e4e7dc;
-  border-radius: 9px;
+  box-shadow: 0 24px 55px rgb(23 42 35 / 14%);
 }
 
 .heroVisual img {
