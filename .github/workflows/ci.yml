@@ -37,6 +37,11 @@ jobs:
       - name: Install
         run: npm ci
 
+      - name: Location catalogue generation and guards
+        run: |
+          node scripts/ci/generate-location-catalogue.mjs --check
+          node --test scripts/ci/generate-location-catalogue.test.mjs
+
       - name: Typecheck
         run: npx tsc --noEmit
 

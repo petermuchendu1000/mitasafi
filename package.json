@@ -15,6 +15,8 @@
     "test": "jest",
     "test:watch": "jest --watch",
     "test:coverage": "jest --coverage",
+    "locations:generate": "node scripts/ci/generate-location-catalogue.mjs",
+    "locations:check": "node scripts/ci/generate-location-catalogue.mjs --check",
     "test:supabase": "npx ts-node scripts/test-supabase-connection.ts",
     "db:gen-types": "npx supabase gen types typescript --project-id qnlhhojnagwvqzsqvmuz > src/types/database.ts",
     "format": "prettier --write .",
