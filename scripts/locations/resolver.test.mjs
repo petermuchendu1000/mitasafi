@@ -13,6 +13,10 @@ import {
   legacyLocationMatchFilter,
   locationMatchFilter,
 } from "../../src/lib/locations/postgrest.ts";
+import {
+  parseLocationAreaValues,
+  resolveLocationCriteria,
+} from "../../src/lib/locations/criteria.ts";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, "../..");
@@ -20,6 +24,17 @@ const readJson = (relativePath) => JSON.parse(readFileSync(path.join(root, relat
 const catalogue = readJson("src/lib/locations/catalogue.json");
 const resolver = createLocationResolver(catalogue.locations);
 const columns = { locationId: "location_id", townId: "town_id", area: "area", city: "city" };
+const providerColumns = { locationId: "location_id", townId: "town_id", area: "area_name", city: "area_name" };
+
+function providerFilter(criteria) {
+  const { locationValue, locationMatch, areaMatches } = resolveLocationCriteria(resolver, criteria);
+  const selected = areaMatches.length ? areaMatches : [{ value: locationValue, match: locationMatch }];
+  return selected.map(({ value, match }) => {
+    if (match) return legacyLocationMatchFilter(match, providerColumns);
+    const pattern = exactNamesPattern([value]);
+    return pattern ? `area_name.imatch.${pattern}` : null;
+  }).filter(Boolean).join(",");
+}
 
 function byKey(key) {
   const location = resolver.byKey.get(key);
@@ -290,4 +305,111 @@ test("generated views preserve legacy ordering and expose canonical display name
   assert.equal(compactResolver.resolve("Tena")?.name, "Tena Estate");
   assert.equal(compactResolver.resolve("buruburu")?.name, "Buruburu");
   assert.equal(compactResolver.resolve("Upperhill")?.name, "Upper Hill");
+});
+
+test("shared criteria retain place context and combine selected areas as alternatives", () => {
+  const resolved = resolveLocationCriteria(resolver, {
+    locationKey: "town/nairobi",
+    area: ["buruburu", "Tena"],
+  });
+  assert.equal(resolved.locationMatch?.location.canonical_key, "town/nairobi");
+  assert.deepEqual(resolved.areaMatches.map(({ match }) => match?.location.canonical_key), [
+    "neighbourhood/nairobi/buruburu",
+    "neighbourhood/nairobi/tena-estate",
+  ]);
+
+  const filter = providerFilter({
+    locationKey: "town/nairobi",
+    area: ["buruburu", "Tena"],
+  });
+  assert.ok(filter.includes("Buruburu"));
+  assert.ok(filter.includes("Tena Estate"));
+  assert.ok(filter.includes("Nairobi"));
+  assert.equal(filter.includes("location_id"), false);
+  assert.equal(filter.includes("town_id"), false);
+  assert.equal(filter.includes("and("), false);
+});
+
+test("provider alias and casing variants produce the same exact filter", () => {
+  for (const [left, right] of [
+    ["Buruburu", "buruburu"],
+    ["Tena", "Tena Estate"],
+    ["Upper Hill", "Upperhill"],
+  ]) {
+    const leftFilter = providerFilter({ locationKey: "town/nairobi", area: left });
+    const rightFilter = providerFilter({ locationKey: "town/nairobi", area: right });
+    assert.equal(leftFilter, rightFilter, `${left} and ${right} must resolve identically`);
+    assert.ok(leftFilter.startsWith("area_name.imatch."));
+  }
+});
+
+test("provider estate filters include parent coverage and exclude sibling estates", () => {
+  const jujaFilter = providerFilter({ locationKey: "town/juja", area: "Juja Town" });
+  assert.ok(jujaFilter.includes("Juja Town"));
+  assert.ok(jujaFilter.includes("Juja"));
+  assert.equal(jujaFilter.includes("Gachororo"), false);
+
+  const ruiruFilter = providerFilter({
+    locationKey: "town/ruiru",
+    area: "Ruiru Town Centre",
+  });
+  const sibling = catalogue.locations.find(
+    (location) => location.town_key === "town/ruiru" &&
+      location.kind === "neighbourhood" && location.name !== "Ruiru Town Centre",
+  );
+  assert.ok(sibling);
+  assert.ok(ruiruFilter.includes("Ruiru Town Centre"));
+  assert.ok(ruiruFilter.includes("Ruiru"));
+  assert.equal(ruiruFilter.includes(sibling.name), false);
+
+  // The broad place is context for a selected area, not a second filter that
+  // would reintroduce every sibling in the town.
+  assert.ok(providerFilter({ locationKey: "town/ruiru" }).includes(sibling.name));
+});
+
+test("ambiguous provider names stay unresolved without context", () => {
+  const unresolved = resolveLocationCriteria(resolver, { area: "Lavington" });
+  assert.equal(unresolved.areaMatches[0].match, undefined);
+  const fallback = providerFilter({ area: "Lavington" });
+  assert.ok(fallback.includes("^(Lavington)$"));
+  assert.equal(fallback.includes("Nairobi"), false);
+  assert.equal(fallback.includes("Kitale"), false);
+
+  const nairobi = providerFilter({ locationKey: "town/nairobi", area: "Lavington" });
+  const kitale = providerFilter({ locationKey: "town/kitale", area: "Lavington" });
+  assert.ok(nairobi.includes("Nairobi"));
+  assert.equal(nairobi.includes("Kitale"), false);
+  assert.ok(kitale.includes("Kitale"));
+  assert.equal(kitale.includes("Nairobi"), false);
+  assert.notEqual(nairobi, kitale);
+});
+
+test("unknown provider text remains exact, case-insensitive, and escaped", () => {
+  const filter = providerFilter({ area: "A+B (North)" });
+  const prefix = "area_name.imatch.";
+  assert.ok(filter.startsWith(prefix));
+  const pattern = JSON.parse(filter.slice(prefix.length));
+  assert.equal(pattern, "^(A\\+B \\(North\\))$");
+  assert.equal(filter.includes("***="), false);
+  assert.equal(providerFilter({ area: "   " }), "");
+});
+
+test("broad provider filters retain catalogue coverage within the request budget", () => {
+  for (const key of ["town/nairobi", "county/nairobi"]) {
+    const filter = providerFilter({ locationKey: key });
+    assert.ok(filter.includes("Buruburu"));
+    assert.ok(filter.includes("area_name.imatch."));
+    assert.equal(filter.includes("location_id"), false);
+    assert.equal(filter.includes("town_id"), false);
+    assert.ok(encodeURIComponent(`or(${filter})`).length <= 7000);
+  }
+});
+
+test("marketplace area parsing is shared, trimmed, deduplicated, and bounded per value", () => {
+  assert.deepEqual(
+    parseLocationAreaValues(" Buruburu, Tena,,Buruburu, "),
+    ["Buruburu", "Tena"],
+  );
+  assert.deepEqual(parseLocationAreaValues(null), []);
+  assert.equal(parseLocationAreaValues("x".repeat(120))[0].length, 100);
 });

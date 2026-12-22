@@ -1,13 +1,12 @@
-import { locationContext, matchLocation } from "@/lib/locations";
+import { locationResolver } from "@/lib/locations";
+import {
+  resolveLocationCriteria,
+  type LocationCriteria,
+} from "@/lib/locations/criteria";
 import { legacyLocationMatchFilter } from "@/lib/locations/postgrest";
 import type { LocationMatch } from "@/lib/locations/resolver";
 
-export interface ListingLocationCriteria {
-  area?: string;
-  city?: string;
-  locationKey?: string;
-  locationId?: string;
-}
+export type ListingLocationCriteria = LocationCriteria;
 
 const columns = {
   locationId: "location_id",
@@ -17,15 +16,11 @@ const columns = {
 };
 
 export function resolveListingLocationMatches(criteria: ListingLocationCriteria) {
-  const locationValue = criteria.locationKey || criteria.locationId;
-  const locationMatch = locationValue ? matchLocation(locationValue) : undefined;
-  const context = locationMatch
-    ? locationContext(locationMatch)
-    : criteria.city
-      ? { city: criteria.city }
-      : {};
-  const areaMatch = criteria.area ? matchLocation(criteria.area, context) : undefined;
-  return { locationMatch, areaMatch };
+  const { locationMatch, areaMatches } = resolveLocationCriteria(
+    locationResolver,
+    criteria,
+  );
+  return { locationMatch, areaMatch: areaMatches[0]?.match, areaMatches };
 }
 
 /**

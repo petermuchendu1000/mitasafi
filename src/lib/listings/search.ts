@@ -29,6 +29,8 @@ export interface SearchParams {
 
   // Location
   area?: string;
+  /** Multiple selected areas, matched as alternatives within one OR group. */
+  areas?: readonly string[];
   city?: string;
   /** Canonical place identity supplied by catalogue-backed pages. */
   locationKey?: string;
@@ -134,6 +136,7 @@ export async function searchListings(
 
   const {
     area,
+    areas,
     city,
     locationKey,
     locationId,
@@ -156,8 +159,9 @@ export async function searchListings(
   } = params;
 
   try {
-    const { locationMatch, areaMatch } = resolveListingLocationMatches({
+    const { locationMatch, areaMatches } = resolveListingLocationMatches({
       area,
+      areas,
       city,
       locationKey,
       locationId,
@@ -212,12 +216,17 @@ export async function searchListings(
       .eq("status", "active")
       .eq("intent", intent);
 
-    // Apply filters. Unknown typed areas retain the legacy substring search;
-    // resolved places use canonical aliases and parent-town semantics.
-    if (area) {
-      queryBuilder = queryBuilder.or(
-        areaMatch ? canonicalListingLocationFilter(areaMatch) : listingAreaFilter(area),
-      );
+    // Apply all selected areas as one OR group. Unknown typed areas retain the
+    // legacy substring search; resolved places use canonical aliases and
+    // parent-town semantics.
+    if (areaMatches.length) {
+      const areaFilter = areaMatches
+        .map(({ value, match }) => match
+          ? canonicalListingLocationFilter(match)
+          : listingAreaFilter(value))
+        .filter(Boolean)
+        .join(",");
+      if (areaFilter) queryBuilder = queryBuilder.or(areaFilter);
     }
 
     if (city) {

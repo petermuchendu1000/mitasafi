@@ -68,7 +68,13 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
   const router = useRouter();
   const search = useSearchParams().toString();
   const filters = {
-    areas: criteria.area ? [criteria.area] : location ? [location.name] : undefined,
+    areas: criteria.areas?.length
+      ? [...criteria.areas]
+      : criteria.area
+        ? [criteria.area]
+        : location
+          ? [location.name]
+          : undefined,
     propertyTypes: criteria.propertyType ? [criteria.propertyType] : undefined,
     bedroomsMin: criteria.minBedrooms,
     bedroomsMax: criteria.maxBedrooms,
@@ -83,7 +89,7 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
     ...filters,
     intent: criteria.intent,
     browseFilters: {
-      area: criteria.area,
+      area: criteria.area ?? (criteria.areas?.length ? criteria.areas.join(",") : undefined),
       location: location?.slug,
       currency: criteria.currency === "KES" ? ("KES" as const) : undefined,
       residential: criteria.residentialOnly || undefined,

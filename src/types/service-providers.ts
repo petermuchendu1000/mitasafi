@@ -373,6 +373,11 @@ export interface ServiceFiltersState {
   serviceId?: string;
   subcategory: string | null;
   area: string[] | null;
+  /** Canonical place key/ID or legacy place name used as area context. */
+  location?: string | null;
+  locationKey?: string | null;
+  locationId?: string | null;
+  city?: string | null;
   priceMin: number | null;
   priceMax: number | null;
   ratingMin: number | null;
@@ -389,6 +394,8 @@ export interface ServiceProviderFilters {
   category?: string;
   subcategory?: string;
   area?: string[];
+  location?: string;
+  city?: string;
   priceMin?: number;
   priceMax?: number;
   ratingMin?: number;
@@ -409,6 +416,8 @@ export interface ServiceSearchParams {
   category?: string;
   subcategory?: string;
   area?: string;
+  location?: string;
+  city?: string;
   priceMin?: string;
   priceMax?: string;
   ratingMin?: string;

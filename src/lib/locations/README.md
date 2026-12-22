@@ -40,7 +40,10 @@ Names, aliases, slugs, legacy wizard IDs, and UUIDs resolve case-insensitively a
 - Legacy area and city text is consulted only when both canonical ID columns are null. Display text can never override a conflicting backfilled ID.
 - Broad legacy fallback includes every scoped display name and alias, including Find My Home-only names. Canonical UUIDs are not duplicated into text regexes.
 - The full catalogue is server-side. Browser consumers import only the generated JSON views in `views/`.
-- `src/lib/listings/location.ts` applies town context to property area searches and preserves substring matching for unknown typed text. Its temporary pre-migration filter uses `legacyLocationMatchFilter`; it must switch to `locationMatchFilter` in the same release that adds the canonical ID columns.
+- `criteria.ts` resolves broad place context and any number of selected areas. `parseLocationAreaValues` is the shared comma-separated URL/API parser.
+- `src/lib/listings/location.ts` applies town context to property area searches and preserves substring matching for unknown typed text. Multiple areas are one OR group. Its temporary pre-migration filter uses `legacyLocationMatchFilter`; it must switch to `locationMatchFilter` in the same release that adds the canonical ID columns.
+- `src/lib/services/location.ts` applies the same rules to provider coverage. Selected areas are alternatives in one embedded `provider_service_areas` OR group; place context disambiguates them without re-adding every sibling estate. Unknown typed coverage retains exact-area matching, now case-insensitive. Its temporary pre-migration filter must switch to `locationMatchFilter` with the schema release.
+- Property and service cross-links preserve both place and all selected areas. Local-search inventory supplies canonical place keys instead of independent area lists.
 
 ## Verification
 
@@ -48,7 +51,7 @@ Run `npm run test:locations` with Node 22. This command:
 
 1. Validates unique identities, deterministic UUIDs, existing ID preservation, hierarchy, geography, alias collisions, contiguous display orders, and the accepted regression cases.
 2. Checks that every generated view is current with `generate-views.mjs --check`.
-3. Runs the resolver and PostgREST regression tests, including Buruburu casing, Tena, Upper Hill, ambiguous Lavington, incorrect legacy Nairobi city values, Juja Town, Ruiru Town Centre, sibling exclusion, ID precedence, null-only text fallback, and the Nairobi request-size budget.
+3. Runs the resolver, shared-criteria, and PostgREST regression tests, including Buruburu casing, Tena, Upper Hill, ambiguous Lavington, incorrect legacy Nairobi city values, Juja Town, Ruiru Town Centre, sibling exclusion, multi-area OR groups, unknown text, ID precedence, null-only text fallback, and the Nairobi request-size budget. Jest query-builder suites additionally cover the listing and provider consumers.
 
 The initial reconciliation also proved exact derivation of the legacy towns, places, Find My Home suggestions, shared Nairobi constants, area groups, and listing-wizard groups. It mapped all 61 provider-coverage rows and all 26 listing rows. Expected corrections are limited to Athi River, Kitengela, Mlolongo, Ngong, Ruiru, and Syokimau geography, plus the display names `Upper Hill` and `Tena Estate`.
 

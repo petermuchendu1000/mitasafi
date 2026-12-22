@@ -114,6 +114,25 @@ describe("canonical listing PostgREST filters", () => {
     expect(locationFilters.every((filter) => !filter.includes("location_id") && !filter.includes("town_id"))).toBe(true);
   });
 
+  it("combines multiple selected areas in one OR group", async () => {
+    const { calls, client } = builderSpy();
+    await searchListings({
+      locationKey: "town/nairobi",
+      areas: ["buruburu", "Tena"],
+      residentialOnly: true,
+    }, clientForSearch(client));
+
+    const filters = orFilters(calls);
+    const areaFilter = filters.find((filter) =>
+      filter.includes("Buruburu") &&
+      filter.includes("Tena Estate") &&
+      !filter.includes("city.imatch"),
+    );
+    expect(areaFilter).toBeDefined();
+    expect(areaFilter).not.toContain("location_id");
+    expect(areaFilter).not.toContain("town_id");
+  });
+
   it("uses canonical casing for known areas and substring matching for unknown text", async () => {
     const known = builderSpy();
     await searchListings({ area: "buruburu" }, clientForSearch(known.client));

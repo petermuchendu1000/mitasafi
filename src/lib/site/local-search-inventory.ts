@@ -52,7 +52,11 @@ const readInventory = unstable_cache(async (search: LocalSearch): Promise<Invent
     }));
   } else {
     const result = await getProviders({
-      filters: { area: [...place.areas], category: intent.category, subcategory: intent.subcategory },
+      filters: {
+        locationKey: place.canonical_key,
+        category: intent.category,
+        subcategory: intent.subcategory,
+      },
       pageSize: 8,
     }, supabase);
     if (result.error) throw new Error(result.error);

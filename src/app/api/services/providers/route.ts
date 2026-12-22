@@ -8,6 +8,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { getProviders, getFeaturedProviders } from "@/lib/services/providers";
 import { getCategories } from "@/lib/services/categories";
 import type { ServiceFiltersState } from "@/types/service-providers";
+import { parseLocationAreaValues } from "@/lib/locations/criteria";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,7 +22,9 @@ export async function GET(request: NextRequest) {
     const filters: Partial<ServiceFiltersState> = {
       category: searchParams.get("category") || undefined,
       subcategory: searchParams.get("subcategory") || undefined,
-      area: areaParam ? areaParam.split(",").filter(Boolean) : undefined,
+      area: areaParam ? parseLocationAreaValues(areaParam) : undefined,
+      location: searchParams.get("location")?.trim() || undefined,
+      city: searchParams.get("city")?.trim() || undefined,
       priceMin: searchParams.get("priceMin") ? Number(searchParams.get("priceMin")) : undefined,
       priceMax: searchParams.get("priceMax") ? Number(searchParams.get("priceMax")) : undefined,
       ratingMin: searchParams.get("ratingMin") ? Number(searchParams.get("ratingMin")) : undefined,

@@ -27,10 +27,10 @@ import {
 import { cn } from "@/lib/utils";
 import {
   SERVICE_CATEGORIES,
-  NAIROBI_AREAS,
   PROVIDER_SORT_OPTIONS,
   type ServiceCategory,
 } from "@/lib/constants";
+import { marketplaceAreaNames } from "@/lib/site/marketplace";
 
 // =============================================================================
 // TYPES
@@ -256,7 +256,7 @@ export function ServicesFilters({
   }));
   
   // Area options
-  const areaOptions = NAIROBI_AREAS.map((area) => ({
+  const areaOptions = marketplaceAreaNames.map((area) => ({
     value: area,
     label: area,
   }));
@@ -568,7 +568,7 @@ export function ServicesFilters({
                 {/* Area */}
                 <MobileFilterSection title="Service Area">
                   <div className="flex flex-wrap gap-2">
-                    {NAIROBI_AREAS.map((area) => (
+                    {marketplaceAreaNames.map((area) => (
                       <button
                         key={area}
                         onClick={() => updateFilters({ area: currentArea === area ? null : area })}

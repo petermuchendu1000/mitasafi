@@ -43,7 +43,7 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
   const trigger = useRef<HTMLButtonElement>(null);
   const current = new URLSearchParams(search.toString());
   const { areas, location, filters } = parseBrowseFilters(current);
-  const locationValue = location?.slug ?? (areas.length ? "areas" : "");
+  const locationValue = areas.length ? "areas" : location?.slug ?? "";
   const activeBands = priceBands.filter((band) => commaValues(current.get("price")).includes(band.id));
   const sort = filters.sort;
   const category = SERVICE_CATEGORIES.find((item) => item.id === filters.category) ??
@@ -54,7 +54,12 @@ export function BrowseControls({ categories }: { categories: ServiceCategoryWith
       : filters.priceMin !== null ? `From KES ${formatMoney.format(filters.priceMin)}`
         : filters.priceMax !== null ? `Up to KES ${formatMoney.format(filters.priceMax)}` : null;
   const chips: { label: string; keys: string[] }[] = [];
-  if (location || areas.length) chips.push({ label: location?.name ?? areas.join(", "), keys: ["location", "area"] });
+  if (location || areas.length) chips.push({
+    label: areas.length
+      ? `${location ? `${location.name}: ` : ""}${areas.join(", ")}`
+      : location?.name ?? "",
+    keys: ["location", "area"],
+  });
   if (filters.category) chips.push({ label: category?.name ?? filters.category, keys: ["category", "subcategory", "services", "service"] });
   if (filters.subcategory) chips.push({ label: subcategory?.name ?? filters.subcategory, keys: ["subcategory", "services", "service"] });
   if (budget) chips.push({ label: budget, keys: ["price", "priceMin", "priceMax"] });
@@ -144,8 +149,10 @@ function FilterForm({ current, categories, close, apply }: {
   const { areas, location, filters } = parseBrowseFilters(current);
   const initialCategory = filters.category ?? "";
   const initialPlace = areas.length ? "areas" : location?.slug ?? "";
+  const initialLocation = location?.slug ?? "";
   const [category, setCategory] = useState(initialCategory);
   const [place, setPlace] = useState(initialPlace);
+  const [areaContext, setAreaContext] = useState(initialLocation);
   const [areaText, setAreaText] = useState("");
   const [chosenAreas, setChosenAreas] = useState(areas);
   const [priceMode, setPriceMode] = useState(() => {
@@ -178,8 +185,12 @@ function FilterForm({ current, categories, close, apply }: {
       const value = form.get(name);
       if (typeof value === "string" && value) next.set(name, value);
     }
-    if (place === "areas" && chosenAreas.length) next.set("area", chosenAreas.join(","));
-    else if (place && place !== "areas") next.set("location", place);
+    if (place === "areas" && chosenAreas.length) {
+      next.set("area", chosenAreas.join(","));
+      if (areaContext) next.set("location", areaContext);
+    } else if (place && place !== "areas") {
+      next.set("location", place);
+    }
     const originalPrice = current.get("price");
     if (priceMode === "existing" && originalPrice) next.set("price", originalPrice);
     else if (priceMode === "custom") {
@@ -206,11 +217,20 @@ function FilterForm({ current, categories, close, apply }: {
         <button className={styles.iconButton} type="button" onClick={close} aria-label="Close filters"><X size={21} aria-hidden="true" /></button>
       </header>
       <div className={styles.dialogBody}>
-        <SelectField label="Location" name="location" value={place} onChange={setPlace}>
+        <SelectField label="Location" name="location" value={place} onChange={(value) => {
+          setPlace(value);
+          if (value !== "areas") setAreaContext(value);
+        }}>
           <option value="">Anywhere in Kenya</option>
           {placeOptions.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
           <option value="areas">Choose specific areas</option>
         </SelectField>
+        {place === "areas" && (
+          <SelectField label="Location context" name="areaContext" value={areaContext} onChange={setAreaContext}>
+            <option value="">Anywhere</option>
+            {placeOptions.map((item) => <option key={item.slug} value={item.slug}>{item.name}</option>)}
+          </SelectField>
+        )}
         <SelectField label="Category" name="category" value={category} onChange={setCategory}>
           <option value="">All services</option>
           {SERVICE_CATEGORIES.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}

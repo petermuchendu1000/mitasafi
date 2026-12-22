@@ -69,10 +69,14 @@ export default async function ServicesBrowsePage({ searchParams }: { searchParam
   const { providers, pagination, error } = result;
   const area = areas.length === 1 ? findMarketplaceArea(areas[0]) ?? areas[0] : undefined;
   const placeName = location?.name ?? (area ? areaLabel(area) : undefined);
+  const rentalAreas = areas.map((value) => findMarketplaceArea(value) ?? value);
   const rentalHref = {
     pathname: "/properties",
-    query: location ? { location: location.slug, residential: "1" }
-      : area ? { area, residential: "1" } : { residential: "1" },
+    query: {
+      ...(location ? { location: location.slug } : {}),
+      ...(rentalAreas.length ? { area: rentalAreas.join(",") } : {}),
+      residential: "1",
+    },
   };
   const selectedCategory = quickCategories.find((item) => item.value === filters.category)?.label
     ?? SERVICE_CATEGORIES.find((item) => item.id === filters.category)?.name

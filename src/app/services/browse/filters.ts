@@ -1,6 +1,7 @@
 import { PROVIDER_SORT_OPTIONS } from "@/lib/constants";
 import { sanitizeUUID } from "@/lib/security/sanitize";
 import { findPlace } from "@/lib/site/places";
+import { parseLocationAreaValues } from "@/lib/locations/criteria";
 
 export const browsePath = "/services/browse";
 
@@ -31,8 +32,10 @@ function wholeNumber(value: string | null) {
 
 export function parseBrowseFilters(params: URLSearchParams) {
   const serviceId = sanitizeUUID(params.get("service"));
-  const areas = commaValues(params.get("area"));
-  const location = areas.length === 0 ? findPlace(params.get("location") ?? undefined) : undefined;
+  const areas = parseLocationAreaValues(params.get("area"));
+  // Keep the place when specific areas are selected. It disambiguates names
+  // such as Lavington without adding a second broad location filter.
+  const location = findPlace(params.get("location") ?? undefined);
   const ids = commaValues(params.get("price"));
   const bands = priceBands.filter((band) => ids.includes(band.id));
   const rating = Number(params.get("rating"));
@@ -43,7 +46,9 @@ export function parseBrowseFilters(params: URLSearchParams) {
     location,
     page: Math.max(wholeNumber(params.get("page")) ?? 1, 1),
     filters: {
-      area: areas.length ? areas : location?.areas.slice() ?? null,
+      area: areas.length ? areas : null,
+      location: params.get("location")?.trim() || null,
+      locationKey: location?.canonical_key,
       category: params.get("category") || null,
       subcategory: commaValues(params.get("subcategory"))[0] ?? null,
       priceMin: bands.length ? Math.min(...bands.map((band) => band.min)) : wholeNumber(params.get("priceMin")),
@@ -70,7 +75,7 @@ export function locationParams(params: URLSearchParams) {
   const location = new URLSearchParams();
   const area = params.get("area");
   const place = params.get("location");
+  if (place) location.set("location", place);
   if (area) location.set("area", area);
-  else if (place) location.set("location", place);
   return location;
 }

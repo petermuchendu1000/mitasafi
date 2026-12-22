@@ -15,6 +15,7 @@ import { SearchResultSignal } from "@/lib/analytics/use-analytics";
 import { DemandResultSignal } from "@/lib/analytics/use-demand";
 import { searchListings, type SearchParams } from "@/lib/listings/search";
 import { resolveListingLocationMatches } from "@/lib/listings/location";
+import { parseLocationAreaValues } from "@/lib/locations/criteria";
 import { parseSearchBedroomRange } from "@/lib/listings/search-bedrooms";
 import { createClient } from "@/lib/supabase/server";
 import { areaLabel, findMarketplaceArea } from "@/lib/site/marketplace";
@@ -67,16 +68,17 @@ export default async function BrowsePropertiesPage({
     typeof params.location === "string" ? params.location : undefined,
   );
   const { minBedrooms, maxBedrooms } = parseSearchBedroomRange(params);
+  const selectedAreas = parseLocationAreaValues(
+    typeof params.area === "string" ? params.area : undefined,
+  );
   const priceRange =
     typeof params.price === "string"
       ? /^(\d+)(?:-(\d+)|\+)$/.exec(params.price)
       : null;
   const criteria: SearchParams = {
     intent: isSale ? "sale" : "rent",
-    area:
-      typeof params.area === "string"
-        ? params.area.trim().slice(0, 100).trim() || undefined
-        : undefined,
+    area: selectedAreas.length === 1 ? selectedAreas[0] : undefined,
+    areas: selectedAreas.length > 1 ? selectedAreas : undefined,
     locationKey: location?.canonical_key,
     locationAreas: location?.areas,
     currency: params.currency === "KES" ? "KES" : undefined,
@@ -120,15 +122,18 @@ export default async function BrowsePropertiesPage({
     userPhone: user?.phone_confirmed_at ? user.phone : undefined,
   };
 
-  const { areaMatch } = resolveListingLocationMatches(criteria);
-  const serviceArea = areaMatch?.location.name ?? findMarketplaceArea(criteria.area);
-  const locationName =
-    location?.name ?? (serviceArea ? areaLabel(serviceArea) : criteria.area);
+  const { areaMatches } = resolveListingLocationMatches(criteria);
+  const serviceAreas = selectedAreas.map((area, index) =>
+    areaMatches[index]?.match?.location.name ?? findMarketplaceArea(area) ?? area,
+  );
+  const locationName = location?.name ?? (serviceAreas.length
+    ? serviceAreas.map((area) => areaLabel(area)).join(", ")
+    : undefined);
   const serviceHref = {
     pathname: "/services/browse",
     query: {
       ...(location ? { location: location.slug } : {}),
-      ...(criteria.area ? { area: serviceArea ?? criteria.area } : {}),
+      ...(serviceAreas.length ? { area: serviceAreas.join(",") } : {}),
     },
   };
   const measuresDemand =
@@ -136,7 +141,7 @@ export default async function BrowsePropertiesPage({
     criteria.page === 1 &&
     Boolean(
       criteria.query ||
-      criteria.area?.trim() ||
+      selectedAreas.length > 0 ||
       location ||
       criteria.propertyType?.trim() ||
       criteria.minBedrooms !== undefined ||
@@ -227,7 +232,7 @@ export default async function BrowsePropertiesPage({
                 market: "rentals",
                 area: demandArea(
                   location?.slug,
-                  criteria.area ? [criteria.area] : undefined,
+                  selectedAreas.length ? selectedAreas : undefined,
                 ),
                 category: demandCategory("rentals", criteria.propertyType),
                 budget: demandBudget(criteria.minPrice, criteria.maxPrice),

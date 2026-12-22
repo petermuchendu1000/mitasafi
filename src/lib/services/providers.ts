@@ -14,6 +14,7 @@
 import { cache } from "react";
 import { createClient } from "@/lib/supabase/server";
 import { isCatalogServicePublished } from "@/lib/services/catalog-publication";
+import { providerLocationFilter } from "@/lib/services/location";
 import { sanitizeSearchQuery, sanitizeUUID } from "@/lib/security/sanitize";
 import type {
   ServiceProviderCardData,
@@ -301,8 +302,8 @@ export async function getProviders(
 
     const needsCategoryFilter = !!filters.category || !!serviceId;
     const needsSubcategoryFilter = !!filters.subcategory;
-    const needsAreaFilter =
-      Array.isArray(filters.area) && filters.area.length > 0;
+    const locationFilter = providerLocationFilter(filters);
+    const needsAreaFilter = Boolean(locationFilter);
 
     let psJoin: string;
     if (needsSubcategoryFilter) {
@@ -391,9 +392,13 @@ export async function getProviders(
         .eq("provider_services.service.subcategory.slug", filters.subcategory);
     }
 
-    // Area filter — applied via !inner join on provider_service_areas
-    if (needsAreaFilter && filters.area) {
-      query = query.in("provider_service_areas.area_name", filters.area);
+    // Location filter: one OR group across all selected coverage areas. The
+    // !inner join removes providers without a matching provider_service_areas
+    // row, while separate root filters retain their existing AND semantics.
+    if (locationFilter) {
+      query = query.or(locationFilter, {
+        referencedTable: "provider_service_areas",
+      });
     }
 
     if (filters.verifiedOnly) {
