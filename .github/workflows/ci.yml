@@ -37,7 +37,7 @@ jobs:
       - name: Install
         run: npm ci
 
-      - name: Canonical location catalogue
+      - name: Canonical location catalogue and matching
         run: npm run test:locations
 
       - name: Typecheck

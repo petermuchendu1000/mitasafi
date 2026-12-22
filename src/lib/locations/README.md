@@ -30,8 +30,22 @@ Names, aliases, slugs, legacy wizard IDs, and UUIDs resolve case-insensitively a
 - `wizard_groups`, `wizard_group`, `wizard_order`, and `wizard_id` reproduce the listing wizard without a parallel catalogue.
 - `provider_enabled` and `marketplace_enabled` identify the compact default option sets. They do not make other canonical records invalid, and searchable inputs may resolve the full catalogue.
 
+## Matching and legacy fallback
+
+`resolver.ts` resolves canonical IDs, natural keys, names, slugs, aliases, and legacy wizard IDs. `postgrest.ts` turns a resolved match into the contents of a PostgREST `or(...)` group.
+
+- A specific neighbourhood match gives its own `location_id` precedence over its parent `town_id`, preventing sibling estates from matching one another.
+- Town and county matches accept either canonical ID column.
+- Legacy area and city text is consulted only when both canonical ID columns are null. Display text can never override a conflicting backfilled ID.
+- Broad legacy fallback includes every scoped display name and alias, including Find My Home-only names. Canonical UUIDs are not duplicated into text regexes.
+- The full catalogue is server-side. Browser consumers import only the generated JSON views in `views/`.
+
 ## Verification
 
-Run `npm run test:locations`. The validator checks unique identities, deterministic UUIDs, existing ID preservation, hierarchy, geography, alias collisions, contiguous display orders, and the accepted regression cases.
+Run `npm run test:locations` with Node 22. This command:
+
+1. Validates unique identities, deterministic UUIDs, existing ID preservation, hierarchy, geography, alias collisions, contiguous display orders, and the accepted regression cases.
+2. Checks that every generated view is current with `generate-views.mjs --check`.
+3. Runs the resolver and PostgREST regression tests, including Buruburu casing, Tena, Upper Hill, ambiguous Lavington, incorrect legacy Nairobi city values, Juja Town, Ruiru Town Centre, sibling exclusion, ID precedence, null-only text fallback, and the Nairobi request-size budget.
 
 The initial reconciliation also proved exact derivation of the legacy towns, places, Find My Home suggestions, and listing-wizard groups. It mapped all 61 provider-coverage rows and all 26 listing rows. Expected corrections are limited to Athi River, Kitengela, Mlolongo, Ngong, Ruiru, and Syokimau geography, plus the display names `Upper Hill` and `Tena Estate`.
