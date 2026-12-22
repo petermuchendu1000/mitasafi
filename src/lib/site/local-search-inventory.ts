@@ -38,7 +38,11 @@ const readInventory = unstable_cache(async (search: LocalSearch): Promise<Invent
 
   if (intent.kind === "rental") {
     const result = await searchListings({
-      ...intent.filters, locationAreas: place.areas, residentialOnly: true, limit: 8,
+      ...intent.filters,
+      locationKey: place.canonical_key,
+      locationAreas: place.areas,
+      residentialOnly: true,
+      limit: 8,
     }, supabase);
     if (result.error) throw new Error(result.error);
     results = result.listings.map((listing) => ({

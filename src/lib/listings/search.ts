@@ -8,6 +8,7 @@
 import { createClient } from "@/lib/supabase/server";
 import type { ListingCard, ListingRow } from "./types";
 import { generateListingSlug, parseListingPhotos } from "./types";
+import { canonicalListingLocationFilter, resolveListingLocationMatches } from "./location";
 import {
   listingPriceColumn,
   normalizeListingIntent,
@@ -29,6 +30,10 @@ export interface SearchParams {
   // Location
   area?: string;
   city?: string;
+  /** Canonical place identity supplied by catalogue-backed pages. */
+  locationKey?: string;
+  locationId?: string;
+  /** Legacy fallback for callers that have not supplied a canonical key yet. */
   locationAreas?: readonly string[];
 
   // Property
@@ -130,6 +135,8 @@ export async function searchListings(
   const {
     area,
     city,
+    locationKey,
+    locationId,
     locationAreas,
     propertyType,
     residentialOnly,
@@ -149,6 +156,13 @@ export async function searchListings(
   } = params;
 
   try {
+    const { locationMatch, areaMatch } = resolveListingLocationMatches({
+      area,
+      city,
+      locationKey,
+      locationId,
+    });
+
     // Build the query (includes commercial fields for both residential and commercial)
     // eslint-disable-next-line @typescript-eslint/no-explicit-any
     let queryBuilder = (supabase as any)
@@ -198,16 +212,21 @@ export async function searchListings(
       .eq("status", "active")
       .eq("intent", intent);
 
-    // Apply filters
+    // Apply filters. Unknown typed areas retain the legacy substring search;
+    // resolved places use canonical aliases and parent-town semantics.
     if (area) {
-      queryBuilder = queryBuilder.or(listingAreaFilter(area));
+      queryBuilder = queryBuilder.or(
+        areaMatch ? canonicalListingLocationFilter(areaMatch) : listingAreaFilter(area),
+      );
     }
 
     if (city) {
       queryBuilder = queryBuilder.eq("city", city);
     }
 
-    if (locationAreas?.length) {
+    if (locationMatch) {
+      queryBuilder = queryBuilder.or(canonicalListingLocationFilter(locationMatch));
+    } else if (locationAreas?.length) {
       queryBuilder = queryBuilder.or(listingLocationFilter(locationAreas));
     }
 

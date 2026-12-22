@@ -10,6 +10,7 @@ import {
 } from "../../src/lib/locations/resolver.ts";
 import {
   exactNamesPattern,
+  legacyLocationMatchFilter,
   locationMatchFilter,
 } from "../../src/lib/locations/postgrest.ts";
 
@@ -179,6 +180,28 @@ test("canonical PostgREST filters contain IDs, precedence guards, and null-only 
   });
   assert.ok(embedded.includes("provider_service_areas.location_id.in."));
   assert.ok(embedded.includes("provider_service_areas.location_id.is.null"));
+});
+
+test("pre-migration filters use canonical text without referencing missing ID columns", () => {
+  const buruburu = resolver.matchFor(byKey("neighbourhood/nairobi/buruburu"));
+  const filter = legacyLocationMatchFilter(buruburu, columns);
+  assert.equal(filter.includes("location_id"), false);
+  assert.equal(filter.includes("town_id"), false);
+  assert.ok(filter.includes("area.imatch."));
+  assert.ok(filter.includes("Buruburu"));
+  assert.ok(filter.includes("Nairobi"));
+  assert.equal(filter.includes("city.imatch"), false);
+
+  const jujaTown = resolver.matchFor(byKey("neighbourhood/juja/juja-town"));
+  const jujaFilter = legacyLocationMatchFilter(jujaTown, columns);
+  assert.ok(jujaFilter.includes("Juja Town"));
+  assert.ok(jujaFilter.includes("Juja"));
+  const sibling = catalogue.locations.find(
+    (location) => location.town_key === "town/juja" &&
+      location.kind === "neighbourhood" && location.name !== "Juja Town",
+  );
+  assert.ok(sibling);
+  assert.equal(jujaFilter.includes(sibling.name), false);
 });
 
 test("broad town filters include Find My Home names and legacy city fallback", () => {

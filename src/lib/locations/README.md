@@ -40,6 +40,7 @@ Names, aliases, slugs, legacy wizard IDs, and UUIDs resolve case-insensitively a
 - Legacy area and city text is consulted only when both canonical ID columns are null. Display text can never override a conflicting backfilled ID.
 - Broad legacy fallback includes every scoped display name and alias, including Find My Home-only names. Canonical UUIDs are not duplicated into text regexes.
 - The full catalogue is server-side. Browser consumers import only the generated JSON views in `views/`.
+- `src/lib/listings/location.ts` applies town context to property area searches and preserves substring matching for unknown typed text. Its temporary pre-migration filter uses `legacyLocationMatchFilter`; it must switch to `locationMatchFilter` in the same release that adds the canonical ID columns.
 
 ## Verification
 
