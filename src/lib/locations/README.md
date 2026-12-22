@@ -34,6 +34,19 @@ The resolver API is exported from `index.ts`:
 - `getParentTown` and `getCountyForLocation` for hierarchy traversal.
 - `listAreasInTown` for canonical area membership.
 
+### Resolution examples
+
+| Call | Result |
+| --- | --- |
+| `resolveArea("nairobi", "Upperhill")` | Resolves `area:nairobi:upper-hill` through normalization. |
+| `resolveArea("nairobi", "Tena")` | Resolves `area:nairobi:tena-estate` through the reviewed alias. |
+| `resolveArea("nairobi", "Burubur")` | Returns `not_found`; fuzzy matching is deliberately not used. |
+| `resolveLocation("Githurai 45")` | Returns `ambiguous` with the Nairobi and Ruiru candidates. |
+| `resolveArea("ruiru", "Githurai 45")` | Resolves only `area:ruiru:githurai-45`. |
+| `getParentTown("area:juja:juja-town")` | Returns `town:juja` for coarse parent-town fallback. |
+
+Callers must supply a town slug when resolving an area whose name occurs in more than one town. They must also handle `not_found` and `ambiguous` explicitly rather than treating every input as a canonical ID.
+
 ## Generated compatibility adapters
 
 The JSON file is not imported into browser bundles by the legacy catalogue adapters. The generator writes lightweight TypeScript literals from the JSON so existing imports and client payload shapes remain stable.
