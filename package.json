@@ -20,6 +20,7 @@
     "format": "prettier --write .",
     "format:check": "prettier --check .",
     "prepare": "husky install",
+    "test:locations": "node scripts/locations/validate-catalogue.mjs",
     "test:sql": "node scripts/ci/run-sql-suites.mjs",
     "test:sql:self": "node scripts/ci/run-sql-suites.mjs --self-test",
     "test:destructive": "node scripts/ci/check-destructive-migrations.mjs",

@@ -1,0 +1,37 @@
+# Canonical location catalogue
+
+`catalogue.json` is the shared source for towns, counties, neighbourhoods, aliases, and stable location IDs. Consumers must derive their options and matching rules from this catalogue instead of maintaining independent location lists.
+
+## Identity
+
+- `canonical_key` is the human-readable natural key, for example `town/juja` or `neighbourhood/nairobi/buruburu`.
+- `id` is the stable UUID stored on listings, provider coverage, leads, and alerts.
+- The 94 IDs in `legacy_dashboard_ids` are existing provider-dashboard records and must never be replaced.
+- Every other ID is UUIDv5, using the URL namespace and `https://mitasafi.com/locations/{canonical_key}` as the name.
+- `slug` remains globally unique because the existing database constraint requires it. Legacy dashboard and local-search slugs are preserved even when they differ from the canonical name.
+
+## Hierarchy
+
+- County records have no `town_id`.
+- Town records point to themselves through `town_key` and `town_id`.
+- Neighbourhood records point to their parent town.
+- A town search matches records with that `town_id`.
+- A specific neighbourhood search matches the neighbourhood ID and the broad parent-town ID. This keeps a town-level listing or provider discoverable from a more specific estate search without returning every other estate in the town.
+
+Names, aliases, slugs, legacy wizard IDs, and UUIDs resolve case-insensitively after Unicode punctuation normalization. Resolution must be scoped by town when a name occurs in more than one town. Arbitrary typed text remains valid, but it has no canonical ID until it is mapped.
+
+## Derived views
+
+- `town_keys` preserves the town order used by local search and listing entry.
+- `local_county_keys` preserves the four current county landing pages.
+- `standalone_places` preserves standalone names and URL slugs, including `Lang’ata` and `upper-hill`.
+- `find_my_home_order` reproduces each town's curated suggestions.
+- `places_order` reproduces the smaller static local-search area list.
+- `wizard_groups`, `wizard_group`, `wizard_order`, and `wizard_id` reproduce the listing wizard without a parallel catalogue.
+- `provider_enabled` and `marketplace_enabled` identify the compact default option sets. They do not make other canonical records invalid, and searchable inputs may resolve the full catalogue.
+
+## Verification
+
+Run `npm run test:locations`. The validator checks unique identities, deterministic UUIDs, existing ID preservation, hierarchy, geography, alias collisions, contiguous display orders, and the accepted regression cases.
+
+The initial reconciliation also proved exact derivation of the legacy towns, places, Find My Home suggestions, and listing-wizard groups. It mapped all 61 provider-coverage rows and all 26 listing rows. Expected corrections are limited to Athi River, Kitengela, Mlolongo, Ngong, Ruiru, and Syokimau geography, plus the display names `Upper Hill` and `Tena Estate`.
