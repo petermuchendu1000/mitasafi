@@ -16,6 +16,7 @@ import {
   DEFAULT_COMMERCIAL_FORM_DATA,
 } from "./commercial-types";
 import type { ListingIntent } from "@/lib/listings/intent";
+import listingWizardView from "@/lib/locations/views/listing-wizard.json";
 
 export const LISTING_INTENT_OPTIONS = [
   {
@@ -410,72 +411,16 @@ export const AMENITY_CATEGORIES = {
 // NAIROBI NEIGHBORHOODS
 // =============================================================================
 
-export const NAIROBI_AREAS = {
-  "high-end": {
-    label: "High-End",
-    areas: [
-      { id: "karen", name: "Karen" },
-      { id: "runda", name: "Runda" },
-      { id: "muthaiga", name: "Muthaiga" },
-      { id: "kitisuru", name: "Kitisuru" },
-      { id: "nyari", name: "Nyari" },
-      { id: "rosslyn", name: "Rosslyn" },
-      { id: "gigiri", name: "Gigiri" },
-    ],
-  },
-  "upper-middle": {
-    label: "Upper-Middle",
-    areas: [
-      { id: "kilimani", name: "Kilimani" },
-      { id: "kileleshwa", name: "Kileleshwa" },
-      { id: "lavington", name: "Lavington" },
-      { id: "westlands", name: "Westlands" },
-      { id: "parklands", name: "Parklands" },
-      { id: "spring-valley", name: "Spring Valley" },
-      { id: "riverside", name: "Riverside" },
-      { id: "loresho", name: "Loresho" },
-    ],
-  },
-  middle: {
-    label: "Middle",
-    areas: [
-      { id: "south-b", name: "South B" },
-      { id: "south-c", name: "South C" },
-      { id: "langata", name: "Langata" },
-      { id: "ngumo", name: "Ngumo" },
-      { id: "hurlingham", name: "Hurlingham" },
-      { id: "nairobi-west", name: "Nairobi West" },
-      { id: "madaraka", name: "Madaraka" },
-      { id: "nyayo-estate", name: "Nyayo Estate" },
-    ],
-  },
-  affordable: {
-    label: "Affordable",
-    areas: [
-      { id: "eastleigh", name: "Eastleigh" },
-      { id: "roysambu", name: "Roysambu" },
-      { id: "kasarani", name: "Kasarani" },
-      { id: "kahawa", name: "Kahawa" },
-      { id: "zimmerman", name: "Zimmerman" },
-      { id: "githurai", name: "Githurai" },
-      { id: "ruaka", name: "Ruaka" },
-      { id: "ruiru", name: "Ruiru" },
-    ],
-  },
-  budget: {
-    label: "Budget",
-    areas: [
-      { id: "pipeline", name: "Pipeline" },
-      { id: "umoja", name: "Umoja" },
-      { id: "donholm", name: "Donholm" },
-      { id: "buruburu", name: "Buruburu" },
-      { id: "kayole", name: "Kayole" },
-      { id: "embakasi", name: "Embakasi" },
-      { id: "komarock", name: "Komarock" },
-      { id: "utawala", name: "Utawala" },
-    ],
-  },
-} as const;
+export const LISTING_LOCATION_GROUPS = listingWizardView.groups;
+
+// Legacy group and area IDs remain unchanged. Canonical keys and UUIDs are
+// additive metadata for listing writes and normalized matching.
+export const NAIROBI_AREAS = Object.fromEntries(
+  listingWizardView.groups.map((group) => [
+    group.id,
+    { label: group.label, areas: group.areas },
+  ] as const),
+);
 
 // =============================================================================
 // FORM DATA INTERFACES

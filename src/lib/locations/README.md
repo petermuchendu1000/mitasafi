@@ -25,6 +25,7 @@ Names, aliases, slugs, legacy wizard IDs, and UUIDs resolve case-insensitively a
 - `town_keys` preserves the town order used by local search and listing entry.
 - `local_county_keys` preserves the four current county landing pages.
 - `standalone_places` preserves standalone names and URL slugs, including `Lang’ata` and `upper-hill`.
+- `nairobi_area_keys` and `area_groups` preserve the shared constants and their ordering through canonical keys rather than duplicate runtime name lists.
 - `find_my_home_order` reproduces each town's curated suggestions.
 - `places_order` reproduces the smaller static local-search area list.
 - `wizard_groups`, `wizard_group`, `wizard_order`, and `wizard_id` reproduce the listing wizard without a parallel catalogue.
@@ -48,4 +49,6 @@ Run `npm run test:locations` with Node 22. This command:
 2. Checks that every generated view is current with `generate-views.mjs --check`.
 3. Runs the resolver and PostgREST regression tests, including Buruburu casing, Tena, Upper Hill, ambiguous Lavington, incorrect legacy Nairobi city values, Juja Town, Ruiru Town Centre, sibling exclusion, ID precedence, null-only text fallback, and the Nairobi request-size budget.
 
-The initial reconciliation also proved exact derivation of the legacy towns, places, Find My Home suggestions, and listing-wizard groups. It mapped all 61 provider-coverage rows and all 26 listing rows. Expected corrections are limited to Athi River, Kitengela, Mlolongo, Ngong, Ruiru, and Syokimau geography, plus the display names `Upper Hill` and `Tena Estate`.
+The initial reconciliation also proved exact derivation of the legacy towns, places, Find My Home suggestions, shared Nairobi constants, area groups, and listing-wizard groups. It mapped all 61 provider-coverage rows and all 26 listing rows. Expected corrections are limited to Athi River, Kitengela, Mlolongo, Ngong, Ruiru, and Syokimau geography, plus the display names `Upper Hill` and `Tena Estate`.
+
+The adapters in `src/lib/site/places.ts`, `src/lib/site/marketplace.ts`, `src/lib/find-my-home/neighbourhoods.ts`, `src/lib/constants/index.ts`, and the landlord listing types consume these views. Marketplace options intentionally expand from the legacy 52-value subset to all 142 provider-enabled canonical locations so existing coverage is selectable.

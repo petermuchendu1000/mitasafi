@@ -226,12 +226,24 @@ test("regular expression escaping cannot change exact-name filter meaning", () =
 
 test("generated views preserve legacy ordering and expose canonical display names", () => {
   const places = readJson("src/lib/locations/views/places.json");
+  const constants = readJson("src/lib/locations/views/constants.json");
   const marketplace = readJson("src/lib/locations/views/marketplace.json");
   const findMyHome = readJson("src/lib/locations/views/find-my-home.json");
   const wizard = readJson("src/lib/locations/views/listing-wizard.json");
 
   assert.equal(places.towns.length, 42);
+  assert.equal(places.counties.length, 4);
+  assert.equal(places.standalone.length, 10);
   assert.equal(places.places.length, 56);
+  assert.deepEqual(constants.nairobiAreas, [
+    "Westlands", "Kilimani", "Lavington", "Kileleshwa", "South B", "South C",
+    "Langata", "Karen", "Ruaka", "Ruiru", "Parklands", "Upper Hill",
+  ]);
+  assert.deepEqual(constants.areaGroups, {
+    "Central & West": ["Westlands", "Parklands", "Kilimani", "Lavington", "Kileleshwa"],
+    South: ["South B", "South C", "Langata", "Karen"],
+    "North & East": ["Ruaka", "Ruiru", "Upper Hill"],
+  });
   assert.equal(
     places.places.find((place) => place.canonical_key === "neighbourhood/nairobi/upper-hill")?.name,
     "Upper Hill",

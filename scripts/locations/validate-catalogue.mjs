@@ -105,6 +105,34 @@ for (const countyKey of catalogue.local_county_keys) {
   check(byKey.get(countyKey)?.kind === "county", `${countyKey}: local county entry is not a county`);
 }
 
+check(catalogue.nairobi_area_keys.length === 12, "Expected 12 shared Nairobi area keys");
+check(new Set(catalogue.nairobi_area_keys).size === 12, "Shared Nairobi area keys are not unique");
+for (const key of catalogue.nairobi_area_keys) {
+  check(byKey.has(key), `Shared Nairobi area is missing: ${key}`);
+}
+check(catalogue.area_groups.length === 3, "Expected three shared area groups");
+const expectedNairobiAreas = [
+  "Westlands", "Kilimani", "Lavington", "Kileleshwa", "South B", "South C",
+  "Langata", "Karen", "Ruaka", "Ruiru", "Parklands", "Upper Hill",
+];
+check(
+  JSON.stringify(catalogue.nairobi_area_keys.map((key) => byKey.get(key)?.name)) === JSON.stringify(expectedNairobiAreas),
+  "Shared Nairobi area order or labels changed",
+);
+const expectedAreaGroups = {
+  "Central & West": ["Westlands", "Parklands", "Kilimani", "Lavington", "Kileleshwa"],
+  South: ["South B", "South C", "Langata", "Karen"],
+  "North & East": ["Ruaka", "Ruiru", "Upper Hill"],
+};
+for (const group of catalogue.area_groups) {
+  check(Array.isArray(group.area_keys), `${group.name}: area_keys must be an array`);
+  for (const key of group.area_keys) check(byKey.has(key), `${group.name}: missing ${key}`);
+  check(
+    JSON.stringify(group.area_keys.map((key) => byKey.get(key)?.name)) === JSON.stringify(expectedAreaGroups[group.name]),
+    `${group.name}: area order or labels changed`,
+  );
+}
+
 function checkOrders(records, field, label) {
   const orders = records.map((record) => record[field]).sort((a, b) => a - b);
   orders.forEach((order, index) => check(order === index, `${label}: ${field} values are not contiguous`));
@@ -199,6 +227,8 @@ const summary = {
   providerEnabled: providerCount,
   marketplaceEnabled: marketplaceCount,
   wizardAreas: wizardRecords.length,
+  nairobiAreas: catalogue.nairobi_area_keys.length,
+  areaGroups: catalogue.area_groups.length,
   failures,
 };
 

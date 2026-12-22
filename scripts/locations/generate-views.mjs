@@ -120,8 +120,17 @@ const wizardGroups = catalogue.wizard_groups
       })),
   }));
 
+const constants = {
+  nairobiAreas: catalogue.nairobi_area_keys.map((key) => byKey.get(key).name),
+  areaGroups: Object.fromEntries(catalogue.area_groups.map((group) => [
+    group.name,
+    group.area_keys.map((key) => byKey.get(key).name),
+  ])),
+};
+
 const files = {
-  "places.json": { towns, places },
+  "places.json": { towns, counties, standalone, places },
+  "constants.json": constants,
   "marketplace.json": {
     areaNames: marketplaceLocations.map((location) => location.name),
     locations: marketplaceLocations,

@@ -16,35 +16,38 @@ import {
   PawPrint,
   type LucideIcon,
 } from "lucide-react";
+import locationConstants from "@/lib/locations/views/constants.json";
 
 // =============================================================================
 // NAIROBI AREAS
 // =============================================================================
 // Used for both property listings and service providers
 
-export const NAIROBI_AREAS = [
-  "Westlands",
-  "Kilimani",
-  "Lavington",
-  "Kileleshwa",
-  "South B",
-  "South C",
-  "Langata",
-  "Karen",
-  "Ruaka",
-  "Ruiru",
-  "Parklands",
-  "Upper Hill",
-] as const;
+export type NairobiArea =
+  | "Westlands"
+  | "Kilimani"
+  | "Lavington"
+  | "Kileleshwa"
+  | "South B"
+  | "South C"
+  | "Langata"
+  | "Karen"
+  | "Ruaka"
+  | "Ruiru"
+  | "Parklands"
+  | "Upper Hill";
 
-export type NairobiArea = (typeof NAIROBI_AREAS)[number];
+// Runtime values come only from the canonical view. The explicit union keeps
+// the existing NairobiArea API while the validator guards the tuple contents.
+export const NAIROBI_AREAS = locationConstants.nairobiAreas as unknown as readonly NairobiArea[];
+
+export type AreaGroupName = "Central & West" | "South" | "North & East";
 
 // Area groups for filtering
-export const AREA_GROUPS = {
-  "Central & West": ["Westlands", "Parklands", "Kilimani", "Lavington", "Kileleshwa"],
-  "South": ["South B", "South C", "Langata", "Karen"],
-  "North & East": ["Ruaka", "Ruiru", "Upper Hill"],
-} as const;
+export const AREA_GROUPS = locationConstants.areaGroups as unknown as Record<
+  AreaGroupName,
+  readonly NairobiArea[]
+>;
 
 // =============================================================================
 // SERVICE CATEGORIES
