@@ -255,10 +255,10 @@ export default async function BrowsePropertiesPage({
             <h2 id="rental-resources" className={styles.srOnly}>
               {isSale ? "Buying resources" : "Rental resources"}
             </h2>
-            <Link href={isSale ? "/find-my-home" : "/find"}>
+            <Link href={isSale ? "/find-my-home/buy" : "/find"}>
               <HomeIcon name="pin" size={23} />
               <span>
-                <strong>{isSale ? "Find My Home" : "Explore places"}</strong>
+                <strong>{isSale ? "Buy a home or land" : "Explore places"}</strong>
                 <small>
                   {isSale
                     ? "Set your buying criteria and get matched."
@@ -267,7 +267,7 @@ export default async function BrowsePropertiesPage({
               </span>
               <HomeIcon name="arrow" size={17} />
             </Link>
-            <Link href={isSale ? { pathname: "/find-my-home", query: params } : "/guides/tenants"}>
+            <Link href={isSale ? { pathname: "/find-my-home/buy", query: params } : "/guides/tenants"}>
               <HomeIcon name="key" size={23} />
               <span>
                 <strong>{isSale ? "Review your buying criteria" : "Tenant guide"}</strong>

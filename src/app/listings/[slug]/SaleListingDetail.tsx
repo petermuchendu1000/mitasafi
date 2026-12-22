@@ -180,7 +180,7 @@ export function SaleListingDetail({
             className={styles.similar}
           />
           <section className={styles.resources} aria-label="Buying resources">
-            <Link href="/find-my-home">
+            <Link href="/find-my-home/buy">
               <HomeIcon name="search" size={23} />
               <span>Start a new buying search</span>
               <HomeIcon name="arrow" size={17} />

@@ -1,11 +1,15 @@
 import type { Metadata } from "next";
+import Link from "next/link";
+import { redirect } from "next/navigation";
+import { ArrowRight, Home, Search } from "lucide-react";
 import { Footer } from "@/components/landing";
 import { HomeNavbar } from "@/components/landing/HomeNavbar";
 import { homeFont } from "@/components/landing/home-font";
 import homeStyles from "@/components/landing/HomePage.module.css";
-import { FindMyHomeJourney } from "@/components/find-my-home/FindMyHomeJourney";
-import { parseHomeJourneySearchParams } from "@/lib/find-my-home/criteria";
-import { createClient } from "@/lib/supabase/server";
+import {
+  homeJourneyQuery,
+  legacyHomeJourneyRedirect,
+} from "@/lib/find-my-home/routes";
 import { siteUrl } from "@/lib/site/urls";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +17,7 @@ export const revalidate = 0;
 
 const title = "Find My Home | Rent or Buy with MitaSafi";
 const description =
-  "Tell MitaSafi whether you want to rent or buy, choose a location and budget, see matching homes, save alerts, or ask our team for help.";
+  "Choose a dedicated rental journey or a dedicated home and land buying journey with MitaSafi.";
 
 export const metadata: Metadata = {
   title,
@@ -32,28 +36,15 @@ interface PageProps {
   searchParams: Promise<Record<string, string | string[] | undefined>>;
 }
 
-async function currentUser() {
-  try {
-    const supabase = await createClient();
-    const {
-      data: { user },
-    } = await supabase.auth.getUser();
-    return user;
-  } catch {
-    // Discovery and the question flow remain usable when account services are
-    // unavailable. Alert and lead requests still perform their own checks.
-    return null;
-  }
-}
+const primaryLink =
+  "action-primary inline-flex min-h-12 items-center justify-center gap-2 rounded-lg px-4 py-2.5 text-sm font-semibold";
+const secondaryLink =
+  "inline-flex min-h-12 items-center justify-center rounded-lg border border-gray-300 px-4 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50";
 
 export default async function FindMyHomePage({ searchParams }: PageProps) {
-  const [params, user] = await Promise.all([searchParams, currentUser()]);
-  const query = new URLSearchParams();
-  for (const [key, value] of Object.entries(params)) {
-    if (typeof value === "string" && value) query.set(key, value);
-  }
-  const parsed = parseHomeJourneySearchParams(query);
-  const initialCriteria = parsed.success ? parsed.data : undefined;
+  const params = await searchParams;
+  const destination = legacyHomeJourneyRedirect(homeJourneyQuery(params));
+  if (destination) redirect(destination);
 
   return (
     <div className={`${homeFont.variable} ${homeStyles.home} bg-gray-50`}>
@@ -67,21 +58,49 @@ export default async function FindMyHomePage({ searchParams }: PageProps) {
             Find My Home
           </p>
           <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
-            A home search built around your next move
+            Should you rent or buy?
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600">
-            Rent or buy, compare real MitaSafi listings, and choose whether you
-            want alerts or a private follow-up from our team.
+            Choose one journey. Renting and buying have different property
+            options, budgets, questions and next steps.
           </p>
         </header>
-        <FindMyHomeJourney
-          initialCriteria={initialCriteria}
-          isAuthenticated={Boolean(user)}
-          userId={user?.id}
-          userEmail={user?.email}
-          userPhone={user?.phone_confirmed_at ? user.phone : undefined}
-          userName={user?.user_metadata?.full_name}
-        />
+
+        <div className="mx-auto grid w-full max-w-4xl gap-5 md:grid-cols-2">
+          <article className="flex flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <Search className="mb-4 size-8 text-brand-700" aria-hidden="true" />
+            <h2 className="text-2xl font-bold text-gray-950">Find a rental</h2>
+            <p className="mt-3 flex-1 leading-relaxed text-gray-600">
+              Set a monthly rent budget, choose bedrooms and a move-in timeline,
+              then see rentals or save a rental alert.
+            </p>
+            <div className="mt-6 grid gap-3">
+              <Link href="/find-my-home/rent" className={primaryLink}>
+                Start the rental journey <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+              <Link href="/properties" className={secondaryLink}>
+                Browse rentals now
+              </Link>
+            </div>
+          </article>
+
+          <article className="flex flex-col rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+            <Home className="mb-4 size-8 text-brand-700" aria-hidden="true" />
+            <h2 className="text-2xl font-bold text-gray-950">Buy a home or land</h2>
+            <p className="mt-3 flex-1 leading-relaxed text-gray-600">
+              Set a purchase budget, choose a home or residential plot, then see
+              sale listings or ask our team about the buying process.
+            </p>
+            <div className="mt-6 grid gap-3">
+              <Link href="/find-my-home/buy" className={primaryLink}>
+                Start the buying journey <ArrowRight className="size-4" aria-hidden="true" />
+              </Link>
+              <Link href="/properties?intent=sale" className={secondaryLink}>
+                Browse properties for sale
+              </Link>
+            </div>
+          </article>
+        </div>
       </main>
       <Footer />
     </div>
