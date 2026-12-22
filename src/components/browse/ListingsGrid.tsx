@@ -145,7 +145,7 @@ export function ListingsGrid({ listings, total, page, totalPages, error, criteri
             : `Browse another place or get alerts when new ${noun} are listed.`}</p>
           {total > 0 ? <Link className={styles.outlineButton} href={resultsHref(search, 1)}>Back to page 1</Link>
             : hasFilters ? <Link className={styles.outlineButton} href={allListingsHref}>Clear filters</Link>
-              : <Link className={styles.outlineButton} href={isSale ? "/find-my-home" : "/find"}>{isSale ? "Start a new search" : "Explore places"}</Link>}
+              : <Link className={styles.outlineButton} href={isSale ? "/find-my-home/buy" : "/find"}>{isSale ? "Start a new buying search" : "Explore places"}</Link>}
         </div>
       ) : (
         <>
