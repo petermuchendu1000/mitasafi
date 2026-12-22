@@ -27,6 +27,7 @@ interface SearchAlertModalProps {
   userId?: string;
   userEmail?: string;
   userPhone?: string;
+  initialError?: string | null;
   source?:
     | "manual"
     | "no_results"
@@ -76,6 +77,7 @@ function SearchAlertModalContent({
   searchCriteria,
   isAuthenticated = false,
   userEmail,
+  initialError,
   source = "manual",
 }: SearchAlertModalProps) {
   const isSale = searchCriteria.intent === "sale";
@@ -89,7 +91,7 @@ function SearchAlertModalContent({
   const [verifiedPhone, setVerifiedPhone] = useState<string | null>(null);
   const [frequency, setFrequency] = useState<Frequency>("instant");
   const [pending, setPending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<string | null>(initialError ?? null);
   const [receipt, setReceipt] = useState<SearchAlertReceipt | null>(null);
   const controller = useRef<AbortController | null>(null);
   const dialog = useRef<HTMLDivElement>(null);

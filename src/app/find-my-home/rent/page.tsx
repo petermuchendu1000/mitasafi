@@ -60,14 +60,13 @@ export default async function FindRentalPage({ searchParams }: PageProps) {
           </nav>
           <p className="mb-2 text-sm font-bold uppercase tracking-wide text-brand-700">Rent a home</p>
           <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
-            Find a rental that fits your monthly budget
+            Find a rental in Kenya
           </h1>
           <p className="mt-3 text-base leading-relaxed text-gray-600">
-            Choose a rental property, neighbourhood, monthly rent, bedrooms and
-            move-in timeline. This journey is only for homes to rent.
+            Set your location, monthly budget and timing.
           </p>
           <p className="mt-3 text-sm text-gray-600">
-            Looking to purchase instead? <Link href="/find-my-home/buy" className="font-semibold text-brand-700 underline underline-offset-4">Go to Buy a home or land</Link>.
+            Looking to buy? <Link href="/find-my-home/buy" className="font-semibold text-brand-700 underline underline-offset-4">Go to Buy a home or land</Link>.
           </p>
         </header>
         <RentHomeJourney

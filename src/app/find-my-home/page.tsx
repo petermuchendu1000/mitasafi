@@ -58,11 +58,10 @@ export default async function FindMyHomePage({ searchParams }: PageProps) {
             Find My Home
           </p>
           <h1 className="text-3xl font-bold tracking-tight text-gray-950 sm:text-4xl">
-            Should you rent or buy?
+            Rent or buy with MitaSafi
           </h1>
           <p className="mt-3 max-w-2xl text-base leading-relaxed text-gray-600">
-            Choose one journey. Renting and buying have different property
-            options, budgets, questions and next steps.
+            Choose a journey.
           </p>
         </header>
 
@@ -71,8 +70,7 @@ export default async function FindMyHomePage({ searchParams }: PageProps) {
             <Search className="mb-4 size-8 text-brand-700" aria-hidden="true" />
             <h2 className="text-2xl font-bold text-gray-950">Find a rental</h2>
             <p className="mt-3 flex-1 leading-relaxed text-gray-600">
-              Set a monthly rent budget, choose bedrooms and a move-in timeline,
-              then see rentals or save a rental alert.
+              Monthly budget, bedrooms and timing.
             </p>
             <div className="mt-6 grid gap-3">
               <Link href="/find-my-home/rent" className={primaryLink}>
@@ -88,8 +86,7 @@ export default async function FindMyHomePage({ searchParams }: PageProps) {
             <Home className="mb-4 size-8 text-brand-700" aria-hidden="true" />
             <h2 className="text-2xl font-bold text-gray-950">Buy a home or land</h2>
             <p className="mt-3 flex-1 leading-relaxed text-gray-600">
-              Set a purchase budget, choose a home or residential plot, then see
-              sale listings or ask our team about the buying process.
+              Purchase budget, property type and timing.
             </p>
             <div className="mt-6 grid gap-3">
               <Link href="/find-my-home/buy" className={primaryLink}>

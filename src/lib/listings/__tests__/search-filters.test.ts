@@ -26,4 +26,5 @@ test("keeps punctuation, wildcards, and PostgREST syntax inside each literal val
   expect(listingKeywordFilter(keyword)).toBe(
     `title.imatch.${literal},description.imatch.${literal},area.imatch.${literal}`,
   );
+  expect(listingAreaFilter(keyword)).toBe(`area.imatch.${literal}`);
 });

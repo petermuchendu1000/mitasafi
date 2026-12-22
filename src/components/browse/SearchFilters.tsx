@@ -4,6 +4,7 @@ import { useRef, useTransition, type FormEvent } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
 import { ChevronDown, SlidersHorizontal, X } from "lucide-react";
 import { trackMarketplaceSignal } from "@/lib/analytics/use-analytics";
+import { parseSearchBedrooms } from "@/lib/listings/search-bedrooms";
 import { findPlace, places } from "@/lib/site/places";
 import styles from "@/app/properties/rentals.module.css";
 
@@ -24,6 +25,8 @@ const bedroomOptions = [
   { value: "2", label: "2+ bedrooms" },
   { value: "3", label: "3+ bedrooms" },
   { value: "4", label: "4+ bedrooms" },
+  { value: "5", label: "5+ bedrooms" },
+  { value: "6", label: "6 bedrooms" },
 ];
 
 const priceOptions = [
@@ -127,21 +130,26 @@ export function SearchFilters() {
   const locationLabel = location?.name ?? area;
   const locationValue = location?.slug ?? (area ? "legacy" : "");
   const type = search.get("type") ?? "";
-  const exactBeds = search.get("bedrooms");
-  const journeyMinBeds = search.get("bedroomsMin");
-  const journeyMaxBeds = search.get("bedroomsMax");
-  const hasJourneyBeds = journeyMinBeds !== null || journeyMaxBeds !== null;
+  const exactBedroomValue = parseSearchBedrooms(search.get("bedrooms"));
+  const exactBeds = exactBedroomValue === undefined ? null : String(exactBedroomValue);
+  const journeyMinBedroomValue = parseSearchBedrooms(search.get("bedroomsMin"));
+  const journeyMaxBedroomValue = parseSearchBedrooms(search.get("bedroomsMax"));
+  const minimumBedroomValue = parseSearchBedrooms(search.get("beds"));
+  const hasJourneyBeds =
+    journeyMinBedroomValue !== undefined || journeyMaxBedroomValue !== undefined;
   const beds = hasJourneyBeds
     ? "custom"
     : exactBeds
       ? "exact"
-      : (search.get("beds") ?? "");
+      : minimumBedroomValue !== undefined
+        ? String(minimumBedroomValue)
+        : "";
   const journeyBedroomsLabel =
-    journeyMinBeds !== null && journeyMaxBeds !== null
-      ? `${journeyMinBeds}–${journeyMaxBeds} bedrooms`
-      : journeyMinBeds !== null
-        ? `${journeyMinBeds}+ bedrooms`
-        : `Up to ${journeyMaxBeds} bedrooms`;
+    journeyMinBedroomValue !== undefined && journeyMaxBedroomValue !== undefined
+      ? `${journeyMinBedroomValue}–${journeyMaxBedroomValue} bedrooms`
+      : journeyMinBedroomValue !== undefined
+        ? `${journeyMinBedroomValue}+ bedrooms`
+        : `Up to ${journeyMaxBedroomValue} bedrooms`;
   const minPrice = search.get("minPrice");
   const maxPrice = search.get("maxPrice");
   const explicitRange = /^(\d+)(?:-(\d+)|\+)$/.exec(search.get("price") ?? "");
@@ -198,12 +206,6 @@ export function SearchFilters() {
       ? [{ value: "custom", label: journeyBedroomsLabel }]
       : []),
     ...bedroomOptions,
-    ...(beds &&
-    beds !== "exact" &&
-    beds !== "custom" &&
-    !bedroomOptions.some((item) => item.value === beds)
-      ? [{ value: beds, label: `${beds}+ bedrooms` }]
-      : []),
   ];
 
   function navigate(next: URLSearchParams) {

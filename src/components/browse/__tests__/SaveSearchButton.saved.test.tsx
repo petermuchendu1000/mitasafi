@@ -25,8 +25,8 @@ jest.mock("@/components/ui", () => ({
 }));
 
 jest.mock("@/components/listings/SearchAlertModal", () => ({
-  SearchAlertModal: ({ isOpen }: { isOpen: boolean }) =>
-    isOpen ? <div data-testid="modal" /> : null,
+  SearchAlertModal: ({ isOpen, initialError }: { isOpen: boolean; initialError?: string | null }) =>
+    isOpen ? <div data-testid="modal">{initialError}</div> : null,
 }));
 
 const CRITERIA = { areas: ["Kilimani"], bedroomsMin: 2 };
@@ -55,13 +55,14 @@ beforeEach(() => {
 /** A parent that rebuilds `searchCriteria` on every render, as ListingsGrid does. */
 function Host({ bump }: { bump: number }) {
   return (
-    <SaveSearchButton
-      searchCriteria={{ ...CRITERIA }}
-      isAuthenticated
-      userId="u1"
-      userEmail="a@example.com"
-      data-bump={bump}
-    />
+    <div data-bump={bump}>
+      <SaveSearchButton
+        searchCriteria={{ ...CRITERIA }}
+        isAuthenticated
+        userId="u1"
+        userEmail="a@example.com"
+      />
+    </div>
   );
 }
 
@@ -219,6 +220,33 @@ describe("saving", () => {
     expect(
       view.container.querySelector('[data-testid="modal"]'),
     ).not.toBeNull();
+  });
+
+  it("passes the server’s useful error to the modal instead of replacing it with a generic details error", async () => {
+    jest.mocked(fetch).mockResolvedValue({
+      ok: false,
+      status: 403,
+      json: async () => ({
+        error: "We couldn’t verify this browser session. Refresh the page and try again.",
+      }),
+    } as Response);
+    const view = render(
+      <SaveSearchButton
+        searchCriteria={CRITERIA}
+        isAuthenticated
+        userId="u1"
+        userEmail="a@example.com"
+      />,
+    );
+    await act(async () => {
+      fireEvent.click(view.getByRole("button", { name: "Notify Me" }));
+    });
+    expect(await view.findByTestId("modal")).toHaveTextContent(
+      "We couldn’t verify this browser session. Refresh the page and try again.",
+    );
+    expect(view.getByTestId("modal")).not.toHaveTextContent(
+      "Check your details and try again",
+    );
   });
 });
 
