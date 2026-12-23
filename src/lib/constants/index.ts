@@ -17,34 +17,8 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
-// =============================================================================
-// NAIROBI AREAS
-// =============================================================================
-// Used for both property listings and service providers
-
-export const NAIROBI_AREAS = [
-  "Westlands",
-  "Kilimani",
-  "Lavington",
-  "Kileleshwa",
-  "South B",
-  "South C",
-  "Langata",
-  "Karen",
-  "Ruaka",
-  "Ruiru",
-  "Parklands",
-  "Upper Hill",
-] as const;
-
-export type NairobiArea = (typeof NAIROBI_AREAS)[number];
-
-// Area groups for filtering
-export const AREA_GROUPS = {
-  "Central & West": ["Westlands", "Parklands", "Kilimani", "Lavington", "Kileleshwa"],
-  "South": ["South B", "South C", "Langata", "Karen"],
-  "North & East": ["Ruaka", "Ruiru", "Upper Hill"],
-} as const;
+// Location values are generated from the canonical location catalogue.
+export { NAIROBI_AREAS, AREA_GROUPS, type NairobiArea } from "./areas";
 
 // =============================================================================
 // SERVICE CATEGORIES
