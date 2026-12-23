@@ -68,6 +68,8 @@ npm run locations:check
 node --test scripts/ci/generate-location-catalogue.test.mjs
 ```
 
+The freshness check compares content independently of LF and CRLF line endings, so a Windows checkout does not require regeneration. Other content changes still fail the check. Generation writes LF; Git can convert working-tree line endings according to local configuration.
+
 Commit the JSON and all regenerated files together. CI runs the freshness check, generator mutation tests, TypeScript, and Jest. Do not edit generated files directly.
 
 ## Legacy mappings

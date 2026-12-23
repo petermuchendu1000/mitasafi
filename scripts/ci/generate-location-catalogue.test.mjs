@@ -21,6 +21,21 @@ const catalogueRelativePath = "src/lib/locations/catalogue.json";
 const catalogue = JSON.parse(readFileSync(path.join(repositoryRoot, catalogueRelativePath), "utf8"));
 const copyCatalogue = () => structuredClone(catalogue);
 
+function createTemporaryCatalogueRoot() {
+  const temporaryRoot = mkdtempSync(path.join(tmpdir(), "mitasafi-locations-"));
+  const temporaryScript = path.join(temporaryRoot, "scripts/ci/generate-location-catalogue.mjs");
+  mkdirSync(path.dirname(temporaryScript), { recursive: true });
+  cpSync(generatorPath, temporaryScript);
+  const generated = generateLocationFiles(copyCatalogue()).files;
+  const files = { [catalogueRelativePath]: `${JSON.stringify(catalogue, null, 2)}\n`, ...generated };
+  for (const [relativePath, content] of Object.entries(files)) {
+    const absolutePath = path.join(temporaryRoot, relativePath);
+    mkdirSync(path.dirname(absolutePath), { recursive: true });
+    writeFileSync(absolutePath, content);
+  }
+  return { temporaryRoot, temporaryScript, files };
+}
+
 test("generation is deterministic and covers the reviewed baseline", () => {
   const first = generateLocationFiles(copyCatalogue());
   const second = generateLocationFiles(copyCatalogue());
@@ -71,19 +86,8 @@ test("validation rejects UUIDs in source data", () => {
 });
 
 test("check mode passes on fresh files and fails without rewriting stale files", () => {
-  const temporaryRoot = mkdtempSync(path.join(tmpdir(), "mitasafi-locations-"));
+  const { temporaryRoot, temporaryScript } = createTemporaryCatalogueRoot();
   try {
-    const temporaryScript = path.join(temporaryRoot, "scripts/ci/generate-location-catalogue.mjs");
-    mkdirSync(path.dirname(temporaryScript), { recursive: true });
-    cpSync(generatorPath, temporaryScript);
-    const generated = generateLocationFiles(copyCatalogue()).files;
-    const files = { [catalogueRelativePath]: `${JSON.stringify(catalogue, null, 2)}\n`, ...generated };
-    for (const [relativePath, content] of Object.entries(files)) {
-      const absolutePath = path.join(temporaryRoot, relativePath);
-      mkdirSync(path.dirname(absolutePath), { recursive: true });
-      writeFileSync(absolutePath, content);
-    }
-
     const fresh = spawnSync(process.execPath, [temporaryScript, "--check"], { encoding: "utf8" });
     assert.strictEqual(fresh.status, 0, fresh.stderr);
 
@@ -93,6 +97,44 @@ test("check mode passes on fresh files and fails without rewriting stale files",
     assert.strictEqual(stale.status, 1);
     assert.match(stale.stderr, /Stale or missing generated file: src\/lib\/constants\/areas.ts/);
     assert.strictEqual(readFileSync(stalePath, "utf8"), "// stale\n");
+  } finally {
+    rmSync(temporaryRoot, { recursive: true, force: true });
+  }
+});
+
+test("check mode accepts CRLF files but still rejects content changes", () => {
+  const { temporaryRoot, temporaryScript, files } = createTemporaryCatalogueRoot();
+  try {
+    const crlfFiles = Object.fromEntries(
+      Object.entries(files).map(([relativePath, content]) => [
+        relativePath,
+        content.replace(/\n/g, "\r\n"),
+      ]),
+    );
+    for (const [relativePath, content] of Object.entries(crlfFiles)) {
+      writeFileSync(path.join(temporaryRoot, relativePath), content);
+    }
+
+    const crlf = spawnSync(process.execPath, [temporaryScript, "--check"], { encoding: "utf8" });
+    assert.strictEqual(crlf.status, 0, crlf.stderr);
+    for (const [relativePath, content] of Object.entries(crlfFiles)) {
+      assert.strictEqual(
+        readFileSync(path.join(temporaryRoot, relativePath), "utf8"),
+        content,
+        `${relativePath} was rewritten during check mode`,
+      );
+    }
+
+    const staleRelativePath = "src/lib/constants/areas.ts";
+    const stalePath = path.join(temporaryRoot, staleRelativePath);
+    const staleContent = crlfFiles[staleRelativePath].replace("\"Westlands\"", "\"Westlands Changed\"");
+    assert.notStrictEqual(staleContent, crlfFiles[staleRelativePath]);
+    writeFileSync(stalePath, staleContent);
+
+    const stale = spawnSync(process.execPath, [temporaryScript, "--check"], { encoding: "utf8" });
+    assert.strictEqual(stale.status, 1, stale.stderr);
+    assert.match(stale.stderr, /Stale or missing generated file: src\/lib\/constants\/areas.ts/);
+    assert.strictEqual(readFileSync(stalePath, "utf8"), staleContent);
   } finally {
     rmSync(temporaryRoot, { recursive: true, force: true });
   }

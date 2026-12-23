@@ -290,6 +290,10 @@ function quoted(value) {
   return JSON.stringify(value);
 }
 
+function normalizeLineEndings(value) {
+  return value.replace(/\r\n?/g, "\n");
+}
+
 function arrayLiteral(values, closingIndent = "") {
   if (values.length === 0) return "[]";
   return `[\n${values.map((value) => `${closingIndent}  ${quoted(value)}`).join(",\n")}\n${closingIndent}]`;
@@ -449,7 +453,9 @@ function main() {
   if (check) {
     const stale = Object.entries(files).filter(([relativePath, content]) => {
       const absolutePath = path.join(repositoryRoot, relativePath);
-      return !existsSync(absolutePath) || readFileSync(absolutePath, "utf8") !== content;
+      if (!existsSync(absolutePath)) return true;
+      const actual = readFileSync(absolutePath, "utf8");
+      return normalizeLineEndings(actual) !== normalizeLineEndings(content);
     });
     if (stale.length > 0) {
       for (const [relativePath] of stale) console.error(`Stale or missing generated file: ${relativePath}`);
